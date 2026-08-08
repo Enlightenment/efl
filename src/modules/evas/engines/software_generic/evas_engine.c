@@ -2686,6 +2686,8 @@ _map_draw_thread_cmd(RGBA_Image *src, RGBA_Image *dst, RGBA_Draw_Context *dc, RG
    cm->map->engine_data = map->engine_data;
    cm->map->image.w = map->image.w;
    cm->map->image.h = map->image.h;
+   cm->map->src.x = map->src.x;
+   cm->map->src.y = map->src.y;
    cm->map->uv.w = map->uv.w;
    cm->map->uv.h = map->uv.h;
    cm->map->x = map->x;

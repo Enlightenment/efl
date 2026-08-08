@@ -1307,6 +1307,7 @@ evas_map_util_clockwise_get(Evas_Map *m)
 Eina_Bool
 evas_object_map_update(Evas_Object *eo_obj,
                        int x, int y,
+                       int srcx, int srcy,
                        int imagew, int imageh,
                        int uvw, int uvh)
 {
@@ -1319,6 +1320,7 @@ evas_object_map_update(Evas_Object *eo_obj,
      {
         if (obj->map->spans->x != x || obj->map->spans->y != y ||
             obj->map->spans->image.w != imagew || obj->map->spans->image.h != imageh ||
+            obj->map->spans->src.x != srcx || obj->map->spans->src.y != srcy ||
             obj->map->spans->uv.w != uvw || obj->map->spans->uv.h != uvh)
           obj->changed_map = EINA_TRUE;
      }
@@ -1364,6 +1366,8 @@ evas_object_map_update(Evas_Object *eo_obj,
         map_write->spans->uv.h = uvh;
         map_write->spans->image.w = imagew;
         map_write->spans->image.h = imageh;
+        map_write->spans->src.x = srcx;
+        map_write->spans->src.y = srcy;
 
         pts = obj->map->spans->pts;
 
@@ -1392,14 +1396,14 @@ evas_object_map_update(Evas_Object *eo_obj,
         pt->fx = p->x + (float) x;
         pt->fy = p->y + (float) y;
         pt->fz = p->z;
-        if ((uvw == 0) || (imagew == 0)) pt->u = 0;
-        else pt->u = ((lround(p->u * uscale) * imagew) / uvw) * FP1;
-        if ((uvh == 0) || (imageh == 0)) pt->v = 0;
-        else pt->v = ((lround(p->v * vscale) * imageh) / uvh) * FP1;
-        if      (pt->u < 0) pt->u = 0;
-        else if (pt->u > (imagew * FP1)) pt->u = (imagew * FP1);
-        if      (pt->v < 0) pt->v = 0;
-        else if (pt->v > (imageh * FP1)) pt->v = (imageh * FP1);
+        if ((uvw == 0) || (imagew == 0)) pt->u = srcx * FP1;
+        else pt->u = (srcx + ((lround(p->u * uscale) * imagew) / uvw)) * FP1;
+        if ((uvh == 0) || (imageh == 0)) pt->v = srcy * FP1;
+        else pt->v = (srcy + ((lround(p->v * vscale) * imageh) / uvh)) * FP1;
+        if      (pt->u < (srcx * FP1)) pt->u = srcx * FP1;
+        else if (pt->u > ((srcx + imagew) * FP1)) pt->u = (srcx + imagew) * FP1;
+        if      (pt->v < (srcy * FP1)) pt->v = srcy * FP1;
+        else if (pt->v > ((srcy + imageh) * FP1)) pt->v = (srcy + imageh) * FP1;
         pt->col = ARGB_JOIN(p->a, p->r, p->g, p->b);
      }
    if (obj->map->cur.map->count & 0x1)

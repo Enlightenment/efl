@@ -1976,7 +1976,7 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
         RD(level, "  surf size: %ix%i\n", sw, sh);
         if ((sw <= 0) || (sh <= 0)) goto end;
 
-        pchanged = evas_object_map_update(eo_obj, off_x, off_y, sw, sh, sw, sh);
+        pchanged = evas_object_map_update(eo_obj, off_x, off_y, 0, 0, sw, sh, sw, sh);
 
         if (obj->map->surface)
           {

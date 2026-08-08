@@ -64,6 +64,8 @@ struct _Evas_Object_Image_Pixels
 struct _Evas_Object_Image_State
 {
    Eina_Rectangle   fill;
+   /* In buffer pixels; unset when w or h is 0. */
+   Eina_Rectangle   crop;
    struct {
       short         w, h, stride;
    } image;

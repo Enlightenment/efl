@@ -5687,6 +5687,52 @@ EVAS_API void evas_object_image_border_set(Evas_Object *obj, int l, int r, int t
 EVAS_API void evas_object_image_border_get(const Evas_Object *obj, int *l, int *r, int *t, int *b);
 
 /**
+ * @brief Set the sub-region of the pixel buffer that is displayed.
+ *
+ * By default the whole pixel buffer is displayed, scaled into the area
+ * described by @ref evas_object_image_fill_set. This restricts the displayed
+ * content to the given region, expressed in buffer pixels, which is then
+ * scaled into that same area. In other words it crops before it scales; it
+ * does not change where or how large the result is drawn.
+ *
+ * Pass a zero or negative @p w or @p h to unset the crop and go back to
+ * displaying the whole buffer.
+ *
+ * The region is clamped to the buffer, so a crop reaching outside of it
+ * displays the intersection rather than failing. Note that the buffer size may
+ * only become known once the image is loaded, so a crop set beforehand is
+ * applied against the final size.
+ *
+ * @param[in] obj The object
+ * @param[in] x The X coordinate of the region, in buffer pixels.
+ * @param[in] y The Y coordinate of the region, in buffer pixels.
+ * @param[in] w The width of the region, in buffer pixels.
+ * @param[in] h The height of the region, in buffer pixels.
+ *
+ * @see evas_object_image_buffer_crop_get
+ * @since 1.29
+ */
+EVAS_API void evas_object_image_buffer_crop_set(Evas_Object *obj, int x, int y, int w, int h);
+
+/**
+ * @brief Retrieve the sub-region of the pixel buffer that is displayed.
+ *
+ * Returns 0x0 at 0,0 when no crop is set, meaning the whole buffer is
+ * displayed. The values are returned as they were set, without the clamping
+ * to the buffer that rendering applies.
+ *
+ * @param[in] obj The object
+ * @param[out] x The X coordinate of the region, in buffer pixels.
+ * @param[out] y The Y coordinate of the region, in buffer pixels.
+ * @param[out] w The width of the region, in buffer pixels.
+ * @param[out] h The height of the region, in buffer pixels.
+ *
+ * @see evas_object_image_buffer_crop_set
+ * @since 1.29
+ */
+EVAS_API void evas_object_image_buffer_crop_get(const Evas_Object *obj, int *x, int *y, int *w, int *h);
+
+/**
  * @brief Scaling factor applied to the image borders.
  *
  * This value multiplies the size of the @ref evas_object_image_border_get when

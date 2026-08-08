@@ -128,6 +128,29 @@ evas_object_image_border_get(const Evas_Object *obj, int *l, int *r, int *t, int
 }
 
 EVAS_API void
+evas_object_image_buffer_crop_set(Evas_Object *obj, int x, int y, int w, int h)
+{
+   EVAS_IMAGE_API(obj);
+   efl_gfx_image_buffer_crop_set(obj, EINA_RECT(x, y, w, h));
+}
+
+EVAS_API void
+evas_object_image_buffer_crop_get(const Evas_Object *obj, int *x, int *y, int *w, int *h)
+{
+   Eina_Rect region = EINA_RECT_EMPTY();
+
+   if (efl_isa(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS))
+     region = efl_gfx_image_buffer_crop_get(obj);
+   else
+     EINA_SAFETY_ERROR("object is not an image!");
+
+   if (x) *x = region.x;
+   if (y) *y = region.y;
+   if (w) *w = region.w;
+   if (h) *h = region.h;
+}
+
+EVAS_API void
 evas_object_image_border_scale_set(Evas_Object *obj, double scale)
 {
    EVAS_IMAGE_API(obj);

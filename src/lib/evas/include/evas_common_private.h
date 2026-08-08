@@ -866,9 +866,14 @@ struct _RGBA_Map
 {
    void *engine_data;
 
+   /* image and src are the size and origin of the part of the buffer that
+    * is mapped. */
    struct {
       int w, h;
    } image, uv;
+   struct {
+      int x, y;
+   } src;
 
    int x, y;
    int count;

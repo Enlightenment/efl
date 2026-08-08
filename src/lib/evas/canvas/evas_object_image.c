@@ -93,6 +93,7 @@ static const Evas_Object_Image_Pixels default_pixels = {
 
 static const Evas_Object_Image_State default_state = {
    { 0, 0, 0, 0 }, // fill
+   { 0, 0, 0, 0 }, // crop
    { 0, 0, 0 }, // image
    { 1.0, 0, 0, 0, 0, 1 }, // border
    { { NULL, 0, 0 }, { NULL, 0, 0 } },
@@ -631,6 +632,41 @@ _efl_canvas_image_internal_efl_gfx_image_border_insets_get(const Eo *eo_obj EINA
    if (r) *r = o->cur->border.r;
    if (t) *t = o->cur->border.t;
    if (b) *b = o->cur->border.b;
+}
+
+EOLIAN static void
+_efl_canvas_image_internal_efl_gfx_image_buffer_crop_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Rect region)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+
+   /* Every unset crop is stored the same way, so that a change of crop is a
+    * plain comparison here and in evas_object_image_render_pre(). */
+   if ((region.w <= 0) || (region.h <= 0))
+     region = EINA_RECT_EMPTY();
+
+   if ((o->cur->crop.x == region.x) && (o->cur->crop.y == region.y) &&
+       (o->cur->crop.w == region.w) && (o->cur->crop.h == region.h))
+     return;
+
+   evas_object_async_block(obj);
+   EINA_COW_IMAGE_STATE_WRITE_BEGIN(o, state_write)
+   {
+      state_write->crop.x = region.x;
+      state_write->crop.y = region.y;
+      state_write->crop.w = region.w;
+      state_write->crop.h = region.h;
+      state_write->opaque_valid = 0;
+   }
+   EINA_COW_IMAGE_STATE_WRITE_END(o, state_write);
+   o->changed = EINA_TRUE;
+   evas_object_change(eo_obj, obj);
+}
+
+EOLIAN static Eina_Rect
+_efl_canvas_image_internal_efl_gfx_image_buffer_crop_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+{
+   return EINA_RECT(o->cur->crop.x, o->cur->crop.y,
+                    o->cur->crop.w, o->cur->crop.h);
 }
 
 EOLIAN static void
@@ -2132,6 +2168,73 @@ _efl_canvas_image_internal_efl_canvas_filter_internal_filter_state_prepare(
 }
 
 static inline Eina_Bool
+_image_state_has_crop(const Evas_Object_Image_State *st)
+{
+   return (st->crop.w > 0) && (st->crop.h > 0);
+}
+
+/* Resolve the rectangle of the buffer that is drawn: the crop clamped to the
+ * buffer, or the whole buffer when no crop is set. The clamping is done here
+ * rather than in the setter because the buffer size is not known yet when a
+ * crop is set on a file image that has not loaded, or on a native surface
+ * that is sized later.
+ *
+ * Returns EINA_FALSE when the crop selects no pixels, and nothing must be
+ * drawn. */
+static inline Eina_Bool
+_image_state_crop_get(const Evas_Object_Image_State *st, int imagew, int imageh,
+                      int *sx, int *sy, int *sw, int *sh)
+{
+   int x, y, w, h;
+
+   if (!_image_state_has_crop(st))
+     {
+        *sx = 0;
+        *sy = 0;
+        *sw = imagew;
+        *sh = imageh;
+        return EINA_TRUE;
+     }
+
+   x = st->crop.x;
+   y = st->crop.y;
+   w = st->crop.w;
+   h = st->crop.h;
+   if (x < 0)
+     {
+        w += x;
+        x = 0;
+     }
+   if (y < 0)
+     {
+        h += y;
+        y = 0;
+     }
+   if (w > (imagew - x))
+     w = imagew - x;
+   if (h > (imageh - y))
+     h = imageh - y;
+
+   *sx = x;
+   *sy = y;
+   *sw = w;
+   *sh = h;
+   return (w > 0) && (h > 0);
+}
+
+/* A crop that selects no pixels draws nothing, so the object covers nothing.
+ * A crop that does select pixels still fills the whole fill area. */
+static inline Eina_Bool
+_image_state_crop_is_empty(const Evas_Object_Image_State *st)
+{
+   int sx, sy, sw, sh;
+
+   if (!_image_state_has_crop(st)) return EINA_FALSE;
+   return !_image_state_crop_get(st, st->image.w, st->image.h,
+                                 &sx, &sy, &sw, &sh);
+}
+
+static inline Eina_Bool
 _image_has_border(Evas_Object_Protected_Data *obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->cur->border.l || o->cur->border.r || o->cur->border.t ||
@@ -2172,7 +2275,8 @@ _efl_canvas_image_internal_efl_canvas_filter_internal_filter_input_render(
 
    // FIXME: In GL we could use the image even if scaled
    if (!(ENFN->image_native_get && ENFN->image_native_get(engine, o->engine_data)) &&
-       !_image_has_border(obj, o) && _image_is_filled(obj, o) && !_image_is_scaled(obj, o))
+       !_image_has_border(obj, o) && _image_is_filled(obj, o) && !_image_is_scaled(obj, o) &&
+       !_image_state_has_crop(o->cur))
      {
         int imagew, imageh, uvw, uvh;
 
@@ -2536,6 +2640,7 @@ static void
 _evas_image_render_hband(Evas_Object_Protected_Data *obj, Evas_Image_Data *o,
                          void *engine, void *output, void *context,
                          void *surface, void *pixels,
+                         int srcx, int srcy,
                          const int *imw, const int *imh EINA_UNUSED,
                          int stretchw, int stretchh EINA_UNUSED,
                          int *inx, int *iny, int *inw, int *inh,
@@ -2558,7 +2663,7 @@ _evas_image_render_hband(Evas_Object_Protected_Data *obj, Evas_Image_Data *o,
 
         if (*inw && *outw)
           _draw_image(obj, engine, output, context, surface, pixels,
-                      *inx, *iny, *inw, *inh,
+                      srcx + *inx, srcy + *iny, *inw, *inh,
                       *outx, *outy, *outw, *outh,
                       o->cur->smooth_scale, do_async);
 
@@ -2574,7 +2679,7 @@ _evas_image_render_hband(Evas_Object_Protected_Data *obj, Evas_Image_Data *o,
 
         if (*inw)
           _draw_image(obj, engine, output, context, surface, pixels,
-                      *inx, *iny, *inw, *inh,
+                      srcx + *inx, srcy + *iny, *inw, *inh,
                       *outx, *outy, *outw, *outh,
                       o->cur->smooth_scale, do_async);
 
@@ -2588,7 +2693,7 @@ _evas_image_render_hband(Evas_Object_Protected_Data *obj, Evas_Image_Data *o,
 
    if (*inw)
      _draw_image(obj, engine, output, context, surface, pixels,
-                 *inx, *iny, *inw, *inh,
+                 srcx + *inx, srcy + *iny, *inw, *inh,
                  *outx, *outy, *outw, *outh,
                  o->cur->smooth_scale, do_async);
 
@@ -2606,6 +2711,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
    int imagew, imageh, uvw, uvh, cw, ch;
    int ix, iy, iw, ih, offx, offy;
    int idw, idh, idx, idy;
+   int srcx, srcy, srcw, srch;
    void *pixels;
 
    pixels = _evas_image_pixels_get(eo_obj, obj, engine, output, context, surface, x, y,
@@ -2615,10 +2721,13 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
    if (ENFN->context_clip_get(engine, context, NULL, NULL, &cw, &ch) && (!cw || !ch))
      return;
 
+   if (!_image_state_crop_get(o->cur, imagew, imageh, &srcx, &srcy, &srcw, &srch))
+     return;
+
    if (!skip_map && (obj->map->cur.map) && (obj->map->cur.map->count > 3)
        && (obj->map->cur.usemap))
      {
-        evas_object_map_update(eo_obj, x, y, imagew, imageh, uvw, uvh);
+        evas_object_map_update(eo_obj, x, y, srcx, srcy, srcw, srch, uvw, uvh);
 
         evas_draw_image_map_async_check(
           obj, engine, output, context, surface, pixels, obj->map->spans,
@@ -2693,8 +2802,8 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   uint32_t vacc;
                   uint32_t vi;
 
-                  imw = imagew;
-                  imh = imageh;
+                  imw = srcw;
+                  imh = srch;
                   ox = offx + ix;
                   oy = offy + iy;
                   iny = 0;
@@ -2725,7 +2834,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                        outh = vacc;
 
                        _evas_image_render_hband(obj, o, engine, output, context,
-                                                surface, pixels,
+                                                surface, pixels, srcx, srcy,
                                                 &imw, &imh, stretchw, stretchh,
                                                 &inx, &iny, &inw, &inh,
                                                 &outx, &outy, &outw, &outh,
@@ -2739,7 +2848,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                        outh = vacc * stretchh / o->cur->stretch.vertical.stretchable;
 
                        _evas_image_render_hband(obj, o, engine, output, context,
-                                                surface, pixels,
+                                                surface, pixels, srcx, srcy,
                                                 &imw, &imh, stretchw, stretchh,
                                                 &inx, &iny, &inw, &inh,
                                                 &outx, &outy, &outw, &outh,
@@ -2752,7 +2861,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   outh = inh; // Again, if my math are correct, this should be the same
 
                   _evas_image_render_hband(obj, o, engine, output, context,
-                                           surface, pixels,
+                                           surface, pixels, srcx, srcy,
                                            &imw, &imh, stretchw, stretchh,
                                            &inx, &iny, &inw, &inh,
                                            &outx, &outy, &outw, &outh,
@@ -2763,7 +2872,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                  (o->cur->border.fill != 0))
                {
                   _draw_image(obj, engine, output, context, surface, pixels,
-                              0, 0, imagew, imageh,
+                              srcx, srcy, srcw, srch,
                               offx + ix, offy + iy, iw, ih,
                               o->cur->smooth_scale, do_async);
                }
@@ -2775,8 +2884,8 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
 
                   ox = offx + ix;
                   oy = offy + iy;
-                  imw = imagew;
-                  imh = imageh;
+                  imw = srcw;
+                  imh = srch;
                   bl = o->cur->border.l;
                   br = o->cur->border.r;
                   bt = o->cur->border.t;
@@ -2855,7 +2964,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = bl; inh = bt;
                   outx = ox; outy = oy;
                   outw = bsl; outh = bst;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .##.
                   // |  |
                   // '--'
@@ -2863,7 +2972,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = imw - bl - br; inh = bt;
                   outx = ox + bsl; outy = oy;
                   outw = iw - bsl - bsr; outh = bst;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--#
                   // |  |
                   // '--'
@@ -2871,7 +2980,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = br; inh = bt;
                   outx = ox + iw - bsr; outy = oy;
                   outw = bsr; outh = bst;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--.
                   // #  |
                   // '--'
@@ -2879,7 +2988,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = bl; inh = imh - bt - bb;
                   outx = ox; outy = oy + bst;
                   outw = bsl; outh = ih - bst - bsb;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--.
                   // |##|
                   // '--'
@@ -2895,11 +3004,11 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                            (obj->cur->render_op == EVAS_RENDER_BLEND))
                          {
                             ENFN->context_render_op_set(engine, context, EVAS_RENDER_COPY);
-                            _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                            _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                             ENFN->context_render_op_set(engine, context, obj->cur->render_op);
                          }
                        else
-                         _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                         _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                     }
                   // .--.
                   // |  #
@@ -2908,7 +3017,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = br; inh = imh - bt - bb;
                   outx = ox + iw - bsr; outy = oy + bst;
                   outw = bsr; outh = ih - bst - bsb;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--.
                   // |  |
                   // #--'
@@ -2916,7 +3025,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = bl; inh = bb;
                   outx = ox; outy = oy + ih - bsb;
                   outw = bsl; outh = bsb;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--.
                   // |  |
                   // '##'
@@ -2924,7 +3033,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = imw - bl - br; inh = bb;
                   outx = ox + bsl; outy = oy + ih - bsb;
                   outw = iw - bsl - bsr; outh = bsb;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                   // .--.
                   // |  |
                   // '--#
@@ -2932,7 +3041,7 @@ _evas_image_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                   inw = br; inh = bb;
                   outx = ox + iw - bsr; outy = oy + ih - bsb;
                   outw = bsr; outh = bsb;
-                  _draw_image(obj, engine, output, context, surface, pixels, inx, iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
+                  _draw_image(obj, engine, output, context, surface, pixels, srcx + inx, srcy + iny, inw, inh, outx, outy, outw, outh, o->cur->smooth_scale, do_async);
                }
              idy += idh;
              if (dobreak_h) break;
@@ -3049,6 +3158,10 @@ evas_object_image_render_pre(Evas_Object *eo_obj,
           }
         if ((o->cur->image.w != o->prev->image.w) ||
             (o->cur->image.h != o->prev->image.h) ||
+            (o->cur->crop.x != o->prev->crop.x) ||
+            (o->cur->crop.y != o->prev->crop.y) ||
+            (o->cur->crop.w != o->prev->crop.w) ||
+            (o->cur->crop.h != o->prev->crop.h) ||
             (o->cur->has_alpha != o->prev->has_alpha) ||
             (o->cur->cspace != o->prev->cspace) ||
             (o->cur->smooth_scale != o->prev->smooth_scale))
@@ -3121,6 +3234,7 @@ evas_object_image_render_pre(Evas_Object *eo_obj,
                  (!((obj->map->cur.map) && (obj->map->cur.usemap))))
                {
                   Eina_Rectangle *rr;
+                  int srcx, srcy, srcw, srch;
 
                   if ((!o->cur->has_alpha) &&
                       (evas_object_is_opaque(obj)) &&
@@ -3151,13 +3265,29 @@ evas_object_image_render_pre(Evas_Object *eo_obj,
                                                 y + e->framespace.y,
                                                 w, h);
                     }
+                  _image_state_crop_get(o->cur, o->cur->image.w, o->cur->image.h,
+                                        &srcx, &srcy, &srcw, &srch);
+
                   EINA_COW_PIXEL_WRITE_BEGIN(o, pixi_write)
                   {
                      EINA_LIST_FREE(pixi_write->pixel_updates, rr)
                        {
                           Evas_Coord idw, idh, idx, idy;
                           int x, y, w, h;
+                          int dx, dy, dw, dh;
                           e->engine.func->image_dirty_region(ENC, o->engine_data, rr->x, rr->y, rr->w, rr->h);
+
+                          /* Damage outside the crop is never displayed. */
+                          dx = rr->x - srcx;
+                          dy = rr->y - srcy;
+                          dw = rr->w;
+                          dh = rr->h;
+                          RECTS_CLIP_TO_RECT(dx, dy, dw, dh, 0, 0, srcw, srch);
+                          if ((dw <= 0) || (dh <= 0))
+                            {
+                               eina_rectangle_free(rr);
+                               continue;
+                            }
 
                           idx = evas_object_image_figure_x_fill(eo_obj, obj, o->cur->fill.x, o->cur->fill.w, &idw);
                           idy = evas_object_image_figure_y_fill(eo_obj, obj, o->cur->fill.y, o->cur->fill.h, &idh);
@@ -3180,10 +3310,10 @@ evas_object_image_render_pre(Evas_Object *eo_obj,
                                     y = idy;
                                     h = ((int)(idy + idh)) - y;
 
-                                    r.x = (rr->x * w) / o->cur->image.w;
-                                    r.y = (rr->y * h) / o->cur->image.h;
-                                    r.w = ((rr->w * w) + (o->cur->image.w * 2) - 1) / o->cur->image.w;
-                                    r.h = ((rr->h * h) + (o->cur->image.h * 2) - 1) / o->cur->image.h;
+                                    r.x = (dx * w) / srcw;
+                                    r.y = (dy * h) / srch;
+                                    r.w = ((dw * w) + (srcw * 2) - 1) / srcw;
+                                    r.h = ((dh * h) + (srch * 2) - 1) / srch;
                                     r.x += obj->cur->geometry.x + x;
                                     r.y += obj->cur->geometry.y + y;
                                     RECTS_CLIP_TO_RECT(r.x, r.y, r.w, r.h,
@@ -3204,6 +3334,7 @@ evas_object_image_render_pre(Evas_Object *eo_obj,
                {
                   if ((o->cur->image.w > 0) &&
                       (o->cur->image.h > 0) &&
+                      (!_image_state_has_crop(o->cur)) &&
                       (o->cur->image.w == obj->cur->geometry.w) &&
                       (o->cur->image.h == obj->cur->geometry.h) &&
                       (o->cur->fill.x == 0) &&
@@ -3448,6 +3579,8 @@ evas_object_image_is_opaque(Evas_Object *eo_obj EINA_UNUSED,
           return o->cur->opaque;
         if (o->has_filter)
           return o->cur->opaque;
+        if (_image_state_crop_is_empty(o->cur))
+          return o->cur->opaque;
 
         // FIXME: use proxy
         if (o->cur->source)
@@ -3551,6 +3684,8 @@ evas_object_image_was_opaque(Evas_Object *eo_obj EINA_UNUSED,
           return o->prev->opaque;
         if (!o->engine_data)
           return o->prev->opaque;
+        if (_image_state_crop_is_empty(o->prev))
+          return o->prev->opaque;
 
         // FIXME: use proxy
         if (o->prev->source)
@@ -3633,6 +3768,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
 {
    Evas_Image_Data *o = type_private_data;
    int imagew, imageh, uvw, uvh, ix, iy, iw, ih, idw, idh, idx, idy;
+   int srcx, srcy, srcw, srch;
    int is_inside = 0;
    void *pixels;
    void *output;
@@ -3663,10 +3799,13 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
           }
      }
 
+   if (!_image_state_crop_get(o->cur, imagew, imageh, &srcx, &srcy, &srcw, &srch))
+     return is_inside;
+
    /* TODO: not handling map, need to apply map to point */
    if ((obj->map->cur.map) && (obj->map->cur.map->count > 3) && (obj->map->cur.usemap))
      {
-        evas_object_map_update(eo_obj, 0, 0, imagew, imageh, uvw, uvh);
+        evas_object_map_update(eo_obj, 0, 0, srcx, srcy, srcw, srch, uvw, uvh);
 
         ERR("map not supported");
         return is_inside;
@@ -3714,7 +3853,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                  (o->cur->border.fill != 0))
                {
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            0, 0, imagew, imageh,
+                                            srcx, srcy, srcw, srch,
                                             obj->cur->geometry.x + ix,
                                             obj->cur->geometry.y + iy,
                                             iw, ih))
@@ -3733,8 +3872,8 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
 
                   ox = obj->cur->geometry.x + ix;
                   oy = obj->cur->geometry.y + iy;
-                  imw = imagew;
-                  imh = imageh;
+                  imw = srcw;
+                  imh = srch;
                   bl = o->cur->border.l;
                   br = o->cur->border.r;
                   bt = o->cur->border.t;
@@ -3777,7 +3916,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox; outy = oy;
                   outw = bsl; outh = bst;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3793,7 +3932,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox + bsl; outy = oy;
                   outw = iw - bsl - bsr; outh = bst;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3808,7 +3947,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox + iw - bsr; outy = oy;
                   outw = bsr; outh = bst;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3823,7 +3962,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox; outy = oy + bst;
                   outw = bsl; outh = ih - bst - bsb;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3840,7 +3979,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                        outx = ox + bsl; outy = oy + bst;
                        outw = iw - bsl - bsr; outh = ih - bst - bsb;
                        if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                                 inx, iny, inw, inh,
+                                                 srcx + inx, srcy + iny, inw, inh,
                                                  outx, outy, outw, outh))
                          {
                             is_inside = alpha > 0;
@@ -3856,7 +3995,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox + iw - bsr; outy = oy + bst;
                   outw = bsr; outh = ih - bst - bsb;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3871,7 +4010,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox; outy = oy + ih - bsb;
                   outw = bsl; outh = bsb;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3886,7 +4025,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox + bsl; outy = oy + ih - bsb;
                   outw = iw - bsl - bsr; outh = bsb;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
@@ -3901,7 +4040,7 @@ evas_object_image_is_inside(Evas_Object *eo_obj,
                   outx = ox + iw - bsr; outy = oy + ih - bsb;
                   outw = bsr; outh = bsb;
                   if (ENFN->pixel_alpha_get(pixels, px, py, &alpha,
-                                            inx, iny, inw, inh,
+                                            srcx + inx, srcy + iny, inw, inh,
                                             outx, outy, outw, outh))
                     {
                        is_inside = alpha > 0;
