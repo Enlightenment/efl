@@ -15,6 +15,7 @@ void evas_test_render_engines(TCase *tc);
 void evas_test_vg(TCase *tc);
 void evas_test_filters(TCase *tc);
 void evas_test_image_object(TCase *tc);
+void evas_test_image_buffer_scale(TCase *tc);
 void evas_test_image_object2(TCase *tc);
 void evas_test_mask(TCase *tc);
 void evas_test_evasgl(TCase *tc);

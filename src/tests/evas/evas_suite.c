@@ -21,6 +21,7 @@ static const Efl_Test_Case etc[] = {
   { "Filters", evas_test_filters },
   { "Images", evas_test_image_object },
   { "Images", evas_test_image_object2 },
+  { "Buffer Scale", evas_test_image_buffer_scale },
   { "Masking", evas_test_mask },
   { "Evas GL", evas_test_evasgl },
   { "Object Smart", evas_test_object_smart },
