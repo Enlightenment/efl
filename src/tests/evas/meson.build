@@ -29,13 +29,25 @@ evas_suite_src = [
   'evas_test_premul.c',
 ]
 
-evas_suite = executable('evas_suite',
-  evas_suite_src,
-  dependencies: [evas_bin, evas, ecore_evas, dl, check, evas_ext_none_static_deps, eet], #external deps needed here since tests do include internal headers
-  include_directories: include_directories(join_paths('..', '..', 'modules', 'evas', 'engines', 'buffer')),
-  c_args : [
+evas_suite_deps = [evas_bin, evas, ecore_evas, dl, check, evas_ext_none_static_deps, eet]
+evas_suite_args = [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
+
+# Orientation on a GL native surface needs a real X11 pixmap to import, so it
+# only builds where x11 does. It returns quietly when there is no GL X11
+# canvas to be had at run time.
+if get_option('x11')
+  evas_suite_src += 'evas_test_native_orient.c'
+  evas_suite_deps += [ecore_x, x11]
+  evas_suite_args += '-DHAVE_NATIVE_ORIENT_TEST=1'
+endif
+
+evas_suite = executable('evas_suite',
+  evas_suite_src,
+  dependencies: evas_suite_deps, #external deps needed here since tests do include internal headers
+  include_directories: include_directories(join_paths('..', '..', 'modules', 'evas', 'engines', 'buffer')),
+  c_args : evas_suite_args
 )
 
 test('evas-suite', evas_suite,

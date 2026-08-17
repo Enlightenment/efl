@@ -23,5 +23,8 @@ void evas_test_events(TCase *tc);
 void efl_test_canvas_animation(TCase *tc);
 void evas_test_map(TCase *tc);
 void evas_test_premul(TCase *tc);
+#ifdef HAVE_NATIVE_ORIENT_TEST
+void evas_test_native_orient(TCase *tc);
+#endif
 
 #endif /* _EVAS_SUITE_H */

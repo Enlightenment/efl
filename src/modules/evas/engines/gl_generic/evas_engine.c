@@ -1192,6 +1192,29 @@ eng_image_orient_set(void *engine, void *image, Evas_Image_Orient orient)
 
    gl_generic_window_find(engine);
 
+   /* No RGBA_Image to rebuild from: either a native surface, whose pixels are
+    * a texture imported from outside, or a render surface. Turn the
+    * orientation over on the wrapper itself. Passing a NULL RGBA_Image to
+    * evas_gl_common_image_new_from_rgbaimage() below would not fail politely -
+    * it matches any cached image that also has a NULL im and then drops a NULL
+    * cache entry. Note there is no w/h to swap here: eng_image_size_get()
+    * derives the swapped dimensions from im->orient, so doing it again would
+    * cancel out. */
+   if (!im->im)
+     {
+        /* Evas_GL_Image is refcounted; mutating a shared one would turn every
+         * object drawing it. Native images are dropped from the shared cache by
+         * evas_gl_common_image_native_enable(), so this should not happen. */
+        if (im->references > 1)
+          {
+             ERR("Refusing to orient an image shared by %i references",
+                 im->references);
+             return im;
+          }
+        im->orient = orient;
+        return im;
+     }
+
    evas_gl_common_image_update(im->gc, im);
 
    im_new = evas_gl_common_image_new_from_rgbaimage(im->gc, im->im, &im->load_opts, NULL);

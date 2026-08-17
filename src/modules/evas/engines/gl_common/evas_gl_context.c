@@ -2259,7 +2259,6 @@ evas_gl_common_context_image_push(Evas_Engine_GL_Context *gc,
    Evas_GL_Program *prog;
    int pn = 0, render_op = gc->dc->render_op, nomul = 0;
    Shader_Sampling sam = 0, masksam = 0;
-   int yinvert = 0;
    Shader_Type shd_in = SHD_IMAGE;
    int tex_target = GL_TEXTURE_2D;
 
@@ -2418,17 +2417,17 @@ evas_gl_common_context_image_push(Evas_Engine_GL_Context *gc,
    ox4 = sx;
    oy4 = sy + sh;
 
-   if ((tex->im) && (tex->im->native.data))
+   /* This used to be skipped for y-inverted native surfaces, with a FIXME
+    * asking how to test that case. It can be tested with an X11 pixmap native
+    * surface, which reports yinvert just as a dmabuf import does, and the
+    * answer is that nothing needs composing: the V flip below only fires when
+    * native.yinvert is clear, so a y-inverted texture reaches exactly the same
+    * UV maths as a non-native image. Skipping the rotation here while the
+    * source rectangle above was still being adjusted for it is what made
+    * y-inverted native surfaces render wrong rather than merely unrotated;
+    * both are now driven off tex->im alone and so cannot disagree. */
+   if (tex->im)
      {
-        if (tex->im->native.func.yinvert)
-          yinvert = tex->im->native.func.yinvert(tex->im);
-        else
-          yinvert = tex->im->native.yinvert;
-     }
-
-   if ((tex->im) && (!yinvert))
-     {
-        // FIXME: What if yinvert is true? How to test that?
         switch (tex->im->orient)
           {
            case EVAS_IMAGE_ORIENT_NONE:

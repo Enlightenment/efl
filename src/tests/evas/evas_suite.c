@@ -29,6 +29,9 @@ static const Efl_Test_Case etc[] = {
   { "Map", evas_test_map },
   { "Premul", evas_test_premul },
   { "VG", evas_test_vg },
+#ifdef HAVE_NATIVE_ORIENT_TEST
+  { "Native Orient", evas_test_native_orient },
+#endif
   { NULL, NULL }
 };
 
