@@ -1,22 +1,30 @@
 import eina_types;
 
-enum @beta Efl.Ui.Cnp_Buffer {
-   [[System buffer to use in Copy & Paste operations.]]
+enum Efl.Ui.Cnp_Buffer {
+   [[System buffer to use in Copy & Paste operations.
+
+     @since 1.30
+   ]]
    selection = 0,      [[Buffer typically used when the user selects (highlights) some text without explicitly
                          requesting to copy it.]]
    copy_and_paste = 1, [[Buffer used when the user requests that the current selection is copied (using
                          Ctrl+C, for example).]]
 }
 
-struct @beta Efl.Ui.Wm_Selection_Changed {
-   [[Information sent along the @[Efl.Ui.Selection.wm_selection,changed] event.]]
+struct Efl.Ui.Wm_Selection_Changed {
+   [[Information sent along the @[Efl.Ui.Selection.wm_selection,changed] event.
+
+     @since 1.30
+   ]]
    buffer : Efl.Ui.Cnp_Buffer; [[The system buffer that has changed.]]
    caused_by : Efl.Ui.Selection @nullable; [[The EFL widget that triggered the change. $NULL if it is not an EFL widget.]]
    seat : uint; [[The seat that triggered the change.]]
 }
 
-mixin @beta Efl.Ui.Selection requires Efl.Object {
+mixin Efl.Ui.Selection requires Efl.Object {
   [[This mixin provides the ability to interact with the system's Copy & Paste facilities.
+
+    @since 1.30
   ]]
   methods {
     selection_set {
