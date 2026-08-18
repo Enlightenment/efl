@@ -1,6 +1,22 @@
-class @beta Efl.Ui.Theme extends Efl.Object
+class Efl.Ui.Theme extends Efl.Object
 {
-   [[Efl Ui Theme class]]
+   [[The set of Edje files a widget looks in to find the group that draws it.
+
+     A theme is searched in order: overlays first, then the theme itself, then
+     extensions, then the default theme. Widgets consult it whenever their style
+     changes, so adding to it affects widgets created afterwards and widgets whose
+     style is set again.
+
+     @.extension_add is the one to reach for. It appends a file, so the default
+     theme still answers first and the extension only supplies styles the default
+     does not have -- which is what an application wants when it invents a custom
+     style name for its own widgets. @.overlay_add prepends instead, overriding
+     what the default theme would have drawn; it exists for the case where a look
+     cannot be delivered by theme configuration at all, and using it to do what
+     configuration should do causes exactly the trouble it sounds like.
+
+     @since 1.30
+   ]]
    c_prefix: efl_ui_theme;
    data: Efl_Ui_Theme_Data;
    methods {

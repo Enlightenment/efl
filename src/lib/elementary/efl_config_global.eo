@@ -1,7 +1,12 @@
-class @beta Efl.Config_Global extends Efl.Object implements Efl.Config
+class Efl.Config_Global extends Efl.Object implements Efl.Config
 {
    [[This class is a singleton representing the global configuration for the
      running application.
+
+     Reached through @Efl.Config's keyed $config property for individual settings,
+     and through the methods here for the profile the settings come from.
+
+     @since 1.30
    ]]
    data: null;
    c_prefix: efl_config;

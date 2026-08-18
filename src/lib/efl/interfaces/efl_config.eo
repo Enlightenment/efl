@@ -1,6 +1,14 @@
-interface @beta Efl.Config
+interface Efl.Config
 {
-   [[A generic configuration interface, that holds key-value pairs.]]
+   [[A generic configuration interface, that holds key-value pairs.
+
+     Implemented by objects that expose settings by name rather than as typed
+     properties, so that a caller can read and write them without knowing what
+     they are. @Efl.Config_Global is the application-wide one; @Efl.Ui.Win
+     composites it so a window can be asked directly.
+
+     @since 1.30
+   ]]
    methods {
       @property config {
          [[A generic configuration value, referred to by name.]]
@@ -33,12 +41,3 @@ interface @beta Efl.Config
       config,changed: string; [[Called when a config value has been changed for the manager object. Passed string is the name of the value or NULL if all values were changed.]]
    }
 }
-
-/* NOTES:
- - Font hinting seems to be missing!
- - Elm_Color_Class list -> no need to return the struct, only the name matters
-                           but also provide func to get desc from name
- - Elm_Color_Overlay -> see with Jee-Yong and his color patch (common intf)
- - elm_config_font_overlay_set -> ?
- - what else?
-*/
