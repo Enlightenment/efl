@@ -6,11 +6,18 @@
  * never reference a type that only exists inside somebody else's guard, or the
  * consumer has to switch on unrelated classes just to reach the header.
  *
- * This TU therefore defines exactly the two guards that match the two classes it
- * overrides methods of, and nothing else. If that stops being enough, a
- * protected-type leak has appeared. See the README in this directory.
+ * This TU therefore defines exactly the guards that match the classes it overrides
+ * methods of, and nothing else. If that stops being enough, a protected-type leak
+ * has appeared. See the README in this directory.
+ *
+ * It is also built with the beta API off: a widget can be subclassed, and given
+ * a focus manager of its own and accessible actions, with stable API only. That
+ * it compiles here is the property worth keeping.
  */
-#define EFL_BETA_API_SUPPORT 1
+#ifdef EFL_BETA_API_SUPPORT
+# error "this consumer must be built with -UEFL_BETA_API_SUPPORT"
+#endif
+
 #define EFL_UI_WIDGET_PROTECTED 1
 #define EFL_UI_FOCUS_OBJECT_PROTECTED 1
 #define EFL_UI_WIDGET_FOCUS_MANAGER_PROTECTED 1

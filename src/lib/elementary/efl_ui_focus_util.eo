@@ -3,6 +3,10 @@ abstract @beta Efl.Ui.Focus.Util extends Efl.Object  {
    
      This class contains a series of static methods that simplify common focus management operations.
      There's no need to instantiate this class.
+
+     Internal implementation detail. The helpers here exist for EFL's own focus
+     wiring; applications drive focus through @Efl.Ui.Focus.Manager and
+     @Efl.Ui.Focus.Object.
    ]]
    methods {
       focus @static {

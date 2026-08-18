@@ -1,5 +1,10 @@
 class @beta Efl.Ui.Focus.Manager_Root_Focus extends Efl.Ui.Focus.Manager_Calc  {
-  [[This class ensures that the root is at least focusable, if nothing else is focusable.]]
+  [[This class ensures that the root is at least focusable, if nothing else is focusable.
+
+     Internal implementation detail. Applications and out-of-tree widgets should
+     implement @Efl.Ui.Focus.Manager, or embed @Efl.Ui.Focus.Manager_Calc, rather
+     than this class.
+   ]]
   methods {
      @property canvas_object {
         [[The default replacement object to use when there is no focusable object inside the manager.
