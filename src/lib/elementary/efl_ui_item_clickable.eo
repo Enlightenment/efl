@@ -1,20 +1,29 @@
 import efl_input_clickable;
 
-struct @beta Efl.Ui.Item_Clickable_Clicked {
-   [[A struct that expresses a click in item of container widget.]]
+struct Efl.Ui.Item_Clickable_Clicked {
+   [[A struct that expresses a click in item of container widget.
+
+     @since 1.30
+   ]]
    clicked: Efl.Input.Clickable_Clicked; [[The input clicked event data.]]
    item: Efl.Ui.Item; [[The clicked item.]]
 }
 
-struct @beta Efl.Ui.Item_Clickable_Pressed {
-   [[A struct that expresses a press or unpress in item of container widget.]]
+struct Efl.Ui.Item_Clickable_Pressed {
+   [[A struct that expresses a press or unpress in item of container widget.
+
+     @since 1.30
+   ]]
    button: int; [[The button which was pressed or unpressed.]]
    item: Efl.Ui.Item; [[The corresponding item.]]
 }
 
-interface @beta Efl.Ui.Item_Clickable
+interface Efl.Ui.Item_Clickable
 {
-   [[Shared sets of events between @Efl.Ui.Collection and @Efl.Ui.Collection_View.]]
+   [[Shared sets of events between @Efl.Ui.Collection and @Efl.Ui.Collection_View.
+
+     @since 1.30
+   ]]
    event_c_prefix: efl_ui;
    events {
       item,pressed : Efl.Ui.Item_Clickable_Pressed; [[A $pressed event occurred over an item.]]

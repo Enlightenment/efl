@@ -18,6 +18,7 @@ void efl_content_behavior_test(TCase *tc);
 void efl_gfx_arrangement_behavior_test(TCase *tc);
 void efl_gfx_view_behavior_test(TCase *tc);
 void efl_ui_clickable_behavior_test(TCase *tc);
+void efl_ui_item_clickable_behavior_test(TCase *tc);
 void efl_ui_format_behavior_test(TCase *tc);
 void efl_ui_range_display_behavior_test(TCase *tc);
 void efl_ui_range_display_interactive_behavior_test(TCase *tc);
