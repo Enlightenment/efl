@@ -28,7 +28,7 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
    event_c_prefix: efl_ui_widget;
    data: Efl_Ui_Widget_Data;
    methods {
-      @property cursor @beta {
+      @property cursor {
          [[The cursor to be shown when mouse is over the object
 
            This is the cursor that will be displayed when mouse is over the
@@ -36,11 +36,13 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
            @.cursor.set is called twice for an object, the previous set
            will be unset.
 
-           If using X cursors, a definition of all the valid cursor names
-           is listed on Elementary_Cursors.h. If an invalid name is set
-           the default cursor will be used.
+           The valid names depend on where the cursor comes from: the display
+           system or the theme (see @.cursor_theme_search_enabled). If an
+           invalid name is set the default cursor will be used.
 
            If $cursor is set to $null it will be reset to the default one.
+
+           @since 1.30
          ]]
          set {
             return: bool; [[$true if successful.]]
@@ -48,16 +50,19 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
          get {
          }
          values {
-            cursor: string; [[The cursor name, defined either
-                              by the display system or the theme.]]
+            cursor: string @nullable; [[The cursor name, defined either
+                                        by the display system or the theme, or
+                                        $null for the default cursor.]]
          }
       }
-      @property cursor_style @beta {
+      @property cursor_style {
          [[A different style for the cursor.
 
            This only makes sense if theme cursors are used.
            The cursor should be set with @.cursor.set first before
            setting its style with this property.
+
+           @since 1.30
          ]]
          set {
             return: bool; [[$true if successful.]]
@@ -69,11 +74,13 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
                              transparent, ....]]
          }
       }
-      @property cursor_theme_search_enabled @beta {
+      @property cursor_theme_search_enabled {
          [[Whether the cursor may be looked in the theme or not.
 
            If $false, the cursor may only come from the render engine,
            i.e. from the display manager.
+
+           @since 1.30
          ]]
          set {
             return: bool; [[$true if successful.]]
@@ -383,14 +390,19 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
             region: Eina.Rect; [[The rectangle area.]]
          }
       }
-      @property focus_move_policy @beta {
-         [[The widget's focus move policy.]]
+      @property focus_move_policy {
+         [[The widget's focus move policy.
+
+           @since 1.30
+         ]]
          values {
             policy: Efl.Ui.Focus.Move_Policy; [[Focus move policy]]
          }
       }
-      @property focus_move_policy_automatic @beta {
+      @property focus_move_policy_automatic {
          [[Control the widget's focus_move_policy mode setting.
+
+           @since 1.30
          ]]
          values {
             automatic: bool; [[$true to follow system focus move policy change,
