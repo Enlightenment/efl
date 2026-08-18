@@ -19,6 +19,8 @@ static void
 build_a_window(void)
 {
    Eo *win, *box, *button, *textbox;
+   Eina_Content *clip;
+   Eina_Slice slice = { 0 };
 
    win = efl_add(EFL_UI_WIN_CLASS, NULL);
    box = efl_add(EFL_UI_BOX_CLASS, win);
@@ -30,6 +32,28 @@ build_a_window(void)
 
    textbox = efl_add(EFL_UI_TEXTBOX_CLASS, box);
    efl_pack_end(box, textbox);
+
+   /* Efl.Ui.I18n, through Efl.Ui.Widget */
+   efl_ui_mirrored_set(box, EINA_TRUE);
+   (void) efl_ui_mirrored_get(box);
+   efl_ui_language_set(win, "en_GB");
+
+   /* Efl.Ui.L10n */
+   efl_ui_l10n_text_set(button, "press me", "my-domain");
+
+   /* Efl.Ui.Widget's own cursor properties */
+   efl_ui_widget_cursor_set(button, "hand");
+   efl_ui_widget_cursor_style_set(button, "transparent");
+
+   /* Efl.Ui.Selection: put something on the clipboard and ask whether it stuck */
+   clip = eina_content_new(slice, "text/plain");
+   efl_ui_selection_set(textbox, EFL_UI_CNP_BUFFER_COPY_AND_PASTE, clip, 0);
+   (void) efl_ui_selection_has_selection(textbox, EFL_UI_CNP_BUFFER_COPY_AND_PASTE, 0);
+   efl_ui_selection_clear(textbox, EFL_UI_CNP_BUFFER_COPY_AND_PASTE, 0);
+
+   /* Efl.Ui.Dnd */
+   (void) efl_ui_dnd_drag_start(textbox, clip, "copy", 0);
+   efl_ui_dnd_drag_cancel(textbox, 0);
 }
 
 static void
