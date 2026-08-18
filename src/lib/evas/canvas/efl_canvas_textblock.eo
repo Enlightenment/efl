@@ -1,7 +1,7 @@
 class Efl.Canvas.Textblock extends Efl.Canvas.Object implements Efl.Text,
                        Efl.Canvas.Filter.Internal, Efl.Text_Font_Properties,
                        Efl.Text_Style, Efl.Text_Format,
-                       Efl.Text_Markup, Efl.Ui.I18n
+                       Efl.Text_Markup
 {
    [[This is the Canvas-level text class. This class only takes care of rendering text,
      if you need user interaction consider the classes in $[Efl.Ui].

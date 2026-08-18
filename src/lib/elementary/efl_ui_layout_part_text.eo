@@ -7,6 +7,9 @@ class Efl.Ui.Layout_Part_Text extends Efl.Ui.Layout_Part implements Efl.Text, Ef
    ]]
    data: null;
    implements {
+      /* parts are not widgets, so Efl.Ui.Widget's translation walk never
+         reaches them; the owning widget refreshes their text */
+      @empty Efl.Ui.L10n.translation_update;
       Efl.Text.text { set; get; }
       Efl.Text_Markup.markup { get; set; }
       Efl.Ui.L10n.l10n_text { get; set; }

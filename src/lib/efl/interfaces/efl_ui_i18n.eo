@@ -1,6 +1,9 @@
-interface @beta Efl.Ui.I18n
+interface Efl.Ui.I18n
 {
-   [[A common Internationalization interface for UI objects.]]
+   [[A common Internationalization interface for UI objects.
+
+     @since 1.30
+   ]]
    c_prefix: efl_ui;
    methods {
       @property mirrored {

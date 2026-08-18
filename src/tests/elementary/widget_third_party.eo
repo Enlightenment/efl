@@ -1,0 +1,12 @@
+class Widget_Third_Party extends Efl.Ui.Widget
+{
+   [[A widget the way an application writes one: it extends Efl.Ui.Widget and
+     overrides nothing.
+
+     Eolian must accept it with the stable API alone, which means Efl.Ui.Widget
+     implements every member of the interfaces it lists.
+
+     @since 1.30
+   ]]
+   data: null;
+}

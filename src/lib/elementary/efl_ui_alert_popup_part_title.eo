@@ -6,6 +6,9 @@ class Efl.Ui.Alert_Popup_Part_Title extends Efl.Ui.Layout_Part_Text
    ]]
    data: null;
    implements {
+      /* parts are not widgets, so Efl.Ui.Widget's translation walk never
+         reaches them; the owning widget refreshes their text */
+      @empty Efl.Ui.L10n.translation_update;
       Efl.Text.text { get; set; }
    }
 }

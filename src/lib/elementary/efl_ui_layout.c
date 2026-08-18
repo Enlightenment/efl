@@ -7,6 +7,7 @@
 #define EFL_UI_WIDGET_PART_BG_PROTECTED
 #define EFL_PART_PROTECTED
 #define EFL_LAYOUT_CALC_PROTECTED
+#define EFL_UI_L10N_PROTECTED
 
 #include <Elementary.h>
 

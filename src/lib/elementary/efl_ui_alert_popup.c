@@ -3,6 +3,7 @@
 #endif
 
 #define EFL_PART_PROTECTED
+#define EFL_UI_L10N_PROTECTED
 
 #include <Elementary.h>
 

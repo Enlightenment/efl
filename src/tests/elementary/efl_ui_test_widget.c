@@ -7,6 +7,7 @@
 #include <Efl_Ui.h>
 #include "efl_ui_suite.h"
 #include "eo_internal.h"
+#include "widget_third_party.eo.h"
 
 typedef struct {
    Efl_Ui_Widget *btn1, *btn2;
@@ -605,6 +606,27 @@ EFL_START_TEST(efl_ui_test_widget_style_construct_only)
 }
 EFL_END_TEST
 
+#include "widget_third_party.eo.c"
+
+EFL_START_TEST(efl_ui_test_widget_third_party_subclass)
+{
+   Eo *win = win_add(NULL, "third party", EFL_UI_WIN_TYPE_BASIC);
+   Eo *w = efl_add(WIDGET_THIRD_PARTY_CLASS, win);
+   const char *domain = "unset";
+
+   ck_assert_ptr_ne(w, NULL);
+   ck_assert(efl_isa(w, EFL_UI_I18N_INTERFACE));
+   ck_assert(efl_isa(w, EFL_UI_L10N_INTERFACE));
+
+   /* a widget that does not carry text has no language and no text to
+    * translate; asking is not an error */
+   efl_ui_language_set(w, "fr");
+   ck_assert_ptr_eq(efl_ui_language_get(w), NULL);
+   efl_ui_l10n_text_set(w, "Hello", "domain");
+   ck_assert_ptr_eq(efl_ui_l10n_text_get(w, &domain), NULL);
+}
+EFL_END_TEST
+
 void efl_ui_test_widget(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -614,6 +636,7 @@ void efl_ui_test_widget(TCase *tc)
    tcase_add_test(tc, efl_ui_test_widget_style_construct_only);
    tcase_add_test(tc, efl_ui_test_widget_parent_iterator);
    tcase_add_test(tc, efl_ui_test_widget_widget_iterator);
+   tcase_add_test(tc, efl_ui_test_widget_third_party_subclass);
    tcase_add_test(tc, efl_ui_test_widget_widget_sub_iterator);
    tcase_add_test(tc, efl_ui_test_widget_iterator);
    tcase_add_test(tc, efl_ui_test_widget_sub_iterator);

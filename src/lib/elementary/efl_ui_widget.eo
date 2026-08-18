@@ -455,6 +455,14 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
       Efl.Ui.Focus.Object.focus { set; }
       Efl.Ui.I18n.mirrored { get; set; [[This sets the mirror state of the whole sub-tree. ]] }
       Efl.Ui.I18n.mirrored_automatic { get; set; }
+      @empty Efl.Ui.L10n.l10n_text { get; set;
+         [[A widget carries no text of its own: setting is ignored and
+           getting returns $null. @Efl.Ui.Layout_Base does carry text.]]
+      }
+      @empty Efl.Ui.I18n.language { get; set;
+         [[A widget carries no language of its own: setting is ignored and
+           getting returns $null. @Efl.Ui.Layout_Base does carry one.]]
+      }
       Efl.Ui.Focus.Object.on_focus_update;
       Efl.Ui.L10n.translation_update; [[This implements the calls to $gettext() and $text_set().]]
       Efl.Part.part_get; [[Returns @Efl.Ui.Widget_Part.]]
@@ -465,7 +473,13 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
       .style @optional @construct_only;
    }
    events {
-      language,changed @beta: void; [[Called when widget language changed]]
+      language,changed: void; [[Emitted after this widget's language changed, so
+                                that it can refresh any text it renders itself.
+                                @Efl.Ui.L10n.translation_update is called on the
+                                widget tree for the same reason.
+
+                                @since 1.30
+                              ]]
       access,changed @beta: void; [[Called when accessibility changed]]
    }
 }
