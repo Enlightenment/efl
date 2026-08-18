@@ -1,0 +1,6 @@
+interface @beta Beta_Iface {
+    methods {
+        foo {
+        }
+    }
+}

@@ -1,0 +1,8 @@
+import beta_iface;
+
+class Beta_Inherit_Stable implements Beta_Iface {
+    [[Docs for class Beta_Inherit_Stable. @since 1.66]]
+    implements {
+        Beta_Iface.foo;
+    }
+}

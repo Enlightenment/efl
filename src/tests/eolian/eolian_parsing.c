@@ -1619,6 +1619,35 @@ EFL_START_TEST(eolian_class_unimpl_inherited_composite)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eolian_class_beta_inherit)
+{
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+
+   /* off by default: the tree still has stable classes implementing beta
+    * interfaces, so this must not break anyone's build yet
+    */
+   fail_if(!eolian_state_file_parse(eos, "beta_inherit_stable.eo"));
+
+   eolian_state_free(eos);
+   eos = eolian_state_new();
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+
+   setenv("EOLIAN_CLASS_BETA_INHERIT_WARN", "1", 1);
+
+   /* a beta class may implement a beta interface */
+   fail_if(!eolian_state_file_parse(eos, "beta_inherit_beta.eo"));
+
+   /* a stable one may not */
+   fail_if(!!eolian_state_file_parse(eos, "beta_inherit_stable.eo"));
+
+   unsetenv("EOLIAN_CLASS_BETA_INHERIT_WARN");
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_version)
 {
    Eolian_State *eos = eolian_state_new();
@@ -1662,5 +1691,6 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_class_requires_classes);
    tcase_add_test(tc, eolian_class_unimpl);
    tcase_add_test(tc, eolian_class_unimpl_inherited_composite);
+   tcase_add_test(tc, eolian_class_beta_inherit);
    tcase_add_test(tc, eolian_version);
 }

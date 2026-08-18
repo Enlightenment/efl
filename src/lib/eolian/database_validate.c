@@ -15,6 +15,7 @@ typedef struct _Validate_State
    Eina_Bool stable;
    Eina_Bool in_tree;
    Eina_Bool unimplemented_beta;
+   Eina_Bool beta_inherit;
    const char *since_ver;
 } Validate_State;
 
@@ -1240,6 +1241,35 @@ _db_swap_inherit(Eolian_Class *cl, Eina_Bool succ, Eina_Stringshare *in_cl,
 
 static void _add_implicit_composite(Eolian_Class *icl, Eina_Hash *ch, Eina_Bool try_tree);
 
+/* a stable class that pulls a beta interface, mixin or class into its
+ * inheritance is a lie: nothing it inherits from is reachable without
+ * EFL_BETA_API_SUPPORT, while its own generated header claims to be stable.
+ * The parent case is a plain error (see _validate_class); the rest of the
+ * inheritance is only reported when EOLIAN_CLASS_BETA_INHERIT_WARN is set,
+ * because the tree still has offenders that are being worked through class
+ * by class.
+ */
+static void
+_check_beta_inherit(Validate_State *vals, Eolian_Class *cl,
+                    const Eolian_Class *icl, const char *verb)
+{
+   if (!vals->beta_inherit || cl->base.is_beta || !icl->base.is_beta)
+     return;
+
+   const char *kind = "class";
+   switch (icl->type)
+     {
+      case EOLIAN_CLASS_INTERFACE: kind = "interface"; break;
+      case EOLIAN_CLASS_MIXIN: kind = "mixin"; break;
+      case EOLIAN_CLASS_ABSTRACT: kind = "abstract class"; break;
+      default: break;
+     }
+
+   _eo_parser_log(&cl->base, "non-beta class cannot %s beta %s '%s'",
+                  verb, kind, icl->base.name);
+   vals->warned = EINA_TRUE;
+}
+
 /* this is so we can inherit composite lists into regular classes
  * it doesn't need to be recursive since the parent/extension already
  * has its composite stuff filled in from before
@@ -1312,6 +1342,7 @@ _db_fill_inherits(Validate_State *vals, Eolian_Class *cl, Eina_Hash *fhash,
         if (!succ)
           continue;
         cl->extends = eina_list_append(cl->extends, out_cl);
+        _check_beta_inherit(vals, cl, out_cl, "implement");
         succ = _db_fill_inherits(vals, out_cl, fhash, errh);
      }
 
@@ -1333,7 +1364,10 @@ _db_fill_inherits(Validate_State *vals, Eolian_Class *cl, Eina_Hash *fhash,
              if (!succ)
                continue;
              if (!eina_list_data_find(cl->requires, out_cl))
-               cl->requires = eina_list_append(cl->requires, out_cl);
+               {
+                  _check_beta_inherit(vals, cl, out_cl, "require");
+                  cl->requires = eina_list_append(cl->requires, out_cl);
+               }
           }
      }
 
@@ -1351,6 +1385,7 @@ _db_fill_inherits(Validate_State *vals, Eolian_Class *cl, Eina_Hash *fhash,
         if (!succ)
           continue;
         cl->composite = eina_list_append(cl->composite, out_cl);
+        _check_beta_inherit(vals, cl, out_cl, "composite");
         succ = _db_fill_inherits(vals, out_cl, fhash, errh);
         ++ncomp;
         /* for each thing that is composited, we need to add the entire
@@ -1697,6 +1732,7 @@ database_validate(const Eolian_Unit *src)
       EINA_TRUE,
       !!getenv("EFL_RUN_IN_TREE"),
       !!getenv("EOLIAN_CLASS_UNIMPLEMENTED_BETA_WARN"),
+      !!getenv("EOLIAN_CLASS_BETA_INHERIT_WARN"),
    };
 
    /* do an initial pass to refill inherits */
