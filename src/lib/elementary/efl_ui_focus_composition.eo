@@ -1,11 +1,13 @@
-mixin @beta Efl.Ui.Focus.Composition requires Efl.Ui.Widget {
+mixin Efl.Ui.Focus.Composition requires Efl.Ui.Widget {
    [[This defines the inheriting widget as Composition widget.
 
      A composition widget is a widget that's the logical parent of another set of widgets
      which can be used for interaction.
+
+     @since 1.30
    ]]
    methods {
-      @property composition_elements @protected  {
+      @property composition_elements @protected @beta {
          [[Set the order of elements that will be used for composition
 
            Elements of the list can be either an @Efl.Ui.Widget, an @Efl.Ui.Focus.Object or an @Efl.Gfx.Entity.
@@ -16,6 +18,11 @@ mixin @beta Efl.Ui.Focus.Composition requires Efl.Ui.Widget {
 
            If the element is an @Efl.Gfx.Entity, then the geometry is used as focus geometry,
            the focus property is redirected to the evas focus property. The mixin will take care of registration.
+
+           This one member stays beta: it passes an ordered $list, which stable API
+           does not allow. Moving it to an allowed container would mean rewriting how
+           the order is built in frozen legacy widgets, so it waits for a redesign
+           that does not.
          ]]
          values {
             logical_order : list<Efl.Gfx.Entity> @move; [[The order to use]]

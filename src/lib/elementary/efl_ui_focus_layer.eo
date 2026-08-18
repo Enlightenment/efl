@@ -1,10 +1,12 @@
-mixin @beta Efl.Ui.Focus.Layer requires Efl.Ui.Widget extends Efl.Ui.Widget_Focus_Manager {
+mixin Efl.Ui.Focus.Layer requires Efl.Ui.Widget extends Efl.Ui.Widget_Focus_Manager {
    [[This defines the widget as a focus layer.
 
      A focus layer is the uppermost widget which receives input and handles all focus related events for as long as
      it exists and is visible. It's not possible to escape this layer with focus movements.
 
      Once the object is hidden or destroyed the focus will go back to the main window, where it was before.
+
+     @since 1.30
    ]]
    methods {
      @property enable @protected {

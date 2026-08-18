@@ -1,9 +1,23 @@
-class @beta Efl.Ui.Focus.Manager_Calc extends Efl.Object implements Efl.Ui.Focus.Manager {
-    [[Calculates the elements present in each @Efl.Ui.Focus.Direction.
+class Efl.Ui.Focus.Manager_Calc extends Efl.Object implements Efl.Ui.Focus.Manager {
+    [[The focus manager every widget gets unless it supplies its own.
+
+      It keeps two graphs over the objects registered with it: a geometric one,
+      used to answer directional movement, and a logical one, used to answer
+      "next" and "previous" and to decide which object a container hands focus to.
+      Register objects with @.register and @.register_logical, tell it about
+      reparenting with @.update_parent, and remove them with @.unregister.
+
+      This is what @Efl.Ui.Widget_Focus_Manager.focus_manager_create returns by
+      default, and what a widget implementing that hook should return unless it
+      has a reason not to.
+
+      Calculates the elements present in each @Efl.Ui.Focus.Direction.
 
       Each registered item will get a target item in each direction.
       You can get the target items for the currently focused item by
       calling @Efl.Ui.Focus.Manager.request_move.
+
+      @since 1.30
     ]]
     methods {
         register {
