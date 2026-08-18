@@ -23,6 +23,15 @@ extern "C" {
  * @section eolian_main_intro Introduction
  *
  * The Eolian EO file parser and code generator.
+ *
+ * The mapping from an .eo declaration to the C function a caller must invoke is
+ * a convention, not a literal translation: the object receiver is implicit,
+ * \@static drops it, a getter with a single value returns it rather than taking
+ * an out-parameter, and a function-typed parameter expands to a (data, callback,
+ * free_cb) triplet. Anyone reading this database to predict C prototypes --- a
+ * binding generator above all --- should read doc/eolian-c-conventions.md in the
+ * EFL source tree, which specifies each rule with a worked example, and
+ * scripts/check-eo-c-fidelity.py, which checks the whole tree against them.
 
  * @section eolian_main_compiling How to compile
  *
