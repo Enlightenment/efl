@@ -1,4 +1,4 @@
-interface @beta Efl.Playable
+interface Efl.Playable
 {
    [[Reports what a media object can do: how long it runs, whether it can be
      played at all, and whether it can be seeked within.
@@ -7,6 +7,8 @@ interface @beta Efl.Playable
      animations, video -- so a caller can ask those three questions without
      knowing which kind of object it is holding. All three are read-only;
      playback itself is driven through @Efl.Player.
+
+     @since 1.30
    ]]
    methods {
         @property length {
