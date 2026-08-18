@@ -1309,6 +1309,35 @@ EFL_START_TEST(efl_ui_win_test_focus_skip)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_win_test_config)
+{
+   Eo *win;
+   Eina_Value *v;
+   int threshold = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+
+   /* Efl.Ui.Win composites Efl.Config, so the window answers configuration
+    * queries itself rather than the application having to find the global
+    * config object. This is the round trip an application would do.
+    */
+   v = eina_value_util_int_new(42);
+   ck_assert(efl_config_set(win, "scroll_thumbscroll_threshold", v));
+   eina_value_free(v);
+
+   v = efl_config_get(win, "scroll_thumbscroll_threshold");
+   ck_assert_ptr_ne(v, NULL);
+   ck_assert(eina_value_int_get(v, &threshold));
+   ck_assert_int_eq(threshold, 42);
+   eina_value_free(v);
+
+   /* a name nothing knows about is refused rather than misbehaving */
+   v = eina_value_util_int_new(1);
+   ck_assert(!efl_config_set(win, "a-config-key-that-does-not-exist", v));
+   eina_value_free(v);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_win(TCase *tc)
 {
@@ -1351,4 +1380,5 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_content_replace_refused);
    tcase_add_test(tc, efl_ui_win_test_background_part);
    tcase_add_test(tc, efl_ui_win_test_autodel);
+   tcase_add_test(tc, efl_ui_win_test_config);
 }
