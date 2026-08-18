@@ -1,0 +1,7 @@
+import beta_iface;
+
+class @beta Beta_Inherit_Beta implements Beta_Iface {
+    implements {
+        Beta_Iface.foo;
+    }
+}
