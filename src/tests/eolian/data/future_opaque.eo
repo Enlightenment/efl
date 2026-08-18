@@ -1,0 +1,22 @@
+struct @extern Future_Opaque_Data; [[An opaque struct, defined in C.
+
+   @since 1.66
+]]
+
+class Future_Opaque {
+    [[A stable class handing an opaque struct over through a future.
+
+      The value a future carries is delivered through an Eina_Value rather than
+      by C value, so the rule that opaque structs must be taken by reference
+      does not apply inside one -- and the grammar has no way to say otherwise
+      there in any case.
+
+      @since 1.66
+    ]]
+    methods {
+        content_get {
+            [[Ask for some content.]]
+            return: future<Future_Opaque_Data> @move; [[The content, eventually.]]
+        }
+    }
+}

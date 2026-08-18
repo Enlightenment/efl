@@ -1648,6 +1648,21 @@ EFL_START_TEST(eolian_class_beta_inherit)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eolian_future_opaque)
+{
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+
+   /* an opaque struct inside a future is fine in a stable class: the value is
+    * handed over through an Eina_Value, never by C value
+    */
+   fail_if(!eolian_state_file_parse(eos, "future_opaque.eo"));
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_version)
 {
    Eolian_State *eos = eolian_state_new();
@@ -1692,5 +1707,6 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_class_unimpl);
    tcase_add_test(tc, eolian_class_unimpl_inherited_composite);
    tcase_add_test(tc, eolian_class_beta_inherit);
+   tcase_add_test(tc, eolian_future_opaque);
    tcase_add_test(tc, eolian_version);
 }

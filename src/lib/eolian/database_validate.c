@@ -165,7 +165,7 @@ static Eina_Bool _validate_type(Validate_State *vals, Eolian_Type *tp,
                                 Eina_Bool by_ref, Eina_Bool is_ret);
 static Eina_Bool _validate_type_by_ref(Validate_State *vals, Eolian_Type *tp,
                                        Eina_Bool by_ref, Eina_Bool move,
-                                       Eina_Bool is_ret);
+                                       Eina_Bool is_ret, Eina_Bool in_future);
 static Eina_Bool _validate_expr(Eolian_Expression *expr,
                                 const Eolian_Type *tp,
                                 Eolian_Expression_Mask msk,
@@ -185,7 +185,7 @@ _sf_map_cb(const Eina_Hash *hash EINA_UNUSED, const void *key EINA_UNUSED,
            const Eolian_Struct_Type_Field *sf, Cb_Ret *sc)
 {
    sc->succ = _validate_type_by_ref(sc->vals, sf->type, sf->by_ref,
-                                    sf->move, EINA_FALSE);
+                                    sf->move, EINA_FALSE, EINA_FALSE);
 
    if (!sc->succ)
      return EINA_FALSE;
@@ -287,7 +287,7 @@ _validate_typedecl(Validate_State *vals, Eolian_Typedecl *tp)
 
 static Eina_Bool
 _validate_by_ref(Validate_State *vals, Eolian_Type *tp, Eina_Bool by_ref,
-                 Eina_Bool move)
+                 Eina_Bool move, Eina_Bool in_future)
 {
    Eina_Bool maybe_ownable =
      database_type_is_ownable(tp->base.unit, tp, EINA_FALSE, NULL);
@@ -305,7 +305,7 @@ _validate_by_ref(Validate_State *vals, Eolian_Type *tp, Eina_Bool by_ref,
 
    if (tp->tdecl && (tp->tdecl->type == EOLIAN_TYPEDECL_STRUCT_OPAQUE))
      {
-        if (vals->stable && !maybe_ownable && !by_ref)
+        if (vals->stable && !maybe_ownable && !by_ref && !in_future)
           {
              _eo_parser_log(&tp->base, "opaque structs must be by reference");
              return EINA_FALSE;
@@ -328,12 +328,13 @@ _validate_by_ref(Validate_State *vals, Eolian_Type *tp, Eina_Bool by_ref,
 
 static Eina_Bool
 _validate_type_by_ref(Validate_State *vals, Eolian_Type *tp,
-                      Eina_Bool by_ref, Eina_Bool move, Eina_Bool is_ret)
+                      Eina_Bool by_ref, Eina_Bool move, Eina_Bool is_ret,
+                      Eina_Bool in_future)
 {
    if (!_validate_type(vals, tp, by_ref, is_ret))
      return EINA_FALSE;
 
-   return _validate_by_ref(vals, tp, by_ref, move);
+   return _validate_by_ref(vals, tp, by_ref, move, in_future);
 }
 
 static Eina_Bool
@@ -416,6 +417,14 @@ _validate_type(Validate_State *vals, Eolian_Type *tp, Eina_Bool by_ref,
                      return EINA_FALSE;
                   }
                 Eolian_Type *itp = tp->base_type;
+                /* A future hands its value over through an Eina_Value, never by
+                 * C value: whatever it carries, the C type is Eina_Future *. The
+                 * requirement that an opaque struct be taken by reference
+                 * therefore says nothing inside one, and the grammar has no way
+                 * to write @by_ref there anyway. This mirrors the exemption
+                 * _validate_type_by_ref() already gives the future itself.
+                 */
+                Eina_Bool in_future = (kwid == KW_future);
                 /* validate types in brackets so transitive fields get written */
                 while (itp)
                   {
@@ -426,7 +435,8 @@ _validate_type(Validate_State *vals, Eolian_Type *tp, Eina_Bool by_ref,
                                          tp->base.name);
                           return EINA_FALSE;
                        }
-                     if (!_validate_type_by_ref(vals, itp, EINA_FALSE, itp->move, EINA_FALSE))
+                     if (!_validate_type_by_ref(vals, itp, EINA_FALSE, itp->move,
+                                                EINA_FALSE, in_future))
                        return EINA_FALSE;
                      itp = itp->next_type;
                   }
@@ -546,7 +556,8 @@ _validate_expr(Eolian_Expression *expr, const Eolian_Type *tp,
 static Eina_Bool
 _validate_param(Validate_State *vals, Eolian_Function_Parameter *param)
 {
-   if (!_validate_type_by_ref(vals, param->type, param->by_ref, param->move, EINA_FALSE))
+   if (!_validate_type_by_ref(vals, param->type, param->by_ref, param->move,
+                              EINA_FALSE, EINA_FALSE))
      return EINA_FALSE;
 
    if (param->value && !_validate_expr(param->value, param->type, 0, param->by_ref))
@@ -589,11 +600,11 @@ _validate_function(Validate_State *vals, Eolian_Function *func, Eina_Hash *nhash
    Eina_Bool was_stable = _set_stable(vals, !func->base.is_beta && vals->stable);
 
    if (func->get_ret_type && !_validate_type_by_ref(vals, func->get_ret_type,
-       func->get_return_by_ref, func->get_return_move, EINA_TRUE))
+       func->get_return_by_ref, func->get_return_move, EINA_TRUE, EINA_FALSE))
      return _reset_stable(vals, was_stable, EINA_FALSE);
 
    if (func->set_ret_type && !_validate_type_by_ref(vals, func->set_ret_type,
-       func->set_return_by_ref, func->set_return_move, EINA_TRUE))
+       func->set_return_by_ref, func->set_return_move, EINA_TRUE, EINA_FALSE))
      return _reset_stable(vals, was_stable, EINA_FALSE);
 
    if (func->get_ret_val && !_validate_expr(func->get_ret_val,
