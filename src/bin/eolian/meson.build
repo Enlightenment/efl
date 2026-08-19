@@ -29,4 +29,11 @@ else
   eolian_gen_path = _eolian_gen_bin.full_path()
 endif
 
-eolian_gen = [_eolian_gen_bin, '-S']
+# Where EFL builds itself, a stable class that inherits something beta is an
+# error; for everybody else it only warns (see _check_beta_inherit in
+# database_validate.c). The environment is how the check learns which one it is.
+if sys_windows
+  eolian_gen = [_eolian_gen_bin, '-S']
+else
+  eolian_gen = [env, 'EOLIAN_CLASS_BETA_INHERIT_ERROR=1', _eolian_gen_bin, '-S']
+endif

@@ -15,7 +15,7 @@ typedef struct _Validate_State
    Eina_Bool stable;
    Eina_Bool in_tree;
    Eina_Bool unimplemented_beta;
-   Eina_Bool beta_inherit;
+   Eina_Bool beta_inherit_error;
    const char *since_ver;
 } Validate_State;
 
@@ -1417,16 +1417,18 @@ static void _add_implicit_composite(Eolian_Class *icl, Eina_Hash *ch, Eina_Bool 
 /* a stable class that pulls a beta interface, mixin or class into its
  * inheritance is a lie: nothing it inherits from is reachable without
  * EFL_BETA_API_SUPPORT, while its own generated header claims to be stable.
- * The parent case is a plain error (see _validate_class); the rest of the
- * inheritance is only reported when EOLIAN_CLASS_BETA_INHERIT_WARN is set,
- * because the tree still has offenders that are being worked through class
- * by class.
+ * The parent case is checked in _validate_class; this covers the rest of the
+ * inheritance -- implements, composite and requires.
+ *
+ * It is an error where EFL builds itself, which sets
+ * EOLIAN_CLASS_BETA_INHERIT_ERROR, and a warning for everybody else, so that
+ * a .eo file written against the old rule has a release to catch up.
  */
 static void
 _check_beta_inherit(Validate_State *vals, Eolian_Class *cl,
                     const Eolian_Class *icl, const char *verb)
 {
-   if (!vals->beta_inherit || cl->base.is_beta || !icl->base.is_beta)
+   if (cl->base.is_beta || !icl->base.is_beta)
      return;
 
    const char *kind = "class";
@@ -1436,6 +1438,14 @@ _check_beta_inherit(Validate_State *vals, Eolian_Class *cl,
       case EOLIAN_CLASS_MIXIN: kind = "mixin"; break;
       case EOLIAN_CLASS_ABSTRACT: kind = "abstract class"; break;
       default: break;
+     }
+
+   if (!vals->beta_inherit_error)
+     {
+        _eo_parser_log(&cl->base, "warning: non-beta class %ss beta %s '%s', "
+                       "which will be an error in a later release",
+                       verb, kind, icl->base.name);
+        return;
      }
 
    _eo_parser_log(&cl->base, "non-beta class cannot %s beta %s '%s'",
@@ -1921,7 +1931,7 @@ database_validate(const Eolian_Unit *src)
       EINA_TRUE,
       !!getenv("EFL_RUN_IN_TREE"),
       !!getenv("EOLIAN_CLASS_UNIMPLEMENTED_BETA_WARN"),
-      !!getenv("EOLIAN_CLASS_BETA_INHERIT_WARN"),
+      !!getenv("EOLIAN_CLASS_BETA_INHERIT_ERROR"),
    };
 
    /* do an initial pass to refill inherits */

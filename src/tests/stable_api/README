@@ -66,8 +66,11 @@ A stable class that lists a beta interface in its `implements` produces no C lev
 symptom at all: the generated header for the stable class only declares its own
 stable members, and the beta interface's header simply declares nothing.  Catching
 that class of breakage needs a check inside eolian, not a C translation unit:
-eolian reports "non-beta class cannot implement beta interface" for it, see
-EOLIAN_CLASS_BETA_INHERIT_WARN in src/lib/eolian/database_validate.c.
+eolian reports "non-beta class cannot implement beta interface" for it, and
+fails the build where EFL builds itself (EOLIAN_CLASS_BETA_INHERIT_ERROR, set
+by the eolian_gen command of src/bin/eolian/meson.build). Everybody else gets
+a warning for one release. See _check_beta_inherit in
+src/lib/eolian/database_validate.c.
 
 Thin consumers
 --------------

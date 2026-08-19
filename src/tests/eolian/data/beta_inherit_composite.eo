@@ -1,0 +1,5 @@
+import beta_iface;
+
+class Beta_Inherit_Composite composites Beta_Iface {
+    [[Docs for class Beta_Inherit_Composite. @since 1.66]]
+}

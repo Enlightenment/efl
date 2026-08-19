@@ -1,0 +1,5 @@
+import beta_class;
+
+mixin Beta_Inherit_Requires requires Beta_Class {
+    [[Docs for mixin Beta_Inherit_Requires. @since 1.66]]
+}
