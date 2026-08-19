@@ -521,11 +521,38 @@ EFL_START_TEST(efl_ui_test_widget_scroll_freeze)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_test_widget_enum_reflection)
+{
+   Efl_Ui_Widget *win, *btn;
+   Eina_Value v;
+   int64_t got = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   btn = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   /* an enum property has no eina_value type of its own; reflection carries it
+    * as an int64 in both directions */
+   efl_ui_widget_focus_move_policy_set(btn, EFL_UI_FOCUS_MOVE_POLICY_KEY_ONLY);
+
+   v = efl_property_reflection_get(btn, "focus_move_policy");
+   ck_assert_ptr_eq(eina_value_type_get(&v), EINA_VALUE_TYPE_INT64);
+   ck_assert(eina_value_int64_get(&v, &got));
+   ck_assert_int_eq(got, EFL_UI_FOCUS_MOVE_POLICY_KEY_ONLY);
+   eina_value_flush(&v);
+
+   v = eina_value_int64_init(EFL_UI_FOCUS_MOVE_POLICY_MOVE_IN);
+   ck_assert_int_eq(efl_property_reflection_set(btn, "focus_move_policy", v), 0);
+   ck_assert_int_eq(efl_ui_widget_focus_move_policy_get(btn),
+                    EFL_UI_FOCUS_MOVE_POLICY_MOVE_IN);
+}
+EFL_END_TEST
+
 void efl_ui_test_widget(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_test(tc, efl_ui_test_widget_scroll_hold);
    tcase_add_test(tc, efl_ui_test_widget_scroll_freeze);
+   tcase_add_test(tc, efl_ui_test_widget_enum_reflection);
    tcase_add_test(tc, efl_ui_test_widget_parent_iterator);
    tcase_add_test(tc, efl_ui_test_widget_widget_iterator);
    tcase_add_test(tc, efl_ui_test_widget_widget_sub_iterator);

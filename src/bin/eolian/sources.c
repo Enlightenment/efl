@@ -354,6 +354,22 @@ _gen_function_param_fallback(Eina_Iterator *itr, Eina_Strbuf *fallback_free_owne
    return owners;
 }
 
+/* An enum has no eina_value type of its own, so reflection carries it as an
+ * int64 and casts back on the way in. Without this every enum property -- and
+ * that is most of the interesting ones -- was simply absent from reflection.
+ */
+static Eina_Bool
+_reflect_is_enum(const Eolian_Type *abtp)
+{
+   const Eolian_Typedecl *tdl;
+
+   if (eolian_type_type_get(abtp) != EOLIAN_TYPE_REGULAR)
+     return EINA_FALSE;
+
+   tdl = eolian_type_typedecl_get(abtp);
+   return tdl && (eolian_typedecl_type_get(tdl) == EOLIAN_TYPEDECL_ENUM);
+}
+
 static const char *
 _get_reflect_initf(const Eolian_Type *abtp)
 {
@@ -398,7 +414,8 @@ _gen_reflect_get(Eina_Strbuf *buf, const char *cnamel,
 
    const Eolian_Type *abtp = eolian_type_aliased_base_get(valt);
    const char *initf = _get_reflect_initf(abtp);
-   if (!initf)
+   Eina_Bool is_enum = !initf && _reflect_is_enum(abtp);
+   if (!initf && !is_enum)
      return;
 
    Eolian_Function_Type et = (Eolian_Function_Type)eina_hash_find(refh, &fid);
@@ -420,7 +437,10 @@ _gen_reflect_get(Eina_Strbuf *buf, const char *cnamel,
    eina_stringshare_del(fcn);
    eina_stringshare_del(ct);
 
-   eina_strbuf_append_printf(buf, "   return eina_value_%s_init(val);\n", initf);
+   if (is_enum)
+     eina_strbuf_append(buf, "   return eina_value_int64_init((int64_t) val);\n");
+   else
+     eina_strbuf_append_printf(buf, "   return eina_value_%s_init(val);\n", initf);
    eina_strbuf_append(buf, "}\n\n");
 }
 
@@ -435,7 +455,8 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
 
    const Eolian_Type *abtp = eolian_type_aliased_base_get(valt);
    const char *initf = _get_reflect_initf(abtp);
-   if (!initf)
+   Eina_Bool is_enum = !initf && _reflect_is_enum(abtp);
+   if (!initf && !is_enum)
      return;
 
    Eolian_Function_Type et = (Eolian_Function_Type)eina_hash_find(refh, &fid);
@@ -453,13 +474,22 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
    Eina_Stringshare *ct = eolian_parameter_c_type_get(pr, EINA_FALSE);
    const char *starsp = (ct[strlen(ct) - 1] != '*') ? " " : "";
    eina_strbuf_append_printf(buf, "   %s%scval;\n", ct, starsp);
-   eina_stringshare_del(ct);
 
-   eina_strbuf_append_printf(buf, "   if (!eina_value_%s_convert(&val, &cval))\n", initf);
+   if (is_enum)
+     {
+        eina_strbuf_append(buf, "   int64_t ecval;\n");
+        eina_strbuf_append(buf, "   if (!eina_value_int64_convert(&val, &ecval))\n");
+     }
+   else
+     eina_strbuf_append_printf(buf, "   if (!eina_value_%s_convert(&val, &cval))\n", initf);
    eina_strbuf_append(buf, "      {\n");
    eina_strbuf_append(buf, "         r = EINA_ERROR_VALUE_FAILED;\n");
    eina_strbuf_append(buf, "         goto end;\n");
    eina_strbuf_append(buf, "      }\n");
+
+   if (is_enum)
+     eina_strbuf_append_printf(buf, "   cval = (%s) ecval;\n", ct);
+   eina_stringshare_del(ct);
 
    Eina_Stringshare *fcn = eolian_function_full_c_name_get(fid, EOLIAN_PROP_SET);
    eina_strbuf_append_printf(buf, "   %s(obj, cval);\n", fcn);
