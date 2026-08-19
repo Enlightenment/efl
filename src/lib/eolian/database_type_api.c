@@ -71,6 +71,13 @@ eolian_typedecl_struct_field_is_by_ref(const Eolian_Struct_Type_Field *fl)
 }
 
 EOLIAN_API Eina_Bool
+eolian_typedecl_struct_field_is_nullable(const Eolian_Struct_Type_Field *fl)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(fl, EINA_FALSE);
+   return fl->nullable;
+}
+
+EOLIAN_API Eina_Bool
 eolian_typedecl_struct_field_is_move(const Eolian_Struct_Type_Field *fl)
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(fl, EINA_FALSE);

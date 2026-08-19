@@ -2277,6 +2277,22 @@ eolian_event_is_beta(const Eolian_Event *event)
  */
 EOLIAN_API Eina_Bool eolian_event_is_hot(const Eolian_Event *event);
 
+/**
+ * @brief Get whether an event's payload may be NULL.
+ *
+ * An event with no type is never nullable; an event whose payload is annotated
+ * @nullable hands NULL to its callbacks under conditions its documentation
+ * describes.
+ *
+ * @param[in] event the event handle
+ * @return EINA_TRUE and EINA_FALSE respectively
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_event_is_nullable(const Eolian_Event *event);
+
 /*
  * @brief Get whether an event is a restartable event.
  *
@@ -2527,6 +2543,16 @@ EOLIAN_API const Eolian_Type *eolian_typedecl_struct_field_type_get(const Eolian
  * @ingroup Eolian
  */
 EOLIAN_API Eina_Bool eolian_typedecl_struct_field_is_by_ref(const Eolian_Struct_Type_Field *fl);
+
+/*
+ * @brief Get whether a struct field may be NULL.
+ *
+ * @param[in] fl the field.
+ * @return EINA_TRUE and EINA_FALSE respectively
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_typedecl_struct_field_is_nullable(const Eolian_Struct_Type_Field *fl);
 
 /*
  * @brief Get whether a struct field is moved with the struct.

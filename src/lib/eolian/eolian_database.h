@@ -340,6 +340,7 @@ struct _Eolian_Event
    Eolian_Object_Scope scope;
    Eina_Bool is_hot  :1;
    Eina_Bool is_restart :1;
+   Eina_Bool nullable :1;
 };
 
 struct _Eolian_Error
@@ -357,6 +358,7 @@ struct _Eolian_Struct_Type_Field
    Eolian_Documentation *doc;
    Eina_Bool move     :1;
    Eina_Bool by_ref   :1;
+   Eina_Bool nullable :1;
 };
 
 struct _Eolian_Enum_Type_Field

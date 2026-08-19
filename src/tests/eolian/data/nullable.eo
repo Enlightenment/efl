@@ -6,6 +6,12 @@ struct Nullable_Box {
    h: int; [[Height.]]
 }
 
+struct Nullable_Named {
+   [[A struct with a field that may be unset. @since 1.66]]
+   name: string @nullable; [[$NULL when unnamed.]]
+   kind: string; [[Never $NULL.]]
+}
+
 class Nullable {
     [[A class exercising the nullable qualifier.
 
@@ -33,5 +39,9 @@ class Nullable {
             }
             return: Base; [[Never $NULL.]]
         }
+    }
+    events {
+        maybe,found: Base @nullable; [[$NULL when nothing matched.]]
+        always,found: Base; [[Never $NULL.]]
     }
 }

@@ -1667,7 +1667,10 @@ EFL_START_TEST(eolian_nullable)
 {
    const Eolian_Function *fid;
    const Eolian_Class *cls;
+   const Eolian_Struct_Type_Field *field;
+   const Eolian_Typedecl *tdl;
    const Eolian_Unit *unit;
+   const Eolian_Event *ev;
    Eina_Iterator *iter;
    Eolian_Function_Parameter *param;
 
@@ -1704,6 +1707,19 @@ EFL_START_TEST(eolian_nullable)
    fail_if(!eina_iterator_next(iter, (void**)&param));
    fail_if(eolian_parameter_is_nullable(param));
    eina_iterator_free(iter);
+
+   /* a struct field may be nullable, and its neighbour is not */
+   fail_if(!(tdl = eolian_unit_struct_by_name_get(unit, "Nullable_Named")));
+   fail_if(!(field = eolian_typedecl_struct_field_get(tdl, "name")));
+   fail_if(!eolian_typedecl_struct_field_is_nullable(field));
+   fail_if(!(field = eolian_typedecl_struct_field_get(tdl, "kind")));
+   fail_if(eolian_typedecl_struct_field_is_nullable(field));
+
+   /* so may an event payload */
+   fail_if(!(ev = eolian_class_event_by_name_get(cls, "maybe,found")));
+   fail_if(!eolian_event_is_nullable(ev));
+   fail_if(!(ev = eolian_class_event_by_name_get(cls, "always,found")));
+   fail_if(eolian_event_is_nullable(ev));
 
    eolian_state_free(eos);
 }
