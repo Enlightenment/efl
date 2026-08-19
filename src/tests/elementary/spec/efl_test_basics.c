@@ -15,6 +15,7 @@
              "Efl.Ui.Clock",
              "Efl.Ui.Layout",
              "Efl.Ui.List_View",
+             "Efl.Ui.Grid_View",
              "Efl.Ui.Tab_Bar",
              "Efl.Ui.Tags",
              "Efl.Ui.Textbox",

@@ -17,6 +17,10 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
      the one that are necessary to display all the one that are to far out of the viewport will not be
      created to lighten the usage for very large list.
 
+     Coming from elm_genlist or elm_gengrid? The shape is different rather than
+     renamed; doc/collection-migration.md in the EFL source tree translates the
+     patterns.
+
      The direction of the arrangement can be controlled through @Efl.Ui.Layout_Orientable.orientation.
 
      If all items do not fit in the current widget size scrolling facilities are provided.
