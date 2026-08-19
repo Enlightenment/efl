@@ -164,6 +164,9 @@ interface Efl.Ui.Focus.Manager {
               return : Efl.Ui.Focus.Object @nullable; [[Child of passed parameter, or $null if
                                                         it has none.]]
         }
+        /* Stays beta: an introspection call, for debugging and the legacy
+         * access module, returning a struct of four owned iterators that
+         * bindings cannot take apart. Focus navigation itself is stable. */
         fetch @beta {
             [[Fetches the data from a registered node.
 

@@ -1,8 +1,11 @@
 import eina_types;
 
-enum @beta Efl.Access.Text_Granularity
+enum Efl.Access.Text_Granularity
 {
-   [[Text accessibility granularity]]
+   [[Text accessibility granularity
+
+     @since 1.30
+   ]]
    char, [[Character granularity]]
    word, [[Word granularity]]
    sentence, [[Sentence granularity]]
@@ -12,7 +15,7 @@ enum @beta Efl.Access.Text_Granularity
 
 enum @beta Efl.Access.Text_Clip_Type
 {
-   [[Text clip type]]
+   [[Text clip type. Beta because only the beta bounded_ranges uses it.]]
    none, [[No clip type]]
    min, [[Minimum clip type]]
    max, [[Maximum clip type]]
@@ -21,14 +24,15 @@ enum @beta Efl.Access.Text_Clip_Type
 
 struct @beta @free(elm_atspi_text_text_attribute_free) Efl.Access.Text_Attribute
 {
-   [[Text attribute]]
+   [[Text attribute. Beta because only the beta text_attributes and
+     default_attributes use it.]]
    name:  string; [[Text attribute name]]
    value: string; [[Text attribute value]]
 }
 
 struct @beta @free(elm_atspi_text_text_range_free) Efl.Access.Text_Range
 {
-   [[Text range]]
+   [[Text range. Beta because only the beta bounded_ranges uses it.]]
    start_offset: int; [[Range start offset]]
    end_offset : int; [[Range end offset]]
    content: string; [[Range content]]
@@ -36,18 +40,28 @@ struct @beta @free(elm_atspi_text_text_range_free) Efl.Access.Text_Range
 
 struct @beta Efl.Access.Text_Change_Info
 {
-   [[Text change information]]
+   [[Text change information. Beta, as are the "access,text,inserted" and
+     "access,text,removed" events that carry it.]]
    content: string; [[Change content]]
    inserted: bool; [[$true if text got inserted]]
    pos: size; [[Change position]]
    len: size; [[Change length]]
 }
 
-interface @beta Efl.Access.Text
+interface Efl.Access.Text
 {
-   [[Elementary accessible text interface]]
+   [[Reading an object's text, for assistive technologies.
+
+     Lets a screen reader ask what an object says: characters and runs of text at
+     or around an offset, where those characters are on screen, the selection, and
+     the attributes applied to a range. @Efl.Access.Editable.Text adds the write
+     half. Every member is protected -- widgets implement them, applications do
+     not call them.
+
+     @since 1.30
+   ]]
    methods {
-      @property character @protected @beta {
+      @property character @protected {
          [[Gets single character present in accessible widget's text at given offset.]]
          get {
          }
@@ -60,7 +74,7 @@ interface @beta Efl.Access.Text
                                        UTF8 chars.]]
          }
       }
-      @property string @protected @beta {
+      @property string @protected {
          [[Gets string, start and end offset in text according to given initial offset and granularity.]]
          get {
          }
@@ -75,7 +89,7 @@ interface @beta Efl.Access.Text
             string: mstring @move; [[Newly allocated UTF-8 encoded string. Must be free by a user.]]
          }
       }
-      @property access_text @protected @beta {
+      @property access_text @protected {
          [[Gets text of accessible widget.]]
          get {
          }
@@ -88,7 +102,7 @@ interface @beta Efl.Access.Text
                                              could not be read.]]
          }
       }
-      @property caret_offset @protected @beta {
+      @property caret_offset @protected {
           [[Offset position of the caret (cursor).]]
          get {
          }
@@ -99,7 +113,7 @@ interface @beta Efl.Access.Text
             offset: int; [[Offset]]
          }
       }
-      @property attribute @protected @beta {
+      @property attribute @protected {
          [[Indicate if a text attribute with a given name is set]]
          get {
             return: bool; [[$true if attribute name is set, $false otherwise]]
@@ -113,6 +127,10 @@ interface @beta Efl.Access.Text
             value: mstring @move; [[Value of text attribute. Should be free()]]
          }
       }
+      /* text_attributes, default_attributes and bounded_ranges stay beta:
+       * they return list<>, which stable API cannot carry. They add rich-text
+       * attributes and clipped ranges; the stable members of this interface
+       * are enough for a screen reader to read and navigate plain text. */
       @property text_attributes @protected @beta {
          [[Gets list of all text attributes.]]
          get {
@@ -131,7 +149,7 @@ interface @beta Efl.Access.Text
             attributes: list<Efl.Access.Text_Attribute> @move; [[List of default attributes]]
          }
       }
-      @property character_extents @protected @beta {
+      @property character_extents @protected {
           [[Character extents]]
          get {
             return: bool; [[$true if character extents, $false otherwise]]
@@ -145,7 +163,7 @@ interface @beta Efl.Access.Text
             rect: Eina.Rect; [[Extents rectangle]]
          }
       }
-      @property character_count @protected @beta {
+      @property character_count @protected {
           [[Character count]]
          get {
          }
@@ -153,7 +171,7 @@ interface @beta Efl.Access.Text
             count: int; [[Character count]]
          }
       }
-      @property offset_at_point @protected @beta {
+      @property offset_at_point @protected {
           [[Offset at given point]]
          get {
          }
@@ -182,7 +200,7 @@ interface @beta Efl.Access.Text
             ranges: list<Efl.Access.Text_Range> @move @nullable; [[List of ranges. Can be $null.]]
          }
       }
-      @property range_extents @protected @beta {
+      @property range_extents @protected {
           [[Range extents]]
          get {
             return: bool; [[$true if range extents, $false otherwise]]
@@ -197,7 +215,7 @@ interface @beta Efl.Access.Text
             rect: Eina.Rect; [[Range rectangle]]
          }
       }
-      @property selections_count @protected @beta {
+      @property selections_count @protected {
          [[Selection count property]]
          get {
          }
@@ -205,7 +223,7 @@ interface @beta Efl.Access.Text
             count: int; [[Selection counter]]
          }
       }
-      @property access_selection @protected @beta {
+      @property access_selection @protected {
          [[Selection property]]
          get {
          }
@@ -220,7 +238,7 @@ interface @beta Efl.Access.Text
             end_offset: int; [[Selection end offset]]
          }
       }
-      selection_add @protected @beta {
+      selection_add @protected {
          [[Add selection]]
          params {
             @in start_offset: int; [[Start selection from this offset]]
@@ -228,7 +246,7 @@ interface @beta Efl.Access.Text
          }
          return: bool; [[$true if selection was added, $false otherwise]]
       }
-      selection_remove @protected @beta {
+      selection_remove @protected {
          [[Remove selection]]
          params {
             @in selection_number: int; [[Selection number to be removed]]
@@ -236,14 +254,16 @@ interface @beta Efl.Access.Text
          return: bool; [[$true if selection was removed, $false otherwise]]
       }
    }
+   /* Beta until they are emitted as Eo events: Efl.Access.Object.event_emit only
+    * walks the handlers registered with event_handler_add. */
    events {
       /* FIXME: Nobody emits these
       access,text,bounds,changed: void; [[Text bounds have changed]]
       access,text,attributes,changed: void; [[Text attributes have changed]]
       */
-      access,text,caret,moved: void; [[Caret moved]]
-      access,text,inserted: Efl.Access.Text_Change_Info; [[Text was inserted]]
-      access,text,removed: Efl.Access.Text_Change_Info; [[Text was removed]]
-      access,text,selection,changed: void; [[Text selection has changed]]
+      access,text,caret,moved @beta: void; [[Caret moved]]
+      access,text,inserted @beta: Efl.Access.Text_Change_Info; [[Text was inserted]]
+      access,text,removed @beta: Efl.Access.Text_Change_Info; [[Text was removed]]
+      access,text,selection,changed @beta: void; [[Text selection has changed]]
    }
 }

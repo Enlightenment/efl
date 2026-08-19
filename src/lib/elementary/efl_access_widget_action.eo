@@ -1,8 +1,17 @@
 import efl_ui;
 
-mixin @beta Efl.Access.Widget.Action extends Efl.Access.Action
+mixin Efl.Access.Widget.Action extends Efl.Access.Action
 {
-   [[Access widget action mixin]]
+   [[Supplies a widget's action table to the accessibility layer.
+
+     A widget mixes this in and returns a static, NULL-terminated table of the
+     actions it offers, which @Efl.Access.Action then exposes to assistive
+     technologies. The table itself stays beta: it is a C array of structs holding
+     function pointers, described in its own declaration as C-only internal API,
+     and 38 widgets in the tree supply one.
+
+     @since 1.30
+   ]]
    data: null;
    methods {
       @property elm_actions @protected @beta {

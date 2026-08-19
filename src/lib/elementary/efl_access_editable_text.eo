@@ -1,8 +1,16 @@
-interface @beta Efl.Access.Editable.Text
+interface Efl.Access.Editable.Text
 {
-   [[Elementary editable text interface]]
+   [[Lets an assistive technology change the text an object holds.
+
+     The read side is @Efl.Access.Text; this adds the operations that modify it,
+     so a screen reader or accessibility tool can edit on the user's behalf.
+     Every member is protected: widgets implement them, applications do not call
+     them.
+
+     @since 1.30
+   ]]
    methods {
-      @property text_content @protected @beta {
+      @property text_content @protected {
          [[Editable content property]]
          set {
             return: bool; [[$true if setting the value succeeded, $false otherwise]]
@@ -11,7 +19,7 @@ interface @beta Efl.Access.Editable.Text
             string: string; [[Content]]
          }
       }
-      insert @protected @beta {
+      insert @protected {
       [[Insert text at given position]]
          params {
             @in string: string; [[String to be inserted]]
@@ -19,7 +27,7 @@ interface @beta Efl.Access.Editable.Text
          }
          return: bool; [[$true if insert succeeded, $false otherwise]]
       }
-      copy @protected @beta {
+      copy @protected {
       [[Copy text between start and end parameter]]
          params {
             @in start: int; [[Start position to copy]]
@@ -27,7 +35,7 @@ interface @beta Efl.Access.Editable.Text
          }
          return: bool; [[$true if copy succeeded, $false otherwise]]
       }
-      cut @protected @beta {
+      cut @protected {
       [[Cut text between start and end parameter]]
          params {
             @in start: int; [[Start position to cut]]
@@ -35,7 +43,7 @@ interface @beta Efl.Access.Editable.Text
          }
          return: bool; [[$true if cut succeeded, $false otherwise]]
       }
-      delete @protected @beta {
+      delete @protected {
       [[Delete text between start and end parameter]]
          params {
             @in start: int; [[Start position to delete]]
@@ -43,7 +51,7 @@ interface @beta Efl.Access.Editable.Text
          }
          return: bool; [[$true if delete succeeded, $false otherwise]]
       }
-      paste @protected @beta {
+      paste @protected {
       [[Paste text at given position]]
          params {
             @in position: int; [[Position to insert text]]

@@ -1,11 +1,19 @@
 import eina_types;
 
-mixin @beta Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
+mixin Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
 {
-   [[AT-SPI component mixin]]
+   [[Where an object is on screen, for assistive technologies.
+
+     Adds the geometry questions AT-SPI asks of anything drawn -- where it is,
+     what is at a given point, its stacking depth, whether it can take focus --
+     on top of @Efl.Gfx.Entity and @Efl.Gfx.Stack. Every member is protected:
+     widgets implement them, applications do not call them.
+
+     @since 1.30
+   ]]
    data: null;
    methods {
-      @property z_order @protected @beta {
+      @property z_order @protected {
          [[Gets the depth at which the component is shown in relation to other
            components in the same container.]]
          get {
@@ -14,7 +22,7 @@ mixin @beta Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
             z_order: int; [[Z order of component]]
          }
       }
-      @property extents @protected @beta {
+      @property extents @protected {
          [[Geometry of accessible widget.]]
          get {
          }
@@ -29,7 +37,7 @@ mixin @beta Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
             rect: Eina.Rect; [[The geometry.]]
          }
       }
-      @property screen_position @protected @beta {
+      @property screen_position @protected {
          [[Position of accessible widget.]]
          set {
             return: bool; [[$true if position was set, $false otherwise]]
@@ -41,23 +49,23 @@ mixin @beta Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
             y: int; [[Y coordinate]]
          }
       }
-      contains @protected @beta {
-          [[Contains accessible widget]]
+      contains @protected {
+          [[Tells whether the given point is inside the accessible widget.]]
          params {
             screen_coords: bool; [[If $true x and y values will be relative to
                                    screen origin, otherwise relative to canvas]]
             @in x: int; [[X coordinate]]
             @in y: int; [[Y coordinate]]
          }
-         return: bool; [[$true if params have been set, $false otherwise]]
+         return: bool; [[$true if the point is inside the widget, $false otherwise]]
       }
-      focus_grab @protected @beta {
+      focus_grab @protected {
          [[Focuses accessible widget.]]
 
          return: bool; [[$true if focus grab focus succeed, $false otherwise.]]
 
       }
-      accessible_at_point_get @protected @beta {
+      accessible_at_point_get @protected {
          [[Gets top component object occupying space at given coordinates.]]
          params {
             screen_coords: bool; [[If $true x and y values will be relative to
@@ -65,7 +73,7 @@ mixin @beta Efl.Access.Component extends Efl.Gfx.Entity, Efl.Gfx.Stack
             @in x: int; [[X coordinate]]
             @in y: int; [[Y coordinate]]
          }
-         return: Efl.Object; [[Top component object at given coordinate]]
+         return: Efl.Object @nullable; [[Top component object at given coordinate, or $null if there is none]]
       }
    }
 }

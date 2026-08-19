@@ -1,8 +1,16 @@
 import efl_ui;
 
-mixin @beta Efl.Access.Action
+mixin Efl.Access.Action
 {
-   [[Accessible action mixin]]
+   [[Accessible action mixin
+
+     Assistive technologies ask an object what it can be made to do, and ask it to
+     do one. A class describes its actions through the members below, which
+     @Efl.Access.Widget.Action implements for widgets with a table of actions;
+     the AT-SPI bridge is what calls them.
+
+     @since 1.30
+   ]]
    data: null;
    methods {
       @property action_name @protected @pure_virtual @beta {
@@ -50,7 +58,9 @@ mixin @beta Efl.Access.Action
          }
          values {
             actions: list<string> @move;
-               [[The action names, statically allocated.]]
+               [[The action names, statically allocated. This still passes a $list,
+                 which stable API does not allow, so the member stays beta until it
+                 moves to an owned iterator.]]
          }
       }
       action_do @protected @pure_virtual @beta {

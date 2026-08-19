@@ -1,13 +1,24 @@
-interface @beta Efl.Access.Window
+interface Efl.Access.Window
 {
-   [[Elementary accessible window interface]]
+   [[Window lifecycle and focus changes, reported for assistive technologies.
+
+     @Efl.Ui.Win reports these to the accessibility bridge so that a screen
+     reader or other assistive technology can follow which window exists and
+     which one the user is working in. They carry no payload: the window that
+     reported the event is the subject.
+
+     The events stay beta until they are emitted as Eo events: today they only
+     reach the handlers registered with @Efl.Access.Object.event_handler_add.
+
+     @since 1.30
+   ]]
    events {
-      window,created: void; [[Called when new window has been created.]]
-      window,destroyed: void; [[Called when window has been destroyed.]]
-      window,activated: void; [[Called when window has been activated. (focused)]]
-      window,deactivated: void; [[Called when window has been deactivated (unfocused).]]
-      window,maximized: void; [[Called when window has been maximized]]
-      window,minimized: void; [[Called when window has been minimized]]
-      window,restored: void; [[Called when window has been restored]]
+      window,created @beta: void; [[Called when new window has been created.]]
+      window,destroyed @beta: void; [[Called when window has been destroyed.]]
+      window,activated @beta: void; [[Called when window has been activated. (focused)]]
+      window,deactivated @beta: void; [[Called when window has been deactivated (unfocused).]]
+      window,maximized @beta: void; [[Called when window has been maximized]]
+      window,minimized @beta: void; [[Called when window has been minimized]]
+      window,restored @beta: void; [[Called when window has been restored]]
    }
 }

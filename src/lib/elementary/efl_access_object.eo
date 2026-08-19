@@ -1,16 +1,22 @@
 import eina_types;
 
-enum @beta Efl.Access.Type
+enum Efl.Access.Type
 {
-   [[Type of accessibility object]]
+   [[Type of accessibility object
+
+     @since 1.30
+   ]]
    regular, [[default accessible object]]
    disabled, [[skip object and its children in accessibility hierarchy]]
    skipped [[skip object in accessibility hierarchy]]
 }
 
-enum @beta Efl.Access.Role
+enum Efl.Access.Role
 {
-   [[Describes the role of an object visible to Accessibility Clients.]]
+   [[Describes the role of an object visible to Accessibility Clients.
+
+     @since 1.30
+   ]]
    invalid, [[Role: invalid]]
    accelerator_label, [[Role: accelerator label]]
    alert, [[Role: alert]]
@@ -114,12 +120,16 @@ enum @beta Efl.Access.Role
    image_map, [[Role: image map]]
    notification, [[Role: notification]]
    info_bar, [[Role: info bar]]
-   last_defined,  [[Last enum entry sentinel]]
+   last_defined,  [[Last enum entry sentinel. Its value is not part of the stable
+                    contract: it grows with every role that gets added.]]
 }
 
-enum @beta Efl.Access.State_Type
+enum Efl.Access.State_Type
 {
-   [[Describes the possible states for an object visible to accessibility clients.]]
+   [[Describes the possible states for an object visible to accessibility clients.
+
+     @since 1.30
+   ]]
    invalid, [[State: invalid]]
    active, [[State: active]]
    armed, [[State: armed]]
@@ -161,12 +171,16 @@ enum @beta Efl.Access.State_Type
    selectable_text, [[State: selectable text]]
    is_default, [[State: is default]]
    visited, [[State: visited]]
-   last_defined,  [[Last enum entry sentinel]]
+   last_defined,  [[Last enum entry sentinel. Its value is not part of the stable
+                    contract: it grows with every state that gets added.]]
 }
 
-enum @beta Efl.Access.Relation_Type
+enum Efl.Access.Relation_Type
 {
-   [[Describes the relationship between two objects.]]
+   [[Describes the relationship between two objects.
+
+     @since 1.30
+   ]]
    null, [[No relation]]
    label_for, [[Label for relation]]
    labelled_by, [[Labelled by relation]]
@@ -186,32 +200,42 @@ enum @beta Efl.Access.Relation_Type
    parent_window_of, [[Parent window of relation]]
    description_for, [[Description for relation]]
    described_by, [[Described by relation]]
-   last_defined, [[Last enum entry sentinel]]
+   last_defined, [[Last enum entry sentinel. Its value is not part of the stable
+                   contract: it grows with every relation that gets added.]]
 }
 
-enum @beta Efl.Access.Reading.Info.Type
+enum Efl.Access.Reading.Info.Type
 {
-   [[The accessible Reading information type that can be read.]]
+   [[The accessible Reading information type that can be read.
+
+     @since 1.30
+   ]]
    name = 1 << 0, [[Name should be read]]
    role = 1 << 1, [[Role should be read]]
    description = 1 << 2, [[description should be read.]]
    state = 1 << 3, [[State should be read.]]
 }
 
-type @beta Efl.Access.State_Set: uint64; [[Accessibility object state set.]]
+type Efl.Access.State_Set: uint64; [[Accessibility object state set.
 
-struct @beta Efl.Access.Event.Handler; [[Accessibility event listener]]
+   @since 1.30
+]]
+
+struct @beta Efl.Access.Event.Handler; [[Accessibility event listener. Only the
+   beta event_handler_add and event_handler_del use it.]]
 
 struct @beta Efl.Access.Event.State_Changed.Data
 {
-   [[Accessibility state changed event data]]
+   [[Accessibility state changed event data.
+     Beta, as is the "state,changed" event that carries it.]]
    type: Efl.Access.State_Type; [[Type of the state changed event]]
    new_value: bool; [[New value]]
 }
 
 struct @beta Efl.Access.Event.Geometry_Changed.Data
 {
-   [[Accessibility geometry changed event data]]
+   [[Accessibility geometry changed event data.
+     Beta, as is the "bounds,changed" event that carries it.]]
    x: int; [[X coordinate]]
    y: int; [[Y coordinate]]
    width: int; [[Width]]
@@ -220,32 +244,37 @@ struct @beta Efl.Access.Event.Geometry_Changed.Data
 
 struct @beta Efl.Access.Event.Children_Changed.Data
 {
-   [[Accessibility children changed event data]]
+   [[Accessibility children changed event data.
+     Beta, as is the "children,changed" event that carries it.]]
    is_added: bool; [[Child is added or not]]
    child: Efl.Object; [[Child object]]
 }
 
 struct @beta @free(efl_access_attribute_free) Efl.Access.Attribute
 {
-   [[Accessibility Attribute]]
+   [[Accessibility Attribute. Beta because only the beta attributes
+     property uses it.]]
    key: string; [[Attribute key]]
    value: string; [[Attribute value]]
 }
 
 struct @beta Efl.Access.Relation
 {
-   [[Accessibility Relation]]
+   [[Accessibility Relation. Beta because of its list<> field.]]
    type: Efl.Access.Relation_Type; [[Relation type]]
    objects: list<Efl.Object>; [[List with relation objects]]
 }
 
-mixin @beta Efl.Access.Object requires Efl.Object
+mixin Efl.Access.Object requires Efl.Object
 {
-   [[Accessibility accessible mixin]]
+   [[Accessibility accessible mixin
+
+     @since 1.30
+   ]]
    c_prefix: efl_access_object;
    data: Efl_Access_Object_Data;
    methods {
-      @property localized_role_name @protected @beta {
+      @property localized_role_name @protected {
          [[Gets an localized string describing accessible object role name.]]
          get {
          }
@@ -253,7 +282,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             localized_name: string; [[Localized accessible object role name]]
          }
       }
-      @property i18n_name @beta {
+      @property i18n_name {
          [[Accessible name of the object.]]
          get {
          }
@@ -263,11 +292,15 @@ mixin @beta Efl.Access.Object requires Efl.Object
             i18n_name: string @nullable; [[Accessible name, or $null if the object has none.]]
          }
       }
+      /* Stays beta: it hands out Efl.Access.Relation, whose list<> field
+       * stable API cannot carry, and only the AT-SPI bridge reads it. The
+       * stable side, relationship_append and relationship_remove, is what a
+       * widget needs to declare its relations. */
       relations_get @protected @beta @const {
          [[Gets an all relations between accessible object and other accessible objects.]]
          return: iterator<Efl.Access.Relation> @move; [[Accessible relation set]]
       }
-      @property role @beta {
+      @property role {
          [[The role of the object in accessibility domain.]]
          get {
          }
@@ -277,6 +310,11 @@ mixin @beta Efl.Access.Object requires Efl.Object
             role: Efl.Access.Role; [[Accessible role]]
          }
       }
+      /* Stays beta: it returns a list<>, which stable API cannot carry. A
+       * container whose accessible children are not its widget children
+       * does need to override it, so this is a gap; an iterator form would
+       * close it, at the cost of the fifteen in-tree overrides and the
+       * bridge's readers. */
       @property access_children @protected @beta {
          [[Gets object's accessible children.]]
          get {
@@ -285,7 +323,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             children: list<Efl.Access.Object> @move @nullable; [[List of widget's children. Can be $null.]]
          }
       }
-      @property role_name @protected @beta {
+      @property role_name @protected {
          [[Gets human-readable string identifying object accessibility role.]]
          get {
          }
@@ -293,6 +331,9 @@ mixin @beta Efl.Access.Object requires Efl.Object
             role_name: string; [[Accessible role name]]
          }
       }
+      /* Stays beta: it returns a list<>. The stable attribute_append,
+       * attribute_del and attributes_clear are how a widget sets its
+       * attributes; overriding this is only needed to compute them. */
       @property attributes @protected @beta {
          [[Gets key-value pairs identifying object extra attributes. Must be free by a user.]]
          get {
@@ -334,7 +375,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             reading_info: Efl.Access.Reading.Info.Type; [[Reading information types]]
          }
       }
-      @property index_in_parent @protected @beta {
+      @property index_in_parent @protected {
          [[Gets index of the child in parent's children list.]]
          get {
          }
@@ -342,7 +383,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             idx: int; [[Index in children list]]
          }
       }
-      @property description @beta {
+      @property description {
          [[Contextual information about object.]]
          get {
          }
@@ -353,7 +394,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
                                             if the object has none.]]
          }
       }
-      @property state_set @protected @beta {
+      @property state_set @protected {
          [[Gets set describing object accessible states.]]
          get {
          }
@@ -383,7 +424,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             @in event_info: void_ptr; [[Accessibility event details.]]
          }
       }
-      @property translation_domain @beta {
+      @property translation_domain {
          [[The translation domain of "name" and "description"
            properties.
 
@@ -405,7 +446,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             domain: string @nullable; [[Translation domain, or $null if none is set.]]
          }
       }
-      @property access_type @beta {
+      @property access_type {
            [[Type of accessibility object]]
            get {
            }
@@ -415,7 +456,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
                type: Efl.Access.Type; [[Object type]]
            }
       }
-      relationship_append @beta {
+      relationship_append {
          [[Defines the relationship between two accessible objects.
 
            Adds a unique relationship between source object and relation_object of a
@@ -434,7 +475,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
             @in relation_object: const(Efl.Access.Object); [[Object to relate to]]
          }
       }
-      relationship_remove @beta {
+      relationship_remove {
          [[Removes the relationship between two accessible objects.
 
           If relation_object is $NULL function removes all relations
@@ -442,13 +483,13 @@ mixin @beta Efl.Access.Object requires Efl.Object
          ]]
          params {
             @in type: Efl.Access.Relation_Type; [[Relation type]]
-            @in relation_object: const(Efl.Access.Object); [[Object to remove relation from]]
+            @in relation_object: const(Efl.Access.Object) @nullable; [[Object to remove relation from, or $null to remove every relation of that type]]
          }
       }
-      relationships_clear @beta {
+      relationships_clear {
          [[Removes all relationships in accessible object.]]
       }
-      @property access_root @static @beta {
+      @property access_root @static {
          [[Root object of accessible object hierarchy]]
          get {
             values {
@@ -462,14 +503,17 @@ mixin @beta Efl.Access.Object requires Efl.Object
       Efl.Object.invalidate;
       Efl.Object.provider_find;
    }
+   /* These stay beta until they are emitted as Eo events. Today
+    * event_emit only walks the handlers registered with event_handler_add,
+    * so a callback added with efl_event_callback_add never runs. */
    events {
-      property,changed: string; [[Called when property has changed]]
-      children,changed: Efl.Access.Event.Children_Changed.Data; [[Called when children have changed]]
-      state,changed: Efl.Access.Event.State_Changed.Data; [[Called when state has changed]]
-      bounds,changed: Efl.Access.Event.Geometry_Changed.Data; [[Called when boundaries have changed]]
-      visible,data,changed: void; [[Called when visibility has changed]]
-      active,descendant,changed: Efl.Object; [[Called when active state of descendant has changed]]
-      added: void; [[Called when item is added]]
-      removed: void; [[Called when item is removed]]
+      property,changed @beta: string; [[Called when property has changed]]
+      children,changed @beta: Efl.Access.Event.Children_Changed.Data; [[Called when children have changed]]
+      state,changed @beta: Efl.Access.Event.State_Changed.Data; [[Called when state has changed]]
+      bounds,changed @beta: Efl.Access.Event.Geometry_Changed.Data; [[Called when boundaries have changed]]
+      visible,data,changed @beta: void; [[Called when visibility has changed]]
+      active,descendant,changed @beta: Efl.Object; [[Called when active state of descendant has changed]]
+      added @beta: void; [[Called when item is added]]
+      removed @beta: void; [[Called when item is removed]]
    }
 }
