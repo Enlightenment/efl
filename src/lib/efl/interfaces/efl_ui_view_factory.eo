@@ -1,12 +1,25 @@
-abstract @beta Efl.Ui.View_Factory
+abstract Efl.Ui.View_Factory
 {
-   [[This class provide a utility function that class that wish to use @Efl.Ui.Factory.create should use.]]
+   [[How a view asks a factory for an item.
+
+     @Efl.Ui.Factory.create builds the object; this wraps it so that the
+     factory's @[Efl.Ui.Factory.item,created] event is emitted when the object is
+     finished. A view that called create directly would build items nobody was
+     told about, so views call @.create_with_event instead.
+
+     @since 1.30
+   ]]
    data: null;
    methods {
       create_with_event @static {
-         [[Create a UI object from the necessary properties in the specified model and generate the created event on
-           the factory when the object is done building. This function must be use by all @Efl.Ui.View that need to
-           create object. They should not use @Efl.Ui.Factory.create directly.]]
+         [[Build an item for each model, and announce it on the factory.
+
+           Every @Efl.Ui.View that creates objects goes through here rather than
+           calling @Efl.Ui.Factory.create itself, so that anything watching the
+           factory sees what was built.
+
+           @since 1.30
+         ]]
          params {
             factory: Efl.Ui.Factory; [[The factory to use for requesting the new object from and generating the created
                                  event onto.]]

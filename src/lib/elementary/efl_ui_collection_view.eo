@@ -43,8 +43,20 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
             factory: Efl.Ui.Factory @nullable; [[The factory, or $null if none is set.]]
          }
       }
-      @property position_manager @beta {
-        [[Position manager object that handles placement of items.]]
+      @property position_manager {
+        [[The object that decides where each item goes.
+
+          Setting one hands ownership over: the container parents it, and
+          replacing it deletes the previous one. It may be replaced at any
+          time, with a model already set -- the new manager is told how many
+          children the model has and lays them out again.
+
+          @Efl.Ui.List_View and @Efl.Ui.Grid_View are this widget with a manager
+          already installed; set one yourself only for an arrangement neither
+          covers.
+
+          @since 1.30
+        ]]
         get {
            values {
               position_manager : Efl.Ui.Position_Manager.Entity @nullable; [[A borrowed reference to the manager. Can be $null.]]

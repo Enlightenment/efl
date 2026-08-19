@@ -1,9 +1,11 @@
-class @beta Efl.Ui.Position_Manager.Grid extends Efl.Object
+class Efl.Ui.Position_Manager.Grid extends Efl.Object
                                          implements Efl.Ui.Position_Manager.Entity
 {
    [[Implementation of @Efl.Ui.Position_Manager.Entity for two-dimensional grids.
 
      Every item in the grid has the same size, which is the biggest minimum size of all items.
+
+     @since 1.30
    ]]
    implements {
       Efl.Ui.Position_Manager.Entity.viewport {set;}

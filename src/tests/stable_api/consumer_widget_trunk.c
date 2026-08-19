@@ -32,12 +32,31 @@ build_a_window(void)
    efl_pack_end(box, textbox);
 }
 
+static void
+build_a_collection(void)
+{
+   Eo *win, *list, *grid;
+
+   win = efl_add(EFL_UI_WIN_CLASS, NULL);
+
+   list = efl_add(EFL_UI_LIST_VIEW_CLASS, win);
+   efl_ui_collection_view_position_manager_set(list,
+     efl_add(EFL_UI_POSITION_MANAGER_LIST_CLASS, list));
+   efl_content_set(win, list);
+
+   grid = efl_add(EFL_UI_GRID_VIEW_CLASS, win);
+   efl_ui_collection_view_position_manager_set(grid,
+     efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, grid));
+}
+
 int
 main(void)
 {
    const void * volatile sym = (const void *) build_a_window;
+   const void * volatile collection_sym = (const void *) build_a_collection;
 
    (void) sym;
+   (void) collection_sym;
 
    return 0;
 }

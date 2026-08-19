@@ -1,4 +1,4 @@
-class @beta Efl.Ui.Grid_View extends Efl.Ui.Collection_View
+class Efl.Ui.Grid_View extends Efl.Ui.Collection_View
 {
    [[A scrollable grid of @Efl.Ui.Item objects, typically @Efl.Ui.Grid_Default_Item objects.
 
@@ -9,6 +9,8 @@ class @beta Efl.Ui.Grid_View extends Efl.Ui.Collection_View
 
      Items inside this widget can be selected according to the @Efl.Ui.Multi_Selectable.select_mode
      policy, and the selection can be retrieved with @Efl.Ui.Multi_Selectable_Index_Range.selected_ndx_iterator_new.
+
+     @since 1.30
    ]]
    data: null;
    implements {

@@ -1,19 +1,28 @@
 import efl_ui;
 
-struct @beta Efl.Ui.Position_Manager.Range_Update {
-   [[A structure containing the updated range of visible items in this position manager.]]
+struct Efl.Ui.Position_Manager.Range_Update {
+   [[A structure containing the updated range of visible items in this position manager.
+
+     @since 1.30
+   ]]
    start_id : uint; [[The first item that is visible]]
    end_id : uint; [[The last item that is visible]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Request_Range {
-   [[Representing the range of a request.]]
+struct Efl.Ui.Position_Manager.Request_Range {
+   [[Representing the range of a request.
+
+     @since 1.30
+   ]]
    start_id : uint; [[The first item that must be filled into the passed slice.]]
    end_id : uint; [[The last item that must be filled into the passed slice.]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Object_Batch_Entity{
-  [[Struct that is getting filled by the object function callback.]]
+struct Efl.Ui.Position_Manager.Object_Batch_Entity{
+  [[Struct that is getting filled by the object function callback.
+
+     @since 1.30
+   ]]
   entity : Efl.Gfx.Entity; [[The canvas object.]]
   element_depth : ubyte; [[The depth change in this returned entity.
                           Every Element has a depth, if the parent is $null the depth is 0.
@@ -23,8 +32,11 @@ struct @beta Efl.Ui.Position_Manager.Object_Batch_Entity{
   depth_leader : bool; [[$true if this is the leader of a group]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Size_Batch_Entity{
-  [[Struct that is getting filled by the size function callback.]]
+struct Efl.Ui.Position_Manager.Size_Batch_Entity{
+  [[Struct that is getting filled by the size function callback.
+
+     @since 1.30
+   ]]
   size : Eina.Size2D; [[The size of the element.]]
   element_depth : ubyte; [[The depth change in this returned entity.
                           Every Element has a depth, if the parent is $null the depth is 0.
@@ -34,17 +46,23 @@ struct @beta Efl.Ui.Position_Manager.Size_Batch_Entity{
   depth_leader : bool; [[$true if this is the leader of a group]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Size_Batch_Result {
+struct Efl.Ui.Position_Manager.Size_Batch_Result {
    [[Struct returned by the size access callback.
 
      A field the callback does not fill in must be zero ($false, 0): the
      position managers read every field, and zero is what means "nothing
      to report", so that fields added in a later version keep the
      callbacks that do not know of them working.
+
+     @since 1.30
    ]]
    parent_size : Eina.Size2D; [[The group size of the group where the first item is part of.]]
-   parent_depth : ubyte; [[The depth of the parent]]
    filled_items : uint; [[The number of items that are filled into the slice.]]
+   estimate_version : uint; [[A number that is another one every time the estimates the provider gives
+                              change (that of the average of the measured items, say, and not for
+                              each item that is measured). Only the sameness of two of them is
+                              of use. It is 0 for a provider that never estimates.]]
+   parent_depth : ubyte; [[The depth of the parent]]
    estimated : bool; [[$true if some of the sizes given are an estimate, one that is
                        made of what is known of the other items (the average of those
                        measured, say) and changes when another item is measured.
@@ -53,18 +71,16 @@ struct @beta Efl.Ui.Position_Manager.Size_Batch_Result {
                        the items it was not told about when it is told that some
                        others changed, unless the estimate is still the same one: it
                        asks for all of them again if @.estimate_version is not.]]
-   estimate_version : uint; [[A number that is another one every time the estimates the provider gives
-                              change (that of the average of the measured items, say, and not for
-                              each item that is measured). Only the sameness of two of them is
-                              of use. It is 0 for a provider that never estimates.]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Size_Call_Config {
+struct Efl.Ui.Position_Manager.Size_Call_Config {
    [[What the position manager asks for when it calls the size callback.
 
      A field the caller does not set must be zero ($false), so that fields
      added in a later version ask for nothing a caller that does not know
      of them did not ask for.
+
+     @since 1.30
    ]]
    range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into the slice passed alongside, which
                                                     must be at least as long as the range.]]
@@ -78,16 +94,22 @@ struct @beta Efl.Ui.Position_Manager.Size_Call_Config {
                       either.]]
 }
 
-struct @beta Efl.Ui.Position_Manager.Object_Batch_Result {
-   [[Struct returned by the object access callback]]
+struct Efl.Ui.Position_Manager.Object_Batch_Result {
+   [[Struct returned by the object access callback
+
+     @since 1.30
+   ]]
    group : Efl.Gfx.Entity; [[The group header the first item belongs to, or $null. It is whatever the container's
                              factory built for it, which need not be an @Efl.Ui.Item.]]
-   parent_depth : ubyte; [[The depth of the parent]]
    filled_items : uint; [[The number of items that are filled into the slice]]
+   parent_depth : ubyte; [[The depth of the parent]]
 }
 
-function @beta Efl.Ui.Position_Manager.Object_Batch_Callback {
-   [[ Function callback for getting a batch of items.]]
+function Efl.Ui.Position_Manager.Object_Batch_Callback {
+   [[ Function callback for getting a batch of items.
+
+     @since 1.30
+   ]]
    params {
       range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into $memory, which must be at
                                                        least as long as the range.]]
@@ -98,8 +120,11 @@ function @beta Efl.Ui.Position_Manager.Object_Batch_Callback {
    return: Efl.Ui.Position_Manager.Object_Batch_Result; [[The returned stats of this function call.]]
 };
 
-function @beta Efl.Ui.Position_Manager.Size_Batch_Callback {
-   [[ Function callback for getting sizes of a batch of items.]]
+function Efl.Ui.Position_Manager.Size_Batch_Callback {
+   [[ Function callback for getting sizes of a batch of items.
+
+     @since 1.30
+   ]]
    params {
       conf : Efl.Ui.Position_Manager.Size_Call_Config; [[The configuration for this call.]]
       memory : rw_slice<Efl.Ui.Position_Manager.Size_Batch_Entity>; [[The slice to fill the information in, the full
@@ -108,7 +133,7 @@ function @beta Efl.Ui.Position_Manager.Size_Batch_Callback {
    return: Efl.Ui.Position_Manager.Size_Batch_Result; [[The returned stats of this function call]]
 };
 
-interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
+interface Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
 {
    [[This abstracts the basic placement of items in a not-defined form under a viewport.
 
@@ -116,6 +141,8 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
      The implementation provides a way to calculate the size that is required to display all items.
      Every time this absolute size of items is changed, @[Efl.Ui.Position_Manager.Entity.content_size,changed] is
      emitted.
+
+     @since 1.30
    ]]
    methods {
       @property data_access {

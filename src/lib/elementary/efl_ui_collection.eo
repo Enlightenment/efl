@@ -51,8 +51,19 @@ class Efl.Ui.Collection extends Efl.Ui.Layout_Base implements
             @in animation: bool; [[If you want to have an animated transition.]]
          }
       }
-      @property position_manager @beta {
-         [[Position manager object that handles placement of items.]]
+      @property position_manager {
+         [[The object that decides where each item goes.
+
+           Setting one hands ownership over: the container parents it, and
+           replacing it deletes the previous one. It may be replaced at any
+           time, including with items already packed -- the new manager is
+           handed the current items and lays them out again.
+
+           @Efl.Ui.List and @Efl.Ui.Grid are this widget with a manager already
+           installed; set one yourself only for an arrangement neither covers.
+
+           @since 1.30
+         ]]
          get {
             values {
                position_manager : Efl.Ui.Position_Manager.Entity @nullable; [[A borrowed handle to the item container. Can be $null.]]
