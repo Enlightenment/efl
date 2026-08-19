@@ -515,12 +515,18 @@ parse_struct(Eo_Lexer *ls, const char *name, Eina_Bool is_extern,
         FILL_BASE(fdef->base, ls, fline, fcol, STRUCT_FIELD);
         fdef->type = eo_lexer_type_release(ls, tp);
         fdef->base.name = eina_stringshare_ref(fname);
-        Eina_Bool has_move = EINA_FALSE, has_by_ref = EINA_FALSE;
+        Eina_Bool has_move = EINA_FALSE, has_by_ref = EINA_FALSE,
+                  has_nullable = EINA_FALSE;
         for (;;) switch (ls->t.kw)
           {
            case KW_at_by_ref:
              CASE_LOCK(ls, by_ref, "by_ref qualifier");
              fdef->by_ref = EINA_TRUE;
+             eo_lexer_get(ls);
+             break;
+           case KW_at_nullable:
+             CASE_LOCK(ls, nullable, "nullable qualifier");
+             fdef->nullable = EINA_TRUE;
              eo_lexer_get(ls);
              break;
            case KW_at_move:
@@ -1927,6 +1933,15 @@ parse_event(Eo_Lexer *ls)
 end:
    check_next(ls, ':');
    ev->type = eo_lexer_type_release(ls, parse_type_void(ls, EINA_TRUE, EINA_TRUE));
+   /* @nullable describes the payload, so it follows the type the way it does on
+    * parameters and struct fields, rather than joining the qualifiers above. */
+   if (ls->t.kw == KW_at_nullable)
+     {
+        if (ev->type->type == EOLIAN_TYPE_VOID)
+          eo_lexer_syntax_error(ls, "@nullable on an event with no payload");
+        ev->nullable = EINA_TRUE;
+        eo_lexer_get(ls);
+     }
    check(ls, ';');
    eo_lexer_get(ls);
    FILL_DOC(ls, ev, doc);

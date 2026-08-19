@@ -421,7 +421,9 @@ eo_gen_docs_event_gen(const Eolian_State *state, const Eolian_Event *ev,
      {
         p = buf;
         Eina_Stringshare *rts = eolian_type_c_type_get(rt);
-        snprintf(buf, sizeof(buf), "@return %s", rts);
+        /* same reason as for parameters: say it in the header */
+        snprintf(buf, sizeof(buf), "@return %s%s", rts,
+                 eolian_event_is_nullable(ev) ? " May be @c NULL." : "");
         eina_stringshare_del(rts);
      }
 

@@ -43,6 +43,13 @@ eolian_event_is_hot(const Eolian_Event *event)
 }
 
 EOLIAN_API Eina_Bool
+eolian_event_is_nullable(const Eolian_Event *event)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(event, EINA_FALSE);
+   return event->nullable;
+}
+
+EOLIAN_API Eina_Bool
 eolian_event_is_restart(const Eolian_Event *event)
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(event, EINA_FALSE);
