@@ -232,6 +232,8 @@ struct _Eolian_Function
    Eina_Bool set_return_no_unused :1;
    Eina_Bool get_return_move      :1;
    Eina_Bool set_return_move      :1;
+   Eina_Bool get_return_nullable  :1;
+   Eina_Bool set_return_nullable  :1;
    Eina_Bool get_return_by_ref    :1;
    Eina_Bool set_return_by_ref    :1;
    Eina_Bool is_static :1;
@@ -259,6 +261,7 @@ struct _Eolian_Function_Parameter
    Eina_Bool optional :1; /* True if this argument is optional */
    Eina_Bool by_ref   :1;
    Eina_Bool move     :1;
+   Eina_Bool nullable :1; /* True if NULL is a meaningful value here */
 };
 
 typedef enum

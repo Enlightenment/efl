@@ -1803,6 +1803,23 @@ EOLIAN_API Eina_Bool eolian_parameter_is_optional(const Eolian_Function_Paramete
 EOLIAN_API Eina_Bool eolian_parameter_is_by_ref(const Eolian_Function_Parameter *param_desc);
 
 /*
+ * @brief Get whether NULL is a meaningful value for a parameter.
+ *
+ * A generator should map a nullable parameter to whatever its language uses for
+ * "may be absent" -- an optional, a nullable reference -- rather than assuming a
+ * pointer is always valid. This says nothing about ownership; see
+ * @ref eolian_parameter_is_move.
+ *
+ * @param[in] param_desc The parameter handle.
+ * @return EINA_TRUE if NULL is meaningful, EINA_FALSE otherwise.
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_parameter_is_nullable(const Eolian_Function_Parameter *param_desc);
+
+/*
  * @brief Get whether a parameter is moved into the callee.
  *
  * @param[in] param_desc parameter handle
@@ -1910,6 +1927,22 @@ EOLIAN_API Eina_Bool eolian_function_return_allow_unused(const Eolian_Function *
  * @ingroup Eolian
  */
 EOLIAN_API Eina_Bool eolian_function_return_is_by_ref(const Eolian_Function *foo_id, Eolian_Function_Type ftype);
+
+/*
+ * @brief Get whether a function may return NULL.
+ *
+ * A generator should map a nullable return to whatever its language uses for "may
+ * be absent" rather than assuming the result is always valid.
+ *
+ * @param[in] foo_id The function handle.
+ * @param[in] ftype The function type, for property get/set distinction.
+ * @return EINA_TRUE if NULL is a possible return, EINA_FALSE otherwise.
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_function_return_is_nullable(const Eolian_Function *foo_id, Eolian_Function_Type ftype);
 
 /*
  * @brief Get whether a parameter is moved into the callee.
