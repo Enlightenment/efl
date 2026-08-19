@@ -660,6 +660,12 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
                              indent, curl, buf, wbuf);
           }
 
+        /* a reader of the header should not have to consult the .eo to learn
+         * that NULL is a meaningful value here
+         */
+        if (eolian_parameter_is_nullable(par))
+          eina_strbuf_append(buf, " May be @c NULL.");
+
         eina_strbuf_append_char(buf, '\n');
         if (!eina_iterator_next(itr, (void**)&par))
           {
@@ -692,6 +698,9 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
         const char *rsum = eolian_documentation_summary_get(rdoc);
         _append_section(state, SUMMARY_OR_DEFAULT(rsum), indent,
             curl, buf, wbuf);
+        /* same reason as for parameters: say it in the header */
+        if (eolian_function_return_is_nullable(fid, ftype))
+          eina_strbuf_append(buf, " May be @c NULL.");
         eina_strbuf_append_char(buf, '\n');
         if (since)
           {
