@@ -20,17 +20,17 @@ interface Efl.Content
          }
          get {}
          values {
-            content: Efl.Gfx.Entity; [[The sub-object.]]
+            content: Efl.Gfx.Entity @nullable; [[The sub-object.]]
          }
       }
       content_unset {
          [[Remove the sub-object currently set as content of this object and return it.
            This object becomes empty.
          ]]
-         return: Efl.Gfx.Entity; [[Unswallowed object]]
+         return: Efl.Gfx.Entity @nullable; [[Unswallowed object]]
       }
    }
    events {
-      content,changed: Efl.Gfx.Entity;    [[Sent after the content is set or unset using the current content object.]]
+      content,changed: Efl.Gfx.Entity @nullable;    [[Sent after the content is set or unset using the current content object.]]
    }
 }

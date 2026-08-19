@@ -23,7 +23,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
            See @.pointer_mode.get and @.pointer_mode.set for more explanation.
          ]]
          keys {
-            dev: Efl.Input.Device; [[The pointer device to set/get the mode. Use $null for the default pointer.]]
+            dev: Efl.Input.Device @nullable; [[The pointer device to set/get the mode. Use $null for the default pointer.]]
          }
          values {
              pointer_mode: Efl.Input.Object_Pointer_Mode; [[The pointer mode]]
@@ -211,7 +211,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
       seat_focus_check @beta {
          [[ Check if this object is focused by a given seat ]]
          params {
-            @in seat: Efl.Input.Device; [[The seat to check if the object is focused. Use $null for the default seat.]]
+            @in seat: Efl.Input.Device @nullable; [[The seat to check if the object is focused. Use $null for the default seat.]]
          }
          return: bool; [[$true if focused or $false otherwise.]]
       }
@@ -226,7 +226,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
            Note: The old focus APIs still work, however they will only act on the default seat.
          ]]
          params {
-            @in seat: Efl.Input.Device; [[The seat that should be added to the focus list. Use $null for the default
+            @in seat: Efl.Input.Device @nullable; [[The seat that should be added to the focus list. Use $null for the default
                                           seat.]]
          }
          return: bool; [[$true if the focus has been set or $false otherwise.]]
@@ -236,7 +236,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          [[ Remove a seat from the focus list.
          ]]
          params {
-            @in seat: Efl.Input.Device; [[The seat that should be removed from the focus list. Use $null for the
+            @in seat: Efl.Input.Device @nullable; [[The seat that should be removed from the focus list. Use $null for the
                                           default seat.]]
          }
          return: bool; [[$true if the seat was removed from the focus list or $false otherwise.]]
@@ -387,7 +387,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          get {
          }
          values {
-            parent: Efl.Canvas.Object; [[The parent smart object of $obj or $null.]]
+            parent: Efl.Canvas.Object @nullable; [[The parent smart object of $obj or $null.]]
          }
       }
       @property paragraph_direction {

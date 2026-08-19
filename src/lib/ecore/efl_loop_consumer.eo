@@ -34,7 +34,7 @@ abstract Efl.Loop_Consumer extends Efl.Object
             references to memory you give. Values will be automatically cleaned up using
             \@ref eina_value_flush() once they are unused (no more future or futures returned a new value)]]
          }
-         return: future<any_value>; [[The future or $NULL on error.]]
+         return: future<any_value> @nullable; [[The future or $NULL on error.]]
       }
       future_rejected @const {
          [[Creates a new future that is already rejected to a specified error using the @.loop.get.
@@ -47,7 +47,7 @@ abstract Efl.Loop_Consumer extends Efl.Object
          params {
             error: Eina.Error; [[An Eina_Error value]]
          }
-         return: future<Eina.Error>; [[The future or $NULL on error.]]
+         return: future<Eina.Error> @nullable; [[The future or $NULL on error.]]
       }
       promise_new @const {
          [[Create a new promise with the scheduler coming from the loop provided by this object.

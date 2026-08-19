@@ -31,7 +31,7 @@ class Efl.Canvas.Scale_Animation extends Efl.Canvas.Animation
          values {
             from_scale: Eina.Vector2; [[Initial scale value.]]
             to_scale: Eina.Vector2; [[Ending scale value.]]
-            pivot: Efl.Canvas.Object; [[Object to use as pivot. $NULL means the animated object itself.]]
+            pivot: Efl.Canvas.Object @nullable; [[Object to use as pivot. $NULL means the animated object itself.]]
             center_point: Eina.Vector2; [[Position in pixels of the pivot point inside the pivot object.
                                           $[(0,0)] means the upper-left corner.]]
          }

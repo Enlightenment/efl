@@ -11,7 +11,7 @@ enum @beta Efl.Ui.Cnp_Buffer {
 struct @beta Efl.Ui.Wm_Selection_Changed {
    [[Information sent along the @[Efl.Ui.Selection.wm_selection,changed] event.]]
    buffer : Efl.Ui.Cnp_Buffer; [[The system buffer that has changed.]]
-   caused_by : Efl.Ui.Selection; [[The EFL widget that triggered the change. $NULL if it is not an EFL widget.]]
+   caused_by : Efl.Ui.Selection @nullable; [[The EFL widget that triggered the change. $NULL if it is not an EFL widget.]]
    seat : uint; [[The seat that triggered the change.]]
 }
 

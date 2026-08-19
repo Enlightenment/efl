@@ -97,7 +97,7 @@ class Efl.Canvas.Animation extends Efl.Object implements Efl.Playable
          get {
          }
          values {
-            interpolator: Efl.Interpolator; [[Mapping function. By default it is $NULL (linear mapping).]]
+            interpolator: Efl.Interpolator @nullable; [[Mapping function. By default it is $NULL (linear mapping).]]
          }
       }
       animation_apply {

@@ -98,7 +98,7 @@ abstract Efl.Object
          get {
          }
          values {
-            parent: Efl.Object; [[The new parent.]]
+            parent: Efl.Object @nullable; [[The new parent.]]
          }
       }
       @property name {
@@ -115,7 +115,7 @@ abstract Efl.Object
          get {
          }
          values {
-           name: string; [[The name.]]
+           name: string @nullable; [[The name.]]
          }
       }
       @property comment {
@@ -220,13 +220,13 @@ abstract Efl.Object
         params {
           klass : const(Efl.Class); [[The class identifier to search for.]]
         }
-        return : Efl.Object; [[Object from the provider list.]]
+        return : Efl.Object @nullable; [[Object from the provider list.]]
       }
       constructor {
          [[Implement this method to provide optional initialization code for your object.
 
            See the Life Cycle section in this class' description.]]
-         return: Efl.Object; [[The new object, can be $NULL if aborted.]]
+         return: Efl.Object @nullable; [[The new object, can be $NULL if aborted.]]
       }
       destructor {
          [[Implement this method to provide deinitialization code for your object if you need it.
@@ -249,7 +249,7 @@ abstract Efl.Object
            This is an optimization and implementing this method is optional if you
            already perform all your initialization in the @.constructor method.
            See the Life Cycle section in this class' description.]]
-         return: Efl.Object; [[The new object. Return $NULL to abort object creation.]]
+         return: Efl.Object @nullable; [[The new object. Return $NULL to abort object creation.]]
       }
       invalidate {
          [[Implement this method to perform special actions when your object loses

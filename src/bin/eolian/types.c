@@ -58,8 +58,8 @@ _type_generate(const Eolian_State *state, const Eolian_Typedecl *tp,
                         {
                            Eina_Strbuf *fbuf = eo_gen_docs_full_gen(state, fdoc, NULL,
                               strlen(nl));
-                           /* say it in the header, as for parameters and returns */
-                           if (fbuf && eolian_typedecl_struct_field_is_nullable(memb))
+                           if (fbuf && eolian_typedecl_struct_field_is_nullable(memb) &&
+                               !eo_gen_docs_mentions_null(fdoc))
                              {
                                 const char *cl = strstr(eina_strbuf_string_get(fbuf), " */");
                                 if (cl)

@@ -36,12 +36,12 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
         ]]
         get {
            values {
-              spotlight_manager : Efl.Ui.Spotlight.Manager; [[The Spotlight Manager object or $NULL.]]
+              spotlight_manager : Efl.Ui.Spotlight.Manager @nullable; [[The Spotlight Manager object or $NULL.]]
            }
         }
         set { }
         values {
-          spotlight_manager : Efl.Ui.Spotlight.Manager @move; [[The Spotlight Manager object or $NULL.]]
+          spotlight_manager : Efl.Ui.Spotlight.Manager @move @nullable; [[The Spotlight Manager object or $NULL.]]
         }
       }
       @property indicator @beta {
@@ -52,12 +52,12 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
         ]]
         get {
            values {
-              indicator : Efl.Ui.Spotlight.Indicator; [[The Indicator object or $NULL.]]
+              indicator : Efl.Ui.Spotlight.Indicator @nullable; [[The Indicator object or $NULL.]]
            }
         }
         set { }
         values {
-          indicator : Efl.Ui.Spotlight.Indicator @move; [[The Indicator object or $NULL.]]
+          indicator : Efl.Ui.Spotlight.Indicator @move @nullable; [[The Indicator object or $NULL.]]
         }
       }
       @property active_element {

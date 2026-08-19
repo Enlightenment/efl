@@ -40,3 +40,10 @@ Eina_Strbuf *eo_gen_docs_event_gen(const Eolian_State *state, const Eolian_Event
 
 #endif
 
+/*
+ * @brief Whether a doc block already says NULL is meaningful.
+ *
+ * Used to keep the @nullable hint from doubling up on prose that already
+ * explains when the value is NULL.
+ */
+Eina_Bool eo_gen_docs_mentions_null(const Eolian_Documentation *doc);

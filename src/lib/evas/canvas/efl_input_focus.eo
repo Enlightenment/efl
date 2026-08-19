@@ -8,7 +8,7 @@ class Efl.Input.Focus extends Efl.Object implements Efl.Input.Event
       @property object {
          [[The focused object.]]
          values {
-            object: Efl.Object; [[The focused object, or $NULL if the event comes from the canvas.]]
+            object: Efl.Object @nullable; [[The focused object, or $NULL if the event comes from the canvas.]]
          }
       }
    }

@@ -399,6 +399,51 @@ _gen_doc_buf(const Eolian_State *state, const Eolian_Documentation *doc,
    return buf;
 }
 
+/* The annotation exists so a reader of the header does not have to consult the
+ * .eo to learn that NULL is meaningful. When the prose already says so -- and it
+ * usually says *when*, which is more useful -- adding the hint just doubles up.
+ */
+/* Prose in the .eo does not reliably end in a period, so supply one rather than
+ * running the hint into the last word.
+ */
+static void
+_append_null_hint(Eina_Strbuf *buf)
+{
+   const char *txt = eina_strbuf_string_get(buf);
+   size_t len = eina_strbuf_length_get(buf);
+
+   if (len && isalnum((unsigned char) txt[len - 1]))
+     eina_strbuf_append_char(buf, '.');
+   eina_strbuf_append(buf, " May be @c NULL.");
+}
+
+Eina_Bool
+eo_gen_docs_mentions_null(const Eolian_Documentation *doc)
+{
+   const char *parts[2];
+   size_t i;
+
+   if (!doc) return EINA_FALSE;
+
+   parts[0] = eolian_documentation_summary_get(doc);
+   parts[1] = eolian_documentation_description_get(doc);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(parts); i++)
+     {
+        const char *p = parts[i];
+
+        while (p && (p = strcasestr(p, "null")))
+          {
+             /* $NULL in the .eo, and not the tail of some longer word */
+             if ((p[4] == '\0') || !isalnum((unsigned char) p[4]))
+               return EINA_TRUE;
+             p += 4;
+          }
+     }
+
+   return EINA_FALSE;
+}
+
 Eina_Strbuf *
 eo_gen_docs_full_gen(const Eolian_State *state, const Eolian_Documentation *doc,
                      const char *group, int indent)
@@ -421,9 +466,9 @@ eo_gen_docs_event_gen(const Eolian_State *state, const Eolian_Event *ev,
      {
         p = buf;
         Eina_Stringshare *rts = eolian_type_c_type_get(rt);
-        /* same reason as for parameters: say it in the header */
         snprintf(buf, sizeof(buf), "@return %s%s", rts,
-                 eolian_event_is_nullable(ev) ? " May be @c NULL." : "");
+                 (eolian_event_is_nullable(ev) &&
+                  !eo_gen_docs_mentions_null(doc)) ? " May be @c NULL." : "");
         eina_stringshare_del(rts);
      }
 
@@ -662,11 +707,8 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
                              indent, curl, buf, wbuf);
           }
 
-        /* a reader of the header should not have to consult the .eo to learn
-         * that NULL is a meaningful value here
-         */
-        if (eolian_parameter_is_nullable(par))
-          eina_strbuf_append(buf, " May be @c NULL.");
+        if (eolian_parameter_is_nullable(par) && !eo_gen_docs_mentions_null(adoc))
+          _append_null_hint(buf);
 
         eina_strbuf_append_char(buf, '\n');
         if (!eina_iterator_next(itr, (void**)&par))
@@ -700,9 +742,9 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
         const char *rsum = eolian_documentation_summary_get(rdoc);
         _append_section(state, SUMMARY_OR_DEFAULT(rsum), indent,
             curl, buf, wbuf);
-        /* same reason as for parameters: say it in the header */
-        if (eolian_function_return_is_nullable(fid, ftype))
-          eina_strbuf_append(buf, " May be @c NULL.");
+        if (eolian_function_return_is_nullable(fid, ftype) &&
+            !eo_gen_docs_mentions_null(rdoc))
+          _append_null_hint(buf);
         eina_strbuf_append_char(buf, '\n');
         if (since)
           {
