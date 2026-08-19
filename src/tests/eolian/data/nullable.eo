@@ -1,0 +1,25 @@
+import base;
+
+class Nullable {
+    [[A class exercising the nullable qualifier.
+
+      @since 1.66
+    ]]
+    methods {
+        find {
+            [[Looks something up, and may not find it.]]
+            params {
+                @in name: string @nullable; [[May be $NULL to match anything.]]
+                @in fallback: string; [[Never $NULL.]]
+            }
+            return: Base @nullable; [[$NULL when nothing matched.]]
+        }
+        exact {
+            [[Looks something up and always finds it.]]
+            params {
+                @in name: string; [[Never $NULL.]]
+            }
+            return: Base; [[Never $NULL.]]
+        }
+    }
+}

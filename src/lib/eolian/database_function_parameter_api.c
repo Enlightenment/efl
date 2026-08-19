@@ -54,6 +54,13 @@ eolian_parameter_is_by_ref(const Eolian_Function_Parameter *param)
    return param->by_ref;
 }
 
+EOLIAN_API Eina_Bool
+eolian_parameter_is_nullable(const Eolian_Function_Parameter *param)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(param, EINA_FALSE);
+   return param->nullable;
+}
+
 EOLIAN_API Eina_Stringshare *
 eolian_parameter_c_type_get(const Eolian_Function_Parameter *param_desc,
                             Eina_Bool as_return)

@@ -1020,6 +1020,7 @@ typedef struct _Eo_Ret_Def
    Eina_Bool no_unused: 1;
    Eina_Bool move: 1;
    Eina_Bool by_ref: 1;
+   Eina_Bool nullable: 1;
 } Eo_Ret_Def;
 
 static void
@@ -1037,6 +1038,7 @@ parse_return(Eo_Lexer *ls, Eo_Ret_Def *ret, Eina_Bool allow_void,
    ret->no_unused = EINA_FALSE;
    ret->move = EINA_FALSE;
    ret->by_ref = EINA_FALSE;
+   ret->nullable = EINA_FALSE;
    if (allow_def && (ls->t.token == '('))
      {
         int line = ls->line_number, col = ls->column;
@@ -1047,7 +1049,7 @@ parse_return(Eo_Lexer *ls, Eo_Ret_Def *ret, Eina_Bool allow_void,
         check_match(ls, ')', '(', line, col);
      }
    Eina_Bool has_no_unused = EINA_FALSE, has_move = EINA_FALSE,
-             has_by_ref = EINA_FALSE;
+             has_by_ref = EINA_FALSE, has_nullable = EINA_FALSE;
    if (!is_funcptr) for (;;) switch (ls->t.kw)
      {
       case KW_at_no_unused:
@@ -1065,6 +1067,11 @@ parse_return(Eo_Lexer *ls, Eo_Ret_Def *ret, Eina_Bool allow_void,
         ret->by_ref = EINA_TRUE;
         eo_lexer_get(ls);
         break;
+      case KW_at_nullable:
+        CASE_LOCK(ls, nullable, "nullable qualifier");
+        ret->nullable = EINA_TRUE;
+        eo_lexer_get(ls);
+        break;
       default:
         goto end;
      }
@@ -1078,6 +1085,7 @@ parse_param(Eo_Lexer *ls, Eina_List **params, Eina_Bool allow_inout,
             Eina_Bool is_vals, const Eolian_Function *func)
 {
    Eina_Bool has_optional = EINA_FALSE,
+             has_nullable = EINA_FALSE,
              has_move     = EINA_FALSE,
              has_by_ref   = EINA_FALSE;
    Eolian_Function_Parameter *par = calloc(1, sizeof(Eolian_Function_Parameter));
@@ -1141,6 +1149,11 @@ type_done:
       case KW_at_by_ref:
         CASE_LOCK(ls, by_ref, "by_ref qualifier");
         par->by_ref = EINA_TRUE;
+        eo_lexer_get(ls);
+        break;
+      case KW_at_nullable:
+        CASE_LOCK(ls, nullable, "nullable qualifier");
+        par->nullable = EINA_TRUE;
         eo_lexer_get(ls);
         break;
       default:
@@ -1257,6 +1270,7 @@ parse_accessor:
              prop->get_return_no_unused = ret.no_unused;
              prop->get_return_by_ref = ret.by_ref;
              prop->get_return_move = ret.move;
+             prop->get_return_nullable = ret.nullable;
           }
         else
           {
@@ -1266,6 +1280,7 @@ parse_accessor:
              prop->set_return_no_unused = ret.no_unused;
              prop->set_return_by_ref = ret.by_ref;
              prop->set_return_move = ret.move;
+             prop->set_return_nullable = ret.nullable;
           }
         break;
       case KW_keys:
@@ -1578,6 +1593,7 @@ body:
         meth->get_return_no_unused = ret.no_unused;
         meth->get_return_by_ref = ret.by_ref;
         meth->get_return_move = ret.move;
+        meth->get_return_nullable = ret.nullable;
         break;
       case KW_params:
         CASE_LOCK(ls, params, "params definition")

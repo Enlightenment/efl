@@ -1663,6 +1663,44 @@ EFL_START_TEST(eolian_future_opaque)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eolian_nullable)
+{
+   const Eolian_Function *fid;
+   const Eolian_Class *cls;
+   const Eolian_Unit *unit;
+   Eina_Iterator *iter;
+   Eolian_Function_Parameter *param;
+
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "nullable.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Nullable")));
+
+   /* find(): first param and the return are nullable, the second param is not */
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "find", EOLIAN_METHOD)));
+   fail_if(!eolian_function_return_is_nullable(fid, EOLIAN_METHOD));
+
+   iter = eolian_function_parameters_get(fid);
+   fail_if(!eina_iterator_next(iter, (void**)&param));
+   fail_if(!eolian_parameter_is_nullable(param));
+   fail_if(!eina_iterator_next(iter, (void**)&param));
+   fail_if(eolian_parameter_is_nullable(param));
+   eina_iterator_free(iter);
+
+   /* exact(): nothing is nullable */
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "exact", EOLIAN_METHOD)));
+   fail_if(eolian_function_return_is_nullable(fid, EOLIAN_METHOD));
+
+   iter = eolian_function_parameters_get(fid);
+   fail_if(!eina_iterator_next(iter, (void**)&param));
+   fail_if(eolian_parameter_is_nullable(param));
+   eina_iterator_free(iter);
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_version)
 {
    Eolian_State *eos = eolian_state_new();
@@ -1708,5 +1746,6 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_class_unimpl_inherited_composite);
    tcase_add_test(tc, eolian_class_beta_inherit);
    tcase_add_test(tc, eolian_future_opaque);
+   tcase_add_test(tc, eolian_nullable);
    tcase_add_test(tc, eolian_version);
 }
