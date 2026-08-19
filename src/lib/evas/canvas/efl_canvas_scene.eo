@@ -172,7 +172,7 @@ interface Efl.Canvas.Scene
             name: string; [[The name of the seat to find.]]
          }
          values {
-            seat: Efl.Input.Device; [[The device or seat, $null if not found.]]
+            seat: Efl.Input.Device @nullable; [[The device or seat, $null if not found.]]
          }
       }
       /* FIXME Efl.Input.Device is not stable yet*/
@@ -192,7 +192,7 @@ interface Efl.Canvas.Scene
             id: int; [[The id of the seat to find.]]
          }
          values {
-            seat: Efl.Input.Device; [[The seat or $null if not found.]]
+            seat: Efl.Input.Device @nullable; [[The seat or $null if not found.]]
          }
       }
       /* FIXME Efl.Input.Device is not stable yet*/
@@ -208,7 +208,7 @@ interface Efl.Canvas.Scene
             [[Get the default seat.]]
          }
          values {
-            seat: Efl.Input.Device; [[The default seat or $null if one does not exist.]]
+            seat: Efl.Input.Device @nullable; [[The default seat or $null if one does not exist.]]
          }
       }
       /* FIXME Efl.Input.Device is not stable yet*/
@@ -222,7 +222,7 @@ interface Efl.Canvas.Scene
             return: bool; [[$true if a pointer exists for the given seat, otherwise $false.]]
          }
          keys {
-            seat: Efl.Input.Device; [[The seat, or $null to use the default.]]
+            seat: Efl.Input.Device @nullable; [[The seat, or $null to use the default.]]
          }
          values {
             pos: Eina.Position2D; [[The pointer position in pixels.]]

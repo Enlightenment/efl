@@ -65,7 +65,7 @@ class Efl.Canvas.Textblock extends Efl.Canvas.Object implements Efl.Text,
          set {}
          get {}
          values {
-            delim: string; [[A null terminated string of delimiters, e.g ",|" or $null if empty.]]
+            delim: string @nullable; [[A null terminated string of delimiters, e.g ",|" or $null if empty.]]
          }
       }
       @property newline_as_paragraph_separator {

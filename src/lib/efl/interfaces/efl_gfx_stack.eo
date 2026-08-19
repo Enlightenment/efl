@@ -44,7 +44,7 @@ interface Efl.Gfx.Stack
          get {
          }
          values {
-            below: Efl.Gfx.Stack; [[The @Efl.Gfx.Stack object directly below $obj, if any,
+            below: Efl.Gfx.Stack @nullable; [[The @Efl.Gfx.Stack object directly below $obj, if any,
                                                 or $null, if none.]]
          }
       }
@@ -58,7 +58,7 @@ interface Efl.Gfx.Stack
          get {
          }
          values {
-            above: Efl.Gfx.Stack; [[The @Efl.Gfx.Stack object directly below $obj, if any,
+            above: Efl.Gfx.Stack @nullable; [[The @Efl.Gfx.Stack object directly below $obj, if any,
                                                 or $null, if none.]]
          }
       }

@@ -30,7 +30,7 @@ class Efl.Canvas.Rotate_Animation extends Efl.Canvas.Animation
          values {
             from_degree: double; [[Initial rotation (from 0 to 360). 0 means no rotation.]]
             to_degree: double; [[Ending rotation (from 0 to 360). 0 means no rotation.]]
-            pivot: Efl.Canvas.Object; [[Object to use as pivot. $NULL means the animated object itself.]]
+            pivot: Efl.Canvas.Object @nullable; [[Object to use as pivot. $NULL means the animated object itself.]]
             center_point: Eina.Vector2; [[Position in pixels of the pivot point inside the pivot object.
                                          $[(0,0)] means the upper-left corner.]]
          }

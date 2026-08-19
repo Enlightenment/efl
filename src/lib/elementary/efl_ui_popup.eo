@@ -94,7 +94,7 @@ class Efl.Ui.Popup extends Efl.Ui.Layout_Base implements Efl.Content, Efl.Ui.Foc
          get {
          }
          values {
-            anchor: Efl.Canvas.Object; [[The object which Popup is following. By default this is $NULL.]]
+            anchor: Efl.Canvas.Object @nullable; [[The object which Popup is following. By default this is $NULL.]]
          }
       }
       @property align_priority {

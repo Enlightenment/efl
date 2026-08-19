@@ -22,7 +22,7 @@ interface @beta Efl.Ui.L10n
          }
          get {
             values {
-               domain: string @optional; [[A translation domain. If $null
+               domain: string @optional @nullable; [[A translation domain. If $null
                   this means the default domain is used.]]
             }
             return: string; [[This returns the untranslated value of $label.
@@ -31,7 +31,7 @@ interface @beta Efl.Ui.L10n
          }
          values {
             label: string; [[A unique (untranslated) string.]]
-            domain: string @optional; [[A translation domain. If $null this
+            domain: string @optional @nullable; [[A translation domain. If $null this
                uses the default domain (eg. set by $textdomain()).]]
          }
       }
