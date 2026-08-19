@@ -2083,16 +2083,11 @@ _efl_ui_collection_view_position_manager_set(Eo *obj, Efl_Ui_Collection_View_Dat
    // the ownership is passed to us: the parent is the only holder left
    efl_unref(pd->manager);
    efl_event_callback_array_add(pd->manager, manager_cbs(), obj);
-        switch(efl_ui_position_manager_entity_version(pd->manager, 1))
-          {
-            case 1:
-              efl_ui_position_manager_data_access_v1_data_access_set(pd->manager,
-                efl_provider_find(obj, EFL_UI_WIN_CLASS),
-                efl_ref(obj), _batch_entity_cb, _unref_cb,
-                efl_ref(obj), _batch_size_cb, _unref_cb,
-                count);
-            break;
-          }
+   efl_ui_position_manager_entity_data_access_set(pd->manager,
+     efl_provider_find(obj, EFL_UI_WIN_CLASS),
+     efl_ref(obj), _batch_entity_cb, _unref_cb,
+     efl_ref(obj), _batch_size_cb, _unref_cb,
+     count);
 
    if (efl_finalized_get(obj))
      efl_ui_position_manager_entity_viewport_set(pd->manager, efl_ui_scrollable_viewport_geometry_get(obj));
@@ -2558,16 +2553,11 @@ _efl_ui_collection_view_model_changed(void *data, const Efl_Event *event)
    /* No manager yet: position_manager_set installs the data access itself
       once the manager comes. */
    if (!pd->manager) return;
-   switch (efl_ui_position_manager_entity_version(pd->manager, 1))
-     {
-       case 1:
-         efl_ui_position_manager_data_access_v1_data_access_set(pd->manager,
-           efl_provider_find(data, EFL_UI_WIN_CLASS),
-           efl_ref(data), _batch_entity_cb, _unref_cb,
-           efl_ref(data), _batch_size_cb, _unref_cb,
-           count);
-       break;
-     }
+   efl_ui_position_manager_entity_data_access_set(pd->manager,
+     efl_provider_find(data, EFL_UI_WIN_CLASS),
+     efl_ref(data), _batch_entity_cb, _unref_cb,
+     efl_ref(data), _batch_size_cb, _unref_cb,
+     count);
    if (count)
      efl_ui_position_manager_entity_item_size_changed(pd->manager, 0, count - 1);
 }

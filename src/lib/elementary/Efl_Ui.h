@@ -280,7 +280,6 @@ typedef Eo Efl_Ui_Spotlight_Indicator;
 # include <efl_ui_slider.eo.h>
 # include <efl_ui_slider_interval.eo.h>
 # include <efl_ui_position_manager_entity.eo.h>
-# include <efl_ui_position_manager_data_access_v1.eo.h>
 # include <canvas/efl_input_clickable.eo.h>
 # include <efl_ui_item_clickable.eo.h>
 # include <efl_ui_collection.eo.h>

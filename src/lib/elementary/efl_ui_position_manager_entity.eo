@@ -6,6 +6,107 @@ struct @beta Efl.Ui.Position_Manager.Range_Update {
    end_id : uint; [[The last item that is visible]]
 }
 
+struct @beta Efl.Ui.Position_Manager.Request_Range {
+   [[Representing the range of a request.]]
+   start_id : uint; [[The first item that must be filled into the passed slice.]]
+   end_id : uint; [[The last item that must be filled into the passed slice.]]
+}
+
+struct @beta Efl.Ui.Position_Manager.Object_Batch_Entity{
+  [[Struct that is getting filled by the object function callback.]]
+  entity : Efl.Gfx.Entity; [[The canvas object.]]
+  element_depth : ubyte; [[The depth change in this returned entity.
+                          Every Element has a depth, if the parent is $null the depth is 0.
+                          Every step deeper into the hierarchy is exactly one depth deeper.
+                          If this depth has been different to the previous item, then this element can be seen as the
+                          group leader. The following elements with the same depth are in the same group.]]
+  depth_leader : bool; [[$true if this is the leader of a group]]
+}
+
+struct @beta Efl.Ui.Position_Manager.Size_Batch_Entity{
+  [[Struct that is getting filled by the size function callback.]]
+  size : Eina.Size2D; [[The size of the element.]]
+  element_depth : ubyte; [[The depth change in this returned entity.
+                          Every Element has a depth, if the parent is $null the depth is 0.
+                          Every step deeper into the hierarchy is exactly one depth deeper.
+                          If this depth has been different to the previous item, then this element can be seen as the
+                          group leader. The following elements with the same depth are in the same group.]]
+  depth_leader : bool; [[$true if this is the leader of a group]]
+}
+
+struct @beta Efl.Ui.Position_Manager.Size_Batch_Result {
+   [[Struct returned by the size access callback.
+
+     A callback must zero-initialise it before it fills it in: the position
+     managers read @.estimated and @.estimate_version, which a callback written
+     before they existed does not know of.
+   ]]
+   parent_size : Eina.Size2D; [[The group size of the group where the first item is part of.]]
+   parent_depth : ubyte; [[The depth of the parent]]
+   filled_items : uint; [[The number of items that are filled into the slice.]]
+   estimated : bool; [[$true if some of the sizes given are an estimate, one that is
+                       made of what is known of the other items (the average of those
+                       measured, say) and changes when another item is measured.
+
+                       A position manager that was given such a size cannot know of
+                       the items it was not told about when it is told that some
+                       others changed, unless the estimate is still the same one: it
+                       asks for all of them again if @.estimate_version is not.]]
+   estimate_version : uint; [[A number that is another one every time the estimates the provider gives
+                              change (that of the average of the measured items, say, and not for
+                              each item that is measured). Only the sameness of two of them is
+                              of use. It is 0 for a provider that never estimates.]]
+}
+
+struct @beta Efl.Ui.Position_Manager.Size_Call_Config {
+   [[Struct that is returned by the function callbacks.
+
+     The fields were added after the first release of this struct: a caller
+     must zero-initialise it (a designated initializer or memset) before it
+     sets the fields it means, so that one it does not know of is false.
+   ]]
+   range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into @.memory. The length of memory must
+                                                    be bigger or equal to the requested items]]
+                                                    // This struct does not contain a @.memory field.
+   cache_request : bool; [[Indicate if this request is made for caching or displaying.
+                           If it's for caching, the data-provider will fill in approximations, instead of doing heavy
+                           lifting from some back-end. If this is not a caching call, the exact size should be
+                           requested and delivered at some later point.]]
+   no_fetch : bool; [[Indicate that the sizes are wanted only as far as they are already known:
+                      nothing is to be fetched, built or measured to answer. An item whose size
+                      is not known is given as 0x0, and what is asked is then not an estimate
+                      either.]]
+}
+
+struct @beta Efl.Ui.Position_Manager.Object_Batch_Result {
+   [[Struct returned by the object access callback]]
+   group : Efl.Ui.Item; [[The group where the first item is part of]]
+   parent_depth : ubyte; [[The depth of the parent]]
+   filled_items : uint; [[The number of items that are filled into the slice]]
+}
+
+function @beta Efl.Ui.Position_Manager.Object_Batch_Callback {
+   [[ Function callback for getting a batch of items.]]
+   params {
+      range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into @.memory. The length of memory
+                                                       must be bigger or equal to the requested items]]
+      memory : rw_slice<Efl.Ui.Position_Manager.Object_Batch_Entity>; [[The slice to fill the information in, the full
+                                                                        slice will be filled if there are enough items.
+                                                                      ]]
+   }
+   return: Efl.Ui.Position_Manager.Object_Batch_Result; [[The returned stats of this function call.]]
+};
+
+function @beta Efl.Ui.Position_Manager.Size_Batch_Callback {
+   [[ Function callback for getting sizes of a batch of items.]]
+   params {
+      conf : Efl.Ui.Position_Manager.Size_Call_Config; [[The configuration for this call.]]
+      memory : rw_slice<Efl.Ui.Position_Manager.Size_Batch_Entity>; [[The slice to fill the information in, the full
+                                                                      slice will be filled if there are enough items.]]
+   }
+   return: Efl.Ui.Position_Manager.Size_Batch_Result; [[The returned stats of this function call]]
+};
+
 interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
 {
    [[This abstracts the basic placement of items in a not-defined form under a viewport.
@@ -16,14 +117,37 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
      emitted.
    ]]
    methods {
-      version {
-        [[Returns the version of Data_Access that is used.
-          This object needs to implement the interface @Efl.Ui.Position_Manager.Data_Access_V1 if 1 is returned.
-        ]]
-        params {
-          max : int; [[The maximum version that is available from the data-provider.]]
-        }
-        return : int; [[The version that should be used here. 0 is an error.]]
+      @property data_access {
+         [[This gives access to items to be managed. The manager reads this information and modifies the retrieved
+           items' positions and sizes.
+
+           $obj_access gives access to the graphical entities to manage. Some of them might be $null, meaning they are
+           not yet ready to be displayed. Their size in the $size_access array will be correct, though, so other
+           entities can still be positioned correctly.
+           Typically, only entities inside the viewport will be retrieved.
+
+           $size_access gives access to the 2D sizes for the items to manage. All sizes are valid, except the ones not
+           known yet when the no_fetch field of @Efl.Ui.Position_Manager.Size_Call_Config is set: those are 0x0.
+           Sizes might change over time (indicated through the
+           @Efl.Ui.Position_Manager.Entity.item_size_changed method).
+           The whole range might need to be traversed in order to calculate the position of all items in some
+           arrangements.
+
+           You can access a batch of objects or sizes by calling the here passed function callbacks. Further details
+           can be found at the function definitions.
+         ]]
+         set {
+         }
+         values {
+           canvas: Efl.Ui.Win; [[Will use this object to freeze/thaw canvas events.]]
+           obj_access : Efl.Ui.Position_Manager.Object_Batch_Callback; [[Function callback for canvas objects, even if
+                                                                         the start_id is valid, the returned objects
+                                                                         may be $null.]]
+           size_access : Efl.Ui.Position_Manager.Size_Batch_Callback; [[Function callback for the size, returned values
+                                                                        are always valid, but might be changed later on.
+                                                                      ]]
+           size : int; [[valid size for start_id, 0 <= i < size]]
+         }
       }
       @property viewport {
          [[This is the position and size of the viewport, where elements are displayed in.
@@ -66,7 +190,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
       item_added {
         [[The new item $subobj has been added at the $added_index field.
 
-         The accessor provided through @Efl.Ui.Position_Manager.Data_Access_V1.data_access will contain updated
+         The accessor provided through @.data_access will contain updated
          Entities.]]
         params {
           added_index : int;
@@ -75,7 +199,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
       }
       item_removed {
         [[The item $subobj previously at position $removed_index has been removed.
-          The accessor provided through @Efl.Ui.Position_Manager.Data_Access_V1.data_access will contain updated
+          The accessor provided through @.data_access will contain updated
           Entities.
         ]]
         params {

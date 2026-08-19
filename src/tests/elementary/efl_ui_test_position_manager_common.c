@@ -70,7 +70,7 @@ _initial_setup(void)
    arr_obj = eina_array_new(10);
    arr_size = eina_inarray_new(sizeof(Eina_Size2D), 10);
 
-   efl_ui_position_manager_data_access_v1_data_access_set(position_manager,
+   efl_ui_position_manager_entity_data_access_set(position_manager,
       win,
       NULL, _obj_accessor_get_at, NULL,
       NULL, _size_accessor_get_at, NULL,

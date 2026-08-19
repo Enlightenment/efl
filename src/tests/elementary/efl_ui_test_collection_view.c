@@ -1349,8 +1349,8 @@ EFL_START_TEST(test_efl_ui_position_manager_list_cache_follows)
         _cache_sizes[i] = 10 * (i + 1);
      }
    _cache_count = 6;
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _cache_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _cache_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 100, 1));
    _cache_places_check(manager);
 
@@ -1434,8 +1434,8 @@ EFL_START_TEST(test_efl_ui_position_manager_list_partial_fill)
         _cache_sizes[i] = 10 + (i * 13) % 50;
      }
    _cache_fill_cap = 7;
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _cache_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _cache_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 100, 1));
    _cache_places_check(manager);
 
@@ -1483,8 +1483,8 @@ EFL_START_TEST(test_efl_ui_position_manager_list_cache_shared_size)
      {
         _cache_sizes[i] = 384;
      }
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _cache_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _cache_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 100, 1));
    _cache_places_check(manager);
 
@@ -1556,8 +1556,8 @@ _diff_manager_add(Efl_Ui_Win *win)
 
    manager = efl_add(EFL_UI_POSITION_MANAGER_LIST_CLASS, win,
                      efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _diff_size_cb, NULL, _diff_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _diff_size_cb, NULL, _diff_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 100, 1));
    return manager;
 }
@@ -1788,8 +1788,8 @@ _grid_manager_add(Efl_Ui_Win *win)
 
    manager = efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, win,
                      efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _grid_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _grid_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 200, 300));
    return manager;
 }
@@ -1977,18 +1977,18 @@ _counting_data_access_set(Eo *obj, void *pd EINA_UNUSED, Efl_Ui_Win *canvas,
                           Eina_Free_Cb size_access_free_cb, int size)
 {
    _counted_size_access = size_access;
-   efl_ui_position_manager_data_access_v1_data_access_set(efl_super(obj, efl_class_get(obj)),
-                                                          canvas, obj_access_data, obj_access,
-                                                          obj_access_free_cb, size_access_data,
-                                                          size_access ? _counting_size_cb : NULL,
-                                                          size_access_free_cb, size);
+   efl_ui_position_manager_entity_data_access_set(efl_super(obj, efl_class_get(obj)),
+                                                  canvas, obj_access_data, obj_access,
+                                                  obj_access_free_cb, size_access_data,
+                                                  size_access ? _counting_size_cb : NULL,
+                                                  size_access_free_cb, size);
 }
 
 static Eina_Bool
 _counting_manager_initializer(Efl_Class *klass)
 {
    EFL_OPS_DEFINE(ops,
-                  EFL_OBJECT_OP_FUNC(efl_ui_position_manager_data_access_v1_data_access_set,
+                  EFL_OBJECT_OP_FUNC(efl_ui_position_manager_entity_data_access_set,
                                      _counting_data_access_set));
 
    return efl_class_functions_set(klass, &ops, NULL);
@@ -2252,8 +2252,8 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_min_size_goes_down)
    efl_event_callback_add(manager, EFL_UI_POSITION_MANAGER_ENTITY_EVENT_CONTENT_MIN_SIZE_CHANGED,
                           _gridw_min_size, NULL);
    _gridw_min_w = -1;
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _gridw_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _gridw_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 200, 300));
    ecore_main_loop_iterate();
    ck_assert_int_eq(efl_ui_position_manager_entity_position_single_item(manager, 0).w, 90);
@@ -2328,8 +2328,8 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_min_size_known_only)
      }
    manager = efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, win,
                      efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
-   efl_ui_position_manager_data_access_v1_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
-                                                          NULL, _known_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _known_size_cb, NULL, _cache_count);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 200, 300));
    ecore_main_loop_iterate();
    // (the biggest of the known ones, which are the first two, and not the 90 that is not known)

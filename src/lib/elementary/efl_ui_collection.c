@@ -976,16 +976,11 @@ _efl_ui_collection_position_manager_set(Eo *obj, Efl_Ui_Collection_Data *pd, Efl
         // the ownership is passed to us: the parent is the only holder left
         efl_unref(pd->pos_man);
         efl_event_callback_array_add(pd->pos_man, pos_manager_cbs(), obj);
-        switch(efl_ui_position_manager_entity_version(pd->pos_man, 1))
-          {
-            case 1:
-              efl_ui_position_manager_data_access_v1_data_access_set(pd->pos_man,
-                efl_provider_find(obj, EFL_UI_WIN_CLASS),
-                &pd->obj_accessor, _obj_accessor_get_at, NULL,
-                &pd->size_accessor, _size_accessor_get_at, NULL,
-                eina_list_count(pd->items));
-            break;
-          }
+        efl_ui_position_manager_entity_data_access_set(pd->pos_man,
+          efl_provider_find(obj, EFL_UI_WIN_CLASS),
+          &pd->obj_accessor, _obj_accessor_get_at, NULL,
+          &pd->size_accessor, _size_accessor_get_at, NULL,
+          eina_list_count(pd->items));
 
         efl_ui_position_manager_entity_viewport_set(pd->pos_man, efl_ui_scrollable_viewport_geometry_get(obj));
         efl_ui_layout_orientation_set(pd->pos_man, pd->dir);
