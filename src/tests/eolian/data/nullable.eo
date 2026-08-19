@@ -1,5 +1,11 @@
 import base;
 
+struct Nullable_Box {
+   [[A plain value struct. @since 1.66]]
+   w: int; [[Width.]]
+   h: int; [[Height.]]
+}
+
 class Nullable {
     [[A class exercising the nullable qualifier.
 
@@ -13,6 +19,12 @@ class Nullable {
                 @in fallback: string; [[Never $NULL.]]
             }
             return: Base @nullable; [[$NULL when nothing matched.]]
+        }
+        by_ref_ok {
+            [[A value type may be nullable when taken by reference.]]
+            params {
+                @in geom: const(Nullable_Box) @by_ref @nullable; [[$NULL for all of it.]]
+            }
         }
         exact {
             [[Looks something up and always finds it.]]

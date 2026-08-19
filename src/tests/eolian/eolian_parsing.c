@@ -1688,6 +1688,14 @@ EFL_START_TEST(eolian_nullable)
    fail_if(eolian_parameter_is_nullable(param));
    eina_iterator_free(iter);
 
+   /* a value type may be nullable when it is taken by reference */
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "by_ref_ok", EOLIAN_METHOD)));
+   iter = eolian_function_parameters_get(fid);
+   fail_if(!eina_iterator_next(iter, (void**)&param));
+   fail_if(!eolian_parameter_is_nullable(param));
+   fail_if(!eolian_parameter_is_by_ref(param));
+   eina_iterator_free(iter);
+
    /* exact(): nothing is nullable */
    fail_if(!(fid = eolian_class_function_by_name_get(cls, "exact", EOLIAN_METHOD)));
    fail_if(eolian_function_return_is_nullable(fid, EOLIAN_METHOD));

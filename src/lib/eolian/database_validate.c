@@ -560,6 +560,20 @@ _validate_param(Validate_State *vals, Eolian_Function_Parameter *param)
                               EINA_FALSE, EINA_FALSE))
      return EINA_FALSE;
 
+   /* @nullable says NULL is a meaningful value, so the C type has to be able to
+    * hold one. On a value type passed by value it cannot, and the annotation
+    * would be a lie: require @by_ref there, which is also how stable API spells
+    * "pointer to a value type".
+    */
+   if (param->nullable && !param->by_ref &&
+       (param->type->type != EOLIAN_TYPE_CLASS) &&
+       !database_type_is_ownable(param->type->base.unit, param->type, EINA_FALSE, NULL))
+     {
+        _eo_parser_log(&param->base,
+          "@nullable needs a type that can be NULL: add @by_ref, or use a class or string type");
+        return EINA_FALSE;
+     }
+
    if (param->value && !_validate_expr(param->value, param->type, 0, param->by_ref))
      return EINA_FALSE;
 
