@@ -119,23 +119,18 @@ _efl_access_widget_action_efl_access_action_action_description_get(const Eo *obj
    return NULL;
 }
 
-EOLIAN static Eina_List*
-_efl_access_widget_action_efl_access_action_actions_get(const Eo *obj, void *pd EINA_UNUSED)
+EOLIAN static int
+_efl_access_widget_action_efl_access_action_action_count_get(const Eo *obj, void *pd EINA_UNUSED)
 {
    const Efl_Access_Action_Data *actions = NULL;
-   Eina_List *ret = NULL;
-   int tmp = 0;
+   int count = 0;
 
    actions = efl_access_widget_action_elm_actions_get(obj);
-   if (!actions) return NULL;
+   if (!actions) return 0;
 
-   while (actions[tmp].name)
-     {
-        ret = eina_list_append(ret, actions[tmp].name);
-        tmp++;
-     }
+   while (actions[count].name) count++;
 
-   return ret;
+   return count;
 }
 
 #include "efl_access_widget_action.eo.c"

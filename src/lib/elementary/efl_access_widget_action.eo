@@ -30,6 +30,6 @@ mixin Efl.Access.Widget.Action extends Efl.Access.Action
       Efl.Access.Action.action_keybinding_get;
       Efl.Access.Action.action_name { get; }
       Efl.Access.Action.action_description { get; set; }
-      Efl.Access.Action.actions { get; }
+      Efl.Access.Action.action_count { get; }
    }
 }

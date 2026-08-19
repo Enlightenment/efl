@@ -657,12 +657,7 @@ EFL_START_TEST(test_efl_ui_value_announced)
    spin = efl_add(EFL_UI_SPIN_CLASS, win);
    spin_button = efl_add(EFL_UI_SPIN_BUTTON_CLASS, win);
 
-   {
-      /* the table is empty rather than calling what was never written */
-      Eina_List *actions = efl_access_action_actions_get(spin);
-
-      ck_assert_ptr_eq(actions, NULL);
-   }
+   ck_assert_int_eq(efl_access_action_count_get(spin), 0);
 
    elm_config_atspi_mode_set(EINA_TRUE);
    _value_changes = 0;

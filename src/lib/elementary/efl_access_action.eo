@@ -13,7 +13,7 @@ mixin Efl.Access.Action
    ]]
    data: null;
    methods {
-      @property action_name @protected @pure_virtual @beta {
+      @property action_name @protected @pure_virtual {
          [[Gets action name for given id]]
          get {
          }
@@ -25,7 +25,7 @@ mixin Efl.Access.Action
             id: int; [[ID to get action name for]]
          }
       }
-      @property action_localized_name @protected @beta {
+      @property action_localized_name @protected {
          [[Gets localized action name for given id]]
          get {
          }
@@ -36,7 +36,7 @@ mixin Efl.Access.Action
             id: int; [[ID to get localized name for]]
          }
       }
-      @property action_description @protected @pure_virtual @beta {
+      @property action_description @protected @pure_virtual {
          [[Action description for given id]]
          get {
          }
@@ -51,26 +51,27 @@ mixin Efl.Access.Action
             id: int; [[ID to set or get description for]]
          }
       }
-      @property actions @protected @beta {
-         /* C-only, internal API */
-         [[Get list of available widget actions]]
-         get @pure_virtual {
+      @property action_count @protected @pure_virtual {
+         [[How many actions this object offers.
+
+           Actions are addressed by index, from 0 to $count - 1: ask
+           @.action_name for what each one is called and @.action_do to perform
+           it.
+         ]]
+         get {
          }
          values {
-            actions: list<string> @move;
-               [[The action names, statically allocated. This still passes a $list,
-                 which stable API does not allow, so the member stays beta until it
-                 moves to an owned iterator.]]
+            count: int; [[Number of actions.]]
          }
       }
-      action_do @protected @pure_virtual @beta {
+      action_do @protected @pure_virtual {
          [[Performs action on given widget.]]
          params {
             @in id: int; [[ID for widget]]
          }
          return: bool; [[$true if action was performed, $false otherwise]]
       }
-      action_keybinding_get @protected @pure_virtual @beta {
+      action_keybinding_get @protected @pure_virtual {
          [[Gets configured keybinding for specific action and widget.]]
          params {
             @in id: int; [[ID for widget]]

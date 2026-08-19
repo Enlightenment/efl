@@ -1143,7 +1143,7 @@ _action_actions_get(const Eldbus_Service_Interface *iface, const Eldbus_Message 
    const char *action, *obj_path = eldbus_message_path_get(msg);
    Eo *bridge = eldbus_service_object_data_get(iface, ELM_ATSPI_BRIDGE_CLASS_NAME);
    Eo *obj = _bridge_object_from_path(bridge, obj_path);
-   Eina_List *actions;
+   int count;
    Eldbus_Message *ret;
    Eldbus_Message_Iter *iter, *iter_array = NULL;
 
@@ -1158,20 +1158,19 @@ _action_actions_get(const Eldbus_Service_Interface *iface, const Eldbus_Message 
    iter_array = eldbus_message_iter_container_new(iter, 'a', "sss");
    if (!iter_array) goto error;
 
-   actions = efl_access_action_actions_get(obj);
+   count = efl_access_action_count_get(obj);
 
-   int id = 0;
-   EINA_LIST_FREE(actions, action)
+   for (int id = 0; id < count; id++)
      {
         const char *descr;
         char *key;
 
+        action = efl_access_action_name_get(obj, id);
         key = efl_access_action_keybinding_get(obj, id);
         descr = efl_access_action_description_get(obj, id);
         descr = descr ? descr : "";
-        eldbus_message_iter_arguments_append(iter_array, "sss", action, descr, key ? key : "");
+        eldbus_message_iter_arguments_append(iter_array, "sss", action ? action : "", descr, key ? key : "");
         if (key) free(key);
-        id++;
      }
    eldbus_message_iter_container_close(iter, iter_array);
    return ret;
@@ -2560,7 +2559,6 @@ _action_property_get(const Eldbus_Service_Interface *interface, const char *prop
                          Eldbus_Message_Iter *iter, const Eldbus_Message *request_msg,
                          Eldbus_Message **error)
 {
-   Eina_List *actions;
    const char *obj_path = eldbus_message_path_get(request_msg);
    Eo *bridge = eldbus_service_object_data_get(interface, ELM_ATSPI_BRIDGE_CLASS_NAME);
    Eo *obj = _bridge_object_from_path(bridge, obj_path);
@@ -2569,9 +2567,7 @@ _action_property_get(const Eldbus_Service_Interface *interface, const char *prop
 
    if (!strcmp(property, "NActions"))
      {
-        actions = efl_access_action_actions_get(obj);
-        eldbus_message_iter_basic_append(iter, 'i', eina_list_count(actions));
-        eina_list_free(actions);
+        eldbus_message_iter_basic_append(iter, 'i', efl_access_action_count_get(obj));
         return EINA_TRUE;
      }
    return EINA_FALSE;
