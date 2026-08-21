@@ -16,7 +16,7 @@ mixin @beta Ector.Surface extends Ector.Buffer
       }
       renderer_factory_new @pure_virtual {
          [[Create a new renderer factory for the given type]]
-         return: Efl.Object; [[Renderer factory object]] /* FIXME: Should be a more restricted type, only here for cyclic. */
+         return: Efl.Object @nullable; [[Renderer factory object. Can be $null.]] /* FIXME: Should be a more restricted type, only here for cyclic. */
          params {
             @in type: const(Efl.Class); [[Efl class]] /* FIXME: Should probably be a more restricted type */
          }

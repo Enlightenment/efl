@@ -39,7 +39,7 @@ class @beta Efl.Observable extends Efl.Object {
       observers_iterator_new {
          [[Return a new iterator associated with a group of observers.
          ]]
-         return: iterator<Efl.Observer> @move; [[Iterator for observers group]]
+         return: iterator<Efl.Observer> @move @nullable; [[Iterator for observers group. Can be $null.]]
          params {
             @in key: string; [[A key to classify observer groups]]
          }

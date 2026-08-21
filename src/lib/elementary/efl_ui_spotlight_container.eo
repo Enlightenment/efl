@@ -117,13 +117,13 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
                                                  and a $NULL pointer is the value of the future.
                                                  $false if no operation should be applied to it.]]
          }
-         return : future<Efl.Gfx.Entity>; [[This Future gets resolved when any transition animation finishes and the
+         return : future<Efl.Gfx.Entity> @nullable; [[This Future gets resolved when any transition animation finishes and the
                                             popped sub-widget is ready for collection.
                                             If there is no animation, the Future resolves immediately.
                                             If $deletion_on_transition_end is $true then this widget will destroy the
                                             popped sub-widget and the Future will contain no Value.
                                             Otherwise, the caller becomes the owner of the sub-widget contained in the
-                                            Future and must dispose of it appropriately. ]]
+                                            Future and must dispose of it appropriately. Can be $null.]]
       }
    }
    events {

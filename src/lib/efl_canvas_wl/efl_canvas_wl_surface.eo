@@ -48,7 +48,7 @@ class @beta Efl.Canvas.Wl_Surface extends Efl.Canvas.Group
          ]]
          get {}
          values {
-            parent: Efl.Canvas.Wl_Surface; [[The parent surface. $NULL if no parent exists or the surface was asynchronously destroyed.]]
+            parent: Efl.Canvas.Wl_Surface @nullable; [[The parent surface. $NULL if no parent exists or the surface was asynchronously destroyed.]]
          }
       }
       @property extracted {

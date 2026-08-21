@@ -55,7 +55,7 @@ abstract @beta Ecore.Audio extends Efl.Object
          get {
          }
          values {
-            source: string; [[The source to set to (i.e. file, URL, device)]]
+            source: string @nullable; [[The source to set to (i.e. file, URL, device). Can be $null.]]
          }
       }
       @property format @pure_virtual {

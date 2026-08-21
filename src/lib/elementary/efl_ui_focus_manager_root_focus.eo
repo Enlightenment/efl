@@ -7,7 +7,7 @@ class @beta Efl.Ui.Focus.Manager_Root_Focus extends Efl.Ui.Focus.Manager_Calc  {
           $null means that the same value as @Efl.Ui.Focus.Manager.root will be used.
         ]]
         values {
-           canvas_object : Efl.Canvas.Object; [[Canvas object.]]
+           canvas_object : Efl.Canvas.Object @nullable; [[Canvas object. Can be $null.]]
         }
      }
   }

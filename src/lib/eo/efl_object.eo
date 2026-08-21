@@ -287,7 +287,7 @@ abstract Efl.Object
          params {
             @in search: string; [[The name search string.]]
          }
-         return: Efl.Object; [[The first object found, or $null.]]
+         return: Efl.Object @nullable; [[The first object found, or $null.]]
       }
       event_thaw {
          [[Thaw events of object.

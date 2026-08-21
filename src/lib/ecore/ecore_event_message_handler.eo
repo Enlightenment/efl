@@ -32,26 +32,26 @@ class @beta Ecore.Event.Message.Handler extends Efl.Loop_Message_Handler
             func: void_ptr;
             data: void_ptr;
          }
-         return: void_ptr; [[ Lazy return handle ]]
+         return: void_ptr @nullable; [[Lazy return handle. Can be $null.]]
       }
       handler_del {
          params {
             handler: void_ptr; [[ handler returned from handler_add() ]]
          }
-         return: void_ptr; [[ handler data ptr ]]
+         return: void_ptr @nullable; [[handler data ptr. Can be $null.]]
       }
       handler_data_get {
          params {
             handler: void_ptr; [[ handler returned from handler_add() ]]
          }
-         return: void_ptr; [[ handler data ptr ]]
+         return: void_ptr @nullable; [[handler data ptr. Can be $null.]]
       }
       handler_data_set {
          params {
             handler: void_ptr; [[ handler returned from handler_add() ]]
             data: void_ptr;
          }
-         return: void_ptr; [[ prev handler data ptr ]]
+         return: void_ptr @nullable; [[prev handler data ptr. Can be $null.]]
       }
       filter_add {
          [[ Legacy event filter ]]
@@ -67,13 +67,13 @@ class @beta Ecore.Event.Message.Handler extends Efl.Loop_Message_Handler
          params {
             filter: void_ptr; [[ filter returned from filter_add() ]]
          }
-         return: void_ptr; [[ filter data ptr ]]
+         return: void_ptr @nullable; [[filter data ptr. Can be $null.]]
       }
       current_type_get {
          return: int; [[ ]]
       }
       current_event_get {
-         return: void_ptr; [[ ]]
+         return: void_ptr @nullable; [[Can be $null.]]
       }
       type_flush {
          params {

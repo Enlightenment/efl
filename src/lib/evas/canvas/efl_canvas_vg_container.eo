@@ -15,7 +15,7 @@ class @beta Efl.Canvas.Vg.Container extends Efl.Canvas.Vg.Node
       }
       children_direct_get {
          [[Get all children of container]]
-         return: const(list<Efl.Canvas.Vg.Node>) @no_unused; [[List to children]]
+         return: const(list<Efl.Canvas.Vg.Node>) @no_unused @nullable; [[List to children. Can be $null.]]
       }
    }
    implements {

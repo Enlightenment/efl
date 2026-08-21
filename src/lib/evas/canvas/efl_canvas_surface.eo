@@ -22,7 +22,7 @@ abstract @beta Efl.Canvas.Surface extends Efl.Canvas.Image_Internal
              return: bool @no_unused; [[$true on success, $false otherwise]]
           }
           values {
-             buffer: void_ptr; [[The external buffer, depends on its type.]]
+             buffer: void_ptr @nullable; [[The external buffer, depends on its type. Can be $null.]]
           }
       }
    }

@@ -172,8 +172,8 @@ interface Efl.Ui.Focus.Manager {
             params {
                 child : Efl.Ui.Focus.Object; [[The child object to inspect.]]
             }
-            return : ptr(Efl.Ui.Focus.Relations) @move; [[The list of relations
-                starting from $child.]]
+            return : ptr(Efl.Ui.Focus.Relations) @move @nullable; [[The list of relations
+                starting from $child. Can be $null.]]
         }
         logical_end {
             [[Returns the last logical object.

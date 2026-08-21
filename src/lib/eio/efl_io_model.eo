@@ -39,7 +39,7 @@ class @beta Efl.Io.Model extends Efl.Loop_Model
           set { [[ Only possible during construction. ]] }
           get { }
           values {
-             path: string; [[ Root path of the model. ]]
+             path: string @nullable; [[Root path of the model. Can be $null.]]
           }
        }
     }

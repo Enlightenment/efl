@@ -18,7 +18,7 @@ This script fails when they disagree:
   MISSING-ANNOT the documentation says null is allowed but the site is not
                 annotated, so every generator will get it wrong. Phrases that
                 say the opposite ("must not be $null") are not counted.
-  MISSING-NULL  a stable function provably returns NULL on a path that is not
+  MISSING-NULL  a function provably returns NULL on a path that is not
                 an allocation failure or a precondition violation, and is not
                 annotated.
   OVER-ANNOT    a parameter is @nullable but every implementation rejects null
@@ -107,7 +107,11 @@ FTYPES = {FT.METHOD: [FT.METHOD], FT.PROPERTY: [FT.PROP_GET, FT.PROP_SET],
 
 
 def collect(state):
-    """Every reference-typed site in stable API, with its flag and its doc.
+    """Every reference-typed site in the tree, with its flag and its doc.
+
+    Beta included. A beta class is where a wrong annotation is cheapest to
+    fix and most likely to be frozen by promotion, so checking only stable
+    would let each promotion carry a fresh audit with it.
 
     Also returns, per function, whether the value C hands back is @nullable.
     A property getter with one value and no keys returns that value in C, so
@@ -121,7 +125,7 @@ def collect(state):
         for func in list(cls.functions_get(FT.METHOD)) + list(cls.functions_get(FT.PROPERTY)):
             for ftype in FTYPES.get(func.type, []):
                 cname = func.full_c_name_get(ftype)
-                if not cname or cls.is_beta or func.is_beta:
+                if not cname:
                     continue
                 rt = func.return_type_get(ftype)
                 if is_ref(rt):
@@ -294,7 +298,7 @@ def main():
                     break
 
     fails = 0
-    print('checked %d reference-typed sites in stable API' % len(rows))
+    print('checked %d reference-typed sites (stable and beta)' % len(rows))
     for label, items, hint in (
             ('MISSING-DOC', missing_doc, '@nullable but the documentation never says so'),
             ('MISSING-ANNOT', missing_annot, 'documentation says null is allowed but @nullable is absent'),

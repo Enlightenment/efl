@@ -22,7 +22,7 @@ class @beta Eldbus.Model.Proxy extends Eldbus.Model {
             [[Proxy name]]
             get {}
             values {
-                name: string; [[Proxy name]]
+                name: string @nullable; [[Proxy name. Can be $null.]]
             }
         }
     }

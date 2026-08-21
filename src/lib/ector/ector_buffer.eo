@@ -60,7 +60,7 @@ mixin @beta Ector.Buffer
                                               map should try to convert the data into a new buffer]]
             @out stride: uint @optional; [[Returns the length in bytes of a mapped line]]
          }
-         return: void_ptr @no_unused; [[Pointer to the top-left pixel data. Returns $null in case of failure]]
+         return: void_ptr @no_unused @nullable; [[Pointer to the top-left pixel data. Returns $null in case of failure]]
       }
       unmap @pure_virtual {
          [[Unmap a region of this buffer, and upload data to the GPU (if needed).]]
@@ -72,7 +72,7 @@ mixin @beta Ector.Buffer
       pixels_set @pure_virtual {
          [[Sets the source pixels for this buffer, or allocate a new memory region]]
          params {
-            @in pixels: void_ptr; [[If $null, allocates an empty buffer]]
+            @in pixels: void_ptr @nullable; [[If $null, allocates an empty buffer]]
             @in width: int; [[Buffer width]]
             @in height: int; [[Buffer height]]
             @in stride: int; [[Buffer stride (in bytes). If 0 then calculated based on $cspace and $width]]

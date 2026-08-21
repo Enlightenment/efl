@@ -15,7 +15,7 @@ abstract @beta Efl.Canvas.Vg.Node extends Efl.Object
          get {
          }
          values {
-            m: ptr(const(Eina.Matrix3)); [[Transformation matrix.]]
+            m: ptr(const(Eina.Matrix3)) @nullable; [[Transformation matrix. Can be $null.]]
          }
       }
       @property origin {

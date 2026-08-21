@@ -213,7 +213,7 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
            out loud, instead $txt will be read out.
          ]]
          values {
-            txt: string; [[Accessibility text description.]]
+            txt: string @nullable; [[Accessibility text description. Can be $null.]]
          }
       }
       on_access_activate @protected @beta {

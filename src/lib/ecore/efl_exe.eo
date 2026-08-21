@@ -73,7 +73,7 @@ class @beta Efl.Exe extends Efl.Task implements Efl.Io.Reader, Efl.Io.Writer, Ef
          set {
          }
          values {
-            env : Efl.Core.Env; [[$env will be referenced until this object does not need it anymore.]]
+            env : Efl.Core.Env @nullable; [[$env will be referenced until this object does not need it anymore. Can be $null.]]
          }
       }
    }

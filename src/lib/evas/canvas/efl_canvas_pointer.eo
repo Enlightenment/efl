@@ -23,7 +23,7 @@ interface Efl.Canvas.Pointer
          get {
          }
          keys {
-            seat: Efl.Input.Device @optional; [[The seat to consider, if $null
+            seat: Efl.Input.Device @optional @nullable; [[The seat to consider, if $null
                      then the default seat will be used.]]
          }
          values {

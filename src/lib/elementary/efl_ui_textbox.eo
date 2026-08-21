@@ -78,7 +78,7 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
            "emoticon/happy" or "href=file://image.jpg" etc.
          ]]
          values {
-            item_factory: Efl.Canvas.Textblock_Factory; [[Factory to create items]]
+            item_factory: Efl.Canvas.Textblock_Factory @nullable; [[Factory to create items. Can be $null.]]
          }
       }
       cursor_create {

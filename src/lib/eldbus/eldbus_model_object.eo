@@ -8,7 +8,7 @@ class @beta Eldbus.Model.Object extends Eldbus.Model {
             get { }
             set { }
             values {
-                bus: string; [[DBus name]]
+                bus: string @nullable; [[DBus name. Can be $null.]]
             }
         }
         @property path {
@@ -16,7 +16,7 @@ class @beta Eldbus.Model.Object extends Eldbus.Model {
             get { }
             set { }
             values {
-                path: string; [[DBus path]]
+                path: string @nullable; [[DBus path. Can be $null.]]
             }
         }
     }

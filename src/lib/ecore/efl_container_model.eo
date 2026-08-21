@@ -19,7 +19,7 @@ class @beta Efl.Container_Model extends Efl.Composite_Model
          params {
             name: string; [[Property name]]
          }
-         return: ptr(const(Eina.Value_Type)); [[Property type]]
+         return: ptr(const(Eina.Value_Type)) @nullable; [[Property type. Can be $null.]]
       }
       child_property_add {
          [[Adds the given property to child objects and supply the values.

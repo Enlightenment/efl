@@ -200,7 +200,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            profiles: const(array<string>); [[A list of profiles.]]
+            profiles: const(array<string>) @nullable; [[A list of profiles. Can be $null.]]
          }
       }
       @property screen_constrain @beta {
@@ -405,7 +405,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            role: string; [[The role to set.]]
+            role: string @nullable; [[The role to set. Can be $null.]]
          }
       }
       @property win_name {
@@ -490,7 +490,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
            or the configuration option "accel_preference_override".
          ]]
          values {
-            accel: string; [[Acceleration]]
+            accel: string @nullable; [[Acceleration. Can be $null.]]
          }
          set {
          }
@@ -537,9 +537,9 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            id: string; [[An opaque string that has no specific format
+            id: string @nullable; [[An opaque string that has no specific format
                           but identifies a specific unique window on the
-                          display.]]
+                          display. Can be $null.]]
          }
       }
       @property stack_master_id @beta {
@@ -554,9 +554,9 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            id: string; [[An opaque string that has no specific format,
+            id: string @nullable; [[An opaque string that has no specific format,
                           but identifies a specific unique window on the
-                          display.]]
+                          display. Can be $null.]]
          }
       }
       @property stack_base @beta {
@@ -722,7 +722,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
             hover: bool @optional; [[$false by default, $true means to include
                                      fingers that are currently hovering.]]
          }
-         return: iterator<const(Efl.Input.Pointer)> @move; [[Iterator to pointer positions]]
+         return: iterator<const(Efl.Input.Pointer)> @move @nullable; [[Iterator to pointer positions. Can be $null.]]
       }
       @property win_rotation @beta {
          [[The rotation of this window

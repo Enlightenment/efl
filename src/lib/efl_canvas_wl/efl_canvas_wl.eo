@@ -48,7 +48,7 @@ class @beta Efl.Canvas.Wl extends Efl.Canvas.Group
          params {
             cmd: string; [[The command to execute.]]
          }
-         return: Efl.Exe; [[The exe object for the executed process. $NULL on failure.]]
+         return: Efl.Exe @nullable; [[The exe object for the executed process. $NULL on failure.]]
       }
       @property exec_flags {
          [[The flags to be used when running commands with @Efl.Canvas.Wl.run.
@@ -82,11 +82,11 @@ class @beta Efl.Canvas.Wl extends Efl.Canvas.Group
       }
       surface_next {
          [[Activate and raise the bottom-most toplevel surface.]]
-         return: Efl.Canvas.Wl_Surface; [[The surface that was activated, or $NULL if no change was made.]]
+         return: Efl.Canvas.Wl_Surface @nullable; [[The surface that was activated, or $NULL if no change was made.]]
       }
       surface_prev {
          [[Activate and raise the second top-most toplevel surface.]]
-         return: Efl.Canvas.Wl_Surface; [[The surface that was activated, or $NULL if no change was made.]]
+         return: Efl.Canvas.Wl_Surface @nullable; [[The surface that was activated, or $NULL if no change was made.]]
       }
       @property active_surface {
          [[This is the currently activated surface in the compositor widget.
@@ -97,7 +97,8 @@ class @beta Efl.Canvas.Wl extends Efl.Canvas.Group
             return: bool; [[Returns $true if a change was successfully made.]]
          }
          values {
-            surface: Efl.Canvas.Wl_Surface; [[The activated surface.]]
+            surface: Efl.Canvas.Wl_Surface @nullable; [[The activated surface, or $null
+                                                        if none is active.]]
          }
       }
       @property aspect_propagate {
@@ -148,7 +149,7 @@ class @beta Efl.Canvas.Wl extends Efl.Canvas.Group
            This is useful when nesting the compositor widget inside another compositor in order to reuse the existing keymap and state.
          ]]
          params {
-            seat: Efl.Input.Device; [[The seat to set the keymap of, or $NULL for all seats.]]
+            seat: Efl.Input.Device @nullable; [[The seat to set the keymap of, or $NULL for all seats.]]
             state: Efl.Canvas.Wl_Xkb_State @by_ref; [[The $xkb_state to apply.]]
             keymap_str: string; [[The keymap type as a string, as reported by libxkbcommon.
                                   The lifetime of the passed string must exceed the lifetime of the compositor widget.
@@ -161,7 +162,7 @@ class @beta Efl.Canvas.Wl extends Efl.Canvas.Group
            This is the value sent to clients.
          ]]
          params {
-            seat: Efl.Input.Device; [[The seat to set the repeat rate and delay of, or $NULL for all seats.]]
+            seat: Efl.Input.Device @nullable; [[The seat to set the repeat rate and delay of, or $NULL for all seats.]]
             repeat_rate: int; [[The repeat rate to set in number of times per second keys should repeat.]]
             repeat_delay: int; [[The delay before repeating should begin in milliseconds.]]
          }

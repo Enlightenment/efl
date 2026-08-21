@@ -46,7 +46,7 @@ class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.
            from Evas.
          ]]
          get {
-            return: Efl.Input.Device; [[The seat device or $null if not found.]]
+            return: Efl.Input.Device @nullable; [[The seat device or $null if not found.]]
          }
          keys {
             name: stringshare; [[The name's character string.]]
@@ -61,7 +61,7 @@ class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.
            from Evas.
          ]]
          get {
-            return: stringshare; [[The name's character string or $null if not found.]]
+            return: stringshare @nullable; [[The name's character string or $null if not found.]]
          }
          keys {
             device: Efl.Input.Device; [[The seat device]]

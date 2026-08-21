@@ -109,7 +109,7 @@ mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filte
          get {
          }
          values {
-            buffer: void_ptr; [[Output buffer]]
+            buffer: void_ptr @nullable; [[Output buffer. Can be $null.]]
          }
       }
    }
