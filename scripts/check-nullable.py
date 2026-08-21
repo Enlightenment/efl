@@ -186,9 +186,14 @@ def c_bodies():
     return impls, body, (lambda f: src[f])
 
 
-# Only these guarantee a field is set before anyone can read it. A plain
-# helper called "..._add" does not: it may never run.
-CTOR = re.compile(r'\n\w*_efl_object_(constructor|finalize)\s*\(|\n_\w+_constructor\s*\(')
+# Hooks that are guaranteed to run before anyone can read the object:
+# Eo's constructor and finalize, and efl_canvas_group_add, which is where
+# canvas widgets build their sub-objects (Efl.Ui.Video creates its emotion
+# object there). A plain helper named "..._add" does not count -- it may
+# never run.
+CTOR = re.compile(r'\n\w*_efl_object_(constructor|finalize)\s*\('
+                  r'|\n_\w+_constructor\s*\('
+                  r'|\n\w*_efl_canvas_group_group_add\s*\(')
 
 
 def field_guaranteed(text, field):
