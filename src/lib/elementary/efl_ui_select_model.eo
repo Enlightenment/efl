@@ -1,8 +1,22 @@
-class @beta Efl.Ui.Select_Model extends Efl.Boolean_Model
+class Efl.Ui.Select_Model extends Efl.Boolean_Model
    implements Efl.Ui.Multi_Selectable_Index_Range,
               Efl.Ui.Selectable
 {
-   [[Efl ui select model class]]
+   [[An @Efl.Model that knows which of its children are selected.
+
+     Selection lives in the model rather than in the view, which is what lets
+     it survive a view recycling its items as it scrolls, and lets two views of
+     the same model agree without talking to each other. It is stored as one
+     bit per child by @Efl.Boolean_Model, so it costs almost nothing to carry
+     across a very large number of children.
+
+     @Efl.Ui.Multi_Selectable.select_mode decides how many children may be
+     selected at once, and in single mode
+     @Efl.Ui.Single_Selectable.allow_manual_deselection decides whether the
+     last one may be unselected, leaving nothing selected at all.
+
+     @since 1.30
+   ]]
    implements {
       Efl.Object.constructor;
       Efl.Object.invalidate;
@@ -21,9 +35,11 @@ class @beta Efl.Ui.Select_Model extends Efl.Boolean_Model
       Efl.Ui.Selectable.selected {get; set;}
    }
    events {
-      /* FIXME: The object is emitted in the event_info. This is redundant. */
-      selected: Efl.Object;
-      /* FIXME: The object is emitted in the event_info. This is redundant. */
-      unselected: Efl.Object;
+      selected: Efl.Object; [[A child of this model was selected. The child is
+                              the event payload as well as the object it is
+                              raised on.]]
+      unselected: Efl.Object; [[A child of this model was unselected. The child
+                                is the event payload as well as the object it
+                                is raised on.]]
    }
 }
