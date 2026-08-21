@@ -57,8 +57,8 @@ class Efl.Canvas.Group extends Efl.Canvas.Object implements Efl.Gfx.Filter
            from both the @Efl.Object children list as well as the @Efl.Container
            content list.
          ]]
-         return: iterator<Efl.Canvas.Object> @move;
-            [[Iterator to object children]]
+         return: iterator<Efl.Canvas.Object> @move @nullable;
+            [[Iterator over the group members, or $null if the group has none.]]
       }
       group_member_add {
          [[Set a canvas object as a member of a given group (or smart object).

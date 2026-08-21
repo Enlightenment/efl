@@ -260,7 +260,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
          set {
          }
          values {
-            i18n_name: string; [[Accessible name]]
+            i18n_name: string @nullable; [[Accessible name, or $null if the object has none.]]
          }
       }
       relations_get @protected @beta @const {

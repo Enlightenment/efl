@@ -167,12 +167,12 @@ interface Efl.Model
                 @in count: uint; [[Range size. If count is 0, start is
                                ignored.]]
             }
-            return: future<array<Efl.Object>>; [[A future resolving to the
-                                                requested children, or $null if
-                                                the model has been invalidated:
-                                                such a model has no loop
-                                                scheduler left to attach a
-                                                future to.]]
+            return: future<array<Efl.Object>> @nullable; [[A future resolving to the
+                                                          requested children, or $null if
+                                                          the model has been invalidated:
+                                                          such a model has no loop
+                                                          scheduler left to attach a
+                                                          future to.]]
          }
          children_index_get {
               [[Get children as specified by iterator.
@@ -214,7 +214,8 @@ interface Efl.Model
               the event @[Efl.Model.child,added] is raised and the child is
               kept alongside the others.
             ]]
-            return: Efl.Object; [[Child object]]
+            return: Efl.Object @nullable; [[Child object, or $null if this model does not
+                                            support adding children.]]
          }
          child_del {
             [[Remove a child.

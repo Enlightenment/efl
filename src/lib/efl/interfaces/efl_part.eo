@@ -43,7 +43,8 @@ interface Efl.Part
          params {
             name: string; [[The part name.]]
          }
-         return: Efl.Object; [[A (proxy) object, valid for a single call.]]
+         return: Efl.Object @nullable; [[A (proxy) object, valid for a single call, or
+                                        $null if this object has no such part.]]
       }
    }
 }

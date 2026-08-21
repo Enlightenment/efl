@@ -36,7 +36,7 @@ interface Efl.Pack_Table extends Efl.Pack
       }
       table_content_get {
          [[Returns a child at a given position, see @.table_contents_get.]]
-         return: Efl.Gfx.Entity; [[Child object]]
+         return: Efl.Gfx.Entity @nullable; [[Child object, or $null if that cell is empty.]]
          params {
             @in col: int; [[Column number]]
             @in row: int; [[Row number]]

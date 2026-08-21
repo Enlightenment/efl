@@ -21,7 +21,7 @@ class Efl.Ui.Relative_Container extends Efl.Ui.Widget implements Efl.Pack_Layout
                                      being changed.]]
          }
          values {
-            base: Efl.Gfx.Entity; [[The object whose size and position is being used as reference.
+            base: Efl.Gfx.Entity @nullable; [[The object whose size and position is being used as reference.
                                     $NULL means that the container object is used
                                     (this is the default value).]]
             relative_position: Efl.Gfx.Align(0.0); [[The ratio between left and right of the base,
@@ -40,7 +40,7 @@ class Efl.Ui.Relative_Container extends Efl.Ui.Widget implements Efl.Pack_Layout
                                      being changed.]]
          }
          values {
-            base: Efl.Gfx.Entity; [[The object whose size and position is being used as reference.
+            base: Efl.Gfx.Entity @nullable; [[The object whose size and position is being used as reference.
                                     $NULL means that the container object is used
                                     (this is the default value).]]
             relative_position: Efl.Gfx.Align(1.0); [[The ratio between left and right of the base,
@@ -59,7 +59,7 @@ class Efl.Ui.Relative_Container extends Efl.Ui.Widget implements Efl.Pack_Layout
                                      being changed.]]
          }
          values {
-            base: Efl.Gfx.Entity; [[The object whose size and position is being used as reference.
+            base: Efl.Gfx.Entity @nullable; [[The object whose size and position is being used as reference.
                                     $NULL means that the container object is used
                                     (this is the default value).]]
             relative_position: Efl.Gfx.Align(0.0); [[The ratio between top and bottom of the base,
@@ -78,7 +78,7 @@ class Efl.Ui.Relative_Container extends Efl.Ui.Widget implements Efl.Pack_Layout
                                      being changed.]]
          }
          values {
-            base: Efl.Gfx.Entity; [[The object whose size and position is being used as reference.
+            base: Efl.Gfx.Entity @nullable; [[The object whose size and position is being used as reference.
                                     $NULL means that the container object is used
                                     (this is the default value).]]
             relative_position: Efl.Gfx.Align(1.0); [[The ratio between top and bottom of the base,

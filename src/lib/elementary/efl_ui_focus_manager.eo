@@ -47,18 +47,22 @@ interface Efl.Ui.Focus.Manager {
             params {
                 direction : Efl.Ui.Focus.Direction; [[The direction to move to.]]
             }
-            return : Efl.Ui.Focus.Object; [[The element which is now focused.]]
+            return : Efl.Ui.Focus.Object @nullable; [[The element which is now focused, or
+                                                      $null if the manager does not cycle and
+                                                      there was nothing further to move to.]]
         }
         request_move {
             [[Returns the object in the $direction from $child.]]
             params {
                 direction : Efl.Ui.Focus.Direction; [[Direction to move focus.]]
-                child : Efl.Ui.Focus.Object; [[The child to move from.
+                child : Efl.Ui.Focus.Object @nullable; [[The child to move from.
                                                Pass $null to indicate the currently focused child.]]
                 logical : bool; [[Wether you want to have a logical node as result or a regular.
                                   Note that in a @.move call logical nodes will not get focus.]]
             }
-            return : Efl.Ui.Focus.Object; [[Object that would receive focus if moved in the given direction.]]
+            return : Efl.Ui.Focus.Object @nullable; [[Object that would receive focus if moved
+                                                      in the given direction, or $null if
+                                                      nothing would.]]
         }
         @property manager_focus {
             [[The element which is currently focused by this manager.
@@ -69,8 +73,17 @@ interface Efl.Ui.Focus.Manager {
               object is selected instead. If there is no such object, focus does not change.
             ]]
 
-            values {
-                focus : Efl.Ui.Focus.Object; [[Currently focused element.]]
+            set {
+                values {
+                    focus : Efl.Ui.Focus.Object; [[Element to focus. Not $null --
+                                                   there is no "focus nothing" here.]]
+                }
+            }
+            get {
+                values {
+                    focus : Efl.Ui.Focus.Object @nullable; [[Currently focused element,
+                                                             or $null if nothing is.]]
+                }
             }
         }
         @property redirect {
@@ -126,11 +139,16 @@ interface Efl.Ui.Focus.Manager {
             ]]
             set {
                 return : bool; [[$true on success, $false if it had already been set.]]
+                values {
+                    root : Efl.Ui.Focus.Object; [[Object to register as the root of this
+                                                  manager object. Not $null.]]
+                }
             }
-            get {}
-
-            values {
-                root : Efl.Ui.Focus.Object; [[Object to register as the root of this manager object.]]
+            get {
+                values {
+                    root : Efl.Ui.Focus.Object @nullable; [[The root of this manager object,
+                                                            or $null if none has been set.]]
+                }
             }
         }
         request_subchild {
@@ -143,7 +161,8 @@ interface Efl.Ui.Focus.Manager {
               params {
                  root : Efl.Ui.Focus.Object; [[Parent for returned child.]]
               }
-              return : Efl.Ui.Focus.Object; [[Child of passed parameter.]]
+              return : Efl.Ui.Focus.Object @nullable; [[Child of passed parameter, or $null if
+                                                        it has none.]]
         }
         fetch @beta {
             [[Fetches the data from a registered node.

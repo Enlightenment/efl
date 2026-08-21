@@ -49,7 +49,7 @@ mixin @beta Efl.Ui.Dnd requires Efl.Object {
             @in action: string; [[Requested action to perform by the receiver once content is transferred.]]
             @in seat: uint; [[Seat starting the drag operation. When in doubt use 0.]]
          }
-         return : Efl.Content; [[An Efl.Ui element which you can use to render a visual representation
+         return : Efl.Content @nullable; [[An Efl.Ui element which you can use to render a visual representation
                                  of the content being dragged (like a thumbnail, for example).
                                  Use @Efl.Content.content.set on it to do so.]]
       }

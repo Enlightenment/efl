@@ -79,7 +79,8 @@ interface @beta Efl.Gfx.Filter
             name: string; [[Buffer name as used in the program.]]
          }
          values {
-            source: Efl.Gfx.Entity; [[Object to use as a source of pixels.]]
+            source: Efl.Gfx.Entity @nullable; [[Object to use as a source of pixels, or
+                                               $null if no source is bound to that name.]]
          }
       }
       @property filter_data {

@@ -15,7 +15,7 @@ class @beta Efl.Ui.Focus.Manager_Calc extends Efl.Object implements Efl.Ui.Focus
             params {
                 child : Efl.Ui.Focus.Object; [[The object to register.]]
                 parent : Efl.Ui.Focus.Object; [[The parent to use in the logical tree.]]
-                redirect : Efl.Ui.Focus.Manager; [[The redirect manager to set once this child is focused.
+                redirect : Efl.Ui.Focus.Manager @nullable; [[The redirect manager to set once this child is focused.
                                                    Can be $NULL for no redirect.]]
             }
             return : bool; [[$true if successful, $false otherwise.]]
@@ -29,7 +29,7 @@ class @beta Efl.Ui.Focus.Manager_Calc extends Efl.Object implements Efl.Ui.Focus
             params {
                 child : Efl.Ui.Focus.Object; [[The object to register.]]
                 parent : Efl.Ui.Focus.Object; [[The parent to use in the logical tree.]]
-                redirect : Efl.Ui.Focus.Manager; [[The redirect manager to set once this child is focused.
+                redirect : Efl.Ui.Focus.Manager @nullable; [[The redirect manager to set once this child is focused.
                                                    Can be $NULL for no redirect.]]
             }
             return : bool; [[$true if successful, $false otherwise.]]

@@ -84,7 +84,8 @@ interface @beta Efl.Access.Text
             end_offset: int; [[End offset of text.]]
          }
          values {
-            text: mstring @move; [[UTF-8 encoded text.]]
+            text: mstring @move @nullable; [[UTF-8 encoded text, or $null if the range
+                                             could not be read.]]
          }
       }
       @property caret_offset @protected @beta {
