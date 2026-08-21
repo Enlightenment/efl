@@ -40,7 +40,11 @@ class @beta Efl.Ui.Tags extends Efl.Ui.Layout_Base
          get {
          }
          values {
-            items: const(array<string>); [[The array of items. A tag list with nothing in it reads back as an empty array, not $NULL.]]
+            items: const(array<string>); [[The array of items. Never $null in
+                                           either direction: a tag list with
+                                           nothing in it reads back as an empty
+                                           array, and an empty array is how the
+                                           list is cleared.]]
          }
       }
    }
