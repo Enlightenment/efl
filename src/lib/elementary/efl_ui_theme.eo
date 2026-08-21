@@ -13,7 +13,8 @@ class @beta Efl.Ui.Theme extends Efl.Object
          get {
          }
          values {
-            theme: Efl.Ui.Theme; [[The default theme handle]]
+            theme: Efl.Ui.Theme @nullable; [[The default theme handle, or $null if no
+                                            default theme has been set up.]]
          }
       }
       extension_add {

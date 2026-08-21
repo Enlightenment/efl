@@ -349,7 +349,8 @@ mixin @beta Efl.Access.Object requires Efl.Object
          set {
          }
          values {
-            description: string; [[Accessible contextual information]]
+            description: string @nullable; [[Accessible contextual information, or $null
+                                            if the object has none.]]
          }
       }
       @property state_set @protected @beta {
