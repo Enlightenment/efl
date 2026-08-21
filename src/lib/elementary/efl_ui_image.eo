@@ -59,7 +59,7 @@ class Efl.Ui.Image extends Efl.Ui.Widget implements Efl.Input.Clickable, Efl.Ui.
          get {
          }
          values {
-            name: string; [[The icon name]]
+            name: string @nullable; [[The icon name, or $null if no standard icon is set.]]
          }
       }
    }

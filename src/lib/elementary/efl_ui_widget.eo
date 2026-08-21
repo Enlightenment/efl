@@ -197,7 +197,8 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
          get {
          }
          values {
-            parent: Efl.Ui.Widget; [[Widget parent object]]
+            parent: Efl.Ui.Widget @nullable; [[Widget parent object, or $null for a
+                                               top-level widget.]]
          }
       }
 

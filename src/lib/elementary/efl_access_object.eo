@@ -401,7 +401,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
          set {
          }
          values {
-            domain: string; [[Translation domain]]
+            domain: string @nullable; [[Translation domain, or $null if none is set.]]
          }
       }
       @property access_type @beta {

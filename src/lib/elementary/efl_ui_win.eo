@@ -303,8 +303,9 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          get {
             values {
-               icon: const(Efl.Canvas.Object);
-                  [[The Evas image object to use for an icon.]]
+               icon: const(Efl.Canvas.Object) @nullable;
+                  [[The Evas image object used as an icon, or $null if the
+                    window has none.]]
             }
          }
       }
@@ -422,7 +423,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            name: string; [[Window name]]
+            name: string @nullable; [[Window name, or $null if the window has none.]]
          }
       }
       @property win_type @beta {
@@ -766,7 +767,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          get {
          }
          values {
-            style: string; [[The name of the focus highlight style.]]
+            style: string @nullable; [[The name of the focus highlight style, or $null if
+                                      none is set.]]
          }
       }
       @property focus_highlight_animate {

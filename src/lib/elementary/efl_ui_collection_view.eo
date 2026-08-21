@@ -40,14 +40,14 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
          get {}
          set {}
          values {
-            factory: Efl.Ui.Factory; [[The factory.]]
+            factory: Efl.Ui.Factory @nullable; [[The factory, or $null if none is set.]]
          }
       }
       @property position_manager @beta {
         [[Position manager object that handles placement of items.]]
         get {
            values {
-              position_manager : Efl.Ui.Position_Manager.Entity; [[ A borrowed reference to the manager. ]]
+              position_manager : Efl.Ui.Position_Manager.Entity @nullable; [[ A borrowed reference to the manager. Can be $null.]]
            }
         }
         set { }

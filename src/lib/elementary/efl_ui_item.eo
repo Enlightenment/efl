@@ -46,7 +46,7 @@ abstract Efl.Ui.Item extends Efl.Ui.Layout_Base implements Efl.Ui.Selectable, Ef
            from the container.
          ]]
          values {
-            container : Efl.Ui.Widget; [[The container this item is in.]]
+            container : Efl.Ui.Widget @nullable; [[The container this item is in. Can be $null.]]
          }
       }
       @property item_parent {
@@ -57,7 +57,8 @@ abstract Efl.Ui.Item extends Efl.Ui.Layout_Base implements Efl.Ui.Selectable, Ef
            When the object is invalidated, the item parent is set to $NULL and still cannot be reset.
          ]]
          values {
-            parent : Efl.Ui.Item;
+            parent : Efl.Ui.Item @nullable; [[The item this one is nested in, or $null
+                                              if it is not nested in another item.]]
          }
       }
       @property calc_locked {

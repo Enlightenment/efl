@@ -15,7 +15,8 @@ interface Efl.Text
          get {
          }
          values {
-            text: string; [[Text string to display.]]
+            text: string @nullable; [[Text string to display, or $null if the object has
+                                      no text.]]
          }
       }
    }

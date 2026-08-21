@@ -66,8 +66,9 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
            Changing this value might trigger an animation.
          ]]
          values {
-            element : Efl.Ui.Widget; [[Sub-widget that has the spotlight.
-            The element has to be added prior to this call via the @Efl.Pack_Linear interface.]]
+            element : Efl.Ui.Widget @nullable; [[Sub-widget that has the spotlight.
+            The element has to be added prior to this call via the @Efl.Pack_Linear interface.
+            $null when no sub-widget has the spotlight.]]
          }
       }
       @property spotlight_size {

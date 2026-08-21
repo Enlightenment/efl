@@ -115,7 +115,7 @@ interface Efl.Text_Font_Properties {
          get {
          }
          values {
-            font_source: string; [[The font file's path.]]
+            font_source: string @nullable; [[The font file's path, or $null if none is set.]]
          }
       }
 

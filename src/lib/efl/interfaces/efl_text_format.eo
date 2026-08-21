@@ -140,7 +140,7 @@ interface Efl.Text_Format {
            Only used to replace characters if @.password is enabled.
          ]]
          values {
-            repch: string; [[Replacement character.]]
+            repch: string @nullable; [[Replacement character. Can be $null.]]
          }
       }
    }

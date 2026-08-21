@@ -45,7 +45,8 @@ mixin @beta Efl.Core.Command_Line requires Efl.Object {
 
       }
       values {
-        commandline : string;
+        commandline : string @nullable; [[The command line, as one shell-style string,
+                                          or $null if none has been set.]]
       }
     }
     command_access {

@@ -15,7 +15,7 @@ interface Efl.Ui.View
          [[Model that is/will be ]]
          get {} set {}
          values {
-            model: Efl.Model; [[Efl model]]
+            model: Efl.Model @nullable; [[Efl model. Can be $null.]]
          }
       }
    }

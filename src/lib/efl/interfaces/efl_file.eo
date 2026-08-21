@@ -36,7 +36,7 @@ mixin Efl.File requires Efl.Object {
          get {
          }
          values {
-            file: string; [[The file path.]]
+            file: string @nullable; [[The file path, or $null if no file is set.]]
          }
       }
       @property file_io {
@@ -72,9 +72,10 @@ mixin Efl.File requires Efl.Object {
          get {
          }
          values {
-            key: string; [[The group that the data belongs to. See the class documentation
+            key: string @nullable; [[The group that the data belongs to. See the class documentation
                            for particular implementations of this interface to see how this
-                           property is used.]]
+                           property is used. $null if the file has no group, or if no
+                           file is set.]]
          }
       }
       @property loaded {

@@ -13,7 +13,8 @@ class Efl.Ui.Widget_Factory extends Efl.Loop_Consumer implements Efl.Ui.Factory,
          get {}
          set {}
          values {
-            klass: const(Efl.Class); [[The class identifier to create item from.]]
+            klass: const(Efl.Class) @nullable; [[The class identifier to create items from,
+                                                or $null if none is set.]]
          }
       }
    }
