@@ -50,7 +50,8 @@ mixin Efl.Ui.Widget_Scrollable_Content requires Efl.Object
          }
          get {}
          values {
-            content: Efl.Canvas.Object; [[The content object.]]
+            content: Efl.Canvas.Object @nullable; [[The content object, or $null if this widget
+                                                   is showing text rather than content.]]
          }
       }
       @property scrollable_text {
@@ -68,7 +69,8 @@ mixin Efl.Ui.Widget_Scrollable_Content requires Efl.Object
          get {
          }
          values {
-            text: string; [[Text string to display on it.]]
+            text: string @nullable; [[Text string to display on it, or $null if this widget
+                                      is showing content rather than text.]]
          }
       }
    }

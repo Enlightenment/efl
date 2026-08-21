@@ -39,14 +39,16 @@ mixin Efl.Ui.Focus.Object
             ]]
             get {}
             values {
-                manager : Efl.Ui.Focus.Manager; [[The manager object.]]
+                manager : Efl.Ui.Focus.Manager @nullable; [[The manager object, or $null if this
+                                                            object is not registered with one.]]
             }
         }
         @property focus_parent {
             [[The logical parent used by this object.]]
             get {}
             values {
-                logical_parent : Efl.Ui.Focus.Object; [[The focus parent.]]
+                logical_parent : Efl.Ui.Focus.Object @nullable; [[The focus parent, or $null if this
+                                                                  object is not registered with a manager.]]
             }
         }
         @property child_focus @protected {

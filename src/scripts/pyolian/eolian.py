@@ -1040,6 +1040,9 @@ class Function(Object):
     def return_is_by_ref(self, ftype):
         return bool(lib.eolian_function_return_is_by_ref(self, ftype))
 
+    def return_is_nullable(self, ftype):
+        return bool(lib.eolian_function_return_is_nullable(self, ftype))
+
     def return_is_move(self, ftype):
         return bool(lib.eolian_function_return_is_move(self, ftype))
 
@@ -1092,6 +1095,10 @@ class Function_Parameter(Object):
     @cached_property
     def is_optional(self):
         return bool(lib.eolian_parameter_is_optional(self))
+
+    @property
+    def is_nullable(self):
+        return bool(lib.eolian_parameter_is_nullable(self))
 
     @cached_property
     def is_by_ref(self):

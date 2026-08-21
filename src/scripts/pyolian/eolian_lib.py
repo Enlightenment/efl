@@ -434,6 +434,14 @@ lib.eolian_parameter_documentation_get.restype = c_void_p
 lib.eolian_parameter_is_optional.argtypes = (c_void_p,)
 lib.eolian_parameter_is_optional.restype = c_bool
 
+# EAPI Eina_Bool eolian_parameter_is_nullable(const Eolian_Function_Parameter *param_desc);
+lib.eolian_parameter_is_nullable.argtypes = (c_void_p,)
+lib.eolian_parameter_is_nullable.restype = c_bool
+
+# EAPI Eina_Bool eolian_function_return_is_nullable(const Eolian_Function *foo_id, Eolian_Function_Type ftype);
+lib.eolian_function_return_is_nullable.argtypes = (c_void_p, c_int)
+lib.eolian_function_return_is_nullable.restype = c_bool
+
 
 #  Eolian_Implement  ##########################################################
 

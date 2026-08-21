@@ -76,11 +76,16 @@ interface Efl.Text_Font_Properties {
            See also @.font_source.
          ]]
          set {
+            values {
+               font: string; [[The font family name or filename.]]
+            }
          }
          get {
-         }
-         values {
-            font: string; [[The font family name or filename.]]
+            [[$null when no font has been set on this object.]]
+            values {
+               font: string @nullable; [[The font family name or filename, or $null
+                                         if none is set.]]
+            }
          }
       }
 
@@ -120,7 +125,7 @@ interface Efl.Text_Font_Properties {
            Will be used in case the primary font isn't available.
          ]]
          values {
-            font_fallbacks: string; [[List of fallback font names.]]
+            font_fallbacks: string @nullable; [[List of fallback font names, or $null for none.]]
          }
       }
 
@@ -163,7 +168,7 @@ interface Efl.Text_Font_Properties {
            "auto" to use the system locale, or "none".
          ]]
          values {
-            lang: string; [[Language code.]]
+            lang: string @nullable; [[Language code, or $null for none.]]
          }
       }
 

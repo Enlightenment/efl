@@ -9,9 +9,10 @@ interface @beta Efl.Config
                name: string; [[Configuration option name.]]
             }
             values {
-               value: any_value_ref @move;
-                  [[The value. It will be empty if it doesn't exist. The caller
-                    must free it after use (using $eina_value_free() in C).]]
+               value: any_value_ref @move @nullable;
+                  [[The value, or $null if no option of that name exists. The
+                    caller must free it after use (using $eina_value_free()
+                    in C).]]
             }
          }
          set {
@@ -20,7 +21,8 @@ interface @beta Efl.Config
             }
             values {
                value: const(any_value_ref);
-                  [[Configuration option value. May be $null if not found.]]
+                  [[Configuration option value. Must not be $null: resetting an
+                    option to its default this way is not implemented.]]
             }
             return: bool; [[$false in case of error: value type was invalid, the
                             config can't be changed, config does not exist...]]

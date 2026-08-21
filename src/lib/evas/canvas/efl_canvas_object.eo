@@ -130,7 +130,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          get {
          }
          values {
-            clipper: Efl.Canvas.Object; [[The object to clip $obj by.]]
+            clipper: Efl.Canvas.Object @nullable; [[The object to clip $obj by, or $null for none.]]
          }
       }
       @property has_fixed_size @beta {

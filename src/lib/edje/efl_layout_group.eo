@@ -94,7 +94,8 @@ interface Efl.Layout.Group
             key: string; [[The data field's key string]]
          }
          values {
-            val: string; [[The data's value string.]]
+            val: string @nullable; [[The data's value string, or $null if the group
+                                     declares no data with that key.]]
          }
       }
       @property part_exist {

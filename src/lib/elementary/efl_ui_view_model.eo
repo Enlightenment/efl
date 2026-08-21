@@ -45,9 +45,9 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
          params {
             name: string; [[The name for the new synthetic property.]]
             definition: string; [[The definition string for the new synthetic property.]]
-            not_ready: string; [[The text to be used if any of the properties used in $definition is not ready yet.
+            not_ready: string @nullable; [[The text to be used if any of the properties used in $definition is not ready yet.
                                  If set to $null, no check against EAGAIN will be done.]]
-            on_error: string; [[The text to be used if any of the properties used in $definition is in error. It takes
+            on_error: string @nullable; [[The text to be used if any of the properties used in $definition is in error. It takes
                                 precedence over $not_ready. If set to $null, no error checks are performed.]]
          }
          return: Eina.Error;

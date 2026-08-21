@@ -53,7 +53,8 @@ class Efl.Input.Device extends Efl.Object
          ]]
          get {}
          values {
-            seat: Efl.Input.Device; [[The seat this device belongs to.]]
+            seat: Efl.Input.Device @nullable; [[The seat this device belongs to, or $null if
+                                               it belongs to none.]]
          }
       }
       @property seat_id {

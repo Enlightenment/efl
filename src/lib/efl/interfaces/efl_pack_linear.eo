@@ -48,7 +48,7 @@ interface Efl.Pack_Linear extends Efl.Pack
          ]]
          params {
             @in subobj: Efl.Gfx.Entity; [[Object to pack before $existing.]]
-            @in existing: const(Efl.Gfx.Entity); [[Existing reference sub-object. Must already belong to the container
+            @in existing: const(Efl.Gfx.Entity) @nullable; [[Existing reference sub-object. Must already belong to the container
                                                    or be $NULL.]]
          }
          return: bool; [[$false if $existing could not be found or $subobj
@@ -65,7 +65,7 @@ interface Efl.Pack_Linear extends Efl.Pack
          ]]
          params {
             @in subobj: Efl.Gfx.Entity; [[Object to pack after $existing.]]
-            @in existing: const(Efl.Gfx.Entity); [[Existing reference sub-object. Must already belong to the container
+            @in existing: const(Efl.Gfx.Entity) @nullable; [[Existing reference sub-object. Must already belong to the container
                                                    or be $NULL.]]
          }
          return: bool; [[$false if $existing could not be found or $subobj
@@ -112,7 +112,8 @@ interface Efl.Pack_Linear extends Efl.Pack
                               Valid range is $[-count] to $[count-1].
                             ]]
          }
-         return: Efl.Gfx.Entity; [[The sub-object contained at the given $index.]]
+         return: Efl.Gfx.Entity @nullable; [[The sub-object contained at the given $index,
+                                            or $null if there is none there.]]
       }
       pack_index_get {
          [[Get the index of a sub-object in this container.]]
@@ -140,7 +141,8 @@ interface Efl.Pack_Linear extends Efl.Pack
                               Valid range is $[-count] to $[count-1].
                             ]]
          }
-         return: Efl.Gfx.Entity; [[The sub-object if it could be removed.]]
+         return: Efl.Gfx.Entity @nullable; [[The sub-object if it could be removed,
+                                            $null otherwise.]]
       }
    }
 }

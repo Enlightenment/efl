@@ -50,7 +50,7 @@ class @beta Efl.Config_Global extends Efl.Object implements Efl.Config
             hidden: bool @optional; [[If $true, gets the full list of profiles,
                                       including those stored in hidden files.]]
          }
-         return: iterator<string> @move; [[Iterator to profiles]]
+         return: iterator<string> @move @nullable; [[Iterator to profiles, or $null if there are none.]]
       }
       profile_exists {
          [[Returns whether a profile exists or not.]]

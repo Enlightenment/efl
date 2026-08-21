@@ -14,3 +14,17 @@ if not sys_windows
     args : [join_paths(meson.build_root(), 'src', 'modules'),
             join_paths(meson.build_root(), 'src', 'edje_external')])
 endif
+
+# The checks that keep the .eo files honest. They read the source tree rather
+# than the build, so they run from the project root.
+python3_prog = find_program('python3', required: false)
+
+if python3_prog.found()
+  # Slower than the other lints: it reads every implementation body in the
+  # tree to find out what C actually does about NULL.
+  test('check-nullable', python3_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-nullable.py')],
+       workdir: meson.project_source_root(),
+       suite: 'lint',
+       timeout: 600)
+endif

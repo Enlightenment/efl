@@ -98,7 +98,8 @@ abstract Efl.Object
          get {
          }
          values {
-            parent: Efl.Object @nullable; [[The new parent.]]
+            parent: Efl.Object @nullable; [[The new parent, or $null to detach the object
+                                           from the tree and leave it without one.]]
          }
       }
       @property name {
@@ -115,7 +116,7 @@ abstract Efl.Object
          get {
          }
          values {
-           name: string @nullable; [[The name.]]
+           name: string @nullable; [[The name, or $null if the object has none.]]
          }
       }
       @property comment {
@@ -130,7 +131,7 @@ abstract Efl.Object
          get {
          }
          values {
-           comment: string; [[The comment.]]
+           comment: string @nullable; [[The comment, or $null for none.]]
          }
       }
       debug_name_override {
@@ -220,7 +221,8 @@ abstract Efl.Object
         params {
           klass : const(Efl.Class); [[The class identifier to search for.]]
         }
-        return : Efl.Object @nullable; [[Object from the provider list.]]
+        return : Efl.Object @nullable; [[Object from the provider list, or $null if no
+                                         provider for that class was found.]]
       }
       constructor {
          [[Implement this method to provide optional initialization code for your object.

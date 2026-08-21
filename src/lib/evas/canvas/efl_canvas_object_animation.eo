@@ -15,7 +15,8 @@ mixin Efl.Canvas.Object_Animation requires Efl.Object
 
       }
       values {
-        animation : Efl.Canvas.Animation; [[The animation which is currently applied on this object.]]
+        animation : Efl.Canvas.Animation @nullable; [[The animation currently applied on this
+                                                      object, or $null if there is none.]]
       }
     }
     @property animation_progress {

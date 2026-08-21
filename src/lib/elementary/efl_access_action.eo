@@ -10,7 +10,8 @@ mixin @beta Efl.Access.Action
          get {
          }
          values {
-            name: string; [[Action name]]
+            name: string @nullable; [[Action name, or $null if there is no action
+                                      with that id.]]
          }
          keys {
             id: int; [[ID to get action name for]]
@@ -35,7 +36,8 @@ mixin @beta Efl.Access.Action
             return: bool; [[$true if description was set, $false otherwise]]
          }
          values {
-            description: string; [[Action description]]
+            description: string @nullable; [[Action description, or $null if the action
+                                             has none.]]
          }
          keys {
             id: int; [[ID to set or get description for]]
@@ -63,7 +65,9 @@ mixin @beta Efl.Access.Action
          params {
             @in id: int; [[ID for widget]]
          }
-         return: mstring @move @no_unused; [[Should be freed by the user.]]
+         return: mstring @move @no_unused @nullable; [[The keybinding, or $null if
+                                                       the action has none. Should be
+                                                       freed by the user.]]
       }
    }
 }
