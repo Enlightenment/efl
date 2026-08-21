@@ -1,10 +1,14 @@
-class @beta Efl.Model_Provider extends Efl.Object implements Efl.Ui.View
+class Efl.Model_Provider extends Efl.Object implements Efl.Ui.View
 {
-   [[EFL object that provide a model to all.
+   [[One model, handed to every view under a common parent.
 
-   You can use this when you would otherwise have to call @Efl.Ui.View.model.set
-   on multiple widgets by registering this object using @Efl.Object.provider_register
-   on a parent that they all depends on.
+     Views find their model by asking their parents for one rather than being
+     given it individually. Register this on a parent they all descend from,
+     with @Efl.Object.provider_register, and every view below it uses the model
+     set here -- which is the difference between setting @Efl.Ui.View.model
+     once and setting it on each widget in turn.
+
+     @since 1.30
    ]]
    implements {
       Efl.Ui.View.model { get; set; }

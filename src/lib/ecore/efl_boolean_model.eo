@@ -1,9 +1,13 @@
-class @beta Efl.Boolean_Model extends Efl.Composite_Model
+class Efl.Boolean_Model extends Efl.Composite_Model
 {
-   [[@Efl.Model that efficiently stores boolean properties (they can only be $true or $false).
+   [[An @Efl.Model that adds properties which are only ever $true or $false.
 
-     Internally the values are stored in a compact bit buffer, taking up minimum memory.
-     An example usage is @Efl.Ui.Select_Model.
+     A boolean per child is one bit, and this stores them as such -- a bit
+     buffer rather than a value per child -- so a property can be carried
+     across a very large number of children for very little memory. Selection
+     is the obvious case, and @Efl.Ui.Select_Model is built on this.
+
+     @since 1.30
    ]]
    methods {
       boolean_add {

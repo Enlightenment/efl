@@ -62,12 +62,10 @@ both.
 
 Two callbacks EFL calls into return a future: `Efl.Filter_Model.filter` and
 `Efl.Ui.View_Model.property_logic_add`. A lambda that returns a future is accepted for
-both. `Efl.Filter_Model` is still `@beta`, so define `EFL_BETA_API_SUPPORT` before
-including its header. `efl::eina::value(bool)` makes a real `bool` value, which is what
-the filter model wants its answer to hold:
+both. `efl::eina::value(bool)` makes a real `bool` value, which is what the filter
+model wants its answer to hold:
 
 ```c++
-// Needs EFL_BETA_API_SUPPORT defined before this include: Efl.Filter_Model is @beta.
 #include <Ecore.hh>
 
 void keep_everything(efl::Filter_Model filter, Eina_Future_Scheduler* scheduler)
