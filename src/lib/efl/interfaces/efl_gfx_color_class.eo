@@ -71,7 +71,7 @@ mixin @beta Efl.Gfx.Color_Class
              layer: Efl.Gfx.Color_Class_Layer @optional; [[The layer to set the color]]
           }
           values {
-             colorcode: string; [[the hex color code.]]
+             colorcode: string @nullable; [[the hex color code. Can be $null.]]
          }
       }
       @property color_class_description @pure_virtual {
@@ -84,7 +84,7 @@ mixin @beta Efl.Gfx.Color_Class
             color_class: string; [[The name of color class]]
          }
          values {
-            description: string; [[The description of the target color class or $null if not found]]
+            description: string @nullable; [[The description of the target color class or $null if not found]]
          }
       }
       color_class_del @pure_virtual {

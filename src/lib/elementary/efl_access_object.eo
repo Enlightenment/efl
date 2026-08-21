@@ -282,7 +282,7 @@ mixin @beta Efl.Access.Object requires Efl.Object
          get {
          }
          values {
-            children: list<Efl.Access.Object> @move; [[List of widget's children]]
+            children: list<Efl.Access.Object> @move @nullable; [[List of widget's children. Can be $null.]]
          }
       }
       @property role_name @protected @beta {

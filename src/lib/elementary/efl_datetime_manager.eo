@@ -28,7 +28,7 @@ class @beta Efl.Datetime.Manager extends Efl.Object
          get {
          }
          values {
-            fmt: string; [[The format string]]
+            fmt: string @nullable; [[The format string. Can be $null.]]
          }
       }
       @property string {
@@ -39,7 +39,7 @@ class @beta Efl.Datetime.Manager extends Efl.Object
             fmt: string; [[The format string]]
          }
          values {
-            string: string; [[The string that matches with the format]]
+            string: string @nullable; [[The string that matches with the format. Can be $null.]]
          }
       }
    }

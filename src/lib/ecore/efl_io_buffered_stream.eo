@@ -43,7 +43,7 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
                 [[Constructor-only property to set the inner_io.]]
             }
             values {
-                io: Efl.Object; [[The input (@Efl.Io.Reader) or output (@Efl.Io.Writer) instance]]
+                io: Efl.Object @nullable; [[The input (@Efl.Io.Reader) or output (@Efl.Io.Writer) instance. Can be $null.]]
             }
         }
 

@@ -82,7 +82,7 @@ class @beta Efl.Net.Session extends Efl.Loop_Consumer {
             [[The user-friendly access point name.]]
             get { }
             values {
-                name: string; [[Access point name]]
+                name: string @nullable; [[Access point name. Can be $null.]]
             }
         }
 
@@ -112,7 +112,7 @@ class @beta Efl.Net.Session extends Efl.Loop_Consumer {
             [[The interface allows the application to assign the socket to a given device using SO_BINDTODEVICE]]
             get { }
             values {
-                interface: string; [[Network interface to bind to]]
+                interface: string @nullable; [[Network interface to bind to. Can be $null.]]
             }
         }
 

@@ -23,7 +23,7 @@ interface @beta Efl.Net.Socket extends Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Clos
             get { }
             set @protected { }
             values {
-                address: string; [[Local address]]
+                address: string @nullable; [[Local address. Can be $null.]]
             }
         }
 
@@ -41,7 +41,7 @@ interface @beta Efl.Net.Socket extends Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Clos
             get { }
             set @protected { }
             values {
-                address: string; [[Remote address]]
+                address: string @nullable; [[Remote address. Can be $null.]]
             }
         }
     }

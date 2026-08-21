@@ -17,7 +17,7 @@ interface @beta Efl.Canvas.Textblock_Factory
             object: Efl.Canvas.Object; [[The parent of the created object]]
             key: string; [[Key that is associated to an item object]]
          }
-         return: Efl.Canvas.Object @move;
+         return: Efl.Canvas.Object @move @nullable; [[Can be $null.]]
       }
    }
 }

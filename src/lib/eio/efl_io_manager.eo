@@ -34,7 +34,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in path: string; [[Path we want to list entries for]]
         paths: EflIoPath; [[Callback called for each packet of files found]]
       }
-      return: future<uint64> @move; [[Amount of files found during the listing of the directory]]
+      return: future<uint64> @move @nullable; [[Amount of files found during the listing of the directory. Can be $null.]]
     }
 
     direct_ls @const {
@@ -44,7 +44,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in recursive: bool; [[If $true, list entries recursively, $false otherwise]]
         info: EflIoDirectInfo; [[Callback called for each packet of @Eina.File_Direct_Info]]
       }
-      return: future<uint64> @move; [[Amount of files found during the listing of the directory]]
+      return: future<uint64> @move @nullable; [[Amount of files found during the listing of the directory. Can be $null.]]
     }
 
     stat_ls @const {
@@ -54,7 +54,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in recursive: bool; [[If $true, list entries recursively, $false otherwise]]
         info: EflIoDirectInfo; [[Callback called for each packet of @Eina.File_Direct_Info]]
       }
-      return: future<uint64> @move; [[Amount of files found during the listing of the directory]]
+      return: future<uint64> @move @nullable; [[Amount of files found during the listing of the directory. Can be $null.]]
     }
 
     // Extended attributes
@@ -64,7 +64,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
          @in path: string; [[Path we want to list entries for]]
          paths: EflIoPath; [[Callback called for each packet of extended attributes found.]]
       }
-      return: future<uint64> @move; [[Amount of extended attributes found]]
+      return: future<uint64> @move @nullable; [[Amount of extended attributes found. Can be $null.]]
     }
 
     stat @const {
@@ -72,7 +72,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
       params {
         @in path: string; [[Path we want to get stat information for]]
       }
-      return: future<Eina.Stat>; [[Stat information]]
+      return: future<Eina.Stat> @nullable; [[Stat information. Can be $null.]]
     }
 
     // FIXME: Add helper for Eina.Value to Xattr
@@ -83,10 +83,10 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
             data: binbuf; [[Data to set as information]]
             flags: Eina.Xattr.Flags; [[Extended attributes flags]]
          }
-         return: future<uint64> @move; [[Future for asynchronous set operation]]
+         return: future<uint64> @move @nullable; [[Future for asynchronous set operation. Can be $null.]]
       }
       get {
-         return: future<binbuf> @move; [[Information]]
+         return: future<binbuf> @move @nullable; [[Information. Can be $null.]]
       }
       keys {
          path: string; [[File path]]
@@ -103,7 +103,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in path: string; [[Path to file]]
         @in shared: bool; [[$true if the file can be accessed by others, $false otherwise]]
       }
-      return: future<Eina.File> @move; [[Eina file handle]]
+      return: future<Eina.File> @move @nullable; [[Eina file handle. Can be $null.]]
     }
     close @const {
       [[Closes an open Eina.File.]]
@@ -111,7 +111,7 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in file: ptr(Eina.File); [[Eina file handle]]
         // Here we're just interested whether the promise was fulfilled or not. No value needed.
       }
-      return: future<int> @move; [[Close return code]]
+      return: future<int> @move @nullable; [[Close return code. Can be $null.]]
     }
   }
 }

@@ -146,7 +146,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             ]]
             get { }
             values {
-                name: string; [[Access point name]]
+                name: string @nullable; [[Access point name. Can be $null.]]
             }
         }
 

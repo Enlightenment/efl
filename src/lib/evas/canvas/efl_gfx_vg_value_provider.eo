@@ -28,7 +28,7 @@ class @beta Efl.Gfx.Vg.Value_Provider extends Efl.Object
          set {
          }
          values {
-            keypath: stringshare; [[ The keypath of contents ]]
+            keypath: stringshare @nullable; [[The keypath of contents. Can be $null.]]
          }
       }
       @property transform {
@@ -38,7 +38,7 @@ class @beta Efl.Gfx.Vg.Value_Provider extends Efl.Object
          get {
          }
          values {
-            m: ptr(Eina.Matrix4); [[ Matrix Value. ]]
+            m: ptr(Eina.Matrix4) @nullable; [[Matrix Value. Can be $null.]]
          }
       }
       @property fill_color {

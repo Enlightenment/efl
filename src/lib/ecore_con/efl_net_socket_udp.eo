@@ -159,7 +159,7 @@ class @beta Efl.Net.Socket_Udp extends Efl.Net.Socket_Fd {
                 return: Eina.Error; [[$0 on success, error code otherwise]]
             }
             values {
-                address: string; [[Address to bind to]]
+                address: string @nullable; [[Address to bind to. Can be $null.]]
             }
         }
 

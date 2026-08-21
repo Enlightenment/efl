@@ -62,7 +62,7 @@ interface @beta Efl.Net.Server {
             get { }
             set @protected { }
             values {
-                address: string; [[Address the server is bound to]]
+                address: string @nullable; [[Address the server is bound to. Can be $null.]]
             }
         }
 

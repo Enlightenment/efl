@@ -24,7 +24,7 @@ abstract @beta Ecore.Audio.Out extends Ecore.Audio
       inputs_get {
          [[Returns the list of all attached inputs
          ]]
-         return: list<Ecore.Audio.In>; [[A list of the inputs that are attached to the output]]
+         return: list<Ecore.Audio.In> @nullable; [[A list of the inputs that are attached to the output. Can be $null.]]
       }
    }
    implements {

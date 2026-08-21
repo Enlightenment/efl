@@ -57,10 +57,16 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
 
               This should be set before dialing.
             ]]
-            get { }
-            set { }
-            values {
-                method: string; [[HTTP method]]
+            get {
+                values {
+                    method: string @nullable; [[HTTP method, or $null if none has
+                                                been set yet.]]
+                }
+            }
+            set {
+                values {
+                    method: string; [[HTTP method. Not $null.]]
+                }
             }
         }
 
@@ -117,7 +123,7 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
             get { }
             set { }
             values {
-                ser_agent: string; [[User-agent]]
+                ser_agent: string @nullable; [[User-agent. Can be $null.]]
             }
         }
 
@@ -219,7 +225,7 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
             get { }
             set @protected { }
             values {
-                content_type: string; [[Content type header string]]
+                content_type: string @nullable; [[Content type header string. Can be $null.]]
             }
         }
 
@@ -329,7 +335,7 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
             get { }
             set { }
             values {
-                path: string; [[Path to cookie jar]]
+                path: string @nullable; [[Path to cookie jar. Can be $null.]]
             }
         }
 
@@ -350,14 +356,14 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
               Defaults to system setup.
             ]]
             values {
-                path: string; [[Directory or file path to use for Certificate Authority]]
+                path: string @nullable; [[Directory or file path to use for Certificate Authority. Can be $null.]]
             }
         }
 
         @property ssl_certificate_revocation_list {
             [[Defines a CRL (Certificate Revocation List) path to use.]]
             values {
-                file: string; [[File path to use for CRL]]
+                file: string @nullable; [[File path to use for CRL. Can be $null.]]
             }
         }
 
@@ -381,7 +387,7 @@ class @beta Efl.Net.Dialer_Http extends Efl.Loop_Consumer implements Efl.Net.Dia
             params {
                 epochtime: int64; [[UNIX Epoch time - seconds since 1/1/1970]]
             }
-            return: mstring @move @no_unused; [[Newly allocated null-terminated string on success or $NULL on errors]]
+            return: mstring @move @no_unused @nullable; [[Newly allocated null-terminated string on success or $NULL on errors]]
         }
     }
 

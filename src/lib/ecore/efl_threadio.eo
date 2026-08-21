@@ -26,7 +26,7 @@ mixin @beta Efl.ThreadIO
          set { }
          get { }
          values {
-            data: void_ptr; [[Data pointer.]]
+            data: void_ptr @nullable; [[Data pointer. Can be $null.]]
          }
       }
       @property outdata {
@@ -34,7 +34,7 @@ mixin @beta Efl.ThreadIO
          set { }
          get { }
          values {
-            data: void_ptr; [[Data pointer.]]
+            data: void_ptr @nullable; [[Data pointer. Can be $null.]]
          }
       }
       call @pure_virtual {

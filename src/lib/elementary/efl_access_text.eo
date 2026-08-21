@@ -179,7 +179,7 @@ interface @beta Efl.Access.Text
             yclip: Efl.Access.Text_Clip_Type; [[yclip]]
          }
          values {
-            ranges: list<Efl.Access.Text_Range> @move; [[List of ranges]]
+            ranges: list<Efl.Access.Text_Range> @move @nullable; [[List of ranges. Can be $null.]]
          }
       }
       @property range_extents @protected @beta {

@@ -29,7 +29,7 @@ class @beta Elm.Code_Widget extends Efl.Ui.Layout
          get {
          }
          values {
-            code: ptr(Elm.Code); [[Our underlying Elm.Code object]]
+            code: ptr(Elm.Code) @nullable; [[Our underlying Elm.Code object. Can be $null.]]
          }
       }
       @property font {

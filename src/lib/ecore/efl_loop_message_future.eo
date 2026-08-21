@@ -7,7 +7,7 @@ class @beta Efl.Loop_Message_Future extends Efl.Loop_Message
          set { }
          get { }
          values {
-            data: void_ptr; [[ ]]
+            data: void_ptr @nullable; [[Can be $null.]]
          }
       }
    }

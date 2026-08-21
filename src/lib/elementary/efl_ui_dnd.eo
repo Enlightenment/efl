@@ -51,7 +51,11 @@ mixin @beta Efl.Ui.Dnd requires Efl.Object {
          }
          return : Efl.Content @nullable; [[An Efl.Ui element which you can use to render a visual representation
                                  of the content being dragged (like a thumbnail, for example).
-                                 Use @Efl.Content.content.set on it to do so.]]
+                                 Use @Efl.Content.content.set on it to do so.
+
+                                 $NULL if the drag could not be started, which happens when this
+                                 object is not on a canvas yet or when the window system refused
+                                 the operation.]]
       }
       @property drag_offset {
         [[Set the offset during a drag that was initiated through drag_start]]

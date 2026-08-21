@@ -13,7 +13,7 @@ class @beta Efl.Ui.Win_Inlined extends Efl.Ui.Win
          [[This property holds the parent object in the parent canvas.]]
          get {}
          values {
-            parent: Efl.Canvas.Object; [[An object in the parent canvas.]]
+            parent: Efl.Canvas.Object @nullable; [[An object in the parent canvas. Can be $null.]]
          }
       }
    }

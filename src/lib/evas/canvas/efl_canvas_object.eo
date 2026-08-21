@@ -338,7 +338,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          get {
          }
          values {
-            region: ptr(const(Eina.Rect)); [[ The rects in the region ]]
+            region: ptr(const(Eina.Rect)) @nullable; [[The rects in the region. Can be $null.]]
          }
       }
       @property anti_alias {

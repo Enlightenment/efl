@@ -9,7 +9,7 @@ class @beta Efl.Loop_Message_Handler extends Efl.Object
       message_add {
          [[Creates a new message object of the correct type for this
            message type.]]
-         return: Efl.Loop_Message; [[The new message payload object.]]
+         return: Efl.Loop_Message @nullable; [[The new message payload object. Can be $null.]]
       }
       message_send {
          [[Place the message on the queue to be called later when

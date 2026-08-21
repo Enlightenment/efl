@@ -19,7 +19,7 @@ class @beta Eldbus.Model extends Efl.Loop_Model {
             get { }
             set { }
             values {
-                dbus: ptr(Eldbus.Connection); [[The connection]]
+                dbus: ptr(Eldbus.Connection) @nullable; [[The connection. Can be $null.]]
             }
         }
         @property type {
@@ -33,7 +33,7 @@ class @beta Eldbus.Model extends Efl.Loop_Model {
             [[Remote DBus address]]
             get { }
             values {
-                address: string; [[Address]]
+                address: string @nullable; [[Address. Can be $null.]]
             }
         }
         @property private {

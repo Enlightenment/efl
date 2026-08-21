@@ -12,7 +12,7 @@ class @beta Efl.Net.Server_Ssl extends Efl.Net.Server_Tcp {
               If changed in runtime, it will only affect new clients.
             ]]
             values {
-                ssl_context: Efl.Net.Ssl.Context; [[SSL context]]
+                ssl_context: Efl.Net.Ssl.Context @nullable; [[SSL context. Can be $null.]]
             }
         }
     }

@@ -84,7 +84,7 @@ class @beta Ecore.Audio.In extends Ecore.Audio
          get {
          }
          values {
-            output: Ecore.Audio; [[The output]] /* FIXME-cyclic Should be Ecore.Audio.Out */
+            output: Ecore.Audio @nullable; [[The output. Can be $null.]] /* FIXME-cyclic Should be Ecore.Audio.Out */
          }
       }
       @property remaining {

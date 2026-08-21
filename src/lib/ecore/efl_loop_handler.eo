@@ -50,7 +50,7 @@ class @beta Efl.Loop_Handler extends Efl.Object
          set { }
          get { }
          values {
-            handle: void_ptr; [[ A win32 object handle ]]
+            handle: void_ptr @nullable; [[A win32 object handle. Can be $null.]]
          }
       }
    }

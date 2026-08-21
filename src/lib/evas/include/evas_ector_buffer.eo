@@ -17,11 +17,11 @@ interface @beta Evas.Ector.Buffer
       }
       drawable_image_get {
          [[Fetch an engine image from this ector buffer as a drawable.]]
-         return: void_ptr; [[The engine image (RGBA_Image or Evas_GL_Image).]]
+         return: void_ptr @nullable; [[The engine image (RGBA_Image or Evas_GL_Image). Can be $null.]]
       }
       render_image_get {
          [[Fetch an engine image from this ector buffer as a render target.]]
-         return: void_ptr; [[The engine image (RGBA_Image or Evas_GL_Image).]]
+         return: void_ptr @nullable; [[The engine image (RGBA_Image or Evas_GL_Image). Can be $null.]]
       }
       engine_image_release {
          [[Release an image from @.drawable_image_get or @.render_image_get.]]

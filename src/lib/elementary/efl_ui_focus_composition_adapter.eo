@@ -8,7 +8,7 @@ class @beta Efl.Ui.Focus.Composition_Adapter extends Efl.Object implements Efl.U
       @property canvas_object {
          [[The canvas object that needs to receive focus.]]
          values {
-            v : Efl.Canvas.Object; [[The canvas object.]]
+            v : Efl.Canvas.Object @nullable; [[The canvas object. Can be $null.]]
          }
       }
       @property focus_manager_object {
