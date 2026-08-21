@@ -17,7 +17,8 @@ class @beta Efl.Ui.Tab_Page extends Efl.Ui.Layout_Base implements Efl.Content
 
          }
          values {
-            item : Efl.Ui.Tab_Bar_Default_Item; [[The @Efl.Ui.Tab_Bar_Default_Item for the tab bar.]]
+            item : Efl.Ui.Tab_Bar_Default_Item @nullable; [[The @Efl.Ui.Tab_Bar_Default_Item for
+                                                            the tab bar, or $null if there is none.]]
          }
       }
    }

@@ -94,7 +94,7 @@ interface Efl.Ui.Focus.Manager {
               anymore.
             ]]
             values {
-                redirect : Efl.Ui.Focus.Manager; [[The new focus manager.]]
+                redirect : Efl.Ui.Focus.Manager @nullable; [[The new focus manager. Can be $null.]]
             }
         }
         @property border_elements {

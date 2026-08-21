@@ -11,7 +11,7 @@ class @beta Efl.Ui.Tab_Bar_Default_Item extends Efl.Ui.Default_Item
           The content will be re-set (means, the old content is deleted).
         ]]
         values {
-          standard_name : string; [[The icon name, names are defined as standard free desktop icon names.]]
+          standard_name : string @nullable; [[The icon name, names are defined as standard free desktop icon names. Can be $null.]]
         }
       }
    }

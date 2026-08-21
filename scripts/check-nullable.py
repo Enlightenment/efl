@@ -21,6 +21,11 @@ This script fails when they disagree:
   MISSING-NULL  a stable function provably returns NULL on a path that is not
                 an allocation failure or a precondition violation, and is not
                 annotated.
+  MISSING-FIELD a getter hands back a private-data field that no constructor
+                ever assigns. Eo data is calloc'd, so the field is null until
+                something sets it and a caller can see that -- there is no
+                literal `return NULL` to find, which is why this is checked
+                separately.
 
 What `@nullable` means here, and the reason for the ALLOWED_UNANNOTATED list
 below: it marks NULL as a legitimate answer *within the contract* -- "there is
@@ -57,6 +62,7 @@ ALLOWED_UNANNOTATED = {
     'efl_loop_timeout':                      'promise allocation failure only',
     'efl_canvas_textblock_async_layout':     'promise allocation failure only',
     'efl_duplicate':                         'fails only if the new object could not be created',
+    'efl_ui_widget_focus_manager_create':    'returns what efl_add() produced; null only if that failed',
 }
 
 # The same notion eolian itself uses in eo_gen_docs_mentions_null(): "null",
@@ -154,7 +160,7 @@ def c_bodies():
            for f in glob.glob(os.path.join(ROOT, 'src/**/*.c'), recursive=True)}
 
     def body(name):
-        for text in src.values():
+        for f, text in src.items():
             for m in re.finditer(r'\n' + re.escape(name) + r'\s*\(', text):
                 i = text.find(')', m.end())
                 while i != -1 and text[i + 1:].lstrip()[:1] != '{':
@@ -171,10 +177,36 @@ def c_bodies():
                     elif text[j] == '}':
                         depth -= 1
                         if depth == 0:
-                            return text[b:j + 1]
+                            return f, text[b:j + 1]
                     j += 1
         return None
-    return impls, body
+    return impls, body, (lambda f: src[f])
+
+
+# Only these guarantee a field is set before anyone can read it. A plain
+# helper called "..._add" does not: it may never run.
+CTOR = re.compile(r'\n\w*_efl_object_(constructor|finalize)\s*\(|\n_\w+_constructor\s*\(')
+
+
+def field_guaranteed(text, field):
+    """Does a constructor or finalizer in this file assign the field non-null?"""
+    for m in CTOR.finditer(text):
+        b = text.find('{', m.end())
+        if b < 0:
+            continue
+        depth, j = 0, b
+        while j < len(text):
+            if text[j] == '{':
+                depth += 1
+            elif text[j] == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        for a in re.finditer(r'->\s*' + re.escape(field) + r'\s*=(?!=)([^;]*);', text[b:j]):
+            if 'NULL' not in a.group(1):
+                return True
+    return False
 
 
 def returns_contract_null(text, strict_params=()):
@@ -218,23 +250,34 @@ def main():
         elif says and not nullable:
             missing_annot.append((cname, name))
 
-    impls, body = c_bodies()
+    impls, body, src_text = c_bodies()
     missing_null = []
+    missing_field = []
     for cname, nullable in sorted(returns.items()):
         if nullable or cname in ALLOWED_UNANNOTATED:
             continue
         for impl in impls.get(cname, []):
-            b = body(impl)
-            if b and returns_contract_null(b, strict.get(cname, ())):
+            fb = body(impl)
+            if not fb:
+                continue
+            f, b = fb
+            if returns_contract_null(b, strict.get(cname, ())):
                 missing_null.append((cname, impl))
                 break
+            m = re.search(r'\breturn\s+\w+\s*->\s*([\w.>-]+)\s*;', b)
+            if m:
+                field = re.split(r'[.>-]+', m.group(1))[-1]
+                if not field_guaranteed(src_text(f), field):
+                    missing_field.append((cname, '%s->%s' % (impl, field)))
+                    break
 
     fails = 0
     print('checked %d reference-typed sites in stable API' % len(rows))
     for label, items, hint in (
             ('MISSING-DOC', missing_doc, '@nullable but the documentation never says so'),
             ('MISSING-ANNOT', missing_annot, 'documentation says null is allowed but @nullable is absent'),
-            ('MISSING-NULL', missing_null, 'returns NULL on a contract path but is not @nullable')):
+            ('MISSING-NULL', missing_null, 'returns NULL on a contract path but is not @nullable'),
+            ('MISSING-FIELD', missing_field, 'returns a data field no constructor sets, so it can be null')):
         if not items:
             print('  ok    %-14s none' % label)
             continue

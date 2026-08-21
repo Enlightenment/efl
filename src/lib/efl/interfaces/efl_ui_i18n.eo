@@ -34,7 +34,7 @@ interface @beta Efl.Ui.I18n
          get {
          }
          values {
-            language: string; [[The current language.]]
+            language: string @nullable; [[The current language, or $null if none is set.]]
           }
       }
    }

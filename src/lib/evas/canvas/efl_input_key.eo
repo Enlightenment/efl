@@ -23,7 +23,7 @@ class Efl.Input.Key extends Efl.Object implements Efl.Input.Event, Efl.Input.Sta
            physical key.
          ]]
          values {
-            val: string; [[Name of the key that produced this event.]]
+            val: string @nullable; [[Name of the key that produced this event. Can be $null.]]
          }
       }
       @property key_sym {
@@ -38,7 +38,7 @@ class Efl.Input.Key extends Efl.Object implements Efl.Input.Event, Efl.Input.Sta
            symbol, in keyboard shortcuts for example.
          ]]
          values {
-            val: string; [[Symbol name produced by key event.]]
+            val: string @nullable; [[Symbol name produced by key event. Can be $null.]]
          }
       }
       @property string {
@@ -46,7 +46,7 @@ class Efl.Input.Key extends Efl.Object implements Efl.Input.Event, Efl.Input.Sta
            added.
          ]]
          values {
-            val: string; [[Visible string produced by this key event, in UTF8.]]
+            val: string @nullable; [[Visible string produced by this key event, in UTF8. Can be $null.]]
          }
       }
       @property compose_string {
@@ -56,7 +56,7 @@ class Efl.Input.Key extends Efl.Object implements Efl.Input.Event, Efl.Input.Sta
            Note: This string replaces the previous one.
          ]]
          values {
-            val: string; [[Composed string in UTF8.]]
+            val: string @nullable; [[Composed string in UTF8. Can be $null.]]
          }
       }
       @property key_code {

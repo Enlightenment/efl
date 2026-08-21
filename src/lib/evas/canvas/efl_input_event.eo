@@ -33,7 +33,7 @@ mixin Efl.Input.Event requires Efl.Object extends Efl.Duplicate
       @property device @pure_virtual {
          [[Input device that originated this event.]]
          values {
-            dev: Efl.Input.Device; [[Input device origin]]
+            dev: Efl.Input.Device @nullable; [[Input device origin. Can be $null.]]
          }
       }
       @property event_flags @pure_virtual {

@@ -16,7 +16,8 @@ abstract @beta Efl.Canvas.Gesture_Recognizer_Custom extends Efl.Canvas.Gesture_R
          set {
          }
          values {
-            gesture_name: string; [[The name of the gesture recognizer.]]
+            gesture_name: string @nullable; [[The name of the gesture recognizer, or $null
+                                              if it has none.]]
          }
       }
    }

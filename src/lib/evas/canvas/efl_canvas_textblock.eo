@@ -338,8 +338,9 @@ class Efl.Canvas.Textblock extends Efl.Canvas.Object implements Efl.Text,
          ]]
          get {}
          values {
-            style: string; [[A whitespace-separated list of $[attribute=value] pairs, for example,
-                             $[font=sans font_size=30 color=white].]]
+            style: string @nullable; [[A whitespace-separated list of $[attribute=value] pairs, for example,
+                             $[font=sans font_size=30 color=white]. $null if the object
+                             has no style set.]]
          }
       }
       @property size_formatted {

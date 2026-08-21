@@ -55,7 +55,7 @@ class Efl.Ui.Collection extends Efl.Ui.Layout_Base implements
          [[Position manager object that handles placement of items.]]
          get {
             values {
-               position_manager : Efl.Ui.Position_Manager.Entity; [[A borrowed handle to the item container.]]
+               position_manager : Efl.Ui.Position_Manager.Entity @nullable; [[A borrowed handle to the item container. Can be $null.]]
             }
          }
          set { }

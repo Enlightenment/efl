@@ -14,7 +14,8 @@ interface Efl.Ui.Single_Selectable {
 
         }
         values {
-          selectable : Efl.Ui.Selectable; [[The latest selected item.]]
+          selectable : Efl.Ui.Selectable @nullable; [[The latest selected item, or $null if
+                                                     nothing has been selected.]]
         }
       }
       @property fallback_selection {
@@ -27,7 +28,8 @@ interface Efl.Ui.Single_Selectable {
            Setting this property as a result of selection events results in undefined behavior.
          ]]
          values {
-            fallback : Efl.Ui.Selectable;
+            fallback : Efl.Ui.Selectable @nullable; [[The selectable to fall back to, or
+                                                     $null if there is none.]]
          }
       }
       @property allow_manual_deselection {

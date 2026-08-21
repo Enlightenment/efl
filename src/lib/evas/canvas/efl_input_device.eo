@@ -37,7 +37,7 @@ class Efl.Input.Device extends Efl.Object
       @property source {
           [[Device source property]]
          values {
-            src: Efl.Input.Device; [[Input device]]
+            src: Efl.Input.Device @nullable; [[Input device. Can be $null.]]
          }
       }
       @property seat {

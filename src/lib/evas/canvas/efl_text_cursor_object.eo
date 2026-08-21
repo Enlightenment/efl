@@ -224,7 +224,7 @@ abstract Efl.Text_Cursor.Object extends Efl.Object implements Efl.Duplicate{
          [[The text object this cursor is associated with.]]
          get { }
          values {
-            text_obj: Efl.Canvas.Object; [[The text object.]]
+            text_obj: Efl.Canvas.Object @nullable; [[The text object. Can be $null.]]
          }
       }
    }

@@ -21,7 +21,8 @@ class @beta Efl.Canvas.Gesture_Custom extends Efl.Canvas.Gesture
          set @protected {
          }
          values {
-            gesture_name: string; [[The name of the custom gesture.]]
+            gesture_name: string @nullable; [[The name of the custom gesture, or $null
+                                              if it has none.]]
          }
       }
    }

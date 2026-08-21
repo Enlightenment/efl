@@ -16,8 +16,9 @@ class @beta Efl.Ui.Navigation_Layout extends Efl.Ui.Layout_Base implements Efl.C
          get {
          }
          values {
-            value: Efl.Ui.Layout_Base;
-               [[The bar object located at the top area of the Navigation Layout.
+            value: Efl.Ui.Layout_Base @nullable;
+               [[The bar object located at the top area of the Navigation Layout,
+                 or $null if it has none.
                ]]
          }
       }

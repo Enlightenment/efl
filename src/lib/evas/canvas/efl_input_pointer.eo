@@ -121,7 +121,7 @@ class Efl.Input.Pointer extends Efl.Object implements Efl.Input.Event, Efl.Input
            propagation or repetition of the event.
          ]]
          values {
-            src: Efl.Object; [[Source object: @Efl.Gfx.Entity]]
+            src: Efl.Object @nullable; [[Source object: @Efl.Gfx.Entity. Can be $null.]]
          }
       }
       @property button_flags {
