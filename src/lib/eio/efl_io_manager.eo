@@ -4,13 +4,6 @@
  * own file API, and C keeps eio_file_*. */
 import eina_types;
 
-struct @beta Eio.Data
-{
-  [[A structure to handle arbitrary data to be sent over Promises.]]
-  data: void_ptr; [[Private data pointer]]
-  size: uint; [[Size of private data]]
-}
-
 function @beta EflIoPath {
   [[EflIoPath function]]
   params {

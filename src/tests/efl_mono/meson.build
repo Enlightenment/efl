@@ -101,6 +101,7 @@ efl_mono_src = [
       'CtorOptions.cs',
       'CanvasConstruction.cs',
       'ConstructorOptions.cs',
+      'IoModel.cs',
       'List.cs',
       'Array.cs',
 ]
@@ -145,7 +146,7 @@ env_mono = environment()
 env_mono.set('EFL_RUN_IN_TREE', '1')
 
 
-config_libs = ['eina', 'ecore', 'eo', 'efl', 'evas', 'eldbus', 'elementary', 'efl_mono']
+config_libs = ['eina', 'ecore', 'eo', 'efl', 'evas', 'eio', 'eldbus', 'elementary', 'efl_mono']
 load_lib = efl_mono_test_suite_path + ':'
 
 foreach config : config_libs

@@ -9,6 +9,7 @@ mono_sublibs = [
   ['Efl',         true, ], #
   ['Evas',       false, ], #
   ['Edje',       false, ], #
+  ['Eio',        false, ], # Efl.Io.Model and its filtering
   ['Eldbus',      true, ], #
   ['Elementary', false, ]  #
 ]

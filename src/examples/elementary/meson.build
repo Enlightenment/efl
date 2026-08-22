@@ -144,6 +144,7 @@ endforeach
 
 if get_option('bindings').contains('cxx')
   cxx_examples = [
+    'io_model_filter_cxx_example_01',
     'bg_cxx_example_01',
     'bg_cxx_example_02',
     'box_cxx_example_02',

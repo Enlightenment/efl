@@ -137,7 +137,17 @@ class Efl.Io.Model extends Efl.Loop_Model
        }
     }
     constructors {
+      /* Everything that decides what gets listed is construction-only, so it
+         has to be expressible at construction in every binding. Without this
+         a generated constructor takes only a parent, and a binding user has
+         no way to say any of it at the moment it is allowed to be said. The
+         path is required, as there is nothing to list without it; the rest
+         is optional, a model with no filtering being the common case. */
       .path @construct_only;
+      .filter_pattern @optional;
+      .filter_content @optional;
+      .hidden_files_visible @optional;
+      .children_filter_set @optional;
     }
     implements {
       Efl.Object.constructor;
