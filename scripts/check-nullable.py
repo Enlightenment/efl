@@ -66,6 +66,7 @@ ALLOWED_UNANNOTATED = {
     'efl_canvas_textblock_async_layout':     'promise allocation failure only',
     'efl_duplicate':                         'fails only if the new object could not be created',
     'efl_ui_widget_focus_manager_create':    'returns what efl_add() produced; null only if that failed',
+    'efl_io_model_path_get':                 'finalize fails without a path, so a model that exists has one',
 }
 
 # The same notion eolian itself uses in eo_gen_docs_mentions_null(): "null",

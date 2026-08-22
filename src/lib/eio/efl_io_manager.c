@@ -205,14 +205,71 @@ _future_file_info_cb(void *data EINA_UNUSED, Eio_File *handler, Eina_Array *gath
    eina_array_free(gather);
 }
 
+/* What a directory listing hands to its callbacks as their data. The worker
+ * thread reads the filter from it, so it has to be complete before the thread
+ * starts: it is the only thing the thread is guaranteed to find. Thread-local
+ * data is added once the thread is already running. */
+typedef struct _Direct_Ls_Request Direct_Ls_Request;
+struct _Direct_Ls_Request
+{
+   Eina_Promise *promise;
+   EflIoManagerDirectFilter filter;
+   void *filter_data;
+};
+
+static void
+_direct_ls_done_cb(void *data, Eio_File *handler)
+{
+   Direct_Ls_Request *request = data;
+
+   _future_file_done_cb(request->promise, handler);
+}
+
+static void
+_direct_ls_error_cb(void *data, Eio_File *handler, int error)
+{
+   Direct_Ls_Request *request = data;
+
+   _future_file_error_cb(request->promise, handler, error);
+}
+
+/* Runs in the eio worker thread, before entries are gathered for the main
+ * loop. Whatever it refuses is never sent across, never turned into an
+ * object, and never stat()ed -- which is the entire reason for handing a
+ * filter down rather than dropping entries once they have arrived. */
+static Eina_Bool
+_direct_ls_filter(Direct_Ls_Request *request, const Eina_File_Direct_Info *info)
+{
+   /* eio hands the entry as const on the flat walk and non-const on the
+      recursive one; the Eolian type has to pick one and picked non-const.
+      Nothing here writes to it. */
+   return request->filter(request->filter_data, (Eina_File_Direct_Info *) info);
+}
+
+static Eina_Bool
+_direct_ls_filter_cb(void *data, Eio_File *handler EINA_UNUSED, const Eina_File_Direct_Info *info)
+{
+   return _direct_ls_filter(data, info);
+}
+
+/* Same thing for the recursive walk, whose filter type differs only in the
+ * constness of the entry it is handed. */
+static Eina_Bool
+_dir_direct_ls_filter_cb(void *data, Eio_File *handler EINA_UNUSED, Eina_File_Direct_Info *info)
+{
+   return _direct_ls_filter(data, info);
+}
+
 /* Method implementations */
 static Eina_Future *
 _efl_io_manager_direct_ls(const Eo *obj,
                           Efl_Io_Manager_Data *pd EINA_UNUSED,
                           const char *path,
                           Eina_Bool recursive,
-                          void *info_data, EflIoDirectInfo info, Eina_Free_Cb info_free_cb)
+                          void *info_data, EflIoDirectInfo info, Eina_Free_Cb info_free_cb,
+                          void *filter_data, EflIoManagerDirectFilter filter, Eina_Free_Cb filter_free_cb)
 {
+   Direct_Ls_Request *request;
    Eina_Promise *p;
    Eina_Future *future;
    Eio_File *h;
@@ -221,30 +278,46 @@ _efl_io_manager_direct_ls(const Eo *obj,
    if (!p) return NULL;
    future = eina_future_new(p);
 
+   request = calloc(1, sizeof (Direct_Ls_Request));
+   if (!request) goto end;
+   request->promise = p;
+   request->filter = filter;
+   request->filter_data = filter_data;
+
    if (!recursive)
      {
         h = _eio_file_direct_ls(path,
+                                filter ? _direct_ls_filter_cb : NULL,
                                 _future_file_info_cb,
-                                _future_file_done_cb,
-                                _future_file_error_cb,
-                                p);
+                                _direct_ls_done_cb,
+                                _direct_ls_error_cb,
+                                request);
      }
    else
      {
         h = _eio_dir_direct_ls(path,
+                               filter ? _dir_direct_ls_filter_cb : NULL,
                                _future_file_info_cb,
-                               _future_file_done_cb,
-                               _future_file_error_cb,
-                               p);
+                               _direct_ls_done_cb,
+                               _direct_ls_error_cb,
+                               request);
      }
-   if (!h) goto end;
+   if (!h)
+     {
+        free(request);
+        goto end;
+     }
 
    ecore_thread_local_data_add(h->thread, ".info", info, NULL, EINA_TRUE);
    ecore_thread_local_data_add(h->thread, ".info_data", info_data, info_free_cb, EINA_TRUE);
+   /* Only to give the data back to its owner once the worker is out. */
+   ecore_thread_local_data_add(h->thread, ".filter_data", filter_data, filter_free_cb, EINA_TRUE);
+   ecore_thread_local_data_add(h->thread, ".request", request, free, EINA_TRUE);
 
    return _efl_io_manager_future(obj, future, h);
 
  end:
+   if (filter_free_cb) filter_free_cb(filter_data);
    return future;
 }
 

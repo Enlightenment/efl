@@ -516,11 +516,13 @@ Eio_File * _eio_file_ls(const char *dir,
                         Eio_Error_Cb error_cb,
                         const void *data);
 Eio_File * _eio_file_direct_ls(const char *dir,
+                               Eio_Filter_Direct_Cb filter_cb,
                                Eio_Array_Cb main_internal_cb,
                                Eio_Done_Cb done_cb,
                                Eio_Error_Cb error_cb,
                                const void *data);
 Eio_File * _eio_dir_direct_ls(const char *dir,
+                              Eio_Filter_Dir_Cb filter_cb,
                               Eio_Array_Cb main_internal_cb,
                               Eio_Done_Cb done_cb,
                               Eio_Error_Cb error_cb,

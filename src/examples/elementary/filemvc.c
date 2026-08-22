@@ -36,14 +36,6 @@ _cleanup_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void 
    efl_unref(priv->formview);
 }
 
-static int
-_filter_cb(void *data EINA_UNUSED, Efl_Io_Model *model EINA_UNUSED, Eina_File_Direct_Info *info)
-{
-   if (info->type == EINA_FILE_DIR && info->path[info->name_start] != '.')  return 1;
-
-   return 0;
-}
-
 static void
 _list_selected_cb(void *data EINA_UNUSED, const Efl_Event *event)
 {
@@ -122,9 +114,12 @@ elm_main(int argc EINA_UNUSED, char **argv EINA_UNUSED)
    if(argv[1] != NULL) dirname = argv[1];
    else dirname = EFL_MODEL_TEST_FILENAME_PATH;
 
-   //treemodel
-   priv.treemodel = efl_add(EFL_IO_MODEL_CLASS, win, efl_io_model_path_set(efl_added, dirname));
-   efl_io_model_children_filter_set(priv.treemodel, NULL, _filter_cb, NULL);
+   //treemodel: directories only, and not the hidden ones
+   priv.treemodel = efl_add(EFL_IO_MODEL_CLASS, win,
+                            efl_io_model_path_set(efl_added, dirname),
+                            efl_io_model_filter_content_set(efl_added,
+                                                            EFL_IO_LISTING_CONTENT_DIRECTORIES_ONLY),
+                            efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE));
 
    //treeview
    genlist = elm_genlist_add(win);

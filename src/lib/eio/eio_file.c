@@ -657,6 +657,7 @@ eio_file_direct_ls(const char *dir,
 
 Eio_File *
 _eio_file_direct_ls(const char *dir,
+                    Eio_Filter_Direct_Cb filter_cb,
                     Eio_Array_Cb main_internal_cb,
                     Eio_Done_Cb done_cb,
                     Eio_Error_Cb error_cb,
@@ -664,7 +665,10 @@ _eio_file_direct_ls(const char *dir,
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(main_internal_cb, NULL);
 
-   return _eio_file_direct_internal_ls(dir, NULL, NULL, main_internal_cb, done_cb, error_cb, data);
+   /* The filter runs in the worker thread, before entries are gathered for
+      the main loop -- which is the whole point of passing one down here
+      rather than dropping entries after they arrive. */
+   return _eio_file_direct_internal_ls(dir, filter_cb, NULL, main_internal_cb, done_cb, error_cb, data);
 }
 
 static Eio_File *

@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <libgen.h>
+#include <fnmatch.h>
 
 #include <Efl.h>
 #include <Eina.h>
@@ -19,6 +20,9 @@
 
 #define MY_CLASS EFL_IO_MODEL_CLASS
 #define MY_CLASS_NAME "Efl_Io_Model"
+
+static Eina_Bool _efl_io_model_filter_accept(Efl_Io_Model_Data *pd, const char *path,
+                                             const char *name, Efl_Io_Entry_Type type);
 
 static void _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model);
 static void _efl_io_model_efl_model_monitor_add(const Eo *obj, Efl_Io_Model_Data *priv);
@@ -122,23 +126,16 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
    mi->parent_ref = EINA_FALSE;
    mi->child_ref = EINA_TRUE;
 
-   // Honor filter on new added file too
-   if (pd->filter.cb)
+   /* A file that appeared after the listing goes through the same decision.
+      This one is on the main loop, and the type is not known without a
+      stat(), so it is reported as unknown -- the same as an entry the listing
+      could not classify. */
+   if (!_efl_io_model_filter_accept(pd, mi->path, mi->path + mi->name_start,
+                                    EFL_IO_ENTRY_TYPE_UNKNOWN))
      {
-        Eina_File_Direct_Info info = { 0 };
-
-        info.path_length = mi->path_length;
-        info.name_start = mi->name_start;
-        info.name_length = mi->name_length;
-        info.type = EINA_FILE_UNKNOWN;
-        strncpy(info.path, mi->path, (EINA_PATH_MAX - 1));
-
-        if (!pd->filter.cb(pd->filter.data, obj, &info))
-          {
-             eina_stringshare_replace(&mi->path, NULL);
-             free(mi);
-             goto end;
-          }
+        eina_stringshare_replace(&mi->path, NULL);
+        free(mi);
+        goto end;
      }
 
    cevt.index = eina_list_count(pd->files);
@@ -185,7 +182,11 @@ _efl_io_model_child_build(Eo *obj, Efl_Io_Model_Data *pd, Eina_List *ls)
                               child_data->parent = ls,
                               // NOTE: We are assuming here that the parent model will outlive all its children
                               child_data->filter.cb = pd->filter.cb,
-                              child_data->filter.data = pd->filter.data);
+                              child_data->filter.data = pd->filter.data,
+                              child_data->filter.content = pd->filter.content,
+                              child_data->filter.hidden_visible = pd->filter.hidden_visible,
+                              child_data->filter.pattern =
+                                eina_stringshare_ref(pd->filter.pattern));
 
    efl_wref_add(info->object, &info->object);
 
@@ -319,6 +320,74 @@ _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model)
 
    eina_stringshare_replace(&info->path, NULL);
    free(info);
+}
+
+static Efl_Io_Entry_Type
+_efl_io_model_entry_type(Eina_File_Type type)
+{
+   switch (type)
+     {
+      case EINA_FILE_REG: return EFL_IO_ENTRY_TYPE_FILE;
+      case EINA_FILE_DIR: return EFL_IO_ENTRY_TYPE_DIRECTORY;
+      case EINA_FILE_LNK: return EFL_IO_ENTRY_TYPE_LINK;
+      case EINA_FILE_UNKNOWN: return EFL_IO_ENTRY_TYPE_UNKNOWN;
+      default: return EFL_IO_ENTRY_TYPE_OTHER;
+     }
+}
+
+/* The one place that decides whether an entry becomes a child.
+ *
+ * Cheapest first: the declarative criteria are three comparisons on data the
+ * listing already has, and only what survives them is worth handing to a
+ * callback. Everything here reads plain data and construction-time state,
+ * which is what lets it run in the listing thread as well as on the main loop
+ * when the monitor reports a new file.
+ *
+ * The pattern deliberately does not apply to directories: a model being used
+ * to walk a tree still needs somewhere to walk to. */
+static Eina_Bool
+_efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
+                            const char *path, const char *name,
+                            Efl_Io_Entry_Type type)
+{
+   if (!pd->filter.hidden_visible && name && name[0] == '.')
+     return EINA_FALSE;
+
+   switch (pd->filter.content)
+     {
+      case EFL_IO_LISTING_CONTENT_FILES_ONLY:
+         if (type == EFL_IO_ENTRY_TYPE_DIRECTORY) return EINA_FALSE;
+         break;
+      case EFL_IO_LISTING_CONTENT_DIRECTORIES_ONLY:
+         if (type != EFL_IO_ENTRY_TYPE_DIRECTORY) return EINA_FALSE;
+         break;
+      default:
+         break;
+     }
+
+   if (pd->filter.pattern && (type != EFL_IO_ENTRY_TYPE_DIRECTORY))
+     {
+        if (!name || fnmatch(pd->filter.pattern, name, 0) != 0)
+          return EINA_FALSE;
+     }
+
+   if (pd->filter.cb)
+     return pd->filter.cb(pd->filter.data, path, name, type);
+
+   return EINA_TRUE;
+}
+
+/* Handed to Efl.Io.Manager.direct_ls, so this one runs in the listing
+ * thread. It only unpacks the entry into plain data and asks the decision
+ * above. */
+static Eina_Bool
+_efl_io_model_listing_filter(void *data, Eina_File_Direct_Info *info)
+{
+   Efl_Io_Model_Data *pd = data;
+
+   return _efl_io_model_filter_accept(pd, info->path,
+                                      info->path + info->name_start,
+                                      _efl_io_model_entry_type(info->type));
 }
 
 static Eina_File_Type
@@ -855,11 +924,9 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
         if (!_monitor_has_context(pd, info->path)) continue;
         if (_already_added(pd, info->path)) continue;
 
-        if (pd->filter.cb)
-          {
-             if (!pd->filter.cb(pd->filter.data, obj, info))
-               continue ;
-          }
+        /* Already decided in the listing thread by
+           _efl_io_model_listing_filter; nothing refused there ever reaches
+           here. */
 
         mi = calloc(1, sizeof (Efl_Io_Model_Info));
         if (!mi) continue ;
@@ -923,8 +990,14 @@ _efl_io_model_efl_model_children_count_get(const Eo *obj, Efl_Io_Model_Data *pd)
              return 0;
           }
 
+        /* The filter goes down with the listing, so it runs in the worker
+           thread and refuses entries before they are ever gathered. Its data
+           is the model's own private data, which the filter only reads and
+           which is construction-only, so there is nothing for the two threads
+           to disagree about. */
         f = efl_io_manager_direct_ls(iom, pd->path, EINA_FALSE,
-                                     (void*) obj, _efl_io_model_children_list, NULL);
+                                     (void*) obj, _efl_io_model_children_list, NULL,
+                                     pd, _efl_io_model_listing_filter, NULL);
 
         //start monitoring before listing is done
         //we will filter later on if we already published a file or not
@@ -979,11 +1052,49 @@ _efl_io_model_efl_model_monitor_del(Efl_Io_Model_Data *priv)
  */
 static void
 _efl_io_model_children_filter_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd,
-                                  void *filter_data, EflIoFilter filter, Eina_Free_Cb filter_free_cb)
+                                  void *filter_data, Efl_Io_Filter_Func filter, Eina_Free_Cb filter_free_cb)
 {
+   if (pd->filter.free) pd->filter.free(pd->filter.data);
+
    pd->filter.data = filter_data;
    pd->filter.cb = filter;
    pd->filter.free = filter_free_cb;
+}
+
+EOLIAN static void
+_efl_io_model_filter_pattern_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, const char *pattern)
+{
+   eina_stringshare_replace(&pd->filter.pattern, pattern);
+}
+
+EOLIAN static const char *
+_efl_io_model_filter_pattern_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+{
+   return pd->filter.pattern;
+}
+
+EOLIAN static void
+_efl_io_model_filter_content_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
+{
+   pd->filter.content = content;
+}
+
+EOLIAN static Efl_Io_Listing_Content
+_efl_io_model_filter_content_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+{
+   return pd->filter.content;
+}
+
+EOLIAN static void
+_efl_io_model_hidden_files_visible_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Eina_Bool visible)
+{
+   pd->filter.hidden_visible = !!visible;
+}
+
+EOLIAN static Eina_Bool
+_efl_io_model_hidden_files_visible_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+{
+   return pd->filter.hidden_visible;
 }
 
 /**
@@ -1091,7 +1202,11 @@ _efl_io_model_efl_model_children_slice_get(Eo *obj, Efl_Io_Model_Data *pd,
 static Efl_Object *
 _efl_io_model_efl_object_finalize(Eo *obj, Efl_Io_Model_Data *pd)
 {
-   if (!pd->path) return NULL;
+   if (!pd->path)
+     {
+        ERR("Efl.Io.Model needs a path to list, say it when creating the model.");
+        return NULL;
+     }
    if (!efl_provider_find(obj, EFL_LOOP_CLASS))
      {
         ERR("Eio.Model require a parent that provide access to the main loop.");
@@ -1134,10 +1249,30 @@ _efl_io_model_path_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *priv)
    return priv->path;
 }
 
-static void
+EOLIAN static Eo *
+_efl_io_model_efl_object_constructor(Eo *obj, Efl_Io_Model_Data *priv)
+{
+   obj = efl_constructor(efl_super(obj, MY_CLASS));
+   if (!obj) return NULL;
+
+   /* Listing everything is the default; the filters narrow it. Set here
+      rather than in finalize so that a value given during construction is
+      not overwritten by it. */
+   priv->filter.hidden_visible = EINA_TRUE;
+   priv->filter.content = EFL_IO_LISTING_CONTENT_ALL;
+
+   return obj;
+}
+
+EOLIAN static void
 _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
 {
    Efl_Io_Model_Info *info;
+
+   if (priv->filter.free) priv->filter.free(priv->filter.data);
+   priv->filter.free = NULL;
+   priv->filter.cb = NULL;
+   eina_stringshare_replace(&priv->filter.pattern, NULL);
 
    free(priv->st);
    priv->st = NULL;

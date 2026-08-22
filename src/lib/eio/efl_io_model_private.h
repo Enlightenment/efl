@@ -50,9 +50,16 @@ struct _Efl_Io_Model_Data
    } request;
 
    struct {
-      EflIoFilter cb;
+      /* Code tier: arbitrary logic, run in the listing thread. */
+      Efl_Io_Filter_Func cb;
       Eina_Free_Cb free;
       void *data;
+
+      /* Data tier: the same decision expressed as criteria, which is what a
+         binding that cannot run code off the main loop can still use. */
+      Eina_Stringshare *pattern;
+      Efl_Io_Listing_Content content;
+      Eina_Bool hidden_visible : 1;
    } filter;
 
    Efl_Io_Model_Monitor_Data mon;

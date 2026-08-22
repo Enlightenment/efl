@@ -1097,6 +1097,7 @@ eio_dir_direct_ls(const char *dir,
 
 Eio_File *
 _eio_dir_direct_ls(const char *dir,
+                   Eio_Filter_Dir_Cb filter_cb,
                    Eio_Array_Cb main_internal_cb,
                    Eio_Done_Cb done_cb,
                    Eio_Error_Cb error_cb,
@@ -1104,5 +1105,5 @@ _eio_dir_direct_ls(const char *dir,
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(main_internal_cb, NULL);
 
-   return _eio_dir_direct_internal_ls(dir, NULL, NULL, main_internal_cb, done_cb, error_cb, data);
+   return _eio_dir_direct_internal_ls(dir, filter_cb, NULL, main_internal_cb, done_cb, error_cb, data);
 }

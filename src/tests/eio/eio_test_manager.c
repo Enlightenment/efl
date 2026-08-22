@@ -166,6 +166,16 @@ _stat_done_cb(void *data,
    return st;
 }
 
+/* direct_ls takes a filter that stat_ls does not, so the two do not share a
+   signature. This is direct_ls with none. */
+static Eina_Future *
+_direct_ls_unfiltered(const Eo *obj, const char *path, Eina_Bool recursive,
+                      void *info_data, EflIoDirectInfo info, Eina_Free_Cb info_free_cb)
+{
+   return efl_io_manager_direct_ls(obj, path, recursive, info_data, info, info_free_cb,
+                                   NULL, NULL, NULL);
+}
+
 static void
 _test_ls(Eina_Future *(*func)(const Eo *obj, const char *path, Eina_Bool recursive,
                               void *info_data, EflIoDirectInfo info, Eina_Free_Cb info_free_cb),
@@ -273,7 +283,7 @@ EFL_START_TEST(efl_io_manager_test_ls)
    /* _test_ls(&efl_io_manager_ls, 5, test_dirname); */
    direct = EINA_TRUE;
    _test_ls(&efl_io_manager_stat_ls, 6, test_dirname);
-   _test_ls(&efl_io_manager_direct_ls, 6, test_dirname);
+   _test_ls(&_direct_ls_unfiltered, 6, test_dirname);
 
    // Cleanup
    efl_del(job);

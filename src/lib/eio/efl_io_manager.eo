@@ -18,6 +18,18 @@ function @beta EflIoPath {
   }
 };
 
+function @beta EflIoManagerDirectFilter {
+   [[Decides whether one entry is gathered by @Efl.Io.Manager.direct_ls.
+
+     Called in the worker thread that is doing the listing, before the entry
+     is sent to the main loop, so refusing costs nothing further.
+   ]]
+   params {
+      @in info: ptr(Eina.File_Direct_Info); [[The entry being considered.]]
+   }
+   return: bool; [[$true to keep the entry.]]
+};
+
 function @beta EflIoDirectInfo {
   [[EflIoDirectInfo function]]
   params {
@@ -47,6 +59,10 @@ class @beta Efl.Io.Manager extends Efl.Loop_Consumer
         @in path: string;[[Path we want to list entries for]]
         @in recursive: bool; [[If $true, list entries recursively, $false otherwise]]
         info: EflIoDirectInfo; [[Callback called for each packet of @Eina.File_Direct_Info]]
+        filter: EflIoManagerDirectFilter; [[Called for each entry before it is gathered,
+                                            in the worker thread doing the listing.
+                                            Refusing an entry here keeps it out of the
+                                            listing entirely. Optional.]]
       }
       return: future<uint64> @move @nullable; [[Amount of files found during the listing of the directory. Can be $null.]]
     }
