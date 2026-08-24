@@ -23,6 +23,7 @@
 
 static Eina_Bool _efl_io_model_filter_accept(Efl_Io_Model_Data *pd, const char *path,
                                              const char *name, Efl_Io_Entry_Type type);
+static Efl_Io_Entry_Type _efl_io_model_entry_type(Eina_File_Type type);
 
 static void _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model);
 static void _efl_io_model_efl_model_monitor_add(const Eo *obj, Efl_Io_Model_Data *priv);
@@ -122,16 +123,19 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
    mi->path = eina_stringshare_ref(spath);
    mi->name_start = eina_stringshare_strlen(pd->path) + 1;
    mi->name_length = mi->path_length - mi->name_start;
-   mi->type = EINA_FILE_UNKNOWN;
+   /* The event already says which of the two it is -- that is the difference
+      between the two monitor types this function accepts -- so there is no
+      need to guess, and no stat() to avoid guessing with. */
+   mi->type = (type == EIO_MONITOR_DIRECTORY_CREATED) ? EINA_FILE_DIR : EINA_FILE_REG;
    mi->parent_ref = EINA_FALSE;
    mi->child_ref = EINA_TRUE;
 
-   /* A file that appeared after the listing goes through the same decision.
-      This one is on the main loop, and the type is not known without a
-      stat(), so it is reported as unknown -- the same as an entry the listing
-      could not classify. */
+   /* Something that appeared after the listing goes through the same
+      decision, on the main loop rather than in the worker thread. Knowing the
+      type here is what makes a newly created directory behave like one: kept
+      by directories_only, exempt from the glob, refused by files_only. */
    if (!_efl_io_model_filter_accept(pd, mi->path, mi->path + mi->name_start,
-                                    EFL_IO_ENTRY_TYPE_UNKNOWN))
+                                    _efl_io_model_entry_type(mi->type)))
      {
         eina_stringshare_replace(&mi->path, NULL);
         free(mi);
@@ -1051,10 +1055,14 @@ _efl_io_model_efl_model_monitor_del(Efl_Io_Model_Data *priv)
  *  Children Load
  */
 static void
-_efl_io_model_children_filter_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd,
+_efl_io_model_children_filter_set(Eo *obj, Efl_Io_Model_Data *pd,
                                   void *filter_data, Efl_Io_Filter_Func filter, Eina_Free_Cb filter_free_cb)
 {
-   if (pd->filter.free) pd->filter.free(pd->filter.data);
+   /* Refused after construction, and this is the setter where that matters
+      most: the listing thread reads these, and children copy the callback and
+      its data without copying the free. Replacing either from the main loop
+      would free something a worker is about to call. */
+   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
    pd->filter.data = filter_data;
    pd->filter.cb = filter;
@@ -1062,8 +1070,12 @@ _efl_io_model_children_filter_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd,
 }
 
 EOLIAN static void
-_efl_io_model_filter_pattern_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, const char *pattern)
+_efl_io_model_filter_pattern_set(Eo *obj, Efl_Io_Model_Data *pd, const char *pattern)
 {
+   /* The listing thread runs fnmatch on this string; replacing it afterwards
+      would free what that thread is reading. */
+   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
+
    eina_stringshare_replace(&pd->filter.pattern, pattern);
 }
 
@@ -1074,8 +1086,10 @@ _efl_io_model_filter_pattern_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *p
 }
 
 EOLIAN static void
-_efl_io_model_filter_content_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
+_efl_io_model_filter_content_set(Eo *obj, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
 {
+   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
+
    pd->filter.content = content;
 }
 
@@ -1086,8 +1100,10 @@ _efl_io_model_filter_content_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *p
 }
 
 EOLIAN static void
-_efl_io_model_hidden_files_visible_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Eina_Bool visible)
+_efl_io_model_hidden_files_visible_set(Eo *obj, Efl_Io_Model_Data *pd, Eina_Bool visible)
 {
+   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
+
    pd->filter.hidden_visible = !!visible;
 }
 

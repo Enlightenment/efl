@@ -46,6 +46,11 @@ function Efl.Io.Filter_Func {
      invocation synchronously. This is why nothing here is an object: the
      arguments are plain data precisely so that they can cross a thread.
 
+     The type of an entry that appears after the listing is what the file
+     monitor reports, which only tells a directory from anything else: such
+     an entry is $directory or $file, even when it is a symbolic link or a
+     pipe.
+
      @since 1.30
    ]]
    params {
@@ -69,6 +74,12 @@ class Efl.Io.Model extends Efl.Loop_Model
       @.hidden_files_visible say so as data, and @.children_filter_set says so
       as code; all of them are cheaper than @Efl.Filter_Model, which composites
       a model that has already built everything.
+
+      All of them are settled at construction and never change afterwards.
+      Showing a different selection means making another model and binding the
+      view to it, which is the cheaper half of that trade: a model is a small
+      object, and a listing that cannot be reconfigured underneath its readers
+      needs no way to say what happens to the children already delivered.
 
       @since 1.30
     ]]
@@ -95,7 +106,10 @@ class Efl.Io.Model extends Efl.Loop_Model
             has somewhere to navigate to. $null keeps everything, which is the
             default.
 
-            Only possible during construction.
+            Only possible during construction. To show something else, make
+            another model and bind the view to it: a model is cheap, and this
+            way there is never a moment where what is displayed and what was
+            asked for disagree.
           ]]
           set { }
           get { }
@@ -106,6 +120,12 @@ class Efl.Io.Model extends Efl.Loop_Model
        @property filter_content {
           [[Whether to list files, directories, or both. Both by default.
 
+            On a filesystem that does not report entry types while listing
+            (NFS, or xfs without ftype), nothing can be classified without a
+            $[stat()] per entry, and this then has nothing to go on: every
+            entry looks unknown, so $files_only lists everything and
+            $directories_only lists nothing.
+
             Only possible during construction.
           ]]
           set { }
@@ -115,9 +135,11 @@ class Efl.Io.Model extends Efl.Loop_Model
           }
        }
        @property hidden_files_visible {
-          [[Whether entries whose name begins with a dot are listed.
+          [[Whether entries hidden by platform convention are listed.
 
-            $true by default, which lists them.
+            Hidden means dot-prefixed on POSIX. $true by default, which lists
+            them: a model shows what is there, and it is a file chooser that
+            has an opinion about hiding things.
 
             Only possible during construction.
           ]]

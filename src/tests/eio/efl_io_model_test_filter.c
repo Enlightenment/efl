@@ -78,10 +78,24 @@ _fixture_clean(void)
    test_dirname = NULL;
 }
 
+static Ecore_Timer *settle_timer = NULL;
+
+static Eina_Bool
+_settled(void *data EINA_UNUSED)
+{
+   settle_timer = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
 static void
 _count_changed(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
 {
-   ecore_main_loop_quit();
+   /* Not done yet: a listing arrives in batches, and quitting on the first
+      one would count part of a directory. Wait for the changes to stop
+      instead of for the first of them. */
+   if (settle_timer) ecore_timer_del(settle_timer);
+   settle_timer = ecore_timer_add(0.2, _settled, NULL);
 }
 
 static Eina_Bool
@@ -96,8 +110,8 @@ _give_up(void *data EINA_UNUSED)
 /* Lets the model list, then answers how many children it kept.
  *
  * Asking for the count is what starts the listing; it reads zero until the
- * worker thread has been round, so the answer is the one after the model
- * says the count changed. */
+ * worker thread has been round, and then climbs as batches arrive. The answer
+ * is the one after it has stopped climbing. */
 static unsigned int
 _kept(Efl_Io_Model *model)
 {
@@ -107,9 +121,14 @@ _kept(Efl_Io_Model *model)
                           _count_changed, NULL);
    efl_model_children_count_get(model);
 
-   bail = ecore_timer_add(3.0, _give_up, NULL);
+   bail = ecore_timer_add(5.0, _give_up, NULL);
    ecore_main_loop_begin();
    ecore_timer_del(bail);
+   if (settle_timer)
+     {
+        ecore_timer_del(settle_timer);
+        settle_timer = NULL;
+     }
 
    efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
                           _count_changed, NULL);
@@ -355,6 +374,147 @@ EFL_START_TEST(efl_io_model_test_filter_monitor)
 }
 EFL_END_TEST
 
+/* The filters are construction-only, and that is enforced rather than merely
+ * documented. It has to be: the listing thread reads these while it runs, so
+ * a setter that took effect afterwards would be freeing a string out from
+ * under an fnmatch, or a callback's data out from under a call.
+ *
+ * A refused set leaves the value alone. */
+EFL_START_TEST(efl_io_model_test_filter_is_construction_only)
+{
+   Efl_Io_Model *model;
+
+   _fixture_build();
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_filter_pattern_set(efl_added, "*.txt"),
+                   efl_io_model_filter_content_set(efl_added,
+                                                   EFL_IO_LISTING_CONTENT_FILES_ONLY),
+                   efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE));
+   fail_if(!model);
+
+   EXPECT_ERROR_START;
+   efl_io_model_filter_pattern_set(model, "*.md");
+   EXPECT_ERROR_END;
+   ck_assert_str_eq(efl_io_model_filter_pattern_get(model), "*.txt");
+
+   EXPECT_ERROR_START;
+   efl_io_model_filter_content_set(model, EFL_IO_LISTING_CONTENT_DIRECTORIES_ONLY);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_io_model_filter_content_get(model),
+                    EFL_IO_LISTING_CONTENT_FILES_ONLY);
+
+   EXPECT_ERROR_START;
+   efl_io_model_hidden_files_visible_set(model, EINA_TRUE);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_io_model_hidden_files_visible_get(model), EINA_FALSE);
+
+   EXPECT_ERROR_START;
+   efl_io_model_path_set(model, "/tmp");
+   EXPECT_ERROR_END;
+   ck_assert_str_eq(efl_io_model_path_get(model), test_dirname);
+
+   /* And what it was told at construction is what it lists. */
+   ck_assert_int_eq(_kept(model), 2);
+
+   efl_del(model);
+   _fixture_clean();
+}
+EFL_END_TEST
+
+/* A directory created after the listing has to be treated as a directory.
+ *
+ * The monitor event distinguishes a created directory from a created file, so
+ * there is nothing to guess -- and the three ways it matters are exactly the
+ * three the initial listing already gets right, which is why they are checked
+ * together here.
+ *
+ * Created folders disappearing from a directories-only model is the
+ * fileselector "New Folder" case. */
+static Eina_Bool
+_mkdir_and_wait(const char *name)
+{
+   Eina_Tmpstr *path = get_full_path(test_dirname, name);
+   Ecore_Timer *bail;
+   Eina_Bool made;
+
+   made = (mkdir(path, 0700) == 0);
+   eina_tmpstr_del(path);
+   if (!made) return EINA_FALSE;
+
+   bail = ecore_timer_add(3.0, _give_up, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(bail);
+
+   return EINA_TRUE;
+}
+
+EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
+{
+   Efl_Io_Model *model;
+   Eina_Tmpstr *made;
+
+   /* Kept by directories_only. */
+   _fixture_build();
+   monitor_added = 0;
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_filter_content_set(efl_added,
+                                                   EFL_IO_LISTING_CONTENT_DIRECTORIES_ONLY));
+   fail_if(!model);
+   ck_assert_int_eq(_kept(model), 2);
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   fail_if(!_mkdir_and_wait("created"));
+   ck_assert_int_eq(monitor_added, 1);
+   ck_assert_int_eq(efl_model_children_count_get(model), 3);
+   efl_del(model);
+
+   made = get_full_path(test_dirname, "created");
+   rmdir(made);
+   eina_tmpstr_del(made);
+
+   /* Exempt from the glob, the same as a directory found by the listing. */
+   monitor_added = 0;
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_filter_pattern_set(efl_added, "*.txt"));
+   fail_if(!model);
+   ck_assert_int_eq(_kept(model), 5);
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   fail_if(!_mkdir_and_wait("created"));
+   ck_assert_int_eq(monitor_added, 1);
+   efl_del(model);
+
+   made = get_full_path(test_dirname, "created");
+   rmdir(made);
+   eina_tmpstr_del(made);
+
+   /* And refused by files_only. */
+   monitor_added = 0;
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_filter_content_set(efl_added,
+                                                   EFL_IO_LISTING_CONTENT_FILES_ONLY));
+   fail_if(!model);
+   ck_assert_int_eq(_kept(model), 4);
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   fail_if(!_mkdir_and_wait("created"));
+   ck_assert_int_eq(monitor_added, 0);
+   ck_assert_int_eq(efl_model_children_count_get(model), 4);
+   efl_del(model);
+
+   made = get_full_path(test_dirname, "created");
+   rmdir(made);
+   eina_tmpstr_del(made);
+
+   _fixture_clean();
+}
+EFL_END_TEST
+
 void
 efl_io_model_test_filter(TCase *tc)
 {
@@ -366,4 +526,6 @@ efl_io_model_test_filter(TCase *tc)
    tcase_add_test(tc, efl_io_model_test_filter_callback);
    tcase_add_test(tc, efl_io_model_test_filter_callback_runs_last);
    tcase_add_test(tc, efl_io_model_test_filter_monitor);
+   tcase_add_test(tc, efl_io_model_test_filter_is_construction_only);
+   tcase_add_test(tc, efl_io_model_test_filter_monitor_directory);
 }
