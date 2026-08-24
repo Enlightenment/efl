@@ -35,23 +35,32 @@ keep_pictures(void *data EINA_UNUSED, const char *path EINA_UNUSED,
 static Efl_Model *
 list_pictures(Eo *parent, const char *path)
 {
-   return efl_add(EFL_IO_MODEL_CLASS, parent,
-                  efl_io_model_path_set(efl_added, path),
-                  efl_io_model_filter_pattern_set(efl_added, "*.png"),
-                  efl_io_model_filter_content_set(efl_added, EFL_IO_LISTING_CONTENT_ALL),
-                  efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE),
-                  efl_io_model_children_filter_set(efl_added, NULL, keep_pictures, NULL));
+   Eina_Array *patterns = eina_array_new(2);
+   Efl_Model *model;
+
+   eina_array_push(patterns, "*.png");
+   eina_array_push(patterns, "*.jpg");
+
+   model = efl_add(EFL_IO_MODEL_CLASS, parent,
+                   efl_io_model_path_set(efl_added, path),
+                   efl_io_model_filter_patterns_set(efl_added, patterns),
+                   efl_io_model_filter_content_set(efl_added, EFL_IO_LISTING_CONTENT_ALL),
+                   efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE),
+                   efl_io_model_children_filter_set(efl_added, NULL, keep_pictures, NULL));
+   eina_array_free(patterns);
+
+   return model;
 }
 
 static void
 what_was_asked_for(Efl_Io_Model *model)
 {
-   const char *pattern = efl_io_model_filter_pattern_get(model);
+   const Eina_Array *patterns = efl_io_model_filter_patterns_get(model);
    Efl_Io_Listing_Content content = efl_io_model_filter_content_get(model);
    Eina_Bool hidden = efl_io_model_hidden_files_visible_get(model);
    const char *path = efl_io_model_path_get(model);
 
-   (void) pattern;
+   (void) patterns;
    (void) content;
    (void) hidden;
    (void) path;

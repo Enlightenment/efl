@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdarg.h>
 
 #include "eio_suite.h"
 #include "eio_test_common.h"
@@ -76,6 +77,24 @@ _fixture_clean(void)
    rmdir(test_dirname);
    eina_tmpstr_del(test_dirname);
    test_dirname = NULL;
+}
+
+static Eina_Array *
+_patterns(const char *first, ...)
+{
+   Eina_Array *a = eina_array_new(2);
+   const char *p = first;
+   va_list ap;
+
+   va_start(ap, first);
+   while (p)
+     {
+        eina_array_push(a, p);
+        p = va_arg(ap, const char *);
+     }
+   va_end(ap);
+
+   return a;
 }
 
 static Ecore_Timer *settle_timer = NULL;
@@ -150,7 +169,7 @@ EFL_START_TEST(efl_io_model_test_filter_defaults)
    /* Nothing asked for, so nothing filtered: four files and two directories. */
    ck_assert_int_eq(efl_io_model_hidden_files_visible_get(model), EINA_TRUE);
    ck_assert_int_eq(efl_io_model_filter_content_get(model), EFL_IO_LISTING_CONTENT_ALL);
-   ck_assert_ptr_eq(efl_io_model_filter_pattern_get(model), NULL);
+   ck_assert_ptr_eq(efl_io_model_filter_patterns_get(model), NULL);
    ck_assert_int_eq(_kept(model), 6);
 
    efl_del(model);
@@ -207,20 +226,38 @@ EFL_END_TEST
 EFL_START_TEST(efl_io_model_test_filter_pattern)
 {
    Efl_Io_Model *model;
+   Eina_Array *patterns;
 
    _fixture_build();
 
+   patterns = _patterns("*.txt", NULL);
    model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
                        efl_io_model_path_set(efl_added, test_dirname),
-                       efl_io_model_filter_pattern_set(efl_added, "*.txt"));
+                       efl_io_model_filter_patterns_set(efl_added, patterns));
    fail_if(!model);
-   ck_assert_str_eq(efl_io_model_filter_pattern_get(model), "*.txt");
+   eina_array_free(patterns);
+
+   ck_assert_int_eq(eina_array_count(efl_io_model_filter_patterns_get(model)), 1);
 
    /* Three .txt files -- and both directories, which a pattern does not
       apply to, so that a model can still be navigated. */
    ck_assert_int_eq(_kept(model), 5);
-
    efl_del(model);
+
+   /* An entry matching any one of them is kept, which is what a chooser's
+      "Images (*.png *.jpg)" row needs and a single glob cannot say. */
+   patterns = _patterns("*.txt", "*.md", NULL);
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                       efl_io_model_path_set(efl_added, test_dirname),
+                       efl_io_model_filter_patterns_set(efl_added, patterns));
+   fail_if(!model);
+   eina_array_free(patterns);
+
+   ck_assert_int_eq(eina_array_count(efl_io_model_filter_patterns_get(model)), 2);
+   /* The three .txt, gamma.md, and both directories. */
+   ck_assert_int_eq(_kept(model), 6);
+   efl_del(model);
+
    _fixture_clean();
 }
 EFL_END_TEST
@@ -229,16 +266,20 @@ EFL_END_TEST
 EFL_START_TEST(efl_io_model_test_filter_combined)
 {
    Efl_Io_Model *model;
+   Eina_Array *patterns;
 
    _fixture_build();
+   patterns = _patterns("*.txt", NULL);
 
    model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
                        efl_io_model_path_set(efl_added, test_dirname),
-                       efl_io_model_filter_pattern_set(efl_added, "*.txt"),
+                       efl_io_model_filter_patterns_set(efl_added, patterns),
                        efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE),
                        efl_io_model_filter_content_set(efl_added,
                                                        EFL_IO_LISTING_CONTENT_FILES_ONLY));
    fail_if(!model);
+
+   eina_array_free(patterns);
 
    /* alpha.txt and beta.txt: .hidden.txt is hidden, gamma.md does not match,
       and the directories are excluded by content. */
@@ -383,21 +424,27 @@ EFL_END_TEST
 EFL_START_TEST(efl_io_model_test_filter_is_construction_only)
 {
    Efl_Io_Model *model;
+   Eina_Array *patterns, *other;
 
    _fixture_build();
+   patterns = _patterns("*.txt", NULL);
 
    model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
                    efl_io_model_path_set(efl_added, test_dirname),
-                   efl_io_model_filter_pattern_set(efl_added, "*.txt"),
+                   efl_io_model_filter_patterns_set(efl_added, patterns),
                    efl_io_model_filter_content_set(efl_added,
                                                    EFL_IO_LISTING_CONTENT_FILES_ONLY),
                    efl_io_model_hidden_files_visible_set(efl_added, EINA_FALSE));
    fail_if(!model);
 
+   eina_array_free(patterns);
+
+   other = _patterns("*.md", NULL);
    EXPECT_ERROR_START;
-   efl_io_model_filter_pattern_set(model, "*.md");
+   efl_io_model_filter_patterns_set(model, other);
    EXPECT_ERROR_END;
-   ck_assert_str_eq(efl_io_model_filter_pattern_get(model), "*.txt");
+   eina_array_free(other);
+   ck_assert_int_eq(eina_array_count(efl_io_model_filter_patterns_get(model)), 1);
 
    EXPECT_ERROR_START;
    efl_io_model_filter_content_set(model, EFL_IO_LISTING_CONTENT_DIRECTORIES_ONLY);
@@ -454,6 +501,7 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
 {
    Efl_Io_Model *model;
    Eina_Tmpstr *made;
+   Eina_Array *patterns = NULL;
 
    /* Kept by directories_only. */
    _fixture_build();
@@ -477,9 +525,10 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
 
    /* Exempt from the glob, the same as a directory found by the listing. */
    monitor_added = 0;
+   patterns = _patterns("*.txt", NULL);
    model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
                    efl_io_model_path_set(efl_added, test_dirname),
-                   efl_io_model_filter_pattern_set(efl_added, "*.txt"));
+                   efl_io_model_filter_patterns_set(efl_added, patterns));
    fail_if(!model);
    ck_assert_int_eq(_kept(model), 5);
 
@@ -487,6 +536,8 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
    fail_if(!_mkdir_and_wait("created"));
    ck_assert_int_eq(monitor_added, 1);
    efl_del(model);
+
+   eina_array_free(patterns);
 
    made = get_full_path(test_dirname, "created");
    rmdir(made);

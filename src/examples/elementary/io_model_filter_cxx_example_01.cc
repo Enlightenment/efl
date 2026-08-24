@@ -36,16 +36,22 @@ elm_main(int argc, char **argv)
 
    efl::ui::Win win(instantiate);
 
-   // As data: only the headers, and no dot-entries.
+   // As data: headers and C++ headers, and no dot-entries. An entry matching
+   // any one of the globs is kept.
+   Eina_Array *globs = eina_array_new(2);
+   eina_array_push(globs, "*.h");
+   eina_array_push(globs, "*.hh");
+   efl::eina::range_array<efl::eina::string_view> patterns(globs);
+
    efl::io::Model declarative(instantiate, win, [&] (efl::io::Model m)
      {
         m.path_set(path);
-        m.filter_pattern_set("*.h");
+        m.filter_patterns_set(patterns);
         m.filter_content_set(EFL_IO_LISTING_CONTENT_FILES_ONLY);
         m.hidden_files_visible_set(false);
      });
 
-   std::cout << "pattern: " << declarative.filter_pattern_get() << std::endl;
+   std::cout << "patterns: " << declarative.filter_patterns_get().size() << std::endl;
    std::cout << "files only: "
              << (declarative.filter_content_get() == EFL_IO_LISTING_CONTENT_FILES_ONLY)
              << std::endl;
@@ -63,6 +69,8 @@ elm_main(int argc, char **argv)
      });
 
    std::cout << "callback installed on " << callback.path_get() << std::endl;
+
+   eina_array_free(globs);
 
    return 0;
 }

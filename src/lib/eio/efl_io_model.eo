@@ -5,10 +5,9 @@ enum Efl.Io.Entry_Type
    [[What a directory entry is, as far as listing it can tell.
 
      This is what the operating system reports while walking a directory,
-     which on most systems costs nothing. Anything it cannot answer that way
-     is $unknown rather than the result of going and finding out: deciding
-     that would mean a $[stat()] per entry, which is the cost this exists to
-     avoid.
+     which on most systems costs nothing. An entry it does not classify is
+     $unknown: finding out would mean a $[stat()] per entry, which is the
+     expense that filtering during the walk exists to avoid.
 
      @since 1.30
    ]]
@@ -34,9 +33,9 @@ function Efl.Io.Filter_Func {
    [[Decides whether one directory entry becomes a child of an @Efl.Io.Model.
 
      Called once per entry found, before the entry has been turned into
-     anything: no @Efl.Model object exists for it yet and no $[stat()] has been
-     performed. Refusing an entry here is therefore much cheaper than filtering
-     children afterwards with @Efl.Filter_Model, which has to build every child
+     anything: no @Efl.Model object exists for it yet and no $[stat()] has
+     been performed. Refusing one here therefore costs far less than filtering
+     children afterwards with @Efl.Filter_Model, which builds every child
      before it can hide any.
 
      Note: may be invoked from an I/O worker thread. The callback must only
@@ -70,16 +69,15 @@ class Efl.Io.Model extends Efl.Loop_Model
       view bound to it fills in rather than waiting.
 
       Which entries become children is decided while listing, before any child
-      object is built. @.filter_pattern, @.filter_content and
+      object is built. @.filter_patterns, @.filter_content and
       @.hidden_files_visible say so as data, and @.children_filter_set says so
       as code; all of them are cheaper than @Efl.Filter_Model, which composites
       a model that has already built everything.
 
-      All of them are settled at construction and never change afterwards.
-      Showing a different selection means making another model and binding the
-      view to it, which is the cheaper half of that trade: a model is a small
-      object, and a listing that cannot be reconfigured underneath its readers
-      needs no way to say what happens to the children already delivered.
+      All of them are settled at construction and never change afterwards, so
+      the listing they start cannot be reconfigured while it runs. Showing a
+      different selection means making another model and binding the view to
+      it.
 
       @since 1.30
     ]]
@@ -88,7 +86,7 @@ class Efl.Io.Model extends Efl.Loop_Model
        children_filter_set {
           [[Sets a function deciding which entries become children.
 
-            Applied after @.filter_pattern, @.filter_content and
+            Applied after @.filter_patterns, @.filter_content and
             @.hidden_files_visible, and only to entries those kept. Read
             @Efl.Io.Filter_Func before writing one: it may run on a worker
             thread.
@@ -99,22 +97,25 @@ class Efl.Io.Model extends Efl.Loop_Model
              filter: Efl.Io.Filter_Func; [[The filter, or an unset one to keep everything.]]
           }
        }
-       @property filter_pattern {
-          [[A glob every listed entry's name has to match.
+       @property filter_patterns {
+          [[Globs an entry's name may match to be listed.
 
-            Directories are exempt, so that a model used for navigation still
-            has somewhere to navigate to. $null keeps everything, which is the
-            default.
+            An entry is kept when it matches any one of them, which is what a
+            file chooser's "Images ($[*.png *.jpg *.gif])" row is: several
+            patterns standing for one choice. An empty or $null array keeps
+            everything, which is the default.
 
-            Only possible during construction. To show something else, make
-            another model and bind the view to it: a model is cheap, and this
-            way there is never a moment where what is displayed and what was
-            asked for disagree.
+            Directories are exempt and always listed, so that a model used for
+            navigation has somewhere to navigate to. Use @.filter_content to
+            leave them out.
+
+            Only possible during construction. To show a different selection,
+            make another model and bind the view to it.
           ]]
           set { }
           get { }
           values {
-             pattern: string @nullable; [[The glob, or $null for no name filtering.]]
+             patterns: const(array<string>) @nullable; [[The globs, or $null to match every name.]]
           }
        }
        @property filter_content {
@@ -166,7 +167,7 @@ class Efl.Io.Model extends Efl.Loop_Model
          path is required, as there is nothing to list without it; the rest
          is optional, a model with no filtering being the common case. */
       .path @construct_only;
-      .filter_pattern @optional;
+      .filter_patterns @optional;
       .filter_content @optional;
       .hidden_files_visible @optional;
       .children_filter_set @optional;

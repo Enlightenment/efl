@@ -57,7 +57,7 @@ struct _Efl_Io_Model_Data
 
       /* Data tier: the same decision expressed as criteria, which is what a
          binding that cannot run code off the main loop can still use. */
-      Eina_Stringshare *pattern;
+      Eina_Array *patterns; /* Eina_Stringshare */
       Efl_Io_Listing_Content content;
       Eina_Bool hidden_visible : 1;
    } filter;

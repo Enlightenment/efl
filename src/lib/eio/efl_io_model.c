@@ -24,6 +24,7 @@
 static Eina_Bool _efl_io_model_filter_accept(Efl_Io_Model_Data *pd, const char *path,
                                              const char *name, Efl_Io_Entry_Type type);
 static Efl_Io_Entry_Type _efl_io_model_entry_type(Eina_File_Type type);
+static Eina_Array *_efl_io_model_patterns_copy(Efl_Io_Model_Data *pd);
 
 static void _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model);
 static void _efl_io_model_efl_model_monitor_add(const Eo *obj, Efl_Io_Model_Data *priv);
@@ -189,8 +190,8 @@ _efl_io_model_child_build(Eo *obj, Efl_Io_Model_Data *pd, Eina_List *ls)
                               child_data->filter.data = pd->filter.data,
                               child_data->filter.content = pd->filter.content,
                               child_data->filter.hidden_visible = pd->filter.hidden_visible,
-                              child_data->filter.pattern =
-                                eina_stringshare_ref(pd->filter.pattern));
+                              child_data->filter.patterns =
+                                _efl_io_model_patterns_copy(pd));
 
    efl_wref_add(info->object, &info->object);
 
@@ -369,10 +370,23 @@ _efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
          break;
      }
 
-   if (pd->filter.pattern && (type != EFL_IO_ENTRY_TYPE_DIRECTORY))
+   if (pd->filter.patterns && (type != EFL_IO_ENTRY_TYPE_DIRECTORY))
      {
-        if (!name || fnmatch(pd->filter.pattern, name, 0) != 0)
-          return EINA_FALSE;
+        Eina_Array_Iterator it;
+        const char *pattern;
+        Eina_Bool matched = EINA_FALSE;
+        unsigned int i;
+
+        if (!name) return EINA_FALSE;
+
+        EINA_ARRAY_ITER_NEXT(pd->filter.patterns, i, pattern, it)
+          if (fnmatch(pattern, name, 0) == 0)
+            {
+               matched = EINA_TRUE;
+               break;
+            }
+
+        if (!matched) return EINA_FALSE;
      }
 
    if (pd->filter.cb)
@@ -1069,20 +1083,64 @@ _efl_io_model_children_filter_set(Eo *obj, Efl_Io_Model_Data *pd,
    pd->filter.free = filter_free_cb;
 }
 
-EOLIAN static void
-_efl_io_model_filter_pattern_set(Eo *obj, Efl_Io_Model_Data *pd, const char *pattern)
+/* A child model filters as its parent does, and owns its own copy: parent and
+   child are freed independently and the listing threads read both. */
+static Eina_Array *
+_efl_io_model_patterns_copy(Efl_Io_Model_Data *pd)
 {
-   /* The listing thread runs fnmatch on this string; replacing it afterwards
-      would free what that thread is reading. */
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
+   Eina_Array *copy;
+   Eina_Array_Iterator it;
+   const char *pattern;
+   unsigned int i;
 
-   eina_stringshare_replace(&pd->filter.pattern, pattern);
+   if (!pd->filter.patterns) return NULL;
+
+   copy = eina_array_new(eina_array_count(pd->filter.patterns));
+   EINA_ARRAY_ITER_NEXT(pd->filter.patterns, i, pattern, it)
+     eina_array_push(copy, eina_stringshare_add(pattern));
+
+   return copy;
 }
 
-EOLIAN static const char *
-_efl_io_model_filter_pattern_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+static void
+_efl_io_model_patterns_free(Efl_Io_Model_Data *pd)
 {
-   return pd->filter.pattern;
+   Eina_Stringshare *pattern;
+
+   if (!pd->filter.patterns) return;
+
+   while (eina_array_count(pd->filter.patterns))
+     {
+        pattern = eina_array_pop(pd->filter.patterns);
+        eina_stringshare_del(pattern);
+     }
+   eina_array_free(pd->filter.patterns);
+   pd->filter.patterns = NULL;
+}
+
+EOLIAN static void
+_efl_io_model_filter_patterns_set(Eo *obj, Efl_Io_Model_Data *pd, const Eina_Array *patterns)
+{
+   Eina_Array_Iterator it;
+   const char *pattern;
+   unsigned int i;
+
+   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
+
+   _efl_io_model_patterns_free(pd);
+   if (!patterns || !eina_array_count(patterns)) return;
+
+   /* Copied rather than referenced: the listing thread reads these, and the
+      caller's array is the caller's to free the moment this returns. */
+   pd->filter.patterns = eina_array_new(eina_array_count(patterns));
+   EINA_ARRAY_ITER_NEXT((Eina_Array *) patterns, i, pattern, it)
+     if (pattern) eina_array_push(pd->filter.patterns, eina_stringshare_add(pattern));
+}
+
+EOLIAN static const Eina_Array *
+_efl_io_model_filter_patterns_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+{
+   return pd->filter.patterns;
 }
 
 EOLIAN static void
@@ -1288,7 +1346,7 @@ _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
    if (priv->filter.free) priv->filter.free(priv->filter.data);
    priv->filter.free = NULL;
    priv->filter.cb = NULL;
-   eina_stringshare_replace(&priv->filter.pattern, NULL);
+   _efl_io_model_patterns_free(priv);
 
    free(priv->st);
    priv->st = NULL;

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 using System;
+using System.Collections.Generic;
 
 namespace TestSuite {
 
@@ -101,15 +102,18 @@ class TestIoModel
         {
             // Every filter is a constructor argument, because that is the
             // only moment they may be set.
+            // An entry matching any one of the globs is kept, which is what a
+            // chooser's "Images (*.png *.jpg)" row needs.
             var model = new Efl.Io.Model(Efl.App.AppMain, path: dir,
-                                         filterPattern: "*.txt",
+                                         filterPatterns: new List<string> { "*.txt", "*.md" },
                                          filterContent: Efl.Io.ListingContent.FilesOnly);
 
-            Test.AssertEquals("*.txt", model.FilterPattern);
+            Test.AssertEquals(2, model.FilterPatterns.Count);
             Test.AssertEquals(Efl.Io.ListingContent.FilesOnly, model.FilterContent);
 
-            // Half the files match, and the directory is excluded by content.
-            Test.AssertEquals((uint)100, CountChildren(model, 100));
+            // Half the files are .txt and half .md, so both globs together
+            // keep all of them; the directory is excluded by content.
+            Test.AssertEquals((uint)200, CountChildren(model, 200));
 
             model.Dispose();
         }
