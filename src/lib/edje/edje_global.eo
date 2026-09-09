@@ -1,3 +1,8 @@
+// Stays beta: this is edje's own singleton, made once at init and registered
+// as a provider on the main loop, and no binding generates it. An application
+// wants the three interfaces, and gets them without naming the class:
+//   efl_provider_find(efl_main_loop_get(), EFL_GFX_COLOR_CLASS_MIXIN)
+// Individual layouts implement the same interfaces for themselves.
 class @beta Edje.Global extends Efl.Object implements Efl.Gfx.Color_Class, Efl.Gfx.Text_Class, Efl.Gfx.Size_Class
 {
    [[An internal object that manages global color, text and size classes for
