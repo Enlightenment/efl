@@ -732,3 +732,82 @@ eina_memdup(unsigned char *mem, size_t size, Eina_Bool terminate)
      ret[size] = 0;
    return ret;
 }
+
+/* ASCII only, whatever the locale: the order of a list of names must not
+ * depend on the language the program was started in. */
+static inline Eina_Bool
+_ascii_isdigit(char c)
+{
+   return (c >= '0') && (c <= '9');
+}
+
+static inline int
+_ascii_fold(char c)
+{
+   return ((c >= 'A') && (c <= 'Z')) ? (c - 'A' + 'a') : (unsigned char) c;
+}
+
+EINA_API int
+eina_str_natural_cmp(const char *a, const char *b)
+{
+   const char *orig_a = a, *orig_b = b;
+
+   if (a == b) return 0;
+   if (!a) return -1;
+   if (!b) return 1;
+
+   while (*a && *b)
+     {
+        if (_ascii_isdigit(*a) && _ascii_isdigit(*b))
+          {
+             const char *na = a, *nb = b;
+             size_t digits_a = 0, digits_b = 0;
+             size_t za, zb;
+
+             /* Leading zeroes are not part of what a number is worth, but
+                they do separate two names that spell the same one, so how
+                many there were is kept for the tie. */
+             while (*na == '0') na++;
+             while (*nb == '0') nb++;
+             za = (size_t)(na - a);
+             zb = (size_t)(nb - b);
+
+             /* Compared by length first and then digit by digit, so that a
+                number too long for any integer still orders correctly
+                instead of wrapping. */
+             for (a = na; _ascii_isdigit(*a); a++) digits_a++;
+             for (b = nb; _ascii_isdigit(*b); b++) digits_b++;
+
+             if (digits_a != digits_b) return (digits_a < digits_b) ? -1 : 1;
+
+             while (digits_a--)
+               {
+                  if (*na != *nb) return (*na < *nb) ? -1 : 1;
+                  na++;
+                  nb++;
+               }
+
+             /* More zeroes first, which is what strverscmp does and what
+                anyone who pads a filename to a fixed width expects. */
+             if (za != zb) return (za > zb) ? -1 : 1;
+             continue;
+          }
+
+        {
+           int ca = _ascii_fold(*a);
+           int cb = _ascii_fold(*b);
+
+           if (ca != cb) return (ca < cb) ? -1 : 1;
+        }
+        a++;
+        b++;
+     }
+
+   if (*a) return 1;
+   if (*b) return -1;
+
+   /* Equal once case is folded: tell them apart by bytes, so that "Alpha"
+      and "alpha" always sort the same way round whatever the order they
+      were handed in. */
+   return strcmp(orig_a, orig_b);
+}

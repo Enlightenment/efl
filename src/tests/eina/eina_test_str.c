@@ -432,9 +432,95 @@ EFL_START_TEST(str_strndup_reads_at_most_n)
 EFL_END_TEST
 #endif
 
+/* eina_str_natural_cmp: ordering the way a reader would, not the way bytes do.
+ *
+ * Every case here is one where strcmp gives a different answer, which is the
+ * only reason the function exists. */
+EFL_START_TEST(str_natural_cmp)
+{
+   /* The one everybody means by "natural": ten comes after two. */
+   fail_if(eina_str_natural_cmp("page2", "page10") >= 0);
+   fail_if(eina_str_natural_cmp("page10", "page2") <= 0);
+   fail_if(strcmp("page2", "page10") <= 0); /* and strcmp disagrees */
+
+   /* Numbers longer than any integer still order by what they say. */
+   fail_if(eina_str_natural_cmp("f99999999999999999999998",
+                                "f99999999999999999999999") >= 0);
+
+   /* Case is folded. */
+   fail_if(eina_str_natural_cmp("ALPHA", "beta") >= 0);
+   /* Names that differ only by case are still told apart, the same way
+      whichever is asked first, so a sorted list never depends on the order
+      it started in. */
+   fail_if(eina_str_natural_cmp("Alpha", "alpha") >= 0);
+   fail_if(eina_str_natural_cmp("alpha", "Alpha") <= 0);
+   fail_if(eina_str_natural_cmp("a1b", "A1b") <= 0);
+   fail_if(eina_str_natural_cmp("A1b", "a1b") >= 0);
+   /* The case that shows folding is happening: by bytes, every capital sorts
+      before every lowercase, so strcmp puts "Beta" first. */
+   fail_if(eina_str_natural_cmp("Beta", "alpha") <= 0);
+   fail_if(strcmp("Beta", "alpha") >= 0);
+
+   /* Leading zeroes do not change what a number is worth, and do break the
+      tie between two ways of writing it. */
+   fail_if(eina_str_natural_cmp("07", "7") >= 0);
+   fail_if(eina_str_natural_cmp("7", "07") <= 0);
+   fail_if(eina_str_natural_cmp("a007b", "a7b") >= 0);
+
+   /* Digits run out at different points. */
+   fail_if(eina_str_natural_cmp("x1y", "x1") <= 0);
+   fail_if(eina_str_natural_cmp("x1", "x1y") >= 0);
+   fail_if(eina_str_natural_cmp("x2y", "x10y") >= 0);
+
+   /* Equal is equal. */
+   fail_if(eina_str_natural_cmp("same", "same") != 0);
+   fail_if(eina_str_natural_cmp("", "") != 0);
+
+   /* Null sorts before everything, including the empty string. */
+   fail_if(eina_str_natural_cmp(NULL, NULL) != 0);
+   fail_if(eina_str_natural_cmp(NULL, "") >= 0);
+   fail_if(eina_str_natural_cmp("", NULL) <= 0);
+}
+EFL_END_TEST
+
+/* Sorting a list with it puts the list in the order a person would read out,
+ * which is the whole point and is not something the individual comparisons
+ * above quite say. */
+static int
+_natural_sort_cb(const void *a, const void *b)
+{
+   return eina_str_natural_cmp(a, b);
+}
+
+EFL_START_TEST(str_natural_cmp_sorts)
+{
+   const char *expected[] = { "img2.png", "IMG7.png", "img10.png", "img100.png" };
+   Eina_List *l = NULL;
+   unsigned int i = 0;
+   const char *s;
+
+   l = eina_list_append(l, "img100.png");
+   l = eina_list_append(l, "img10.png");
+   l = eina_list_append(l, "IMG7.png");
+   l = eina_list_append(l, "img2.png");
+
+   l = eina_list_sort(l, 0, _natural_sort_cb);
+
+   EINA_LIST_FREE(l, s)
+     {
+        fail_if(i >= EINA_C_ARRAY_LENGTH(expected));
+        fail_if(strcmp(s, expected[i]) != 0);
+        i++;
+     }
+   fail_if(i != EINA_C_ARRAY_LENGTH(expected));
+}
+EFL_END_TEST
+
 void
 eina_test_str(TCase *tc)
 {
+   tcase_add_test(tc, str_natural_cmp);
+   tcase_add_test(tc, str_natural_cmp_sorts);
    tcase_add_test(tc, str_simple);
    tcase_add_test(tc, str_split);
    tcase_add_test(tc, str_lcat_lcpy);

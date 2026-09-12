@@ -15,8 +15,10 @@ main(void)
 {
    /* Reference a stable symbol so the link step is exercised as well. */
    const void * volatile sym = (const void *) eina_init;
+   const void * volatile natural = (const void *) eina_str_natural_cmp;
 
    (void) sym;
+   (void) natural;
 
    return 0;
 }

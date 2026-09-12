@@ -325,6 +325,32 @@ EINA_API void            eina_str_tolower(char **str);
  */
 EINA_API void            eina_str_toupper(char **str);
 
+/**
+ * @brief Compares two strings the way a reader would order them.
+ *
+ * @param a The first string. May be @c NULL.
+ * @param b The second string. May be @c NULL.
+ * @return Less than, equal to, or greater than zero, as @c strcmp.
+ *
+ * Differs from @c strcmp in two ways, both of which are about what a person
+ * expects from a sorted list rather than about bytes:
+ *
+ * @li Case is folded, for ASCII, whatever the locale. Other scripts are
+ *     compared as they are, because folding them properly needs more than
+ *     this function knows. Names that differ only by case are then ordered
+ *     by their bytes, so that @c "Alpha" sorts before @c "alpha" whichever is
+ *     asked first.
+ * @li A run of digits counts as the number it spells, so @c "page2" comes
+ *     before @c "page10" where @c strcmp puts it after. Leading zeroes do not
+ *     change a number's value but do break a tie between two names that spell
+ *     the same one, so @c "07" sorts before @c "7".
+ *
+ * @c NULL sorts before everything, and before another @c NULL it is equal.
+ *
+ * @since 1.30
+ */
+EINA_API int             eina_str_natural_cmp(const char *a, const char *b);
+
 static inline size_t eina_str_join(char *dst, size_t size, char sep, const char *a, const char *b) EINA_ARG_NONNULL(1, 4, 5);
 
 /**
