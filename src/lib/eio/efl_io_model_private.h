@@ -4,6 +4,32 @@
 #define PROP_LIST_SIZE 8
 
 typedef struct _Efl_Io_Model_Data                 Efl_Io_Model_Data;
+typedef struct _Efl_Io_Model_Filter                Efl_Io_Model_Filter;
+
+/* What decides whether an entry is listed.
+ *
+ * Read from two places the model does not control: the eio worker running the
+ * listing, which refuses entries before they are ever gathered, and every
+ * child model, which lists its own directory the way its parent did. Either
+ * can still be reading when the model goes, so everyone reading it holds a
+ * reference. Counted without a lock because both ends are the main loop: a
+ * worker's thread-local data is freed by _ecore_thread_handler, which ecore
+ * hands to the loop once the thread is out.
+ */
+struct _Efl_Io_Model_Filter
+{
+   /* Code tier: arbitrary logic, run in the listing thread. */
+   Efl_Io_Filter_Func cb;
+   Eina_Free_Cb free;
+   void *data;
+
+   /* Data tier: the same decision expressed as criteria, which is what a
+      binding that cannot run code off the main loop can still use. */
+   Eina_Array *patterns; /* Eina_Stringshare */
+   Efl_Io_Listing_Content content;
+   int ref;
+   Eina_Bool hidden_visible : 1;
+};
 typedef struct _Efl_Io_Model_Info                 Efl_Io_Model_Info;
 
 typedef struct _Efl_Io_Model_Monitor_Data         Efl_Io_Model_Monitor_Data;
@@ -49,18 +75,10 @@ struct _Efl_Io_Model_Data
       Eina_Future *mime;
    } request;
 
-   struct {
-      /* Code tier: arbitrary logic, run in the listing thread. */
-      Efl_Io_Filter_Func cb;
-      Eina_Free_Cb free;
-      void *data;
-
-      /* Data tier: the same decision expressed as criteria, which is what a
-         binding that cannot run code off the main loop can still use. */
-      Eina_Array *patterns; /* Eina_Stringshare */
-      Efl_Io_Listing_Content content;
-      Eina_Bool hidden_visible : 1;
-   } filter;
+   /* Shared, not copied: a child model reads the same filter its parent
+      does, and so does the worker thread doing the listing. See
+      Efl_Io_Model_Filter. */
+   Efl_Io_Model_Filter *filter;
 
    Efl_Io_Model_Monitor_Data mon;
 

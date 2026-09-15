@@ -173,7 +173,6 @@ class Efl.Io.Model extends Efl.Loop_Model
       .children_filter_set @optional;
     }
     implements {
-      Efl.Object.constructor;
       Efl.Object.finalize;
       Efl.Object.invalidate;
       Efl.Object.destructor;

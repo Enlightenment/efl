@@ -21,10 +21,9 @@
 #define MY_CLASS EFL_IO_MODEL_CLASS
 #define MY_CLASS_NAME "Efl_Io_Model"
 
-static Eina_Bool _efl_io_model_filter_accept(Efl_Io_Model_Data *pd, const char *path,
+static Eina_Bool _efl_io_model_filter_accept(Efl_Io_Model_Filter *filter, const char *path,
                                              const char *name, Efl_Io_Entry_Type type);
 static Efl_Io_Entry_Type _efl_io_model_entry_type(Eina_File_Type type);
-static Eina_Array *_efl_io_model_patterns_copy(Efl_Io_Model_Data *pd);
 
 static void _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model);
 static void _efl_io_model_efl_model_monitor_add(const Eo *obj, Efl_Io_Model_Data *priv);
@@ -37,6 +36,69 @@ EINA_VALUE_STRUCT_DESC_DEFINE(_eina_file_direct_info_desc,
                               EINA_VALUE_STRUCT_MEMBER(EINA_VALUE_TYPE_ULONG, Efl_Io_Model_Info, name_start),
                               EINA_VALUE_STRUCT_MEMBER(EINA_VALUE_TYPE_UINT, Efl_Io_Model_Info, type),
                               EINA_VALUE_STRUCT_MEMBER(EINA_VALUE_TYPE_STRINGSHARE, Efl_Io_Model_Info, path));
+/* Everyone reading a filter holds a reference to it: the model it was set
+   on, each of that model's children, and each listing in flight. The last
+   one out frees it, which is also when the caller's own data is handed back
+   to the caller -- never while a worker might still be inside its
+   callback. */
+static Efl_Io_Model_Filter *
+_efl_io_model_filter_new(void)
+{
+   Efl_Io_Model_Filter *filter = calloc(1, sizeof (Efl_Io_Model_Filter));
+
+   if (!filter) return NULL;
+
+   filter->ref = 1;
+   /* Listing everything is the default; the filters narrow it. */
+   filter->hidden_visible = EINA_TRUE;
+   filter->content = EFL_IO_LISTING_CONTENT_ALL;
+
+   return filter;
+}
+
+static Efl_Io_Model_Filter *
+_efl_io_model_filter_ref(Efl_Io_Model_Filter *filter)
+{
+   if (filter) filter->ref++;
+   return filter;
+}
+
+/* A model has a filter once something says what it lists. A child is given
+   its parent's before anyone else can see it, so it never makes one. */
+static Efl_Io_Model_Filter *
+_efl_io_model_filter_writable(Efl_Io_Model_Data *pd)
+{
+   if (!pd->filter) pd->filter = _efl_io_model_filter_new();
+   return pd->filter;
+}
+
+/* Shaped as an Eina_Free_Cb so that it can be the thread-local free callback
+   of a listing: ecore calls it from the loop once the worker is out. */
+static void
+_efl_io_model_filter_unref(void *data)
+{
+   Efl_Io_Model_Filter *filter = data;
+
+   if (!filter) return;
+   if (--filter->ref > 0) return;
+
+   if (filter->patterns)
+     {
+        Eina_Stringshare *pattern;
+
+        while (eina_array_count(filter->patterns))
+          {
+             pattern = eina_array_pop(filter->patterns);
+             eina_stringshare_del(pattern);
+          }
+        eina_array_free(filter->patterns);
+     }
+
+   if (filter->free) filter->free(filter->data);
+
+   free(filter);
+}
+
 /**
  *  Callbacks
  *  Property
@@ -176,7 +238,7 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
       decision, on the main loop rather than in the worker thread. Knowing the
       type here is what makes a newly created directory behave like one: kept
       by directories_only, exempt from the glob, refused by files_only. */
-   if (!_efl_io_model_filter_accept(pd, mi->path, mi->path + mi->name_start,
+   if (!_efl_io_model_filter_accept(pd->filter, mi->path, mi->path + mi->name_start,
                                     _efl_io_model_entry_type(mi->type)))
      {
         eina_stringshare_replace(&mi->path, NULL);
@@ -227,13 +289,12 @@ _efl_io_model_child_build(Eo *obj, Efl_Io_Model_Data *pd, Eina_List *ls)
                               child_data->info = info,
                               child_data->path = eina_stringshare_ref(info->path),
                               child_data->parent = ls,
-                              // NOTE: We are assuming here that the parent model will outlive all its children
-                              child_data->filter.cb = pd->filter.cb,
-                              child_data->filter.data = pd->filter.data,
-                              child_data->filter.content = pd->filter.content,
-                              child_data->filter.hidden_visible = pd->filter.hidden_visible,
-                              child_data->filter.patterns =
-                                _efl_io_model_patterns_copy(pd));
+                              /* The same filter, not a copy of it: a child
+                                 lists its directory the way its parent
+                                 listed the one above, and shares the
+                                 patterns rather than allocating an array
+                                 and a set of stringshare refs per entry. */
+                              child_data->filter = _efl_io_model_filter_ref(pd->filter));
 
    efl_wref_add(info->object, &info->object);
 
@@ -394,14 +455,16 @@ _efl_io_model_entry_type(Eina_File_Type type)
  * The pattern deliberately does not apply to directories: a model being used
  * to walk a tree still needs somewhere to walk to. */
 static Eina_Bool
-_efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
+_efl_io_model_filter_accept(Efl_Io_Model_Filter *filter,
                             const char *path, const char *name,
                             Efl_Io_Entry_Type type)
 {
-   if (!pd->filter.hidden_visible && name && name[0] == '.')
+   if (!filter) return EINA_TRUE;
+
+   if (!filter->hidden_visible && name && name[0] == '.')
      return EINA_FALSE;
 
-   switch (pd->filter.content)
+   switch (filter->content)
      {
       case EFL_IO_LISTING_CONTENT_FILES_ONLY:
          if (type == EFL_IO_ENTRY_TYPE_DIRECTORY) return EINA_FALSE;
@@ -413,7 +476,7 @@ _efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
          break;
      }
 
-   if (pd->filter.patterns && (type != EFL_IO_ENTRY_TYPE_DIRECTORY))
+   if (filter->patterns && (type != EFL_IO_ENTRY_TYPE_DIRECTORY))
      {
         Eina_Array_Iterator it;
         const char *pattern;
@@ -422,7 +485,7 @@ _efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
 
         if (!name) return EINA_FALSE;
 
-        EINA_ARRAY_ITER_NEXT(pd->filter.patterns, i, pattern, it)
+        EINA_ARRAY_ITER_NEXT(filter->patterns, i, pattern, it)
           if (fnmatch(pattern, name, 0) == 0)
             {
                matched = EINA_TRUE;
@@ -432,8 +495,8 @@ _efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
         if (!matched) return EINA_FALSE;
      }
 
-   if (pd->filter.cb)
-     return pd->filter.cb(pd->filter.data, path, name, type);
+   if (filter->cb)
+     return filter->cb(filter->data, path, name, type);
 
    return EINA_TRUE;
 }
@@ -444,9 +507,9 @@ _efl_io_model_filter_accept(Efl_Io_Model_Data *pd,
 static Eina_Bool
 _efl_io_model_listing_filter(void *data, Eina_File_Direct_Info *info)
 {
-   Efl_Io_Model_Data *pd = data;
+   Efl_Io_Model_Filter *filter = data;
 
-   return _efl_io_model_filter_accept(pd, info->path,
+   return _efl_io_model_filter_accept(filter, info->path,
                                       info->path + info->name_start,
                                       _efl_io_model_entry_type(info->type));
 }
@@ -1068,13 +1131,15 @@ _efl_io_model_efl_model_children_count_get(const Eo *obj, Efl_Io_Model_Data *pd)
           }
 
         /* The filter goes down with the listing, so it runs in the worker
-           thread and refuses entries before they are ever gathered. Its data
-           is the model's own private data, which the filter only reads and
-           which is construction-only, so there is nothing for the two threads
-           to disagree about. */
+           thread and refuses entries before they are ever gathered. It is
+           handed a reference rather than the model's private data: the model
+           can be told to go while the worker is still reading. The reference
+           is released by ecore once the thread is out. */
         f = efl_io_manager_direct_ls(iom, pd->path, EINA_FALSE,
                                      (void*) obj, _efl_io_model_children_list, NULL,
-                                     pd, _efl_io_model_listing_filter, NULL);
+                                     _efl_io_model_filter_ref(pd->filter),
+                                     _efl_io_model_listing_filter,
+                                     _efl_io_model_filter_unref);
 
         //start monitoring before listing is done
         //we will filter later on if we already published a file or not
@@ -1131,103 +1196,101 @@ static void
 _efl_io_model_children_filter_set(Eo *obj, Efl_Io_Model_Data *pd,
                                   void *filter_data, Efl_Io_Filter_Func filter, Eina_Free_Cb filter_free_cb)
 {
-   /* Refused after construction, and this is the setter where that matters
-      most: the listing thread reads these, and children copy the callback and
-      its data without copying the free. Replacing either from the main loop
-      would free something a worker is about to call. */
+   Efl_Io_Model_Filter *model_filter;
+
+   /* Refused after construction. What reads this is not only the main loop:
+      the listing worker calls it, and so does every child model, and none of
+      them would notice it being swapped underneath. */
    EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
-   pd->filter.data = filter_data;
-   pd->filter.cb = filter;
-   pd->filter.free = filter_free_cb;
-}
+   model_filter = _efl_io_model_filter_writable(pd);
+   EINA_SAFETY_ON_NULL_RETURN(model_filter);
 
-/* A child model filters as its parent does, and owns its own copy: parent and
-   child are freed independently and the listing threads read both. */
-static Eina_Array *
-_efl_io_model_patterns_copy(Efl_Io_Model_Data *pd)
-{
-   Eina_Array *copy;
-   Eina_Array_Iterator it;
-   const char *pattern;
-   unsigned int i;
+   /* Nothing reads the filter until the model is finalized, so what an
+      earlier call handed over can be given back at once. */
+   if (model_filter->free) model_filter->free(model_filter->data);
 
-   if (!pd->filter.patterns) return NULL;
-
-   copy = eina_array_new(eina_array_count(pd->filter.patterns));
-   EINA_ARRAY_ITER_NEXT(pd->filter.patterns, i, pattern, it)
-     eina_array_push(copy, eina_stringshare_add(pattern));
-
-   return copy;
-}
-
-static void
-_efl_io_model_patterns_free(Efl_Io_Model_Data *pd)
-{
-   Eina_Stringshare *pattern;
-
-   if (!pd->filter.patterns) return;
-
-   while (eina_array_count(pd->filter.patterns))
-     {
-        pattern = eina_array_pop(pd->filter.patterns);
-        eina_stringshare_del(pattern);
-     }
-   eina_array_free(pd->filter.patterns);
-   pd->filter.patterns = NULL;
+   model_filter->data = filter_data;
+   model_filter->cb = filter;
+   model_filter->free = filter_free_cb;
 }
 
 EOLIAN static void
 _efl_io_model_filter_patterns_set(Eo *obj, Efl_Io_Model_Data *pd, const Eina_Array *patterns)
 {
+   Efl_Io_Model_Filter *filter;
    Eina_Array_Iterator it;
    const char *pattern;
    unsigned int i;
 
    EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
-   _efl_io_model_patterns_free(pd);
+   filter = _efl_io_model_filter_writable(pd);
+   EINA_SAFETY_ON_NULL_RETURN(filter);
+
+   if (filter->patterns)
+     {
+        Eina_Stringshare *old;
+
+        while (eina_array_count(filter->patterns))
+          {
+             old = eina_array_pop(filter->patterns);
+             eina_stringshare_del(old);
+          }
+        eina_array_free(filter->patterns);
+        filter->patterns = NULL;
+     }
    if (!patterns || !eina_array_count(patterns)) return;
 
    /* Copied rather than referenced: the listing thread reads these, and the
       caller's array is the caller's to free the moment this returns. */
-   pd->filter.patterns = eina_array_new(eina_array_count(patterns));
+   filter->patterns = eina_array_new(eina_array_count(patterns));
    EINA_ARRAY_ITER_NEXT((Eina_Array *) patterns, i, pattern, it)
-     if (pattern) eina_array_push(pd->filter.patterns, eina_stringshare_add(pattern));
+     if (pattern) eina_array_push(filter->patterns, eina_stringshare_add(pattern));
 }
 
 EOLIAN static const Eina_Array *
 _efl_io_model_filter_patterns_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
 {
-   return pd->filter.patterns;
+   return pd->filter ? pd->filter->patterns : NULL;
 }
 
 EOLIAN static void
 _efl_io_model_filter_content_set(Eo *obj, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
 {
+   Efl_Io_Model_Filter *filter;
+
    EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
-   pd->filter.content = content;
+   filter = _efl_io_model_filter_writable(pd);
+   EINA_SAFETY_ON_NULL_RETURN(filter);
+
+   filter->content = content;
 }
 
 EOLIAN static Efl_Io_Listing_Content
 _efl_io_model_filter_content_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
 {
-   return pd->filter.content;
+   return pd->filter ? pd->filter->content : EFL_IO_LISTING_CONTENT_ALL;
 }
 
 EOLIAN static void
 _efl_io_model_hidden_files_visible_set(Eo *obj, Efl_Io_Model_Data *pd, Eina_Bool visible)
 {
+   Efl_Io_Model_Filter *filter;
+
    EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
-   pd->filter.hidden_visible = !!visible;
+   filter = _efl_io_model_filter_writable(pd);
+   EINA_SAFETY_ON_NULL_RETURN(filter);
+
+   filter->hidden_visible = !!visible;
 }
 
 EOLIAN static Eina_Bool
 _efl_io_model_hidden_files_visible_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
 {
-   return pd->filter.hidden_visible;
+   return pd->filter ? pd->filter->hidden_visible : EINA_TRUE;
 }
 
 /**
@@ -1382,30 +1445,16 @@ _efl_io_model_path_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *priv)
    return priv->path;
 }
 
-EOLIAN static Eo *
-_efl_io_model_efl_object_constructor(Eo *obj, Efl_Io_Model_Data *priv)
-{
-   obj = efl_constructor(efl_super(obj, MY_CLASS));
-   if (!obj) return NULL;
-
-   /* Listing everything is the default; the filters narrow it. Set here
-      rather than in finalize so that a value given during construction is
-      not overwritten by it. */
-   priv->filter.hidden_visible = EINA_TRUE;
-   priv->filter.content = EFL_IO_LISTING_CONTENT_ALL;
-
-   return obj;
-}
-
 EOLIAN static void
 _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
 {
    Efl_Io_Model_Info *info;
 
-   if (priv->filter.free) priv->filter.free(priv->filter.data);
-   priv->filter.free = NULL;
-   priv->filter.cb = NULL;
-   _efl_io_model_patterns_free(priv);
+   /* Let go of it; whoever still holds one -- a child, a listing in
+      flight -- keeps it alive, and the caller's data goes back to the caller
+      when the last of them is done with it. */
+   _efl_io_model_filter_unref(priv->filter);
+   priv->filter = NULL;
 
    free(priv->st);
    priv->st = NULL;

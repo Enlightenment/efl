@@ -497,6 +497,256 @@ _mkdir_and_wait(const char *name)
    return EINA_TRUE;
 }
 
+/* The model goes while its listing is still running.
+ *
+ * The filter runs in the eio worker, which is the whole point of it -- an
+ * entry it refuses is never gathered, never stat()ed and never turned into
+ * an object. That worker reads the filter and the data of the caller that
+ * comes with it, and the model that owns them can be told to go at any
+ * moment: closing a file chooser on a big directory is exactly that.
+ *
+ * The first call of the filter takes its time and the model is deleted while
+ * it is inside. When it wakes up the caller's data must not have been given
+ * back yet: it is the filter's own, and about to be read. valgrind and the
+ * address sanitiser see the same thing as a read of freed memory.
+ */
+#define FILTER_OWNED_STRING "the caller's own"
+
+/* Written by the worker, read by the loop: only ever compared against zero,
+   but not to be kept in a register. */
+static volatile int filter_calls = 0;
+static volatile int filter_used_after_release = 0;
+static volatile int filter_data_freed = 0;
+
+static Eina_Bool
+_slow_filter_cb(void *data EINA_UNUSED, const char *path EINA_UNUSED,
+                const char *name EINA_UNUSED, Efl_Io_Entry_Type type EINA_UNUSED)
+{
+   usleep((filter_calls++ == 0) ? 20000 : 50);
+   if (filter_data_freed) filter_used_after_release++;
+   return EINA_TRUE;
+}
+
+static void
+_filter_data_free_cb(void *data)
+{
+   filter_data_freed++;
+   free(data);
+}
+
+EFL_START_TEST(efl_io_model_test_filter_outlives_the_model)
+{
+   Efl_Io_Model *model;
+   char path[PATH_MAX];
+   unsigned int i;
+   char *owned;
+
+   test_dirname = get_eio_test_file_tmp_dir();
+   fail_if(test_dirname == NULL);
+
+   for (i = 0; i < 2000; i++)
+     {
+        FILE *f;
+
+        snprintf(path, sizeof(path), "%s/entry_%04u.txt", test_dirname, i);
+        f = fopen(path, "w");
+        fail_if(!f);
+        fclose(f);
+     }
+
+   filter_calls = 0;
+   filter_used_after_release = 0;
+   filter_data_freed = 0;
+   owned = strdup(FILTER_OWNED_STRING);
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_children_filter_set(efl_added, owned,
+                                                    _slow_filter_cb,
+                                                    _filter_data_free_cb));
+   fail_if(!model);
+
+   /* Asking how many children there are is what starts the listing -- the
+      first ask only stats the directory, so this keeps asking until the
+      worker is running and the filter says so. */
+   {
+      double deadline = ecore_time_get() + 10.0;
+
+      while (!filter_calls && (ecore_time_get() < deadline))
+        {
+           efl_model_children_count_get(model);
+           ecore_main_loop_iterate();
+        }
+   }
+   ck_assert_int_gt(filter_calls, 0);
+
+   /* And away it goes, with the worker in the middle of two thousand
+      entries. */
+   efl_del(model);
+
+   /* Long enough for the worker to finish and for ecore to hand its
+      thread-local data back to the loop, which is where the filter's last
+      reference goes. */
+   {
+      double deadline = ecore_time_get() + 10.0;
+
+      while (!filter_data_freed && (ecore_time_get() < deadline))
+        ecore_main_loop_iterate();
+
+      /* A model that gave the data back at once has not been caught yet: the
+         worker is still asleep in its first call. */
+      while (ecore_thread_active_get() && (ecore_time_get() < deadline))
+        ecore_main_loop_iterate();
+   }
+
+   /* The caller's data came back exactly once, and not before the worker was
+      done with it. */
+   ck_assert_int_eq(filter_data_freed, 1);
+   ck_assert_int_eq(filter_used_after_release, 0);
+
+   for (i = 0; i < 2000; i++)
+     {
+        snprintf(path, sizeof(path), "%s/entry_%04u.txt", test_dirname, i);
+        unlink(path);
+     }
+   _fixture_clean();
+}
+EFL_END_TEST
+
+/* A child model reads its parent's filter, so it holds a reference to it and
+   may outlive the parent. */
+static Efl_Io_Model *held_child = NULL;
+
+static Eina_Value
+_first_child_cb(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
+{
+   unsigned int i, len;
+   Eo *target = NULL;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, target)
+     {
+        held_child = efl_ref(target);
+        break;
+     }
+
+   ecore_main_loop_quit();
+   return v;
+}
+
+static Eina_Value
+_first_child_failed(Eo *o EINA_UNUSED, void *data EINA_UNUSED, Eina_Error err)
+{
+   ecore_main_loop_quit();
+   return eina_value_error_init(err);
+}
+
+EFL_START_TEST(efl_io_model_test_filter_child_outlives_parent)
+{
+   Efl_Io_Model *model;
+   char *owned;
+
+   _fixture_build();
+
+   filter_used_after_release = 0;
+   filter_data_freed = 0;
+   held_child = NULL;
+   owned = strdup(FILTER_OWNED_STRING);
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_children_filter_set(efl_added, owned,
+                                                    _slow_filter_cb,
+                                                    _filter_data_free_cb));
+   fail_if(!model);
+   ck_assert_int_eq(_kept(model), 6);
+
+   efl_future_then(model, efl_model_children_slice_get(model, 0, 1),
+                   .success_type = EINA_VALUE_TYPE_ARRAY,
+                   .success = _first_child_cb,
+                   .error = _first_child_failed);
+   ecore_main_loop_begin();
+   ck_assert_ptr_ne(held_child, NULL);
+
+   /* The parent goes; the child is still here and still answers, off the
+      filter they share. */
+   efl_del(model);
+   ck_assert_int_eq(filter_data_freed, 0);
+   ck_assert_int_eq(efl_io_model_hidden_files_visible_get(held_child), EINA_TRUE);
+
+   efl_unref(held_child);
+   held_child = NULL;
+
+   {
+      double deadline = ecore_time_get() + 10.0;
+
+      while (!filter_data_freed && (ecore_time_get() < deadline))
+        ecore_main_loop_iterate();
+   }
+   /* And the caller's data comes back once, when the last of them is done. */
+   ck_assert_int_eq(filter_data_freed, 1);
+
+   _fixture_clean();
+}
+EFL_END_TEST
+
+/* The filter may be said more than once while the model is made, and the last
+ * one wins. What an earlier one was given has no reader, so it goes back to
+ * its owner at once: it is not held until the model goes, and not lost. */
+#define FILTER_FREED_MAX 4
+static void *filter_freed_data[FILTER_FREED_MAX];
+static unsigned int filter_freed_count = 0;
+
+static Eina_Bool
+_keep_nothing(void *data EINA_UNUSED, const char *path EINA_UNUSED,
+              const char *name EINA_UNUSED, Efl_Io_Entry_Type type EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
+
+static void
+_filter_data_record_cb(void *data)
+{
+   if (filter_freed_count < FILTER_FREED_MAX)
+     filter_freed_data[filter_freed_count] = data;
+   filter_freed_count++;
+}
+
+EFL_START_TEST(efl_io_model_test_filter_set_twice)
+{
+   Efl_Io_Model *model;
+   int first = 1, second = 2;
+   double deadline;
+
+   _fixture_build();
+   filter_freed_count = 0;
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname),
+                   efl_io_model_children_filter_set(efl_added, &first, _keep_nothing,
+                                                    _filter_data_record_cb),
+                   efl_io_model_children_filter_set(efl_added, &second, _keep_gamma,
+                                                    _filter_data_record_cb));
+   fail_if(!model);
+
+   /* The first came back before the model was even made. */
+   ck_assert_uint_eq(filter_freed_count, 1);
+   ck_assert_ptr_eq(filter_freed_data[0], &first);
+
+   /* The second is the one that filters, and is kept for as long as it does. */
+   ck_assert_int_eq(_kept(model), 1);
+   ck_assert_uint_eq(filter_freed_count, 1);
+
+   efl_del(model);
+   deadline = ecore_time_get() + 10.0;
+   while ((filter_freed_count < 2) && (ecore_time_get() < deadline))
+     ecore_main_loop_iterate();
+   ck_assert_uint_eq(filter_freed_count, 2);
+   ck_assert_ptr_eq(filter_freed_data[1], &second);
+
+   _fixture_clean();
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
 {
    Efl_Io_Model *model;
@@ -578,5 +828,8 @@ efl_io_model_test_filter(TCase *tc)
    tcase_add_test(tc, efl_io_model_test_filter_callback_runs_last);
    tcase_add_test(tc, efl_io_model_test_filter_monitor);
    tcase_add_test(tc, efl_io_model_test_filter_is_construction_only);
+   tcase_add_test(tc, efl_io_model_test_filter_outlives_the_model);
+   tcase_add_test(tc, efl_io_model_test_filter_child_outlives_parent);
+   tcase_add_test(tc, efl_io_model_test_filter_set_twice);
    tcase_add_test(tc, efl_io_model_test_filter_monitor_directory);
 }
