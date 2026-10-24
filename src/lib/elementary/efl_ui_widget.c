@@ -44,6 +44,9 @@ const char SIG_WIDGET_FOCUSED[] = "focused";
 const char SIG_WIDGET_UNFOCUSED[] = "unfocused";
 const char SIG_WIDGET_LANG_CHANGED[] = "language,changed";
 const char SIG_WIDGET_ACCESS_CHANGED[] = "access,changed";
+/* sent with the legacy elm_access module's mode changes; not in Eo */
+static const Efl_Event_Description _ELM_WIDGET_EVENT_ACCESS_CHANGED =
+   EFL_EVENT_DESCRIPTION("access,changed");
 
 typedef struct _Elm_Event_Cb_Data         Elm_Event_Cb_Data;
 typedef struct _Elm_Label_Data            Elm_Label_Data;
@@ -1189,7 +1192,7 @@ elm_widget_access(Evas_Object *obj,
      }
 
    efl_ui_widget_on_access_update(obj, is_access);
-   efl_event_callback_legacy_call(obj, EFL_UI_WIDGET_EVENT_ACCESS_CHANGED, NULL);
+   efl_event_callback_legacy_call(obj, &_ELM_WIDGET_EVENT_ACCESS_CHANGED, NULL);
 
    return ret;
 }
@@ -1950,13 +1953,15 @@ elm_widget_is(const Evas_Object *obj)
 EAPI void
 elm_widget_access_info_set(Efl_Ui_Widget *obj, const char *txt)
 {
-   efl_ui_widget_access_info_set(obj, txt);
+   ELM_WIDGET_DATA_GET_OR_RETURN(obj, sd);
+   eina_stringshare_replace(&sd->access_info, txt);
 }
 
 EAPI const char *
 elm_widget_access_info_get(const Efl_Ui_Widget *obj)
 {
-   return efl_ui_widget_access_info_get(obj);
+   ELM_WIDGET_DATA_GET_OR_RETURN(obj, sd, NULL);
+   return sd->access_info;
 }
 
 EAPI Eo *
@@ -2571,18 +2576,6 @@ _efl_ui_widget_efl_ui_l10n_translation_update(Eo *obj EINA_UNUSED, Elm_Widget_Sm
      }
 #endif
    efl_event_callback_legacy_call(obj, EFL_UI_WIDGET_EVENT_LANGUAGE_CHANGED, NULL);
-}
-
-EOLIAN static void
-_efl_ui_widget_access_info_set(Eo *obj EINA_UNUSED, Elm_Widget_Smart_Data *sd, const char *txt)
-{
-   eina_stringshare_replace(&sd->access_info, txt);
-}
-
-EOLIAN static const char*
-_efl_ui_widget_access_info_get(const Eo *obj EINA_UNUSED, Elm_Widget_Smart_Data *sd)
-{
-   return sd->access_info;
 }
 
 

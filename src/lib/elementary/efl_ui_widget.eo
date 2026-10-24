@@ -209,19 +209,10 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
       }
 
       /* Accessibility */
-      @property access_info @beta {
-         [[Accessibility information.
-
-           This is a replacement string to be read by the accessibility
-           text-to-speech engine, if accessibility is enabled by configuration.
-           This will take precedence over the default text for this object,
-           which means for instance that the label of a button won't be read
-           out loud, instead $txt will be read out.
-         ]]
-         values {
-            txt: string @nullable; [[Accessibility text description. Can be $null.]]
-         }
-      }
+      /* on_access_activate and on_access_update stay beta: they are hooks of
+       * the legacy elm_access text-to-speech module, reached from
+       * elm_config's access mode, not from AT-SPI. Activation for a screen
+       * reader goes through Efl.Access.Action.action_do, which is stable. */
       on_access_activate @protected @beta {
          [[Hook function called when widget is activated through accessibility.
 
@@ -492,6 +483,5 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
 
                                 @since 1.30
                               ]]
-      access,changed @beta: void; [[Called when accessibility changed]]
    }
 }

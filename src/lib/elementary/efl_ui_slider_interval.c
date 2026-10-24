@@ -490,7 +490,7 @@ _mouse_out_cb(void *data EINA_UNUSED,
 static char *
 _access_info_cb(void *data EINA_UNUSED, Evas_Object *obj)
 {
-   const char *txt = efl_ui_widget_access_info_get(obj);
+   const char *txt = elm_widget_access_info_get(obj);
 
    if (!txt) txt = elm_layout_text_get(obj, NULL);
    if (txt) return strdup(txt);
