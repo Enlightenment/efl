@@ -23,6 +23,10 @@
 static const char *icon_theme = NULL;
 
 static const char SIG_DND[] = "drop";
+/* The legacy image's "drop" smart callback, carrying the dropped path. The
+ * unified image reports drops through Efl.Ui.Dnd's drop,dropped instead. */
+static const Efl_Event_Description _ELM_IMAGE_EVENT_DROP =
+   EFL_EVENT_DESCRIPTION(SIG_DND);
 static const char SIG_CLICKED[] = "clicked";
 static const char SIG_DOWNLOAD_START[] = "download,start";
 static const char SIG_DOWNLOAD_PROGRESS[] = "download,progress";
@@ -589,7 +593,7 @@ _efl_ui_image_drag_n_drop_cb(void *elm_obj,
         DBG("dnd: %s, %s, %s", elm_widget_type_get(elm_obj),
               SIG_DND, (char *)drop->data);
 
-        efl_event_callback_legacy_call(elm_obj, EFL_UI_IMAGE_EVENT_DROP, drop->data);
+        efl_event_callback_legacy_call(elm_obj, &_ELM_IMAGE_EVENT_DROP, drop->data);
         return EINA_TRUE;
      }
 
