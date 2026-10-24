@@ -152,6 +152,43 @@ EFL_START_TEST(efl_config_eoapi)
 }
 EFL_END_TEST
 
+static void
+_atspi_mode_changed_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *count = data;
+
+   if (!strcmp(event->info, "atspi_mode"))
+     (*count)++;
+}
+
+/* Serving assistive technologies is a typed switch on the global
+ * configuration, and the same setting as the "atspi_mode" key: setting
+ * either one tells the listeners of config,changed about "atspi_mode". */
+EFL_START_TEST(efl_config_accessibility)
+{
+   Eo *cfg = efl_provider_find(efl_main_loop_get(), EFL_CONFIG_INTERFACE);
+   Eina_Bool initial;
+   unsigned int changed = 0;
+
+   fail_if(!cfg);
+   initial = efl_config_accessibility_enabled_get(cfg);
+   efl_event_callback_add(cfg, EFL_CONFIG_EVENT_CONFIG_CHANGED, _atspi_mode_changed_cb, &changed);
+
+   efl_config_accessibility_enabled_set(cfg, EINA_TRUE);
+   ck_assert_int_eq(efl_config_accessibility_enabled_get(cfg), EINA_TRUE);
+   ck_assert_int_eq(efl_config_bool_get(cfg, "atspi_mode"), EINA_TRUE);
+   ck_assert_int_eq(elm_config_atspi_mode_get(), EINA_TRUE);
+   ck_assert_uint_eq(changed, 1);
+
+   efl_config_bool_set(cfg, "atspi_mode", EINA_FALSE);
+   ck_assert_int_eq(efl_config_accessibility_enabled_get(cfg), EINA_FALSE);
+   ck_assert_uint_eq(changed, 2);
+
+   efl_event_callback_del(cfg, EFL_CONFIG_EVENT_CONFIG_CHANGED, _atspi_mode_changed_cb, &changed);
+   efl_config_accessibility_enabled_set(cfg, initial);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_config_win)
 {
    Eo *cfg = efl_provider_find(efl_main_loop_get(), EFL_CONFIG_INTERFACE);
@@ -234,4 +271,5 @@ void efl_ui_test_config(TCase *tc)
    tcase_add_test(tc, efl_config_eoapi);
    tcase_add_test(tc, efl_config_win);
    tcase_add_test(tc, efl_config_profiles);
+   tcase_add_test(tc, efl_config_accessibility);
 }

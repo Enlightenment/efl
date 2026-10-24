@@ -49,6 +49,24 @@ class Efl.Config_Global extends Efl.Object implements Efl.Config
             profile: string; [[Profile name]]
          }
       }
+      @property accessibility_enabled {
+         [[Whether the application serves assistive technologies.
+
+           When enabled, the application connects to the platform's
+           accessibility bus (AT-SPI on Linux) so screen readers and other
+           assistive technologies can see its widgets, and widgets announce
+           their changes to them. Disabled by default, unless the
+           configuration or the session turns it on.
+
+           This is the same setting as the "atspi_mode" key of
+           @Efl.Config.config.
+
+           @since 1.30
+         ]]
+         values {
+            enabled: bool; [[$true to serve assistive technologies.]]
+         }
+      }
       profile_iterate {
          [[Returns the list of available profiles.]]
          params {

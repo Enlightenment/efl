@@ -111,6 +111,15 @@ hold_the_scrollers(Eo *widget)
    efl_ui_widget_scroll_freeze_pop(widget);
 }
 
+/* An application that wants screen readers to see it. */
+static void
+serve_screen_readers(void)
+{
+   Eo *cfg = efl_provider_find(efl_main_loop_get(), EFL_CONFIG_INTERFACE);
+
+   efl_config_accessibility_enabled_set(cfg, EINA_TRUE);
+}
+
 int
 main(void)
 {
@@ -127,6 +136,7 @@ main(void)
       (const void *) keep_the_wheel,
       (const void *) page_a_scrollable,
       (const void *) hold_the_scrollers,
+      (const void *) serve_screen_readers,
    };
 
    (void) syms;

@@ -5711,6 +5711,19 @@ _efl_config_global_efl_config_config_get(const Eo *obj EINA_UNUSED, void *_pd EI
 }
 
 EOLIAN static void
+_efl_config_global_accessibility_enabled_set(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, Eina_Bool enabled)
+{
+   _elm_config_atspi_mode_set(enabled);
+   efl_event_callback_call(_efl_config_obj, EFL_CONFIG_EVENT_CONFIG_CHANGED, (void *)"atspi_mode");
+}
+
+EOLIAN static Eina_Bool
+_efl_config_global_accessibility_enabled_get(const Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED)
+{
+   return _elm_config_atspi_mode_get();
+}
+
+EOLIAN static void
 _efl_config_global_profile_set(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, const char *profile)
 {
    elm_config_profile_set(profile);
