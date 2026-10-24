@@ -1,3 +1,5 @@
+/* Stays beta, with the other text factories: see
+ * Efl.Ui.Text_Factory.Emoticons. */
 class @beta Efl.Ui.Text_Factory.Fallback extends Efl.Object implements Efl.Canvas.Textblock_Factory
 {
    [[Internal factory for fallback cases.

@@ -1,3 +1,7 @@
+/* Stays beta, with the other text factories: they implement
+ * Efl.Canvas.Textblock_Factory, which is itself beta, and are reached only
+ * through Efl.Ui.Textbox.item_factory, which stays beta because objects
+ * inside text are unfinished. */
 class @beta Efl.Ui.Text_Factory.Emoticons extends Efl.Object implements Efl.Canvas.Textblock_Factory
 {
    [[Factory that creates emoticons from the current theme given a key.

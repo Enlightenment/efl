@@ -1,3 +1,4 @@
+/* Stays beta: the legacy elm_datetime widget, built on Efl.Ui.Clock. */
 class @beta Efl.Ui.Clock_Legacy extends Efl.Ui.Clock implements Efl.Ui.Legacy
 {
    [[Efl UI clock class]]

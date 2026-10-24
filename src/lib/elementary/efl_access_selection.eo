@@ -1,3 +1,6 @@
+/* Stays beta: only legacy widgets implement it. The AT-SPI bridge serves the
+ * selection of unified containers through the stable
+ * Efl.Ui.Single_Selectable and Efl.Ui.Multi_Selectable instead. */
 interface @beta Efl.Access.Selection
 {
    [[Elementary access selection interface]]

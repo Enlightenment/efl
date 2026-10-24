@@ -1,3 +1,6 @@
+/* Stays beta: an elm_grid-style layout on a 0..100 virtual grid that ignores
+ * size hints. Efl.Ui.Relative_Container covers proportional placement in the
+ * unified API, and nothing but a test program uses this one. */
 class @beta Efl.Ui.Table_Static extends Efl.Ui.Table
 {
    [[Widget container that arranges its elements in a uniform grid.

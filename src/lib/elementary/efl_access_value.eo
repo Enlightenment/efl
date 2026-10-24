@@ -1,3 +1,5 @@
+/* Stays beta: only legacy widgets implement it. The AT-SPI bridge reads the
+ * value of unified widgets from the stable Efl.Ui.Range_Display instead. */
 interface @beta Efl.Access.Value
 {
    [[Elementary Access value interface]]

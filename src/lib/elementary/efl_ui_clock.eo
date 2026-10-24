@@ -16,6 +16,10 @@ enum @beta Efl.Ui.Clock_Type
    ampm    = 7, [[Indicates AM/PM field .]]
 }
 
+/* Stays beta: this is the engine behind the legacy elm_datetime. It speaks
+ * Efl.Time, a struct tm with a 0-based month and a year since 1900, which
+ * the unified date widgets replaced with Efl.Date; unified applications use
+ * Efl.Ui.Datepicker and Efl.Ui.Timepicker. */
 class @beta Efl.Ui.Clock extends Efl.Ui.Layout_Base
 {
    [[Efl UI clock class]]

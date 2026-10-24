@@ -1,3 +1,5 @@
+/* Stays beta: it is half of window embedding; the receiving end exists only
+ * as the legacy elm_plug, with no unified counterpart. */
 class @beta Efl.Ui.Win_Socket extends Efl.Ui.Win
 {
    [[An off-screen window to be displayed in a remote process.
