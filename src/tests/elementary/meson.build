@@ -215,6 +215,19 @@ test('efl-ui-suite', efl_ui_suite,
   timeout : master_timeout
 )
 
+# The styles classes declare in their .eo files are all in the default theme.
+efl_ui_theme_styles = executable('efl_ui_theme_styles',
+  'efl_ui_theme_styles.c',
+  dependencies: [eina, eolian, elementary, meson.get_compiler('c').find_library('dl', required: false)],
+  include_directories : [config_dir] + [elementary_config_dir],
+)
+
+test('efl-ui-theme-styles', efl_ui_theme_styles,
+  args : eolian_include_directories,
+  env : test_env,
+  timeout : master_timeout
+)
+
 install_data(files(['testdiff.diff', 'testfile-windows.txt', 'testfile-withblanks.txt', 'testfile.txt']),
   install_dir : join_paths(dir_data, 'elementary')
 )
