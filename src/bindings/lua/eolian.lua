@@ -51,7 +51,8 @@ ffi.cdef [[
         EOLIAN_OBJECT_IMPLEMENT,
         EOLIAN_OBJECT_CONSTRUCTOR,
         EOLIAN_OBJECT_DOCUMENTATION,
-        EOLIAN_OBJECT_ERROR
+        EOLIAN_OBJECT_ERROR,
+        EOLIAN_OBJECT_STYLE
     } Eolian_Object_Type;
 
     typedef enum
@@ -526,7 +527,8 @@ M.object_type = {
     IMPLEMENT          = 12,
     CONSTRUCTOR        = 13,
     DOCUMENTATION      = 14,
-    ERROR              = 15
+    ERROR              = 15,
+    STYLE              = 16
 }
 
 M.object_scope = {

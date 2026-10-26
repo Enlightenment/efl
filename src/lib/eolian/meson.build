@@ -27,6 +27,8 @@ eolian_src = [
 'database_event_api.c',
 'database_part.c',
 'database_part_api.c',
+'database_style.c',
+'database_style_api.c',
 'database_expr.c',
 'database_expr_api.c',
 'database_var.c',

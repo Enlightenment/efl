@@ -1,0 +1,22 @@
+class Styles {
+   [[A class with theme variants. @since 1.66]]
+   methods {
+      old_way @deprecated {
+         [[Use @.new_way.]]
+      }
+      new_way {
+         [[What replaces @.old_way.]]
+      }
+      @property old_prop @deprecated {
+         [[Use @.new_way.]]
+         get {}
+         values {
+            v: int; [[A value.]]
+         }
+      }
+   }
+   styles {
+      style1; [[Style 1]]
+      style2 @beta; [[Style 2]]
+   }
+}

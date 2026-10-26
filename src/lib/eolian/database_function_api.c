@@ -124,6 +124,13 @@ eolian_function_is_static(const Eolian_Function *fid)
 }
 
 EOLIAN_API Eina_Bool
+eolian_function_is_deprecated(const Eolian_Function *fid)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(fid, EINA_FALSE);
+   return fid->is_deprecated;
+}
+
+EOLIAN_API Eina_Bool
 eolian_function_is_constructor(const Eolian_Function *fid, const Eolian_Class *klass)
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(fid, EINA_FALSE);

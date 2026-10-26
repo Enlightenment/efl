@@ -178,6 +178,8 @@ _gen_func(const Eolian_State *state, const Eolian_Function *fid,
      }
    if (return_move)
      eina_strbuf_append(buf, " EFL_TRANSFER_OWNERSHIP");
+   if (eolian_function_is_deprecated(fid))
+     eina_strbuf_append(buf, " EINA_DEPRECATED");
    if (flagbuf)
      {
         eina_strbuf_append(buf, eina_strbuf_string_get(flagbuf));
@@ -230,6 +232,41 @@ eo_gen_header_gen(const Eolian_State *state, const Eolian_Class *cl,
    eina_strbuf_append_printf(buf, "%s %s_WEAK const Efl_Class *%s(void) EINA_CONST;\n",
                              _eolian_api_symbol, _eolian_api_symbol, gname);
    eina_stringshare_del(gname);
+
+   /* style section: the theme variants Efl.Ui.Widget.style accepts */
+   itr = eolian_class_styles_get(cl);
+   const Eolian_Style *st;
+   EINA_ITERATOR_FOREACH(itr, st)
+     {
+        const char *sname = eolian_style_name_get(st);
+        Eina_Strbuf *mbuf = eina_strbuf_new();
+        char *upper = strdup(sname);
+
+        eina_str_toupper(&upper);
+        eina_strbuf_append_printf(mbuf, "%s_STYLE_%s", cnameu, upper);
+        free(upper);
+        eina_strbuf_append_char(buf, '\n');
+        if (eolian_style_is_beta(st))
+          eina_strbuf_append(buf, "#ifdef EFL_BETA_API_SUPPORT\n");
+        const Eolian_Documentation *sdoc = eolian_style_documentation_get(st);
+        if (sdoc)
+          {
+             Eina_Strbuf *sdbuf = eo_gen_docs_full_gen(state, sdoc,
+                eolian_class_c_name_get(cl), 0);
+             if (sdbuf)
+               {
+                  eina_strbuf_append(buf, eina_strbuf_string_get(sdbuf));
+                  eina_strbuf_append_char(buf, '\n');
+                  eina_strbuf_free(sdbuf);
+               }
+          }
+        eina_strbuf_append_printf(buf, "#define %s \"%s\"\n",
+                                  eina_strbuf_string_get(mbuf), sname);
+        if (eolian_style_is_beta(st))
+          eina_strbuf_append(buf, "#endif /* EFL_BETA_API_SUPPORT */\n");
+        eina_strbuf_free(mbuf);
+     }
+   eina_iterator_free(itr);
 
    /* method section */
    itr = eolian_class_implements_get(cl);

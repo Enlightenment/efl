@@ -1517,6 +1517,70 @@ EFL_START_TEST(eolian_parts)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eolian_styles)
+{
+   const Eolian_Unit *unit;
+   const Eolian_Class *cls;
+   Eina_Iterator *iter;
+   Eolian_Style *style;
+   int i = 0;
+
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "styles.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Styles")));
+
+   fail_if(!(iter = eolian_class_styles_get(cls)));
+   EINA_ITERATOR_FOREACH(iter, style)
+     {
+        const Eolian_Documentation *doc;
+        char pattern[24];
+
+        sprintf(pattern, "style%d", i + 1);
+        ck_assert_str_eq(pattern, eolian_style_name_get(style));
+        ck_assert_int_eq(eolian_object_type_get(EOLIAN_OBJECT(style)), EOLIAN_OBJECT_STYLE);
+
+        sprintf(pattern, "Style %d", i + 1);
+        fail_if(!(doc = eolian_style_documentation_get(style)));
+        ck_assert_str_eq(pattern, eolian_documentation_summary_get(doc));
+
+        ck_assert_int_eq(eolian_style_is_beta(style), i == 1);
+        i++;
+     }
+   eina_iterator_free(iter);
+   ck_assert_int_eq(i, 2);
+
+   /* the same style twice is refused */
+   fail_if(eolian_state_file_parse(eos, "styles_dup.eo"));
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
+EFL_START_TEST(eolian_deprecated)
+{
+   const Eolian_Unit *unit;
+   const Eolian_Class *cls;
+   const Eolian_Function *fid;
+
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "styles.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Styles")));
+
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "old_way", EOLIAN_METHOD)));
+   fail_if(!eolian_function_is_deprecated(fid));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "new_way", EOLIAN_METHOD)));
+   fail_if(eolian_function_is_deprecated(fid));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "old_prop", EOLIAN_PROP_GET)));
+   fail_if(!eolian_function_is_deprecated(fid));
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_mixins_require)
 {
    const Eolian_Unit *unit;
@@ -1772,6 +1836,8 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_function_types);
    tcase_add_test(tc, eolian_function_as_arguments);
    tcase_add_test(tc, eolian_parts);
+   tcase_add_test(tc, eolian_styles);
+   tcase_add_test(tc, eolian_deprecated);
    tcase_add_test(tc, eolian_mixins_require);
    tcase_add_test(tc, eolian_class_requires_classes);
    tcase_add_test(tc, eolian_class_unimpl);
