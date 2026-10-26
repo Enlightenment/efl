@@ -13,6 +13,10 @@ class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Input.Clickable, E
 
      @since 1.23
    ]]
+   styles {
+      anchor; [[Drawn as a link: underlined text and no frame, for an action
+                inside a line of text.]]
+   }
    implements {
       class.constructor;
       Efl.Object.constructor;

@@ -15,6 +15,11 @@ class Efl.Ui.Check extends Efl.Ui.Layout_Base
    ]]
    methods {
    }
+   styles {
+      toggle; [[A sliding switch rather than a box with a tick, with a text on
+                each side of the knob for the two states: parts $[efl.ontext]
+                and $[efl.offtext].]]
+   }
    implements {
       Efl.Object.constructor;
       Efl.Ui.Widget.on_access_activate;
