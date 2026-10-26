@@ -1,0 +1,7 @@
+class Styles_Dup {
+   [[Duplicates. @since 1.66]]
+   styles {
+      same; [[Once]]
+      same; [[Twice]]
+   }
+}

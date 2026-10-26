@@ -105,6 +105,12 @@ typedef struct _Eolian_Function Eolian_Function;
  */
 typedef struct _Eolian_Part Eolian_Part;
 
+/* Style information
+ *
+ * @ingroup Eolian
+ */
+typedef struct _Eolian_Style Eolian_Style;
+
 /* Parameter/return type.
  *
  * @ingroup Eolian
@@ -212,7 +218,8 @@ typedef enum
    EOLIAN_OBJECT_IMPLEMENT,
    EOLIAN_OBJECT_CONSTRUCTOR,
    EOLIAN_OBJECT_DOCUMENTATION,
-   EOLIAN_OBJECT_ERROR
+   EOLIAN_OBJECT_ERROR,
+   EOLIAN_OBJECT_STYLE /* @since 1.30 */
 } Eolian_Object_Type;
 
 typedef enum
@@ -1670,6 +1677,23 @@ EOLIAN_API const Eolian_Implement *eolian_function_implement_get(const Eolian_Fu
 EOLIAN_API Eina_Bool eolian_function_is_static(const Eolian_Function *function_id);
 
 /*
+ * @brief Get whether a method or property is deprecated: marked
+ * @deprecated in its .eo file.
+ *
+ * A deprecated function stays in the C API, declared with EINA_DEPRECATED,
+ * for the programs that already call it. A binding generator leaves it out:
+ * its documentation names what replaces it.
+ *
+ * @param[in] function_id Id of the function
+ * @return EINA_TRUE if it is deprecated
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_function_is_deprecated(const Eolian_Function *function_id);
+
+/*
  * @brief Get whether a function is beta.
  *
  * @see eolian_object_is_beta
@@ -2361,6 +2385,64 @@ EOLIAN_API const Eolian_Class *eolian_part_class_get(const Eolian_Part *part);
  * @ingroup Eolian
  */
 EOLIAN_API const Eolian_Documentation *eolian_part_documentation_get(const Eolian_Part *part);
+
+/*
+ * @brief Get an iterator to the styles a class declares.
+ *
+ * A style is a theme variant of a widget: what Efl.Ui.Widget.style can be
+ * set to, and a group the theme provides. Declaring it in the .eo file
+ * documents it, gives bindings a name to use, and lets the theme be checked
+ * against it. Only the class's own styles are listed, not its parents'.
+ *
+ * @param[in] klass the class.
+ * @return an iterator over const Eolian_Style* objects
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Iterator *eolian_class_styles_get(const Eolian_Class *klass);
+
+/*
+ * @brief A helper function to get the name of a style, as the theme and
+ * Efl.Ui.Widget.style know it.
+ * @see eolian_object_name_get
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+static inline const char *
+eolian_style_name_get(const Eolian_Style *style)
+{
+   return eolian_object_name_get(EOLIAN_OBJECT(style));
+}
+
+/*
+ * @brief Get the documentation of a style.
+ *
+ * @param[in] style the style handle
+ * @return the documentation or NULL
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API const Eolian_Documentation *eolian_style_documentation_get(const Eolian_Style *style);
+
+/*
+ * @brief Get whether a style is beta.
+ * @see eolian_object_is_beta
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+static inline Eina_Bool
+eolian_style_is_beta(const Eolian_Style *style)
+{
+   return eolian_object_is_beta(EOLIAN_OBJECT(style));
+}
 
 /*
  * @brief Get whether a part is beta.

@@ -709,6 +709,36 @@ _validate_part(Validate_State *vals, Eolian_Part *part, Eina_Hash *phash)
    return _validate(&part->base);
 }
 
+/* A style is a theme variant: a name the theme has a group for, and its
+   documentation. Two of the same name in one class would be one variant
+   described twice. */
+static Eina_Bool
+_validate_style(Validate_State *vals, Eolian_Style *style, Eina_Hash *shash)
+{
+   const Eolian_Object *oobj = eina_hash_find(shash, style->base.name);
+   if (oobj)
+     {
+        _eo_parser_log(&style->base,
+                 "style '%s' conflicts with another style (at %s:%d:%d)",
+                 style->base.name, oobj->file, oobj->line, oobj->column);
+        return EINA_FALSE;
+     }
+   eina_hash_add(shash, style->base.name, &style->base);
+
+   if (style->base.validated)
+     return EINA_TRUE;
+
+   Eina_Bool was_stable = _set_stable(vals, !style->base.is_beta && vals->stable);
+
+   if (!_validate_doc(style->doc))
+     return _reset_stable(vals, was_stable, EINA_FALSE);
+   if (!_validate_doc_since_reset(vals, style->doc))
+     return _reset_stable(vals, was_stable, EINA_FALSE);
+
+   _reset_stable(vals, was_stable, EINA_TRUE);
+   return _validate(&style->base);
+}
+
 static Eina_Bool
 _validate_event(Validate_State *vals, Eolian_Event *event, Eina_Hash *nhash)
 {
@@ -1683,6 +1713,22 @@ _validate_class(Validate_State *vals, Eolian_Class *cl,
    EINA_LIST_FOREACH(cl->parts, l, part)
      if (!_validate_part(vals, part, phash))
        return EINA_FALSE;
+
+   if (cl->styles)
+     {
+        Eina_Hash *shash = eina_hash_string_small_new(NULL);
+        Eolian_Style *style;
+        Eina_Bool ok = EINA_TRUE;
+
+        EINA_LIST_FOREACH(cl->styles, l, style)
+          if (!_validate_style(vals, style, shash))
+            {
+               ok = EINA_FALSE;
+               break;
+            }
+        eina_hash_free(shash);
+        if (!ok) return EINA_FALSE;
+     }
 
    EINA_LIST_FOREACH(cl->implements, l, impl)
      if (!_validate_implement(vals, impl))

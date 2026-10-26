@@ -134,6 +134,13 @@ eolian_class_parts_get(const Eolian_Class *cl)
    return (cl->parts ? eina_list_iterator_new(cl->parts) : NULL);
 }
 
+EOLIAN_API Eina_Iterator *
+eolian_class_styles_get(const Eolian_Class *cl)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(cl, NULL);
+   return (cl->styles ? eina_list_iterator_new(cl->styles) : NULL);
+}
+
 EOLIAN_API Eina_Bool
 eolian_class_ctor_enable_get(const Eolian_Class *cl)
 {

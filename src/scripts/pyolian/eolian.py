@@ -59,6 +59,7 @@ class Eolian_Object_Type(IntEnum):
     CONSTRUCTOR = 13
     DOCUMENTATION = 14
     ERROR = 15
+    STYLE = 16
 
 
 class Eolian_Function_Type(IntEnum):

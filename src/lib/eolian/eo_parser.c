@@ -1335,7 +1335,8 @@ parse_property(Eo_Lexer *ls)
    Eina_Bool has_get       = EINA_FALSE, has_set    = EINA_FALSE,
              has_keys      = EINA_FALSE, has_values = EINA_FALSE,
              has_protected = EINA_FALSE, has_class  = EINA_FALSE,
-             has_beta      = EINA_FALSE, has_virtp  = EINA_FALSE;
+             has_beta      = EINA_FALSE, has_virtp  = EINA_FALSE,
+             has_deprecated = EINA_FALSE;
    prop = calloc(1, sizeof(Eolian_Function));
    prop->klass = ls->klass;
    prop->type = EOLIAN_UNRESOLVED;
@@ -1374,6 +1375,11 @@ parse_property(Eo_Lexer *ls)
       case KW_at_beta:
         CASE_LOCK(ls, beta, "beta qualifier");
         prop->base.is_beta = EINA_TRUE;
+        eo_lexer_get(ls);
+        break;
+      case KW_at_deprecated:
+        CASE_LOCK(ls, deprecated, "deprecated qualifier");
+        prop->is_deprecated = EINA_TRUE;
         eo_lexer_get(ls);
         break;
       case KW_at_pure_virtual:
@@ -1529,7 +1535,7 @@ parse_method(Eo_Lexer *ls)
    Eina_Bool has_const       = EINA_FALSE, has_params = EINA_FALSE,
              has_return      = EINA_FALSE, has_protected = EINA_FALSE,
              has_class       = EINA_FALSE, has_beta   = EINA_FALSE,
-             has_virtp       = EINA_FALSE;
+             has_virtp       = EINA_FALSE, has_deprecated = EINA_FALSE;
    meth = calloc(1, sizeof(Eolian_Function));
    meth->klass = ls->klass;
    meth->type = EOLIAN_METHOD;
@@ -1573,6 +1579,11 @@ parse_method(Eo_Lexer *ls)
       case KW_at_beta:
         CASE_LOCK(ls, beta, "beta qualifier");
         meth->base.is_beta = EINA_TRUE;
+        eo_lexer_get(ls);
+        break;
+      case KW_at_deprecated:
+        CASE_LOCK(ls, deprecated, "deprecated qualifier");
+        meth->is_deprecated = EINA_TRUE;
         eo_lexer_get(ls);
         break;
       case KW_at_pure_virtual:
@@ -1971,6 +1982,38 @@ parse_methods(Eo_Lexer *ls)
    check_match(ls, '}', '{', line, col);
 }
 
+/* A style: name [@beta] ; [[doc]] */
+static void
+parse_style(Eo_Lexer *ls)
+{
+   Eolian_Style *style = calloc(1, sizeof(Eolian_Style));
+   FILL_BASE(style->base, ls, ls->line_number, ls->column, STYLE);
+   ls->klass->styles = eina_list_append(ls->klass->styles, style);
+   eolian_object_ref(&style->base);
+   check(ls, TOK_VALUE);
+   style->base.name = eina_stringshare_ref(ls->t.value.s);
+   eo_lexer_get(ls);
+   if (ls->t.kw == KW_at_beta)
+     {
+        style->base.is_beta = EINA_TRUE;
+        eo_lexer_get(ls);
+     }
+   check_next(ls, ';');
+   FILL_DOC(ls, style, doc);
+}
+
+static void
+parse_styles(Eo_Lexer *ls)
+{
+   int line, col;
+   eo_lexer_get(ls);
+   line = ls->line_number, col = ls->column;
+   check_next(ls, '{');
+   while (ls->t.token != '}')
+     parse_style(ls);
+   check_match(ls, '}', '{', line, col);
+}
+
 static void
 parse_parts(Eo_Lexer *ls)
 {
@@ -2053,6 +2096,7 @@ parse_class_body(Eo_Lexer *ls, Eolian_Class_Type type)
              has_data          = EINA_FALSE,
              has_methods       = EINA_FALSE,
              has_parts         = EINA_FALSE,
+             has_styles        = EINA_FALSE,
              has_implements    = EINA_FALSE,
              has_constructors  = EINA_FALSE,
              has_events        = EINA_FALSE;
@@ -2098,6 +2142,10 @@ parse_class_body(Eo_Lexer *ls, Eolian_Class_Type type)
       case KW_parts:
         CASE_LOCK(ls, parts, "parts definition")
         parse_parts(ls);
+        break;
+      case KW_styles:
+        CASE_LOCK(ls, styles, "styles definition")
+        parse_styles(ls);
         break;
       case KW_implements:
         CASE_LOCK(ls, implements, "implements definition")

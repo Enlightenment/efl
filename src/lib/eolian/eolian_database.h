@@ -193,6 +193,7 @@ struct _Eolian_Class
    Eina_List *constructors; /* Eolian_Constructor */
    Eina_List *events; /* Eolian_Event */
    Eina_List *parts; /* Eolian_Part */
+   Eina_List *styles; /* Eolian_Style */
    Eina_List *composite; /* Eolian_Class */
    Eina_List *requires; /* a list of required other classes only used internally */
    Eina_List *callables; /* internal for now */
@@ -237,6 +238,13 @@ struct _Eolian_Function
    Eina_Bool get_return_by_ref    :1;
    Eina_Bool set_return_by_ref    :1;
    Eina_Bool is_static :1;
+   Eina_Bool is_deprecated :1; /* kept for compatibility; bindings leave it out */
+};
+
+struct _Eolian_Style
+{
+   Eolian_Object base;
+   Eolian_Documentation *doc;
 };
 
 struct _Eolian_Part
@@ -475,6 +483,9 @@ void database_event_del(Eolian_Event *event);
 
 /* parts */
 void database_part_del(Eolian_Part *part);
+
+/* styles */
+void database_style_del(Eolian_Style *style);
 
 /* errors */
 void database_error_del(Eolian_Error *err);
