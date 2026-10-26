@@ -20,6 +20,10 @@ class Efl.Ui.Scroller extends Efl.Ui.Layout_Base implements
 
      @since 1.23
    ]]
+   styles {
+      noclip; [[Its content is not cut at its edges: what is scrolled out of the
+                scroller stays visible around it.]]
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.finalize;
