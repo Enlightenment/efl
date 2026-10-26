@@ -46,8 +46,8 @@ __attribute__((unused)) void future_callback_wrapper_instantiates()
 {
    auto filter = [] ( ::efl::Filter_Model, ::efl::Model)
      { return ::efl::eina::future<bool>{}; };
-   ::efl::eolian::function_wrapper< ::EflFilterModel, decltype(filter),
-     struct ::efl::eolian::EflFilterModel__function_tag> filter_wrapper(filter);
+   ::efl::eolian::function_wrapper< ::Efl_Filter_Model_Filter_Func, decltype(filter),
+     struct ::efl::eolian::Efl_Filter_Model_Filter_Func__function_tag> filter_wrapper(filter);
    (void) filter_wrapper.func_to_c();
 }
 

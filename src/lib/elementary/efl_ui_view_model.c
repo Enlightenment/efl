@@ -50,12 +50,12 @@ struct _Efl_Ui_View_Model_Bind
 struct _Efl_Ui_View_Model_Logic
 {
    struct {
-      EflUiViewModelPropertyGet fct;
+      Efl_Ui_View_Model_Property_Get_Func fct;
       Eina_Free_Cb free_cb;
       void *data;
    } get;
    struct {
-      EflUiViewModelPropertySet fct;
+      Efl_Ui_View_Model_Property_Set_Func fct;
       Eina_Free_Cb free_cb;
       void *data;
    } set;
@@ -148,8 +148,8 @@ _efl_ui_view_model_property_dummy_set(void *data EINA_UNUSED,
 static Eina_Error
 _efl_ui_view_model_property_logic_add(Eo *obj, Efl_Ui_View_Model_Data *pd,
                                    const char *property,
-                                   void *get_data, EflUiViewModelPropertyGet get, Eina_Free_Cb get_free_cb,
-                                   void *set_data, EflUiViewModelPropertySet set, Eina_Free_Cb set_free_cb,
+                                   void *get_data, Efl_Ui_View_Model_Property_Get_Func get, Eina_Free_Cb get_free_cb,
+                                   void *set_data, Efl_Ui_View_Model_Property_Set_Func set, Eina_Free_Cb set_free_cb,
                                    Eina_Iterator *bound)
 {
    Efl_Ui_View_Model_Logic *logic;

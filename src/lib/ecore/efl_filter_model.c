@@ -26,7 +26,7 @@ struct _Efl_Filter_Model_Data
 
    struct {
       void *data;
-      EflFilterModel cb;
+      Efl_Filter_Model_Filter_Func cb;
       Eina_Free_Cb free_cb;
       unsigned int count;
    } filter;
@@ -61,7 +61,7 @@ _filter_mapping_looking_cb(const Eina_Rbtree *node, const void *key,
 
 static void
 _efl_filter_model_filter_set(Eo *obj EINA_UNUSED, Efl_Filter_Model_Data *pd,
-                             void *filter_data, EflFilterModel filter, Eina_Free_Cb filter_free_cb)
+                             void *filter_data, Efl_Filter_Model_Filter_Func filter, Eina_Free_Cb filter_free_cb)
 {
    if (pd->filter.free_cb)
      pd->filter.free_cb(pd->filter.data);
