@@ -148,6 +148,54 @@ EFL_START_TEST(test_efl_ui_collection_view_basic)
 }
 EFL_END_TEST
 
+typedef struct {
+   int realized;
+   int wrong;
+} Index_Check;
+
+static void
+_index_check(void *data, const Efl_Event *ev)
+{
+   Index_Check *check = data;
+   Efl_Model *model = efl_ui_view_model_get(ev->info);
+   Eina_Value *v = efl_model_property_get(model, "initial");
+   int initial = -2;
+
+   eina_value_int_get(v, &initial);
+   eina_value_free(v);
+   check->realized++;
+   if (efl_ui_item_index_get(ev->info) != initial) check->wrong++;
+}
+
+/* An item a view built knows where it is: its index is the position of its
+   model among the view's, as a packed item's is its position in the box. */
+EFL_START_TEST(test_efl_ui_collection_view_item_index)
+{
+   Index_Check check = { 0, 0 };
+   Efl_Ui_Win *win;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, _make_model(win)),
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                       _index_check, &check));
+   efl_content_set(win, lv);
+
+   get_me_to_those_events(lv);
+   ck_assert_int_gt(check.realized, 0);
+   ck_assert_int_eq(check.wrong, 0);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _index_check, &check);
+}
+EFL_END_TEST
+
 EFL_START_TEST(test_efl_ui_collection_view_select)
 {
    Efl_Ui_Win *win;
@@ -2941,6 +2989,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_homogeneous_model);
    tcase_add_test(tc, test_efl_ui_collection_view_item_events_without_info);
    tcase_add_test(tc, test_efl_ui_collection_view_image_factory);
+   tcase_add_test(tc, test_efl_ui_collection_view_item_index);
    tcase_add_test(tc, test_efl_ui_collection_view_sizes_agree);
    tcase_add_test(tc, test_efl_ui_collection_view_remove_last_row);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_jump);

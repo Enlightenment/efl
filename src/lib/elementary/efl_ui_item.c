@@ -151,6 +151,16 @@ EOLIAN static int
 _efl_ui_item_index_get(const Eo *obj, Efl_Ui_Item_Data *pd)
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(pd->container, -1);
+   /* an item a view built from a model is where its model is: the view hands
+      each item a child of the composite model it wraps the application's
+      in, and that child knows its position */
+   if (efl_isa(pd->container, EFL_UI_COLLECTION_VIEW_CLASS))
+     {
+        Efl_Model *model = efl_ui_view_model_get(obj);
+
+        if (model && efl_isa(model, EFL_COMPOSITE_MODEL_CLASS))
+          return (int) efl_composite_model_index_get(model);
+     }
    EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_isa(pd->container, EFL_PACK_LINEAR_INTERFACE), -1);
    return efl_pack_index_get(pd->container, obj);
 }

@@ -27,8 +27,11 @@ abstract Efl.Ui.Item extends Efl.Ui.Layout_Base implements Efl.Ui.Selectable, Ef
       @property index {
          [[The index of this item inside its container.
 
-           The container must be set through the @Efl.Ui.Item.container property and be exposing an @Efl.Pack_Linear interface.
-           If the container is not an @Efl.Pack_Linear, -1 will be returned.
+           In an @Efl.Ui.Collection_View, which builds its items from a model, it is the position of the item's
+           model among the view's: the row the item shows.
+
+           The container must be set through the @Efl.Ui.Item.container property and be exposing an @Efl.Pack_Linear
+           interface, or be an @Efl.Ui.Collection_View. Otherwise -1 is returned.
 
            Finally, it is a very slow API that must not be used in any performance constrained case.
          ]]
