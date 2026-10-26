@@ -86,7 +86,10 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
       Efl.Ui.Multi_Selectable.select_mode { get; set; }
    }
    events {
-      item,realized : Efl.Ui.Item; [[Event triggered when an @Efl.Ui.Item has been provided by the @Efl.Ui.Factory and is about to be used.]]
-      item,unrealized : Efl.Ui.Item; [[Event triggered when the @Efl.Ui.Collection_View is about to give an @Efl.Ui.Item back to the @Efl.Ui.Factory.]]
+      item,realized : Efl.Gfx.Entity; [[Event triggered when an item has been provided by the @Efl.Ui.Factory and is
+                                        about to be used. It is any @Efl.Gfx.Entity the factory builds, not
+                                        necessarily an @Efl.Ui.Item.]]
+      item,unrealized : Efl.Gfx.Entity; [[Event triggered when the @Efl.Ui.Collection_View is about to give an item
+                                          back to the @Efl.Ui.Factory.]]
    }
 }

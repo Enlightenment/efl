@@ -268,6 +268,15 @@ _entity_row(Efl_Gfx_Entity *entity)
    return (model && efl_isa(model, EFL_UI_SELECTABLE_INTERFACE)) ? model : NULL;
 }
 
+/* A factory builds what it likes: only an Efl.Ui.Item has a container to be
+   told of. */
+static void
+_item_container_set(Efl_Gfx_Entity *entity, Efl_Ui_Widget *container)
+{
+   if (!efl_isa(entity, EFL_UI_ITEM_CLASS)) return;
+   efl_ui_item_container_set(entity, container);
+}
+
 static void
 _entity_cleanup(Efl_Ui_Collection_View *obj, Efl_Ui_Factory *factory,
                 Efl_Ui_Collection_Item *item, Eina_Array *scheduled_release)
@@ -292,7 +301,7 @@ _entity_cleanup(Efl_Ui_Collection_View *obj, Efl_Ui_Factory *factory,
    efl_replace(&item->entity, NULL);
    efl_event_callback_call(obj, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, entities[0]);
    /* A raw pointer, and the view may be gone by the time it is reused. */
-   efl_ui_item_container_set(entities[0], NULL);
+   _item_container_set(entities[0], NULL);
    if (!scheduled_release)
      {
         efl_ui_factory_release(factory, EINA_C_ARRAY_ITERATOR_NEW(entities));
@@ -707,7 +716,7 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
 
         efl_key_data_set(child, COLLECTION_VIEW_MANAGED, COLLECTION_VIEW_MANAGED_YES);
         /* fix eventing in scroller by ensuring collection items are in the scroller hierarchy */
-        efl_ui_item_container_set(child, obj);
+        _item_container_set(child, obj);
         efl_ui_widget_sub_object_add(obj, child);
         efl_canvas_group_member_add(pd->pan, child);
         efl_gfx_entity_visible_set(child, EINA_FALSE);
@@ -766,7 +775,7 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
         if (!lookup)
           {
              Efl_Gfx_Entity *entities[1] = { child };
-             efl_ui_item_container_set(child, NULL);
+             _item_container_set(child, NULL);
              efl_ui_factory_release(pd->factory, EINA_C_ARRAY_ITERATOR_NEW(entities));
              continue;
           }

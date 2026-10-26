@@ -1018,6 +1018,67 @@ EFL_START_TEST(test_efl_ui_collection_view_item_events_without_info)
 }
 EFL_END_TEST
 
+static void
+_min_size_on_build(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   efl_gfx_hint_size_min_set(ev->info, EINA_SIZE2D(40, 40));
+}
+
+/* What a factory builds need not be an Efl.Ui.Item: an Efl.Ui.Image_Factory
+   builds images, which have no container to be told of. */
+EFL_START_TEST(test_efl_ui_collection_view_image_factory)
+{
+   Eina_List *realized = NULL;
+   Efl_Ui_Win *win;
+   Efl_Generic_Model *model;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   unsigned int i;
+   int errors = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   eina_log_print_cb_set(_count_err_cri, &errors);
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   for (i = 0; i < NUM_ITEMS; i++)
+     {
+        Efl_Model *child = efl_model_child_add(model);
+        Eina_Value *path = eina_value_string_new(ELM_IMAGE_DATA_DIR"/images/logo.png");
+
+        efl_model_property_set(child, "path", path);
+        eina_value_free(path);
+     }
+
+   fl = efl_add(EFL_UI_IMAGE_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "", "path"),
+                efl_event_callback_add(efl_added, EFL_UI_FACTORY_EVENT_ITEM_BUILDING,
+                                       _min_size_on_build, NULL));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                       _realized_track, &realized),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   ck_assert_ptr_nonnull(realized);
+   ck_assert(efl_isa(eina_list_data_get(realized), EFL_UI_IMAGE_CLASS));
+   ck_assert(!efl_isa(eina_list_data_get(realized), EFL_UI_ITEM_CLASS));
+
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(errors, 0);
+
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
 /* A list between two buttons, its rows more than it shows. */
 static Eo *
 _list_between(Eo **above, Eo **below)
@@ -2879,6 +2940,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_zero_size);
    tcase_add_test(tc, test_efl_ui_collection_view_homogeneous_model);
    tcase_add_test(tc, test_efl_ui_collection_view_item_events_without_info);
+   tcase_add_test(tc, test_efl_ui_collection_view_image_factory);
    tcase_add_test(tc, test_efl_ui_collection_view_sizes_agree);
    tcase_add_test(tc, test_efl_ui_collection_view_remove_last_row);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_jump);
