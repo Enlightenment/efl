@@ -766,7 +766,7 @@ _min_size_added(Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int index, Eina_
 }
 
 EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, int added_index, Efl_Gfx_Entity *subobj EINA_UNUSED)
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int added_index, Efl_Gfx_Entity *subobj EINA_UNUSED)
 {
    Efl_Ui_Position_Manager_Size_Batch_Entity size_buffer[1];
    Efl_Ui_Position_Manager_Size_Batch_Result size_result;
@@ -786,7 +786,7 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_added(Eo *obj,
 }
 
 EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_removed(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, int removed_index, Efl_Gfx_Entity *subobj)
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_removed(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int removed_index, Efl_Gfx_Entity *subobj)
 {
    Eina_Bool clean = !pd->group_cache_dirty;
 
@@ -807,15 +807,18 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_removed(Eo *ob
 }
 
 EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_size_changed(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, int start_id, int end_id)
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_size_changed(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int start_id, unsigned int end_id)
 {
    const unsigned int len = 50;
    Efl_Ui_Position_Manager_Size_Batch_Entity size_buffer[len];
    Efl_Ui_Position_Manager_Size_Batch_Result size_result;
 
-   for (int i = start_id; i <= end_id; ++i)
+   /* Ids past the last item are ignored, as the interface says: a caller
+      that has nothing may well say so as 0 to count - 1. */
+   if (pd->size && end_id >= pd->size) end_id = pd->size - 1;
+   for (unsigned int i = start_id; pd->size && i <= end_id; ++i)
      {
-        int buffer_id = (i-start_id) % len;
+        unsigned int buffer_id = (i-start_id) % len;
         if (buffer_id == 0)
           {
              BATCH_ACCESS_SIZE(pd->callbacks, i, end_id + 1, len, EINA_TRUE, size_buffer);
@@ -844,7 +847,7 @@ _efl_ui_position_manager_grid_efl_ui_layout_orientable_orientation_get(const Eo 
 }
 
 EOLIAN static Eina_Rect
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_item(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, int idx)
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_item(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int idx)
 {
    Eina_Rect geom;
    Eina_Size2D space_size;
@@ -854,7 +857,7 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_ite
    Efl_Ui_Position_Manager_Size_Batch_Entity size_buffer[1];
    Efl_Ui_Position_Manager_Size_Batch_Result size_result;
 
-   if (!pd->size) return EINA_RECT(0, 0, 0, 0);
+   if (idx >= pd->size) return EINA_RECT(0, 0, 0, 0);
    if (pd->max_min_size.w <= 0 || pd->max_min_size.h <= 0) return EINA_RECT(0, 0, 0, 0);
    BATCH_ACCESS_SIZE_VAL(pd->callbacks, idx, idx + 1, 1, EINA_TRUE, size_buffer, EINA_RECT_EMPTY());
 
@@ -874,12 +877,12 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_ite
    for (unsigned int i = 0; i < eina_inarray_count(pd->group_cache); ++i)
      {
         Group_Cache_Line *line = eina_inarray_nth(pd->group_cache, i);
-        if ((int)group_consumed_ids + line->items > idx)
+        if (group_consumed_ids + (unsigned int)line->items > idx)
           break;
 
         group_consumed_size += pd->size_cache[i];
         group_consumed_ids += line->items;
-        if (line->real_group && idx == (int)group_consumed_ids + 1)
+        if (line->real_group && idx == group_consumed_ids + 1)
           {
              geom.y = (relevant_space_size - group_consumed_size);
              geom.size = size_buffer[0].size;
@@ -891,7 +894,7 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_ite
      }
 
    if (idx > 0)
-     EINA_SAFETY_ON_FALSE_RETURN_VAL(group_consumed_ids < (unsigned int)idx, EINA_RECT(0, 0, 0, 0));
+     EINA_SAFETY_ON_FALSE_RETURN_VAL(group_consumed_ids < idx, EINA_RECT(0, 0, 0, 0));
    else if (idx == 0)
      EINA_SAFETY_ON_FALSE_RETURN_VAL(group_consumed_ids == 0, EINA_RECT(0, 0, 0, 0));
 
@@ -1011,7 +1014,7 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_relative_item(Eo *o
 }
 
 EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_data_access_set(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, Efl_Ui_Win *canvas, void *obj_access_data, Efl_Ui_Position_Manager_Object_Batch_Callback obj_access, Eina_Free_Cb obj_access_free_cb, void *size_access_data, Efl_Ui_Position_Manager_Size_Batch_Callback size_access, Eina_Free_Cb size_access_free_cb, int size)
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_data_access_set(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, Efl_Ui_Win *canvas, void *obj_access_data, Efl_Ui_Position_Manager_Object_Batch_Callback obj_access, Eina_Free_Cb obj_access_free_cb, void *size_access_data, Efl_Ui_Position_Manager_Size_Batch_Callback size_access, Eina_Free_Cb size_access_free_cb, unsigned int size)
 {
    // Cleanup cache first
    _group_cache_invalidate(obj, pd);

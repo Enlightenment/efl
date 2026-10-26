@@ -798,7 +798,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_scroll_position_set
 }
 
 EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, int added_index, Efl_Gfx_Entity *subobj)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int added_index, Efl_Gfx_Entity *subobj)
 {
    if (pd->size == 0)
      {
@@ -815,7 +815,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_item_added(Eo *obj,
 }
 
 EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_removed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, int removed_index, Efl_Gfx_Entity *subobj)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_removed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int removed_index, Efl_Gfx_Entity *subobj)
 {
    pd->size --;
    if (subobj)
@@ -827,7 +827,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_item_removed(Eo *ob
 }
 
 EOLIAN static Eina_Rect
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_position_single_item(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, int idx)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_position_single_item(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int idx)
 {
    Eina_Rect geom;
    Eina_Size2D space_size;
@@ -836,7 +836,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_position_single_ite
    Efl_Ui_Position_Manager_Size_Batch_Entity size_buffer[1];
    Efl_Ui_Position_Manager_Size_Batch_Result size_result;
 
-   if (!pd->size) return EINA_RECT(0,0,0,0);
+   if (idx >= pd->size) return EINA_RECT(0,0,0,0);
 
    cache_require(obj, pd);
    // No size is known yet (every item reported none): nothing to lay out until one is.
@@ -876,7 +876,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_position_single_ite
 }
 
 EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_size_changed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, int start_id, int end_id)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_size_changed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int start_id, unsigned int end_id)
 {
    _cache_item_size_changed(obj, pd, start_id, end_id);
    schedule_recalc_absolut_size(obj, pd);
@@ -942,7 +942,7 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_relative_item(Eo *o
 }
 
 EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_data_access_set(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, Efl_Ui_Win *canvas, void *obj_access_data, Efl_Ui_Position_Manager_Object_Batch_Callback obj_access, Eina_Free_Cb obj_access_free_cb, void *size_access_data, Efl_Ui_Position_Manager_Size_Batch_Callback size_access, Eina_Free_Cb size_access_free_cb, int size)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_data_access_set(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, Efl_Ui_Win *canvas, void *obj_access_data, Efl_Ui_Position_Manager_Object_Batch_Callback obj_access, Eina_Free_Cb obj_access_free_cb, void *size_access_data, Efl_Ui_Position_Manager_Size_Batch_Callback size_access, Eina_Free_Cb size_access_free_cb, unsigned int size)
 {
    // Cleanup cache first
    cache_invalidate(obj, pd);

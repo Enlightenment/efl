@@ -251,6 +251,62 @@ EFL_START_TEST(deleted_with_job_pending)
 }
 EFL_END_TEST
 
+/* An id past the last item names no item: it has no place, and asking for
+   one is not an error, which is what an id that was not found comes to. */
+EFL_START_TEST(position_single_item_past_the_end)
+{
+   Eina_Rect r;
+   unsigned int i;
+
+   _initial_setup();
+   for (i = 0; i < 3; ++i)
+     {
+        _add_item(efl_add(EFL_UI_GRID_DEFAULT_ITEM_CLASS, win), EINA_SIZE2D(20, 20));
+     }
+   efl_ui_position_manager_entity_viewport_set(position_manager, EINA_RECT(0, 0, 200, 200));
+   _iterate_a_few();
+
+   r = efl_ui_position_manager_entity_position_single_item(position_manager, 2);
+   ck_assert_int_gt(r.w, 0);
+   ck_assert_int_gt(r.h, 0);
+
+   r = efl_ui_position_manager_entity_position_single_item(position_manager, 3);
+   ck_assert_int_eq(r.w, 0);
+   ck_assert_int_eq(r.h, 0);
+   r = efl_ui_position_manager_entity_position_single_item(position_manager, UINT_MAX);
+   ck_assert_int_eq(r.w, 0);
+   ck_assert_int_eq(r.h, 0);
+}
+EFL_END_TEST
+
+/* A range that reaches past the last item is cut to the items there are:
+   whoever has nothing to say about which ones changed may say 0 to anything. */
+EFL_START_TEST(item_size_changed_past_the_end)
+{
+   Eina_Rect before, after;
+   unsigned int i;
+
+   _initial_setup();
+   for (i = 0; i < 3; ++i)
+     {
+        _add_item(efl_add(EFL_UI_GRID_DEFAULT_ITEM_CLASS, win), EINA_SIZE2D(20, 20));
+     }
+   efl_ui_position_manager_entity_viewport_set(position_manager, EINA_RECT(0, 0, 200, 200));
+   _iterate_a_few();
+   before = efl_ui_position_manager_entity_position_single_item(position_manager, 2);
+
+   efl_ui_position_manager_entity_item_size_changed(position_manager, 0, 100);
+   efl_ui_position_manager_entity_item_size_changed(position_manager, 3, UINT_MAX);
+   _iterate_a_few();
+
+   after = efl_ui_position_manager_entity_position_single_item(position_manager, 2);
+   ck_assert_int_eq(before.x, after.x);
+   ck_assert_int_eq(before.y, after.y);
+   ck_assert_int_eq(before.w, after.w);
+   ck_assert_int_eq(before.h, after.h);
+}
+EFL_END_TEST
+
 void efl_ui_test_position_manager_common_add(TCase *tc)
 {
    tcase_add_test(tc, relative_item_across_lines);
@@ -259,4 +315,6 @@ void efl_ui_test_position_manager_common_add(TCase *tc)
    tcase_add_test(tc, no_crash2);
    tcase_add_test(tc, viewport_newsize_event_result);
    tcase_add_test(tc, deleted_with_job_pending);
+   tcase_add_test(tc, position_single_item_past_the_end);
+   tcase_add_test(tc, item_size_changed_past_the_end);
 }

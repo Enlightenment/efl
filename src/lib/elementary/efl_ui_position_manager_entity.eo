@@ -1,7 +1,7 @@
 import efl_ui;
 
 struct @beta Efl.Ui.Position_Manager.Range_Update {
-   [[A structure containing the updated range of visible items in this position manger.]]
+   [[A structure containing the updated range of visible items in this position manager.]]
    start_id : uint; [[The first item that is visible]]
    end_id : uint; [[The last item that is visible]]
 }
@@ -37,9 +37,10 @@ struct @beta Efl.Ui.Position_Manager.Size_Batch_Entity{
 struct @beta Efl.Ui.Position_Manager.Size_Batch_Result {
    [[Struct returned by the size access callback.
 
-     A callback must zero-initialise it before it fills it in: the position
-     managers read @.estimated and @.estimate_version, which a callback written
-     before they existed does not know of.
+     A field the callback does not fill in must be zero ($false, 0): the
+     position managers read every field, and zero is what means "nothing
+     to report", so that fields added in a later version keep the
+     callbacks that do not know of them working.
    ]]
    parent_size : Eina.Size2D; [[The group size of the group where the first item is part of.]]
    parent_depth : ubyte; [[The depth of the parent]]
@@ -59,15 +60,14 @@ struct @beta Efl.Ui.Position_Manager.Size_Batch_Result {
 }
 
 struct @beta Efl.Ui.Position_Manager.Size_Call_Config {
-   [[Struct that is returned by the function callbacks.
+   [[What the position manager asks for when it calls the size callback.
 
-     The fields were added after the first release of this struct: a caller
-     must zero-initialise it (a designated initializer or memset) before it
-     sets the fields it means, so that one it does not know of is false.
+     A field the caller does not set must be zero ($false), so that fields
+     added in a later version ask for nothing a caller that does not know
+     of them did not ask for.
    ]]
-   range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into @.memory. The length of memory must
-                                                    be bigger or equal to the requested items]]
-                                                    // This struct does not contain a @.memory field.
+   range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into the slice passed alongside, which
+                                                    must be at least as long as the range.]]
    cache_request : bool; [[Indicate if this request is made for caching or displaying.
                            If it's for caching, the data-provider will fill in approximations, instead of doing heavy
                            lifting from some back-end. If this is not a caching call, the exact size should be
@@ -80,7 +80,8 @@ struct @beta Efl.Ui.Position_Manager.Size_Call_Config {
 
 struct @beta Efl.Ui.Position_Manager.Object_Batch_Result {
    [[Struct returned by the object access callback]]
-   group : Efl.Ui.Item; [[The group where the first item is part of]]
+   group : Efl.Gfx.Entity; [[The group header the first item belongs to, or $null. It is whatever the container's
+                             factory built for it, which need not be an @Efl.Ui.Item.]]
    parent_depth : ubyte; [[The depth of the parent]]
    filled_items : uint; [[The number of items that are filled into the slice]]
 }
@@ -88,8 +89,8 @@ struct @beta Efl.Ui.Position_Manager.Object_Batch_Result {
 function @beta Efl.Ui.Position_Manager.Object_Batch_Callback {
    [[ Function callback for getting a batch of items.]]
    params {
-      range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into @.memory. The length of memory
-                                                       must be bigger or equal to the requested items]]
+      range : Efl.Ui.Position_Manager.Request_Range; [[The range of items to fill into $memory, which must be at
+                                                       least as long as the range.]]
       memory : rw_slice<Efl.Ui.Position_Manager.Object_Batch_Entity>; [[The slice to fill the information in, the full
                                                                         slice will be filled if there are enough items.
                                                                       ]]
@@ -146,7 +147,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
            size_access : Efl.Ui.Position_Manager.Size_Batch_Callback; [[Function callback for the size, returned values
                                                                         are always valid, but might be changed later on.
                                                                       ]]
-           size : int; [[valid size for start_id, 0 <= i < size]]
+           size : uint; [[The number of items: valid ids are 0 to $size - 1.]]
          }
       }
       @property viewport {
@@ -156,7 +157,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
 
          }
          values {
-           viewport : Eina.Rect;
+           viewport : Eina.Rect; [[The viewport, in canvas coordinates.]]
          }
       }
       @property scroll_position {
@@ -171,8 +172,8 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
 
          }
          values {
-           x : double; [[X position of the scroller, valid form 0 to 1.0]]
-           y : double; [[Y position of the scroller, valid form 0 to 1.0]]
+           x : double; [[X position of the scroller, from 0.0 to 1.0.]]
+           y : double; [[Y position of the scroller, from 0.0 to 1.0.]]
          }
       }
       position_single_item {
@@ -183,7 +184,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
            The result can be used for scrolling calculations.
          ]]
          params {
-            idx : int; [[The id for the item]]
+            idx : uint; [[The id for the item]]
          }
          return : Eina.Rect; [[Position and Size in canvas coordinates.]]
       }
@@ -193,8 +194,8 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
          The accessor provided through @.data_access will contain updated
          Entities.]]
         params {
-          added_index : int;
-          subobj : Efl.Gfx.Entity;
+          added_index : uint; [[Where the item now is; the items from there on have moved up by one.]]
+          subobj : Efl.Gfx.Entity @nullable; [[The item's entity, or $null if it has not been built yet.]]
         }
       }
       item_removed {
@@ -203,16 +204,16 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
           Entities.
         ]]
         params {
-          removed_index : int;
-          subobj : Efl.Gfx.Entity;
+          removed_index : uint; [[Where the item was; the items after it have moved down by one.]]
+          subobj : Efl.Gfx.Entity @nullable; [[The item's entity, or $null if it had not been built.]]
         }
       }
       item_size_changed {
         [[The size of the items from $start_id to $end_id have been changed.
           The positioning and sizing of all items will be updated]]
         params {
-          start_id : int; [[The first item that has a new size]]
-          end_id : int; [[The last item that has a new size]]
+          start_id : uint; [[The first item that has a new size]]
+          end_id : uint; [[The last item that has a new size; ids past the last item are ignored.]]
         }
       }
       entities_ready {
@@ -227,7 +228,8 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
       }
       relative_item {
         [[Translates the $current_id, into a new id which is oriented in the $direction of $current_id.
-          In case that there is no item, -1 is returned]]
+          Across the lines the items are laid in (up and down when they are laid vertically, left and right when
+          horizontally), that is the item on the next line nearest across it; along them, the next item.]]
         params {
           current_id : uint; [[The id where the direction is oriented at]]
           direction : Efl.Ui.Focus.Direction; [[The direction where the new id is]]
@@ -242,6 +244,7 @@ interface @beta Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
      content_min_size,changed : Eina.Size2D; [[Emitted when the minimum size of all items has changed.
                                                The minimum size is the size that this position_manager needs
                                                to display a single item.]]
-     visible_range,changed : Efl.Ui.Position_Manager.Range_Update;
+     visible_range,changed : Efl.Ui.Position_Manager.Range_Update; [[Emitted when the range of items shown in the
+                                                                       viewport has changed.]]
    }
 }
