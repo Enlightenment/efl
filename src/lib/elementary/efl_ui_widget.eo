@@ -128,8 +128,7 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
            to widget and may be defined by other themes by means of extensions
            and overlays.
 
-           The style can only be set before @Efl.Object.finalize, which means
-           at construction time of the object (inside $efl_add in C).
+           In C this is set inside $efl_add().
          ]]
          set {
             return: Eina.Error;
@@ -424,7 +423,7 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
       Efl.Ui.Property_Bind.property_bind;
    }
    constructors {
-      .style @optional;
+      .style @optional @construct_only;
    }
    events {
       language,changed @beta: void; [[Called when widget language changed]]

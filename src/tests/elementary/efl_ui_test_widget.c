@@ -547,12 +547,71 @@ EFL_START_TEST(efl_ui_test_widget_enum_reflection)
 }
 EFL_END_TEST
 
+/* Efl.Ui.Widget.style and Efl.Ui.Layout_Base.theme are construction only for
+ * the unified API, while the legacy Elementary API has always been able to
+ * change them at any time. */
+EFL_START_TEST(efl_ui_test_widget_style_construct_only)
+{
+   Efl_Ui_Widget *win, *btn, *lay;
+   Eina_Error err;
+
+   win = win_add(NULL, "widget", EFL_UI_WIN_TYPE_BASIC);
+
+   /* unified: given at construction it sticks */
+   btn = efl_add(EFL_UI_BUTTON_CLASS, win,
+                 err = efl_ui_widget_style_set(efl_added, "anchor"));
+   ck_assert_int_eq(err, EFL_UI_THEME_APPLY_ERROR_NONE);
+   ck_assert_str_eq(efl_ui_widget_style_get(btn), "anchor");
+
+   /* refused once finalized, through the Eo API and the legacy functions
+    * alike, because the widget is a unified one */
+   EXPECT_ERROR_START;
+   err = efl_ui_widget_style_set(btn, "default");
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(err, EPERM);
+   ck_assert_str_eq(efl_ui_widget_style_get(btn), "anchor");
+
+   EXPECT_ERROR_START;
+   ck_assert(!elm_object_style_set(btn, "default"));
+   EXPECT_ERROR_END;
+   ck_assert_str_eq(efl_ui_widget_style_get(btn), "anchor");
+
+   /* same for the theme of a unified layout */
+   lay = efl_add(EFL_UI_LAYOUT_CLASS, win,
+                 err = efl_ui_layout_theme_set(efl_added, "button", NULL, "anchor"));
+   ck_assert_int_eq(err, EFL_UI_THEME_APPLY_ERROR_NONE);
+   EXPECT_ERROR_START;
+   err = efl_ui_layout_theme_set(lay, "button", NULL, "default");
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(err, EPERM);
+   ck_assert_str_eq(efl_ui_widget_style_get(lay), "anchor");
+
+   /* and the legacy function does not get it past the guard either */
+   EXPECT_ERROR_START;
+   ck_assert(!elm_layout_theme_set(lay, "button", "base", "default"));
+   EXPECT_ERROR_END;
+   ck_assert_str_eq(efl_ui_widget_style_get(lay), "anchor");
+
+   /* legacy: still works after the widget is made */
+   btn = elm_button_add(win);
+   ck_assert(elm_object_style_set(btn, "anchor"));
+   ck_assert_str_eq(elm_object_style_get(btn), "anchor");
+   ck_assert(elm_object_style_set(btn, "default"));
+   ck_assert_str_eq(elm_object_style_get(btn), "default");
+
+   lay = elm_layout_add(win);
+   ck_assert(elm_layout_theme_set(lay, "button", "base", "anchor"));
+   ck_assert_str_eq(elm_object_style_get(lay), "anchor");
+}
+EFL_END_TEST
+
 void efl_ui_test_widget(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_test(tc, efl_ui_test_widget_scroll_hold);
    tcase_add_test(tc, efl_ui_test_widget_scroll_freeze);
    tcase_add_test(tc, efl_ui_test_widget_enum_reflection);
+   tcase_add_test(tc, efl_ui_test_widget_style_construct_only);
    tcase_add_test(tc, efl_ui_test_widget_parent_iterator);
    tcase_add_test(tc, efl_ui_test_widget_widget_iterator);
    tcase_add_test(tc, efl_ui_test_widget_widget_sub_iterator);

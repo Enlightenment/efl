@@ -1187,16 +1187,10 @@ _efl_ui_layout_base_theme_get(const Eo *obj, Efl_Ui_Layout_Data *sd EINA_UNUSED,
    if (style) *style = elm_widget_theme_style_get(obj);
 }
 
-EOLIAN static Eina_Error
-_efl_ui_layout_base_theme_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *klass, const char *group, const char *style)
+static Eina_Error
+_layout_theme_apply(Eo *obj, Efl_Ui_Layout_Data *sd, const char *klass, const char *group, const char *style)
 {
    Eina_Bool changed = EINA_FALSE;
-
-   if (!elm_widget_is_legacy(obj) && efl_finalized_get(obj))
-     {
-        ERR("Efl.Ui.Layout_theme can only be set before finalize!");
-        return EFL_UI_THEME_APPLY_ERROR_GENERIC;
-     }
 
    if (sd->file_set) sd->file_set = EINA_FALSE;
 
@@ -1207,6 +1201,34 @@ _efl_ui_layout_base_theme_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *klass
    if (changed)
      return efl_ui_widget_theme_apply(obj);
    return EFL_UI_THEME_APPLY_ERROR_NONE;
+}
+
+/* Efl.Ui.Layout_Base.theme is construction only: the generated EOAPI refuses
+ * it once the object is finalized, so this is only reached before that. */
+EOLIAN static Eina_Error
+_efl_ui_layout_base_theme_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *klass, const char *group, const char *style)
+{
+   return _layout_theme_apply(obj, sd, klass, group, style);
+}
+
+/* The entry point of the legacy and internal callers (elm_layout_theme_set).
+ * It does not go through the guarded EOAPI, because a legacy layout has
+ * always been able to change its theme at any time. A unified layout keeps
+ * the rule and refuses once finalized. */
+Eina_Error
+_elm_layout_theme_set(Eo *obj, const char *klass, const char *group, const char *style)
+{
+   Efl_Ui_Layout_Data *sd = efl_data_scope_safe_get(obj, MY_CLASS);
+
+   if (!sd) return EFL_UI_THEME_APPLY_ERROR_GENERIC;
+
+   if (!elm_widget_is_legacy(obj) && efl_finalized_get(obj))
+     {
+        ERR("Efl.Ui.Layout_Base.theme can only be set before finalize!");
+        return EFL_UI_THEME_APPLY_ERROR_GENERIC;
+     }
+
+   return _layout_theme_apply(obj, sd, klass, group, style);
 }
 
 EOLIAN static void
@@ -3758,7 +3780,7 @@ elm_layout_theme_set(Evas_Object *obj, const char *klass, const char *group, con
 {
    Eina_Error theme_apply_ret;
 
-   theme_apply_ret = efl_ui_layout_theme_set(obj, klass, group, style);
+   theme_apply_ret = _elm_layout_theme_set(obj, klass, group, style);
    return (theme_apply_ret != EFL_UI_THEME_APPLY_ERROR_GENERIC);
 }
 

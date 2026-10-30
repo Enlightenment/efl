@@ -54,8 +54,7 @@ abstract Efl.Ui.Layout_Base extends Efl.Ui.Widget implements Efl.Container,
            you are dealing directly with a @Efl.Ui.Layout object.
 
            Note that $style will be the new style of this object, as retrieved by
-           @Efl.Ui.Widget.style. As a consequence this function can only be
-           called during construction of the object, before finalize.
+           @Efl.Ui.Widget.style.
 
            If this returns $false the widget is very likely to become non-functioning.
          ]]
@@ -101,6 +100,9 @@ abstract Efl.Ui.Layout_Base extends Efl.Ui.Widget implements Efl.Container,
           version : int; [[Theme version of this objec, for a EFL version called 1.23, this property will return 123.]]
         }
       }
+   }
+   constructors {
+      .theme @optional @construct_only;
    }
    implements {
       class.constructor;

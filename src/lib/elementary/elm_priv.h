@@ -966,6 +966,12 @@ void   _elm_entry_entry_paste(Evas_Object *obj, const char *entry);
 double _elm_atof(const char *s);
 
 void _elm_layout_legacy_icon_signal_emit(Evas_Object *obj);
+/* Legacy and internal way to set the style of a widget or the theme of a
+ * layout. The EOAPI efl_ui_widget_style_set and efl_ui_layout_theme_set are
+ * construction only; these also work after finalize on a legacy widget, and
+ * refuse it on a unified one. */
+Eina_Error _elm_widget_style_set(Eo *obj, const char *style);
+Eina_Error _elm_layout_theme_set(Eo *obj, const char *klass, const char *group, const char *style);
 // elm_layout and elm_entry LEGACY signal API (returned the user data pointer)
 void _elm_layout_signal_callback_add_legacy(Eo *obj, Eo *edje, Eina_List **p_edje_signals, const char *emission, const char *source, Edje_Signal_Cb func, void *data);
 Eina_Bool _elm_layout_signal_proxy_add(Eo *obj, Eo *edje, Eina_List **proxies, const char *emission, const char *source, void *func_data, EflLayoutSignalCb func, Eina_Free_Cb func_free_cb);
