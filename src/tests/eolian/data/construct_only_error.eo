@@ -1,0 +1,44 @@
+import construct_only_types;
+
+type Construct_Only_Status: Eina.Error; [[An alias of Eina.Error. @since 1.66]]
+
+class @beta Construct_Only_Error {
+   [[A class whose construct only functions return errors. @since 1.66]]
+   data: null;
+   methods {
+      apply {
+         [[Returns an error and declares no default: a refusal is EPERM.]]
+         return: Eina.Error; [[The error.]]
+      }
+      apply_alias {
+         [[Returns an alias of Eina.Error and declares no default: EPERM.]]
+         return: Construct_Only_Status; [[The error.]]
+      }
+      apply_default {
+         [[Returns an error with an explicit default, which wins.]]
+         return: Eina.Error (5); [[The error.]]
+      }
+      @property level {
+         [[A setter returning an error and declaring no default: EPERM.]]
+         set {
+            return: Eina.Error; [[The error.]]
+         }
+         get {
+         }
+         values {
+            level: int; [[The level.]]
+         }
+      }
+      apply_bool {
+         [[Not an error type, so the usual default.]]
+         return: bool; [[$true on success.]]
+      }
+   }
+   constructors {
+      .apply @construct_only @optional;
+      .apply_alias @construct_only @optional;
+      .apply_default @construct_only @optional;
+      .level @construct_only @optional;
+      .apply_bool @construct_only @optional;
+   }
+}

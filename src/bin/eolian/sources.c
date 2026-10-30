@@ -103,6 +103,22 @@ _gen_func_pointer_param(const char *name, Eina_Stringshare *c_type,
    eina_strbuf_free(freename);
 }
 
+/* Whether a type is Eina.Error, or an alias of it however deep. */
+static Eina_Bool
+_type_is_eina_error(const Eolian_Type *tp)
+{
+   while (tp)
+     {
+        const Eolian_Typedecl *tdcl = eolian_type_typedecl_get(tp);
+        if (!tdcl || (eolian_typedecl_type_get(tdcl) != EOLIAN_TYPEDECL_ALIAS))
+          return EINA_FALSE;
+        if (eina_streq(eolian_typedecl_name_get(tdcl), "Eina.Error"))
+          return EINA_TRUE;
+        tp = eolian_typedecl_base_type_get(tdcl);
+     }
+   return EINA_FALSE;
+}
+
 static void
 _append_defval(Eina_Strbuf *buf, const Eolian_Expression *exp, const Eolian_Type *tp, const char *ctp)
 {
@@ -963,7 +979,13 @@ _gen_func(const Eolian_Class *cl, const Eolian_Function *fid,
         if (strcmp(rtpn, "void"))
           {
              eina_strbuf_append_printf(buf, ", %s, ", rtpn);
-             _append_defval(buf, def_ret, rtp, rtpn);
+             /* a refused construct only call must not read as success, and
+              * an error with no default of its own is 0, which does */
+             if (!def_ret && eolian_function_is_construct_only(fid, ftype)
+                 && _type_is_eina_error(rtp))
+               eina_strbuf_append(buf, "EPERM");
+             else
+               _append_defval(buf, def_ret, rtp, rtpn);
           }
 
         if (fallback_free_ownership)

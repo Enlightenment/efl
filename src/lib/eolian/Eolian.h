@@ -1733,6 +1733,9 @@ EOLIAN_API Eina_Bool eolian_function_is_constructor(const Eolian_Function *funct
  * A refused call to the generated C function returns the default value the
  * .eo declares for the function (as a call that cannot be resolved does), so
  * pick a default that reads as failure; the reflection setter returns EPERM.
+ * A function returning Eina.Error (or an alias of it) with no default of its
+ * own returns EPERM, for a refused call and for a call that cannot be
+ * resolved alike, as neither is a success. An explicit default always wins.
  *
  * @param[in] function_id Id of the function
  * @param[in] ftype which half of a property, or EOLIAN_METHOD
