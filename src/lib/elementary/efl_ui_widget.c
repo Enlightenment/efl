@@ -2626,19 +2626,39 @@ elm_widget_theme_get(const Evas_Object *obj)
    return sd->theme;
 }
 
+static Eina_Error
+_widget_style_apply(Eo *obj, Elm_Widget_Smart_Data *sd, const char *style)
+{
+   if (eina_stringshare_replace(&sd->style, style))
+      return elm_widget_theme(obj);
+
+   return EFL_UI_THEME_APPLY_ERROR_NONE;
+}
+
+/* Efl.Ui.Widget.style is construction only: the generated EOAPI refuses it
+ * once the object is finalized, so this is only reached before that. */
 EOLIAN static Eina_Error
 _efl_ui_widget_style_set(Eo *obj, Elm_Widget_Smart_Data *sd, const char *style)
 {
+   return _widget_style_apply(obj, sd, style);
+}
+
+/* The entry point of the legacy and internal callers (elm_widget_style_set,
+ * elm_object_style_set). It does not go through the guarded EOAPI, because a
+ * legacy widget has always been able to change its style at any time. A
+ * unified widget keeps the rule and refuses once finalized. */
+Eina_Error
+_elm_widget_style_set(Eo *obj, const char *style)
+{
+   ELM_WIDGET_DATA_GET_OR_RETURN(obj, sd, EFL_UI_THEME_APPLY_ERROR_GENERIC);
+
    if (!elm_widget_is_legacy(obj) && efl_finalized_get(obj))
      {
         ERR("Efl.Ui.Widget.style can only be set before finalize!");
         return EFL_UI_THEME_APPLY_ERROR_GENERIC;
      }
 
-   if (eina_stringshare_replace(&sd->style, style))
-      return elm_widget_theme(obj);
-
-   return EFL_UI_THEME_APPLY_ERROR_NONE;
+   return _widget_style_apply(obj, sd, style);
 }
 
 EOLIAN static const char*

@@ -20,7 +20,7 @@ elm_widget_disabled_get(const Efl_Ui_Widget *obj)
 EAPI Eina_Error
 elm_widget_style_set(Efl_Ui_Widget *obj, const char *style)
 {
-   return efl_ui_widget_style_set(obj, style);
+   return _elm_widget_style_set(obj, style);
 }
 
 EAPI const char *
