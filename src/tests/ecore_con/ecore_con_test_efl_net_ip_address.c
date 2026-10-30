@@ -366,29 +366,23 @@ EFL_START_TEST(ecore_test_efl_net_ip_address_ipv4_manual_fail)
                efl_net_ip_address_set(efl_added, slice));
    _ipv4_check(o, &addr);
 
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "port already set to %hu, new %hu");
-   efl_net_ip_address_port_set(o, eina_ntohs(addr.sin_port));
-   TRAP_ERRORS_FINISH(0);
+   /* construction only: every set after efl_add is refused, even with the
+    * value it already has, and nothing changes */
+   {
+      struct sockaddr_in other = { .sin_family = AF_INET };
+      Eina_Slice other_slice = { .mem = &other.sin_addr, .len = sizeof(other.sin_addr) };
 
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "port already set to %hu, new %hu");
-   efl_net_ip_address_port_set(o, 999);
-   TRAP_ERRORS_FINISH(1);
-
-   TRAP_ERRORS_BEGIN(eina_safety, ERR, "safety check failed: rw_slice.len != address.len is true");
-   slice.len = 1;
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(1);
-
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "address already set to %s, new %s");
-   slice.len = sizeof(addr.sin_addr.s_addr);
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(0);
-
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "address already set to %s, new %s");
-   addr.sin_addr.s_addr = eina_htonl(0x12345678);
-   slice.len = sizeof(addr.sin_addr.s_addr);
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(1);
+      other.sin_addr.s_addr = eina_htonl(0x12345678);
+      TRAP_ERRORS_BEGIN(eo, ERR, NULL);
+      efl_net_ip_address_family_set(o, AF_INET);
+      efl_net_ip_address_port_set(o, eina_ntohs(addr.sin_port));
+      efl_net_ip_address_port_set(o, 999);
+      efl_net_ip_address_set(o, slice);
+      efl_net_ip_address_set(o, other_slice);
+      efl_net_ip_address_sockaddr_set(o, &other);
+      TRAP_ERRORS_FINISH(6);
+   }
+   _ipv4_check(o, &addr);
 
    efl_unref(o);
 }
@@ -762,29 +756,23 @@ EFL_START_TEST(ecore_test_efl_net_ip_address_ipv6_manual_fail)
                efl_net_ip_address_set(efl_added, slice));
    _ipv6_check(o, &addr);
 
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "port already set to %hu, new %hu");
-   efl_net_ip_address_port_set(o, eina_ntohs(addr.sin6_port));
-   TRAP_ERRORS_FINISH(0);
+   /* construction only: every set after efl_add is refused, even with the
+    * value it already has, and nothing changes */
+   {
+      struct sockaddr_in6 other = { .sin6_family = AF_INET6 };
+      Eina_Slice other_slice = { .mem = &other.sin6_addr, .len = sizeof(other.sin6_addr) };
 
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "port already set to %hu, new %hu");
-   efl_net_ip_address_port_set(o, 999);
-   TRAP_ERRORS_FINISH(1);
-
-   TRAP_ERRORS_BEGIN(eina_safety, ERR, "safety check failed: rw_slice.len != address.len is true");
-   slice.len = 1;
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(1);
-
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "address already set to %s, new %s");
-   slice.len = sizeof(addr.sin6_addr);
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(0);
-
-   TRAP_ERRORS_BEGIN(ecore_con, ERR, "address already set to %s, new %s");
-   _ipv6_set(&addr, 1, 2, 3, 4, 5, 6, 7, 8);
-   slice.len = sizeof(addr.sin6_addr);
-   efl_net_ip_address_set(o, slice);
-   TRAP_ERRORS_FINISH(1);
+      _ipv6_set(&other, 1, 2, 3, 4, 5, 6, 7, 8);
+      TRAP_ERRORS_BEGIN(eo, ERR, NULL);
+      efl_net_ip_address_family_set(o, AF_INET6);
+      efl_net_ip_address_port_set(o, eina_ntohs(addr.sin6_port));
+      efl_net_ip_address_port_set(o, 999);
+      efl_net_ip_address_set(o, slice);
+      efl_net_ip_address_set(o, other_slice);
+      efl_net_ip_address_sockaddr_set(o, &other);
+      TRAP_ERRORS_FINISH(6);
+   }
+   _ipv6_check(o, &addr);
 
    efl_unref(o);
 

@@ -108,13 +108,6 @@ _efl_net_ip_address_port_set(Eo *o EINA_UNUSED, Efl_Net_Ip_Address_Data *pd, uin
    else
      pport = &pd->ipv4.sin_port;
 
-   if (*pport == nport) return;
-   if (*pport)
-     {
-        ERR("port already set to %hu, new %hu", eina_ntohs(*pport), port);
-        return;
-     }
-
    *pport = nport;
 }
 
@@ -136,7 +129,6 @@ EOLIAN static void
 _efl_net_ip_address_address_set(Eo *o EINA_UNUSED, Efl_Net_Ip_Address_Data *pd, Eina_Slice address)
 {
    Eina_Rw_Slice rw_slice;
-   size_t i;
 
    EINA_SAFETY_ON_TRUE_RETURN(pd->addr.sa_family == 0);
 
@@ -144,31 +136,6 @@ _efl_net_ip_address_address_set(Eo *o EINA_UNUSED, Efl_Net_Ip_Address_Data *pd, 
    rw_slice.len = pd->addr_slice.len;
 
    EINA_SAFETY_ON_TRUE_RETURN(rw_slice.len != address.len);
-
-   if (eina_slice_compare(eina_rw_slice_slice_get(rw_slice), address) == 0)
-     return;
-
-   for (i = 0; i < rw_slice.len; i++)
-     {
-        if (rw_slice.bytes[i])
-          {
-             char old_str[INET6_ADDRSTRLEN] = "";
-             char new_str[INET6_ADDRSTRLEN] = "";
-
-             if (!inet_ntop(pd->addr.sa_family, rw_slice.mem, old_str, sizeof(old_str)))
-               {
-                  old_str[0] = '?';
-                  old_str[1] = '\0';
-               }
-             if (!inet_ntop(pd->addr.sa_family, address.mem, new_str, sizeof(new_str)))
-               {
-                  new_str[0] = '?';
-                  new_str[1] = '\0';
-               }
-             ERR("address already set to %s, new %s", old_str, new_str);
-             return;
-          }
-     }
 
    eina_rw_slice_copy(rw_slice, address);
 }

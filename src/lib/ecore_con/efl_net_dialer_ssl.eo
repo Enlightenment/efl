@@ -29,8 +29,6 @@ class @beta Efl.Net.Dialer_Ssl extends Efl.Net.Socket_Ssl implements Efl.Net.Dia
 
               This specifies a shared context for all clients, with
               certificate, private keys, CRL, CAs...
-
-              It must be called before @Efl.Object.finalize!
             ]]
             values {
                 ssl_context: Efl.Net.Ssl.Context; [[SSL context]]
@@ -60,6 +58,10 @@ class @beta Efl.Net.Dialer_Ssl extends Efl.Net.Socket_Ssl implements Efl.Net.Dia
         }
 
         /* Note: no cork as it doesn't make sense here for the wrapped connection */
+    }
+
+    constructors {
+        .ssl_context @optional @construct_only;
     }
 
     implements {

@@ -61,12 +61,16 @@ class @beta Efl.Net.Dialer_Simple extends Efl.Net.Socket_Simple implements Efl.N
                 }
             }
             set {
-                [[Constructor-only property to define the class used to create the inner dialer.]]
+                [[Defines the class used to create the inner dialer.]]
                 values {
                     klass: const(Efl.Class); [[The class. Not $null.]]
                 }
             }
         }
+    }
+
+    constructors {
+        .inner_class @optional @construct_only;
     }
 
     implements {

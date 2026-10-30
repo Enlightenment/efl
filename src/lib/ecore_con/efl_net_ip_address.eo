@@ -128,10 +128,7 @@ class @beta Efl.Net.Ip_Address extends Efl.Object {
         }
 
         @property family {
-            [[The address family, one of AF_INET6 or AF_INET.
-
-              May only be set once. Afterwards the object does not change.
-            ]]
+            [[The address family, one of AF_INET6 or AF_INET.]]
             values {
                 family: int; [[AF_INET or AF_INET6]]
             }
@@ -139,8 +136,6 @@ class @beta Efl.Net.Ip_Address extends Efl.Object {
 
         @property port {
             [[The address port in Host/Native endianess.
-
-              May only be set once. Afterwards the object does not change.
 
               Must be set after @.family.
             ]]
@@ -152,8 +147,6 @@ class @beta Efl.Net.Ip_Address extends Efl.Object {
         @property address {
             [[The bytes representing the address.
 
-              May only be set once. Afterwards the object does not change.
-
               Must be set after @.family.
             ]]
             values {
@@ -162,10 +155,7 @@ class @beta Efl.Net.Ip_Address extends Efl.Object {
         }
 
         @property sockaddr {
-            [[The <netinet/in.h>-compatible 'struct sockaddr'.
-
-              May only be set once. Afterwards the object does not change.
-            ]]
+            [[The <netinet/in.h>-compatible 'struct sockaddr'.]]
             values {
                 sockaddr: const(void_ptr); [[Sockaddr struct. As usual with struct sockaddr, the first field, struct sockaddr::sa_family, defines the rest of the structure and how the whole structure must be interpreted. If AF_INET is struct sockaddr_in, AF_INET6 is struct sockaddr_in6.]]
             }
@@ -233,6 +223,13 @@ class @beta Efl.Net.Ip_Address extends Efl.Object {
             [[Checks if "0.0.0.0" (IPv4) or "::" (IPv6)]]
             return: bool(false); [[$true if address means "any"]]
         }
+    }
+
+    constructors {
+        .family @optional @construct_only;
+        .port @optional @construct_only;
+        .address @optional @construct_only;
+        .sockaddr @optional @construct_only;
     }
 
     implements {

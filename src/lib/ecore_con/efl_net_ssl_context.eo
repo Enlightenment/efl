@@ -11,7 +11,9 @@ class @beta Efl.Net.Ssl.Context extends Efl.Object {
       @Efl.Object.finalize in order to define the mandatory
       operational parameters.
 
-      Note: All setter methods must be called before @Efl.Object.finalize.
+      Note: the setup, certificate, private key, CRL, CA and default
+      paths setters are only allowed during construction, before
+      @Efl.Object.finalize.
     ]]
 
     methods {
@@ -41,50 +43,35 @@ class @beta Efl.Net.Ssl.Context extends Efl.Object {
         }
 
         @property certificates {
-            [[The list of paths to certificates to use.
-
-              Can only be set during object construction!
-            ]]
+            [[The list of paths to certificates to use.]]
             values {
                 paths: iterator<string> @move; [[Path list for certificates]]
             }
         }
 
         @property private_keys {
-            [[The list of paths to private keys to use.
-
-              Can only be set during object construction!
-            ]]
+            [[The list of paths to private keys to use.]]
             values {
                 paths: iterator<string> @move; [[Path list for private keys]]
             }
         }
 
         @property certificate_revocation_lists {
-            [[The list of paths to CRL (certificate revocation list) to use.
-
-              Can only be set during object construction!
-            ]]
+            [[The list of paths to CRL (certificate revocation list) to use.]]
             values {
                 paths: iterator<string> @move; [[Path list for CRL's]]
             }
         }
 
         @property certificate_authorities {
-            [[The list of paths to CA (certificate authoritie) to use.
-
-              Can only be set during object construction!
-            ]]
+            [[The list of paths to CA (certificate authoritie) to use.]]
             values {
                 paths: iterator<string> @move; [[Path list for CA's]]
             }
         }
 
         @property default_paths_load {
-            [[If $true, will use system's default certificate storage
-
-              Can only be set during object construction!
-            ]]
+            [[If $true, will use system's default certificate storage.]]
             values {
                 default_paths_load: bool; [[$if true use system default paths for loading, $false otherwise]]
             }
@@ -125,6 +112,15 @@ class @beta Efl.Net.Ssl.Context extends Efl.Object {
                 hostname: string @nullable; [[Hostname for this socket. Can be $null.]]
             }
         }
+    }
+
+    constructors {
+        .setup @construct_only;
+        .certificates @optional @construct_only;
+        .private_keys @optional @construct_only;
+        .certificate_revocation_lists @optional @construct_only;
+        .certificate_authorities @optional @construct_only;
+        .default_paths_load @optional @construct_only;
     }
 
     implements {
