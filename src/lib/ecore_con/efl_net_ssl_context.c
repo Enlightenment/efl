@@ -117,9 +117,8 @@ efl_net_ssl_context_connection_new(Efl_Net_Ssl_Context *context)
 }
 
 EOLIAN static void
-_efl_net_ssl_context_setup(Eo *o, Efl_Net_Ssl_Context_Data *pd, Efl_Net_Ssl_Cipher cipher, Eina_Bool is_dialer)
+_efl_net_ssl_context_setup(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Efl_Net_Ssl_Cipher cipher, Eina_Bool is_dialer)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_TRUE_RETURN(cipher > EFL_NET_SSL_CIPHER_TLSV1_2);
 
    pd->cipher = cipher;
@@ -157,7 +156,6 @@ _efl_net_ssl_context_certificates_get(const Eo *o EINA_UNUSED, Efl_Net_Ssl_Conte
 static void
 _efl_net_ssl_context_certificates_set(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Eina_Iterator *it)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    _efl_net_ssl_context_string_list_free(&pd->certificates);
    pd->certificates = _efl_net_ssl_context_string_iter_to_list(it);
 }
@@ -171,7 +169,6 @@ _efl_net_ssl_context_private_keys_get(const Eo *o EINA_UNUSED, Efl_Net_Ssl_Conte
 static void
 _efl_net_ssl_context_private_keys_set(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Eina_Iterator *it)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    _efl_net_ssl_context_string_list_free(&pd->private_keys);
    pd->private_keys = _efl_net_ssl_context_string_iter_to_list(it);
 }
@@ -185,7 +182,6 @@ _efl_net_ssl_context_certificate_revocation_lists_get(const Eo *o EINA_UNUSED, E
 static void
 _efl_net_ssl_context_certificate_revocation_lists_set(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Eina_Iterator *it)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    _efl_net_ssl_context_string_list_free(&pd->certificate_revocation_lists);
    pd->certificate_revocation_lists = _efl_net_ssl_context_string_iter_to_list(it);
 }
@@ -199,7 +195,6 @@ _efl_net_ssl_context_certificate_authorities_get(const Eo *o EINA_UNUSED, Efl_Ne
 static void
 _efl_net_ssl_context_certificate_authorities_set(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Eina_Iterator *it)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    _efl_net_ssl_context_string_list_free(&pd->certificate_authorities);
    pd->certificate_authorities = _efl_net_ssl_context_string_iter_to_list(it);
 }
@@ -213,7 +208,6 @@ _efl_net_ssl_context_default_paths_load_get(const Eo *o EINA_UNUSED, Efl_Net_Ssl
 static void
 _efl_net_ssl_context_default_paths_load_set(Eo *o EINA_UNUSED, Efl_Net_Ssl_Context_Data *pd, Eina_Bool load_defaults)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    pd->load_defaults = load_defaults;
 }
 

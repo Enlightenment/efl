@@ -334,7 +334,6 @@ _efl_net_dialer_simple_efl_io_buffered_stream_line_delimiter_get(const Eo *o, Ef
 EOLIAN static void
 _efl_net_dialer_simple_inner_class_set(Eo *o, Efl_Net_Dialer_Simple_Data *pd, const Efl_Class *klass)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_NULL_RETURN(klass);
    pd->inner_class = klass;
    DBG("%p inner_class=%p %s", o, klass, efl_class_name_get(klass));

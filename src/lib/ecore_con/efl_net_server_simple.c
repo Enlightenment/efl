@@ -210,7 +210,6 @@ _efl_net_server_simple_efl_net_server_serving_get(const Eo *o EINA_UNUSED, Efl_N
 EOLIAN static void
 _efl_net_server_simple_inner_class_set(Eo *o, Efl_Net_Server_Simple_Data *pd, const Efl_Class *klass)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_NULL_RETURN(klass);
    pd->inner_class = klass;
    DBG("%p inner_class=%p %s", o, klass, efl_class_name_get(klass));
@@ -225,7 +224,6 @@ _efl_net_server_simple_inner_class_get(const Eo *o EINA_UNUSED, Efl_Net_Server_S
 EOLIAN static void
 _efl_net_server_simple_inner_server_set(Eo *o, Efl_Net_Server_Simple_Data *pd, Efl_Object *server)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_NULL_RETURN(server);
    EINA_SAFETY_ON_TRUE_RETURN(pd->inner_server != NULL);
    EINA_SAFETY_ON_FALSE_RETURN(efl_isa(server, EFL_NET_SERVER_INTERFACE));

@@ -23,7 +23,7 @@ class @beta Efl.Net.Server_Simple extends Efl.Loop_Consumer implements Efl.Net.S
                 }
             }
             set {
-                [[Constructor-only property to define the class used to create the inner dialer.]]
+                [[Defines the class used to create the inner dialer.]]
                 values {
                     klass: const(Efl.Class); [[The class. Not $null.]]
                 }
@@ -40,12 +40,17 @@ class @beta Efl.Net.Server_Simple extends Efl.Loop_Consumer implements Efl.Net.S
                 }
             }
             set {
-                [[Constructor-only property to set the inner_server.]]
+                [[Sets the inner_server.]]
                 values {
                     server: Efl.Object; [[The server instance. Not $null.]]
                 }
             }
         }
+    }
+
+    constructors {
+        .inner_class @optional @construct_only;
+        .inner_server @optional @construct_only;
     }
 
     implements {

@@ -109,9 +109,8 @@ _efl_net_dialer_ssl_efl_object_invalidate(Eo *o, Efl_Net_Dialer_Ssl_Data *pd)
 }
 
 EOLIAN static void
-_efl_net_dialer_ssl_ssl_context_set(Eo *o, Efl_Net_Dialer_Ssl_Data *pd, Eo *ssl_ctx)
+_efl_net_dialer_ssl_ssl_context_set(Eo *o EINA_UNUSED, Efl_Net_Dialer_Ssl_Data *pd, Eo *ssl_ctx)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_FALSE_RETURN(efl_isa(ssl_ctx, EFL_NET_SSL_CONTEXT_CLASS));
 
    if (pd->ssl_ctx == ssl_ctx) return;

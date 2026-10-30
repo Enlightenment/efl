@@ -21,9 +21,6 @@ class @beta Efl.Net.Socket_Ssl extends Efl.Loop_Consumer implements Efl.Net.Sock
 
               If used with an Efl.Net.Dialer object, it will assume
               the 'connect' role, otherwise will use 'accept'.
-
-              This is a constructor only method and should be called
-              before @Efl.Object.finalize.
             ]]
             params {
                 efl_net_socket: Efl.Net.Socket; [[The socket to adopt]]
@@ -78,6 +75,10 @@ class @beta Efl.Net.Socket_Ssl extends Efl.Loop_Consumer implements Efl.Net.Sock
                 hostname_override: string @nullable; [[Hostname for this socket. Can be $null.]]
             }
         }
+    }
+
+    constructors {
+        .adopt @optional @construct_only;
     }
 
     implements {

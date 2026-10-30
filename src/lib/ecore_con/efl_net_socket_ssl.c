@@ -270,7 +270,6 @@ _efl_net_socket_ssl_adopt(Eo *o, Efl_Net_Socket_Ssl_Data *pd, Efl_Net_Socket *so
    EINA_SAFETY_ON_TRUE_RETURN(pd->sock != NULL);
    EINA_SAFETY_ON_FALSE_RETURN(efl_isa(sock, EFL_NET_SOCKET_INTERFACE));
    EINA_SAFETY_ON_FALSE_RETURN(efl_isa(context, EFL_NET_SSL_CONTEXT_CLASS));
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
 
    is_dialer = efl_isa(sock, EFL_NET_DIALER_INTERFACE);
    err = efl_net_ssl_conn_setup(&pd->ssl_conn, is_dialer, sock, context);
