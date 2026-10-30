@@ -1,0 +1,1 @@
+type @extern Eina.Error: int; [[A stand-in for the Eina.Error of eina_types.eot, which the generation tests do not load. @since 1.66]]

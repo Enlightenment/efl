@@ -277,8 +277,10 @@ Each qualifier may be given once.
 
 A refused call returns the default declared in the `.eo` file (`return: bool (false)`),
 exactly as a call that cannot be resolved does, so give a construct-only function a
-default that reads as failure. Setting the property through reflection returns
-`EPERM` instead.
+default that reads as failure. A function returning `Eina.Error` (or an alias of it)
+that declares no default returns `EPERM` instead of 0, both when the call is refused
+and when it cannot be resolved, as neither is a success; an explicit default always
+wins. Setting the property through reflection returns `EPERM` too.
 
 ## 5. Methods and properties
 

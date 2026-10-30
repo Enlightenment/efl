@@ -169,6 +169,16 @@ EFL_START_TEST(eolian_construct_only_generation)
    fail_if(0 != _eolian_gen_execute(TESTS_SRC_DIR"/data/construct_only.eo", "-gh", output_filepath));
    fail_if(!_files_compare(TESTS_SRC_DIR"/data/construct_only_ref.h", output_filepath, "eo.h"));
 
+   /* a refused Eina.Error (or alias of it) is EPERM unless the .eo says otherwise */
+   snprintf(output_filepath, PATH_MAX, "%s/eolian_construct_only_error",
+            eina_environment_tmp_get());
+   _remove_ref(output_filepath, "eo.c");
+   _remove_ref(output_filepath, "eo.h");
+   fail_if(0 != _eolian_gen_execute(TESTS_SRC_DIR"/data/construct_only_error.eo", "-gc", output_filepath));
+   fail_if(!_files_compare(TESTS_SRC_DIR"/data/construct_only_error_ref.c", output_filepath, "eo.c"));
+   fail_if(0 != _eolian_gen_execute(TESTS_SRC_DIR"/data/construct_only_error.eo", "-gh", output_filepath));
+   fail_if(!_files_compare(TESTS_SRC_DIR"/data/construct_only_error_ref.h", output_filepath, "eo.h"));
+
    /* inherited restriction is the parent's own, only the new one is guarded */
    snprintf(output_filepath, PATH_MAX, "%s/eolian_construct_only_child",
             eina_environment_tmp_get());
