@@ -40,7 +40,7 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
                 [[The internal input/output used for actual operations. Use with care!]]
             }
             set {
-                [[Constructor-only property to set the inner_io.]]
+                [[Sets the inner_io.]]
             }
             values {
                 io: Efl.Object @nullable; [[The input (@Efl.Io.Reader) or output (@Efl.Io.Writer) instance. Can be $null.]]
@@ -53,10 +53,15 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
               If limited and @.line_delimiter is set, "line" events
               may be emitted with partial contents without the
               trailing delimiter.
+
+              It may be changed at any time. Lowering it below what is
+              already queued drops the data beyond the new limit. A value
+              given before @.inner_io is kept and applied once the queue
+              exists, which it only does if the inner I/O is a reader.
             ]]
             get { }
             set {
-                [[Constructor-only property to set buffer limit. 0 is unlimited]]
+                [[Sets the buffer limit. 0 is unlimited.]]
             }
             values {
                 max_queue_size_input: size; [[Defines a maximum buffer size for incoming data or 0 to allow an
@@ -69,10 +74,15 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
 
 
               If limited @Efl.Io.Writer.write will take less data than requested.
+
+              It may be changed at any time. Lowering it below what is
+              already queued drops the data beyond the new limit. A value
+              given before @.inner_io is kept and applied once the queue
+              exists, which it only does if the inner I/O is a writer.
             ]]
             get { }
             set {
-                [[Constructor-only property to set buffer limit. 0 is unlimited]]
+                [[Sets the buffer limit. 0 is unlimited.]]
             }
             values {
                 max_queue_size_output: size; [[Defines a maximum buffer size for output data, or 0 to allow unlimited
@@ -251,6 +261,10 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
         line: ptr(const(Eina.Slice)); [[If @.line_delimiter is set, will be emitted with current line. The memory is
                                         only valid during event callback dispatched and should not be modified.
                                         Note that the line slice may not be inside @.slice.]]
+    }
+
+    constructors {
+        .inner_io @optional @construct_only;
     }
 
     implements {

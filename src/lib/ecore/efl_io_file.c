@@ -75,8 +75,6 @@ _efl_io_file_flags_set(Eo *o, Efl_Io_File_Data *pd, uint32_t flags)
 {
    Eina_Bool close_on_exec;
 
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
-
    pd->flags = flags;
 
    close_on_exec = !!(flags & O_CLOEXEC);
@@ -91,9 +89,8 @@ _efl_io_file_flags_get(const Eo *o EINA_UNUSED, Efl_Io_File_Data *pd)
 }
 
 EOLIAN static void
-_efl_io_file_mode_set(Eo *o, Efl_Io_File_Data *pd, uint32_t mode)
+_efl_io_file_mode_set(Eo *o EINA_UNUSED, Efl_Io_File_Data *pd, uint32_t mode)
 {
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    pd->mode = mode;
 }
 

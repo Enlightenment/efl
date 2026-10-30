@@ -16,6 +16,10 @@ typedef struct
    Eo *outgoing;
    Eo *sender;
    Eo *receiver;
+   size_t max_queue_size_input; /* kept until the queue exists */
+   size_t max_queue_size_output;
+   Eina_Bool has_max_queue_size_input;
+   Eina_Bool has_max_queue_size_output;
    Eina_Bool is_closing;
    Eina_Bool closed;
    Eina_Bool eos;
@@ -347,7 +351,6 @@ _efl_io_buffered_stream_inner_io_set(Eo *o, Efl_Io_Buffered_Stream_Data *pd, Efl
 {
    Eina_Bool is_reader, is_writer;
 
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(o));
    EINA_SAFETY_ON_NULL_RETURN(io);
    EINA_SAFETY_ON_TRUE_RETURN(pd->inner_io != NULL);
 
@@ -368,6 +371,8 @@ _efl_io_buffered_stream_inner_io_set(Eo *o, Efl_Io_Buffered_Stream_Data *pd, Efl
                                efl_name_set(efl_added, "incoming"),
                                efl_event_callback_array_add(efl_added, _efl_io_buffered_stream_incoming_cbs(), o));
         EINA_SAFETY_ON_NULL_RETURN(pd->incoming);
+        if (pd->has_max_queue_size_input)
+          efl_io_queue_limit_set(pd->incoming, pd->max_queue_size_input);
 
         pd->receiver = efl_add(EFL_IO_COPIER_CLASS, o,
                                efl_name_set(efl_added, "receiver"),
@@ -393,6 +398,8 @@ _efl_io_buffered_stream_inner_io_set(Eo *o, Efl_Io_Buffered_Stream_Data *pd, Efl
                                efl_name_set(efl_added, "outgoing"),
                                efl_event_callback_array_add(efl_added, _efl_io_buffered_stream_outgoing_cbs(), o));
         EINA_SAFETY_ON_NULL_RETURN(pd->outgoing);
+        if (pd->has_max_queue_size_output)
+          efl_io_queue_limit_set(pd->outgoing, pd->max_queue_size_output);
 
         pd->sender = efl_add(EFL_IO_COPIER_CLASS, o,
                              efl_name_set(efl_added, "sender"),
@@ -416,9 +423,11 @@ _efl_io_buffered_stream_inner_io_get(const Eo *o EINA_UNUSED, Efl_Io_Buffered_St
 EOLIAN static void
 _efl_io_buffered_stream_max_queue_size_input_set(Eo *o EINA_UNUSED, Efl_Io_Buffered_Stream_Data *pd, size_t max_queue_size_input)
 {
+   pd->max_queue_size_input = max_queue_size_input;
+   pd->has_max_queue_size_input = EINA_TRUE;
    if (!pd->incoming)
      {
-        DBG("%p inner_io=%p (%s) is not Efl.Io.Reader, limit=%zu ignored", o, pd->inner_io, efl_class_name_get(efl_class_get(pd->inner_io)), max_queue_size_input);
+        DBG("%p inner_io=%p has no incoming queue (yet), limit=%zu kept for when there is one", o, pd->inner_io, max_queue_size_input);
         return;
      }
    efl_io_queue_limit_set(pd->incoming, max_queue_size_input);
@@ -427,16 +436,18 @@ _efl_io_buffered_stream_max_queue_size_input_set(Eo *o EINA_UNUSED, Efl_Io_Buffe
 EOLIAN static size_t
 _efl_io_buffered_stream_max_queue_size_input_get(const Eo *o EINA_UNUSED, Efl_Io_Buffered_Stream_Data *pd)
 {
-   if (!pd->incoming) return 0;
+   if (!pd->incoming) return pd->max_queue_size_input;
    return efl_io_queue_limit_get(pd->incoming);
 }
 
 EOLIAN static void
 _efl_io_buffered_stream_max_queue_size_output_set(Eo *o EINA_UNUSED, Efl_Io_Buffered_Stream_Data *pd, size_t max_queue_size_output)
 {
+   pd->max_queue_size_output = max_queue_size_output;
+   pd->has_max_queue_size_output = EINA_TRUE;
    if (!pd->outgoing)
      {
-        DBG("%p inner_io=%p (%s) is not Efl.Io.Writer, limit=%zu ignored", o, pd->inner_io, efl_class_name_get(efl_class_get(pd->inner_io)), max_queue_size_output);
+        DBG("%p inner_io=%p has no outgoing queue (yet), limit=%zu kept for when there is one", o, pd->inner_io, max_queue_size_output);
         return;
      }
    efl_io_queue_limit_set(pd->outgoing, max_queue_size_output);
@@ -445,7 +456,7 @@ _efl_io_buffered_stream_max_queue_size_output_set(Eo *o EINA_UNUSED, Efl_Io_Buff
 EOLIAN static size_t
 _efl_io_buffered_stream_max_queue_size_output_get(const Eo *o EINA_UNUSED, Efl_Io_Buffered_Stream_Data *pd)
 {
-   if (!pd->outgoing) return 0;
+   if (!pd->outgoing) return pd->max_queue_size_output;
    return efl_io_queue_limit_get(pd->outgoing);
 }
 
