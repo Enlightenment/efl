@@ -2,6 +2,7 @@
 #define EO_H
 
 #include <stdarg.h>
+#include <errno.h> /* EPERM, from generated construct only reflection */
 #include <Eina.h>
 
 #ifdef EO_API
@@ -1316,13 +1317,14 @@ __##Name##_failed: EINA_COLD; \
 #define _EFL_OBJECT_API_CALL_HOOK(x) x
 
 // to define an EO_API function
-#define _EFL_OBJECT_FUNC_BODY(Name, ObjType, Ret, DefRet, ErrorCase) \
+#define _EFL_OBJECT_FUNC_BODY(Name, ObjType, Ret, DefRet, ErrorCase, Guard) \
   Ret \
   Name(ObjType obj) \
   { \
      typedef Ret (*_Eo_##Name##_func)(Eo *, void *obj_data); \
      Ret _r; \
      EFL_FUNC_COMMON_OP(obj, Name, DefRet); \
+     Guard \
      _EFL_OBJECT_API_BEFORE_HOOK \
      _r = _EFL_OBJECT_API_CALL_HOOK(_func_(___call.eo_id, ___call.data)); \
      _efl_object_call_end(&___call); \
@@ -1331,12 +1333,13 @@ __##Name##_failed: EINA_COLD; \
      EFL_FUNC_COMMON_OP_END(obj, Name, DefRet, ErrorCase); \
   }
 
-#define _EFL_OBJECT_VOID_FUNC_BODY(Name, ObjType, ErrorCase) \
+#define _EFL_OBJECT_VOID_FUNC_BODY(Name, ObjType, ErrorCase, Guard) \
   void \
   Name(ObjType obj) \
   { \
      typedef void (*_Eo_##Name##_func)(Eo *, void *obj_data); \
      EFL_FUNC_COMMON_OP(obj, Name, ); \
+     Guard \
      _EFL_OBJECT_API_BEFORE_HOOK \
      _EFL_OBJECT_API_CALL_HOOK(_func_(___call.eo_id, ___call.data)); \
      _efl_object_call_end(&___call); \
@@ -1345,13 +1348,14 @@ __##Name##_failed: EINA_COLD; \
      EFL_FUNC_COMMON_OP_END(obj, Name, , ErrorCase); \
   }
 
-#define _EFL_OBJECT_FUNC_BODYV(Name, ObjType, Ret, DefRet, ErrorCase, Arguments, ...) \
+#define _EFL_OBJECT_FUNC_BODYV(Name, ObjType, Ret, DefRet, ErrorCase, Guard, Arguments, ...) \
   Ret \
   Name(ObjType obj, __VA_ARGS__) \
   { \
      typedef Ret (*_Eo_##Name##_func)(Eo *, void *obj_data, __VA_ARGS__); \
      Ret _r; \
      EFL_FUNC_COMMON_OP(obj, Name, DefRet); \
+     Guard \
      _EFL_OBJECT_API_BEFORE_HOOK \
      _r = _EFL_OBJECT_API_CALL_HOOK(_func_(___call.eo_id, ___call.data, Arguments)); \
      _efl_object_call_end(&___call); \
@@ -1360,12 +1364,13 @@ __##Name##_failed: EINA_COLD; \
      EFL_FUNC_COMMON_OP_END(obj, Name, DefRet, ErrorCase); \
   }
 
-#define _EFL_OBJECT_VOID_FUNC_BODYV(Name, ObjType, ErrorCase, Arguments, ...) \
+#define _EFL_OBJECT_VOID_FUNC_BODYV(Name, ObjType, ErrorCase, Guard, Arguments, ...) \
   void \
   Name(ObjType obj, __VA_ARGS__) \
   { \
      typedef void (*_Eo_##Name##_func)(Eo *, void *obj_data, __VA_ARGS__); \
      EFL_FUNC_COMMON_OP(obj, Name, ); \
+     Guard \
      _EFL_OBJECT_API_BEFORE_HOOK \
      _EFL_OBJECT_API_CALL_HOOK(_func_(___call.eo_id, ___call.data, Arguments)); \
      _efl_object_call_end(&___call); \
@@ -1374,28 +1379,52 @@ __##Name##_failed: EINA_COLD; \
      EFL_FUNC_COMMON_OP_END(obj, Name, , ErrorCase); \
   }
 
-#define EFL_FUNC_BODY(Name, Ret, DefRet) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, )
-#define EFL_VOID_FUNC_BODY(Name) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, )
-#define EFL_FUNC_BODYV(Name, Ret, DefRet, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
-#define EFL_VOID_FUNC_BODYV(Name, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_FUNC_BODY(Name, Ret, DefRet) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, , )
+#define EFL_VOID_FUNC_BODY(Name) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, , )
+#define EFL_FUNC_BODYV(Name, Ret, DefRet, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, , , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV(Name, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, , , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
 
-#define EFL_FUNC_BODY_CONST(Name, Ret, DefRet) _EFL_OBJECT_FUNC_BODY(Name, const Eo *, Ret, DefRet, )
-#define EFL_VOID_FUNC_BODY_CONST(Name) _EFL_OBJECT_VOID_FUNC_BODY(Name, const Eo *, )
-#define EFL_FUNC_BODYV_CONST(Name, Ret, DefRet, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, const Eo *, Ret, DefRet, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
-#define EFL_VOID_FUNC_BODYV_CONST(Name, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, const Eo *, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_FUNC_BODY_CONST(Name, Ret, DefRet) _EFL_OBJECT_FUNC_BODY(Name, const Eo *, Ret, DefRet, , )
+#define EFL_VOID_FUNC_BODY_CONST(Name) _EFL_OBJECT_VOID_FUNC_BODY(Name, const Eo *, , )
+#define EFL_FUNC_BODYV_CONST(Name, Ret, DefRet, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, const Eo *, Ret, DefRet, , , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV_CONST(Name, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, const Eo *, , , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
 
 // The following macros are also taking a FallbackCall the call you specify there will be called once the call cannot be redirected to a object,
 // which means eo will be the deepest scope this call will ever get.
 
-#define EFL_FUNC_BODY_FALLBACK(Name, Ret, DefRet, FallbackCall) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, FallbackCall)
-#define EFL_VOID_FUNC_BODY_FALLBACK(Name, FallbackCall) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, FallbackCall)
-#define EFL_FUNC_BODYV_FALLBACK(Name, Ret, DefRet, FallbackCall, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, FallbackCall, EFL_FUNC_CALL(Arguments), __VA_ARGS__)
-#define EFL_VOID_FUNC_BODYV_FALLBACK(Name, FallbackCall, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, FallbackCall, EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_FUNC_BODY_FALLBACK(Name, Ret, DefRet, FallbackCall) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, FallbackCall, )
+#define EFL_VOID_FUNC_BODY_FALLBACK(Name, FallbackCall) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, FallbackCall, )
+#define EFL_FUNC_BODYV_FALLBACK(Name, Ret, DefRet, FallbackCall, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, FallbackCall, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV_FALLBACK(Name, FallbackCall, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, FallbackCall, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
 
-#define EFL_FUNC_BODY_CONST_FALLBACK(Name, Ret, DefRet, FallbackCall) _EFL_OBJECT_FUNC_BODY(Name, const Eo *, Ret, DefRet, FallbackCall)
-#define EFL_VOID_FUNC_BODY_CONST_FALLBACK(Name, FallbackCall) _EFL_OBJECT_VOID_FUNC_BODY(Name, const Eo *, FallbackCall)
-#define EFL_FUNC_BODYV_CONST_FALLBACK(Name, Ret, DefRet, FallbackCall, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, const Eo *, Ret, DefRet, FallbackCall, EFL_FUNC_CALL(Arguments), __VA_ARGS__)
-#define EFL_VOID_FUNC_BODYV_CONST_FALLBACK(Name, FallbackCall, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, const Eo *, FallbackCall, EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_FUNC_BODY_CONST_FALLBACK(Name, Ret, DefRet, FallbackCall) _EFL_OBJECT_FUNC_BODY(Name, const Eo *, Ret, DefRet, FallbackCall, )
+#define EFL_VOID_FUNC_BODY_CONST_FALLBACK(Name, FallbackCall) _EFL_OBJECT_VOID_FUNC_BODY(Name, const Eo *, FallbackCall, )
+#define EFL_FUNC_BODYV_CONST_FALLBACK(Name, Ret, DefRet, FallbackCall, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, const Eo *, Ret, DefRet, FallbackCall, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV_CONST_FALLBACK(Name, FallbackCall, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, const Eo *, FallbackCall, , EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+
+// The following macros are for the functions an .eo file marks @construct_only:
+// once the object is finalized the call is refused with an error, the
+// implementation is not called and DefRet (or nothing) is returned. The
+// FALLBACK variants run FallbackCall in that case too, so the arguments the
+// function would have taken ownership of are still released. The check runs
+// after the call is resolved, so efl_super() and efl_cast() state has already
+// been consumed by the right call, and it reads the finalized flag of the
+// resolved object directly: no extra Eo call. These are for generated code,
+// and there is no CONST variant: a function that only reads the object has
+// nothing to protect.
+#define _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name) \
+   if (EINA_UNLIKELY(_efl_object_call_construct_only_check(&___call, #Name, __FILE__, __LINE__))) \
+     goto __##Name##_failed;
+
+#define EFL_FUNC_BODY_CONSTRUCT_ONLY(Name, Ret, DefRet) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, , _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name))
+#define EFL_VOID_FUNC_BODY_CONSTRUCT_ONLY(Name) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, , _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name))
+#define EFL_FUNC_BODYV_CONSTRUCT_ONLY(Name, Ret, DefRet, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, , _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name), EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV_CONSTRUCT_ONLY(Name, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, , _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name), EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+
+#define EFL_FUNC_BODY_CONSTRUCT_ONLY_FALLBACK(Name, Ret, DefRet, FallbackCall) _EFL_OBJECT_FUNC_BODY(Name, Eo *, Ret, DefRet, FallbackCall, _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name))
+#define EFL_VOID_FUNC_BODY_CONSTRUCT_ONLY_FALLBACK(Name, FallbackCall) _EFL_OBJECT_VOID_FUNC_BODY(Name, Eo *, FallbackCall, _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name))
+#define EFL_FUNC_BODYV_CONSTRUCT_ONLY_FALLBACK(Name, Ret, DefRet, FallbackCall, Arguments, ...) _EFL_OBJECT_FUNC_BODYV(Name, Eo *, Ret, DefRet, FallbackCall, _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name), EFL_FUNC_CALL(Arguments), __VA_ARGS__)
+#define EFL_VOID_FUNC_BODYV_CONSTRUCT_ONLY_FALLBACK(Name, FallbackCall, Arguments, ...) _EFL_OBJECT_VOID_FUNC_BODYV(Name, Eo *, FallbackCall, _EFL_OBJECT_CONSTRUCT_ONLY_GUARD(Name), EFL_FUNC_CALL(Arguments), __VA_ARGS__)
 
 #ifndef _WIN32
 # define _EFL_OBJECT_OP_API_ENTRY(a) (void*)a
@@ -1414,6 +1443,10 @@ EO_API Eina_Bool _efl_object_call_resolve(Eo *obj, const char *func_name, Efl_Ob
 
 // end of the eo call barrier, unref the obj
 EO_API void _efl_object_call_end(Efl_Object_Op_Call_Data *call);
+
+// for @construct_only functions, after resolve: EINA_TRUE (and the call is
+// ended, error logged) if the resolved object is already finalized
+EO_API Eina_Bool _efl_object_call_construct_only_check(Efl_Object_Op_Call_Data *call, const char *func_name, const char *file, int line);
 
 // end of the efl_add. Calls finalize among others
 EO_API Eo * _efl_add_end(Eo *obj, Eina_Bool is_ref, Eina_Bool is_fallback);

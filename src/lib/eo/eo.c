@@ -703,6 +703,18 @@ _efl_object_call_end(Efl_Object_Op_Call_Data *call)
      }
 }
 
+EO_API Eina_Bool
+_efl_object_call_construct_only_check(Efl_Object_Op_Call_Data *call, const char *func_name, const char *file, int line)
+{
+   // obj->finalized is only set once every finalize has returned
+   if (EINA_LIKELY(!call->obj->finalized)) return EINA_FALSE;
+
+   ERR("in %s:%d: '%s' is only allowed during construction, but %s is already finalized.",
+       file, line, func_name, efl_debug_name_get(call->eo_id));
+   _efl_object_call_end(call);
+   return EINA_TRUE;
+}
+
 static inline Eina_Bool
 _eo_api_func_equal(const void *api_func1, const void *api_func2)
 {

@@ -21,6 +21,7 @@ static const Efl_Test_Case etc[] = {
   { "Eo event calls", eo_test_event},
   { "Eo lifecycle", eo_test_lifecycle},
   { "Eo Reflection", eo_test_reflection},
+  { "Eo construct only", eo_test_construct_only},
   { NULL, NULL }
 };
 
