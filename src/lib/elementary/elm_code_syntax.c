@@ -100,8 +100,8 @@ static Elm_Code_Syntax _elm_code_syntax_eo =
     "abstract", "class", "data", "mixin", "import", "interface", "type", "const", "var", \
     "own", "free", "struct", "enum", "@extern", "@free", "@auto", "@empty", \
     "@private", "@protected", "@beta", "@hot", "@const", "@class", "@pure_virtual", \
-    "@property", "@nullable", "@optional", "@in", "@out", "@inout", "@no_unused", \
-    "c_prefix", "methods", "events", "params", "return", \
+    "@property", "@nullable", "@optional", "@construct_only", "@deprecated", "@in", "@out", "@inout", "@no_unused", \
+    "c_prefix", "methods", "events", "params", "return", "styles", \
     "implements", "constructors", "get", "set", "keys", "values", "true", "false", "null"}
 };
 
