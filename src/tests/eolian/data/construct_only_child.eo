@@ -1,0 +1,19 @@
+class @beta Construct_Only_Child extends Construct_Only {
+   [[Inherits the restrictions of its parent. @since 1.66]]
+   methods {
+      @property own_size {
+         [[Restricted by this class itself.]]
+         set {
+         }
+         get {
+         }
+         values {
+            size: int; [[The size.]]
+         }
+      }
+   }
+   constructors {
+      Construct_Only.name;
+      .own_size @construct_only;
+   }
+}

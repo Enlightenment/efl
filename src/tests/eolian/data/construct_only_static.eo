@@ -1,0 +1,17 @@
+class @beta Construct_Only_Static {
+   [[A static function cannot be construct only. @since 1.66]]
+   methods {
+      @property sprop @static {
+         set {
+         }
+         get {
+         }
+         values {
+            v: int; [[A value.]]
+         }
+      }
+   }
+   constructors {
+      .sprop @construct_only;
+   }
+}

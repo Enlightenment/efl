@@ -256,6 +256,30 @@ class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Ui.Clickable,
 `data: null` says the class carries no private data. It is required, not optional — a
 class that stores nothing must say so.
 
+Each entry of a `constructors` block names a function and may carry qualifiers, in any
+order:
+
+```eo
+constructors {
+   .win_name @construct_only;
+   .win_type @optional @construct_only;
+}
+```
+
+`@optional` lets `efl_add` callers omit the call. `@construct_only` makes the function
+legal only during construction, inside `efl_add` and before the object is finalized: the
+generated C function logs an error and does nothing when called on a finalized object.
+An object is only marked finalized once every `finalize` implementation, the class's own
+and its parents', and the `efl_add` construction block have run, so all of those may
+call construct-only functions. The restriction applies to a property's setter (the getter
+is always callable) or a method, and only to a function the class declares itself.
+Each qualifier may be given once.
+
+A refused call returns the default declared in the `.eo` file (`return: bool (false)`),
+exactly as a call that cannot be resolved does, so give a construct-only function a
+default that reads as failure. Setting the property through reflection returns
+`EPERM` instead.
+
 ## 5. Methods and properties
 
 ### Methods

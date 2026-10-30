@@ -1,0 +1,54 @@
+class @beta Construct_Only {
+   [[A class whose setup is only allowed during construction. @since 1.66]]
+   data: Construct_Only_Data;
+   methods {
+      @property name {
+         [[The name, fixed at construction.]]
+         set {
+         }
+         get {
+         }
+         values {
+            name: string; [[The name.]]
+         }
+      }
+      @property size {
+         [[The size, fixed at construction.]]
+         set {
+            return: bool (false); [[$true on success.]]
+         }
+         get {
+         }
+         values {
+            size: int; [[The size.]]
+         }
+      }
+      @property level {
+         [[A property that stays settable at any time.]]
+         set {
+         }
+         get {
+         }
+         values {
+            level: int; [[The level.]]
+         }
+      }
+      configure {
+         [[A method that is only allowed during construction.]]
+         params {
+            @in mode: int; [[The mode.]]
+            @in label: list<string> @move; [[The labels.]]
+         }
+      }
+      reset {
+         [[A parameterless method that is only allowed during construction.]]
+      }
+   }
+   constructors {
+      .name @construct_only;
+      .size @optional @construct_only;
+      .configure @construct_only @optional;
+      .reset @construct_only @optional;
+      Construct_Only.level @optional;
+   }
+}

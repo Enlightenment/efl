@@ -239,6 +239,7 @@ struct _Eolian_Function
    Eina_Bool set_return_by_ref    :1;
    Eina_Bool is_static :1;
    Eina_Bool is_deprecated :1; /* kept for compatibility; bindings leave it out */
+   Eina_Bool is_construct_only :1; /* set by validation from the class's own constructors block */
 };
 
 struct _Eolian_Style
@@ -337,6 +338,7 @@ struct _Eolian_Constructor
    Eolian_Object base;
    const Eolian_Class *klass;
    Eina_Bool is_optional: 1;
+   Eina_Bool is_construct_only: 1;
 };
 
 struct _Eolian_Event

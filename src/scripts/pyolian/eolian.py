@@ -869,7 +869,8 @@ class Part(Object):
 
 class Constructor(Object):
     def __repr__(self):
-        return "<eolian.Constructor '{0.name}', optional={0.is_optional}>".format(self)
+        return "<eolian.Constructor '{0.name}', optional={0.is_optional}," \
+               " construct_only={0.is_construct_only}>".format(self)
 
     @cached_property
     def function(self):
@@ -878,6 +879,10 @@ class Constructor(Object):
     @cached_property
     def is_optional(self):
         return bool(lib.eolian_constructor_is_optional(self))
+
+    @cached_property
+    def is_construct_only(self):
+        return bool(lib.eolian_constructor_is_construct_only(self))
 
     @cached_property
     def class_(self):
@@ -979,6 +984,9 @@ class Function(Object):
 
     def is_constructor(self, klass):
         return bool(lib.eolian_function_is_constructor(self, klass._obj))
+
+    def is_construct_only(self, ftype):
+        return bool(lib.eolian_function_is_construct_only(self, int(ftype)))
 
     #  @cached_property
     #  def is_function_pointer(self):

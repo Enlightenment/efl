@@ -141,6 +141,20 @@ eolian_function_is_constructor(const Eolian_Function *fid, const Eolian_Class *k
    return r;
 }
 
+EOLIAN_API Eina_Bool
+eolian_function_is_construct_only(const Eolian_Function *fid, Eolian_Function_Type ftype)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(fid, EINA_FALSE);
+   /* only the declaring class can make a function construct only, and it
+    * never applies to the getter of a property */
+   if ((ftype != EOLIAN_PROP_SET) && (ftype != EOLIAN_PROPERTY) &&
+       (ftype != EOLIAN_METHOD))
+     return EINA_FALSE;
+   if (!database_function_is_type((Eolian_Function *)fid, ftype))
+     return EINA_FALSE;
+   return fid->is_construct_only;
+}
+
 static Eina_List *
 _get_prop_keys(const Eolian_Function *fid, Eolian_Function_Type ftype)
 {

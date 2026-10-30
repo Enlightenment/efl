@@ -476,10 +476,19 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
    eina_strbuf_append_printf(buf, "   %s%scval;\n", ct, starsp);
 
    if (is_enum)
+     eina_strbuf_append(buf, "   int64_t ecval;\n");
+   /* the setter refuses a finalized object, so say so rather than report
+    * success for a write that did nothing */
+   if (eolian_function_is_construct_only(fid, EOLIAN_PROP_SET))
      {
-        eina_strbuf_append(buf, "   int64_t ecval;\n");
-        eina_strbuf_append(buf, "   if (!eina_value_int64_convert(&val, &ecval))\n");
+        eina_strbuf_append(buf, "   if (efl_finalized_get(obj))\n");
+        eina_strbuf_append(buf, "      {\n");
+        eina_strbuf_append(buf, "         r = EPERM;\n");
+        eina_strbuf_append(buf, "         goto end;\n");
+        eina_strbuf_append(buf, "      }\n");
      }
+   if (is_enum)
+     eina_strbuf_append(buf, "   if (!eina_value_int64_convert(&val, &ecval))\n");
    else
      eina_strbuf_append_printf(buf, "   if (!eina_value_%s_convert(&val, &cval))\n", initf);
    eina_strbuf_append(buf, "      {\n");
@@ -933,8 +942,12 @@ _gen_func(const Eolian_Class *cl, const Eolian_Function *fid,
         eina_strbuf_append(buf, "FUNC_BODY");
         if (has_params)
           eina_strbuf_append_char(buf, 'V');
-        if ((ftype == EOLIAN_PROP_GET) || eolian_function_object_is_const(fid)
-            || eolian_function_is_static(fid))
+        /* only a setter or a method can be construct only, and validation
+         * refuses const and static ones, so this never meets _CONST */
+        if (eolian_function_is_construct_only(fid, ftype))
+          eina_strbuf_append(buf, "_CONSTRUCT_ONLY");
+        else if ((ftype == EOLIAN_PROP_GET) || eolian_function_object_is_const(fid)
+                 || eolian_function_is_static(fid))
           {
              eina_strbuf_append(buf, "_CONST");
           }

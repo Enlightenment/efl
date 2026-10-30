@@ -1,0 +1,15 @@
+class @beta Construct_Only_Noset {
+   [[A getter only property cannot be construct only. @since 1.66]]
+   methods {
+      @property ro {
+         get {
+         }
+         values {
+            v: int; [[A value.]]
+         }
+      }
+   }
+   constructors {
+      .ro @construct_only;
+   }
+}

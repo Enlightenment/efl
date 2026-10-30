@@ -527,6 +527,8 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
 
    rdoc = eolian_function_return_documentation_get(fid, ftype);
 
+   Eina_Bool construct_only = eolian_function_is_construct_only(fid, ftype);
+
    if (doc)
      {
          sum = eolian_documentation_summary_get(doc);
@@ -597,7 +599,8 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
      }
 
    /* only summary, nothing else; generate standard brief doc */
-   if (!desc && !par && !vpar && !rdoc && (ftype == EOLIAN_METHOD || !pdoc))
+   if (!desc && !par && !vpar && !rdoc && !construct_only &&
+       (ftype == EOLIAN_METHOD || !pdoc))
      {
         _gen_doc_brief(state, SUMMARY_OR_DEFAULT(sum), since, group,
                        NULL, indent, buf);
@@ -614,7 +617,7 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
                    indent, curl, buf, wbuf);
 
    eina_strbuf_append_char(buf, '\n');
-   if (desc || since || par || rdoc || pdoc)
+   if (desc || since || par || rdoc || pdoc || construct_only)
      {
         _indent_line(buf, indent);
         eina_strbuf_append(buf, " *\n");
@@ -626,7 +629,7 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
         eina_strbuf_append(buf, " * ");
         _append_section(state, desc, indent, curl + 3, buf, wbuf);
         eina_strbuf_append_char(buf, '\n');
-        if (par || rdoc || pdoc || since)
+        if (par || rdoc || pdoc || since || construct_only)
           {
              _indent_line(buf, indent);
              eina_strbuf_append(buf, " *\n");
@@ -651,11 +654,20 @@ eo_gen_docs_func_gen(const Eolian_State *state, const Eolian_Function *fid,
              _append_section(state, pdesc, indent, curl + 3, buf, wbuf);
              eina_strbuf_append_char(buf, '\n');
           }
-        if (par || rdoc || since)
+        if (par || rdoc || since || construct_only)
           {
              _indent_line(buf, indent);
              eina_strbuf_append(buf, " *\n");
           }
+     }
+
+   if (construct_only)
+     {
+        _indent_line(buf, indent);
+        eina_strbuf_append(buf, " * @note This function is only allowed during construction, "
+                                "inside efl_add and before the object is finalized.\n");
+        _indent_line(buf, indent);
+        eina_strbuf_append(buf, " *\n");
      }
 
    if (!eolian_function_is_static(fid))

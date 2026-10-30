@@ -419,6 +419,7 @@ class TestEolianFunction(object):
         assert f.is_static is False
         assert f.is_beta is False
         assert f.is_constructor(cls) is False
+        assert f.is_construct_only(eolian.Eolian_Function_Type.PROP_SET) is False
         #  # #assert f.is_function_pointer == False  # TODO broken somehow
         assert len(list(f.getter_values)) == 1
         assert len(list(f.getter_values)) == 1
@@ -514,6 +515,7 @@ class TestEolianConstructor(object):
         assert isinstance(ctor, eolian.Constructor)
         assert ctor.name == 'Efl.Ui.Win.win_name'
         assert ctor.is_optional is False
+        assert ctor.is_construct_only is False
         assert isinstance(ctor.class_, eolian.Class)
         assert ctor.class_.name == 'Efl.Ui.Win'
         assert isinstance(ctor.function, eolian.Function)
