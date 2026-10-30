@@ -1,0 +1,11 @@
+class @beta Construct_Only_Const {
+   [[A const method cannot be construct only. @since 1.66]]
+   methods {
+      peek @const {
+         [[Does not modify the object.]]
+      }
+   }
+   constructors {
+      .peek @construct_only;
+   }
+}

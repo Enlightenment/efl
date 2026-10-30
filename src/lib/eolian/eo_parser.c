@@ -1833,6 +1833,29 @@ propend:
      }
 }
 
+/* @optional and @construct_only, in any order, each at most once */
+static void
+parse_constructor_qualifiers(Eo_Lexer *ls, Eolian_Constructor *ctor)
+{
+   Eina_Bool has_optional = EINA_FALSE, has_construct_only = EINA_FALSE;
+   for (;;)
+     {
+        if (ls->t.kw == KW_at_optional)
+          {
+             CASE_LOCK(ls, optional, "optional qualifier");
+             ctor->is_optional = EINA_TRUE;
+          }
+        else if (ls->t.kw == KW_at_construct_only)
+          {
+             CASE_LOCK(ls, construct_only, "construct_only qualifier");
+             ctor->is_construct_only = EINA_TRUE;
+          }
+        else
+          break;
+        eo_lexer_get(ls);
+     }
+}
+
 static void
 parse_constructor(Eo_Lexer *ls)
 {
@@ -1851,14 +1874,7 @@ parse_constructor(Eo_Lexer *ls)
                                                   ls->klass->base.name,
                                                   ls->t.value.s);
         eo_lexer_get(ls);
-        while (ls->t.kw == KW_at_optional)
-          {
-             if (ls->t.kw == KW_at_optional)
-               {
-                  ctor->is_optional = EINA_TRUE;
-               }
-             eo_lexer_get(ls);
-          }
+        parse_constructor_qualifiers(ls, ctor);
         check_next(ls, ';');
         return;
      }
@@ -1878,14 +1894,7 @@ parse_constructor(Eo_Lexer *ls)
         if (ls->t.token != '.') break;
         eo_lexer_get(ls);
      }
-   while (ls->t.kw == KW_at_optional)
-     {
-        if (ls->t.kw == KW_at_optional)
-          {
-             ctor->is_optional = EINA_TRUE;
-          }
-        eo_lexer_get(ls);
-     }
+   parse_constructor_qualifiers(ls, ctor);
    check_next(ls, ';');
    ctor->base.name = eina_stringshare_add(eina_strbuf_string_get(buf));
    eo_lexer_dtor_pop(ls);

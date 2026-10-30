@@ -1259,6 +1259,39 @@ _db_fill_ctors(Eolian_Class *cl)
              ret = EINA_FALSE;
              goto end;
           }
+        if (ctor->is_construct_only)
+          {
+             /* the check is generated in the declaring class's .eo.c, so
+              * a class can only restrict the functions it declares itself
+              */
+             if (tcl != cl)
+               {
+                  _eo_parser_log(&ctor->base, "'%s' cannot be @construct_only: "
+                                 "it is declared by '%s', not by '%s'",
+                                 ctor->base.name, tcl->base.name, cl->base.name);
+                  ret = EINA_FALSE;
+                  goto end;
+               }
+             Eolian_Function_Type cft = eolian_function_type_get(cfunc);
+             if ((cft != EOLIAN_METHOD) && (cft != EOLIAN_PROPERTY) &&
+                 (cft != EOLIAN_PROP_SET))
+               {
+                  _eo_parser_log(&ctor->base, "'%s' cannot be @construct_only: "
+                                 "it has no setter", ctor->base.name);
+                  ret = EINA_FALSE;
+                  goto end;
+               }
+             if (eolian_function_is_static(cfunc) ||
+                 ((cft == EOLIAN_METHOD) && eolian_function_object_is_const(cfunc)))
+               {
+                  _eo_parser_log(&ctor->base, "'%s' cannot be @construct_only: "
+                                 "it is static or const, so it has no object "
+                                 "state to protect", ctor->base.name);
+                  ret = EINA_FALSE;
+                  goto end;
+               }
+             ((Eolian_Function *)cfunc)->is_construct_only = EINA_TRUE;
+          }
         database_function_constructor_add((Eolian_Function *)cfunc, tcl);
         eina_hash_add(th, ctor->base.name, ctor->base.name);
      }

@@ -1,0 +1,6 @@
+class @beta Construct_Only_Foreign extends Construct_Only {
+   [[Cannot restrict what its parent declares. @since 1.66]]
+   constructors {
+      Construct_Only.level @construct_only;
+   }
+}

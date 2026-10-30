@@ -357,6 +357,7 @@ ffi.cdef [[
     const Eolian_Implement *eolian_function_implement_get(const Eolian_Function *function_id);
     Eina_Bool eolian_function_is_static(const Eolian_Function *function_id);
     Eina_Bool eolian_function_is_constructor(const Eolian_Function *function_id, const Eolian_Class *klass);
+    Eina_Bool eolian_function_is_construct_only(const Eolian_Function *function_id, Eolian_Function_Type ftype);
     Eina_Bool eolian_function_is_function_pointer(const Eolian_Function *function_id);
     Eina_Iterator *eolian_property_keys_get(const Eolian_Function *foo_id, Eolian_Function_Type ftype);
     Eina_Iterator *eolian_property_values_get(const Eolian_Function *foo_id, Eolian_Function_Type ftype);
@@ -389,6 +390,7 @@ ffi.cdef [[
     const Eolian_Class *eolian_constructor_class_get(const Eolian_Constructor *ctor);
     const Eolian_Function *eolian_constructor_function_get(const Eolian_Constructor *ctor);
     Eina_Bool eolian_constructor_is_optional(const Eolian_Constructor *ctor);
+    Eina_Bool eolian_constructor_is_construct_only(const Eolian_Constructor *ctor);
     Eina_Iterator *eolian_class_constructors_get(const Eolian_Class *klass);
     Eina_Iterator *eolian_class_events_get(const Eolian_Class *klass);
     const Eolian_Type *eolian_event_type_get(const Eolian_Event *event);
@@ -1191,6 +1193,10 @@ M.Function = ffi.metatype("Eolian_Function", {
             return eolian.eolian_function_is_constructor(self, klass) ~= 0
         end,
 
+        is_construct_only = function(self, ftype)
+            return eolian.eolian_function_is_construct_only(self, ftype) ~= 0
+        end,
+
         is_function_pointer = function(self)
             return eolian.eolian_function_is_function_pointer(self) ~= 0
         end,
@@ -1363,6 +1369,10 @@ ffi.metatype("Eolian_Constructor", {
 
         is_optional = function(self)
             return eolian.eolian_constructor_is_optional(self) ~= 0
+        end,
+
+        is_construct_only = function(self)
+            return eolian.eolian_constructor_is_construct_only(self) ~= 0
         end
     }
 })

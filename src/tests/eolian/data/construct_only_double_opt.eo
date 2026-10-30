@@ -1,0 +1,17 @@
+class @beta Construct_Only_Double_Opt {
+   [[The same qualifier twice is refused. @since 1.66]]
+   methods {
+      @property name {
+         set {
+         }
+         get {
+         }
+         values {
+            name: string; [[The name.]]
+         }
+      }
+   }
+   constructors {
+      .name @optional @construct_only @optional;
+   }
+}

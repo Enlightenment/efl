@@ -1718,6 +1718,33 @@ eolian_function_is_beta(const Eolian_Function *function_id)
 EOLIAN_API Eina_Bool eolian_function_is_constructor(const Eolian_Function *function_id, const Eolian_Class *klass);
 
 /*
+ * @brief Indicates if a function may only be called during construction.
+ *
+ * This is a property of the function itself: only the class declaring it can
+ * mark it @construct_only in its constructors block, the generated C function
+ * carries the check, and it applies to every object that can call it. That
+ * differs from eolian_function_is_constructor, which is per class because a
+ * constructors list is that class's efl_add signature.
+ *
+ * It is true for EOLIAN_PROP_SET, EOLIAN_PROPERTY and EOLIAN_METHOD when the
+ * function is marked, and always false for EOLIAN_PROP_GET: the getter of a
+ * property stays callable at any time.
+ *
+ * A refused call to the generated C function returns the default value the
+ * .eo declares for the function (as a call that cannot be resolved does), so
+ * pick a default that reads as failure; the reflection setter returns EPERM.
+ *
+ * @param[in] function_id Id of the function
+ * @param[in] ftype which half of a property, or EOLIAN_METHOD
+ * @return EINA_TRUE and EINA_FALSE respectively (EINA_FALSE if function_id is NULL)
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_function_is_construct_only(const Eolian_Function *function_id, Eolian_Function_Type ftype);
+
+/*
  * @brief Returns an iterator to the parameter handles for a method/ctor/dtor.
  *
  * @param[in] function_id Id of the function
@@ -2204,6 +2231,22 @@ EOLIAN_API const Eolian_Function *eolian_constructor_function_get(const Eolian_C
  * @ingroup Eolian
  */
 EOLIAN_API Eina_Bool eolian_constructor_is_optional(const Eolian_Constructor *ctor);
+
+/*
+ * @brief Checks if a constructor is tagged @construct_only.
+ *
+ * A construct only function may only be called while the object is being
+ * constructed, inside efl_add and before the object is finalized: the
+ * generated C function refuses the call afterwards.
+ *
+ * @param[in] ctor the handle of the constructor
+ * @return EINA_TRUE if construct only, EINA_FALSE if not (or if input is NULL).
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_constructor_is_construct_only(const Eolian_Constructor *ctor);
 
 /*
  * @brief Get an iterator to the constructing functions defined in a class.

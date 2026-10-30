@@ -1581,6 +1581,118 @@ EFL_START_TEST(eolian_deprecated)
 }
 EFL_END_TEST
 
+/* @construct_only is a constructor qualifier, in any order next to
+   @optional. The function is restricted for the class declaring it and the
+   classes inheriting from it, but only the setter of a property. */
+EFL_START_TEST(eolian_construct_only)
+{
+   const Eolian_Unit *unit;
+   const Eolian_Class *cls, *child;
+   const Eolian_Constructor *ctor;
+   const Eolian_Function *fid;
+   Eina_Iterator *iter;
+   Eina_Bool expected_opt[] = { EINA_FALSE, EINA_TRUE, EINA_TRUE, EINA_TRUE, EINA_TRUE };
+   Eina_Bool expected_co[] = { EINA_TRUE, EINA_TRUE, EINA_TRUE, EINA_TRUE, EINA_FALSE };
+   int i = 0;
+
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "construct_only_child.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Construct_Only")));
+   fail_if(!(child = eolian_unit_class_by_name_get(unit, "Construct_Only_Child")));
+
+   /* both qualifier orders, and the full name form without the qualifier */
+   fail_if(!(iter = eolian_class_constructors_get(cls)));
+   EINA_ITERATOR_FOREACH(iter, ctor)
+     {
+        ck_assert_int_lt(i, 5);
+        ck_assert_int_eq(eolian_constructor_is_optional(ctor), expected_opt[i]);
+        ck_assert_int_eq(eolian_constructor_is_construct_only(ctor), expected_co[i]);
+        i++;
+     }
+   eina_iterator_free(iter);
+   ck_assert_int_eq(i, 5);
+
+   /* a property is restricted through its setter only */
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "name", EOLIAN_PROP_SET)));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_PROP_SET));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_PROPERTY));
+   fail_if(eolian_function_is_construct_only(fid, EOLIAN_PROP_GET));
+   fail_if(eolian_function_is_construct_only(fid, EOLIAN_UNRESOLVED));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "size", EOLIAN_PROPERTY)));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_PROP_SET));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "configure", EOLIAN_METHOD)));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_METHOD));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "reset", EOLIAN_METHOD)));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_METHOD));
+   fail_if(!(fid = eolian_class_function_by_name_get(cls, "level", EOLIAN_PROPERTY)));
+   fail_if(eolian_function_is_construct_only(fid, EOLIAN_PROP_SET));
+   fail_if(eolian_function_is_construct_only(fid, EOLIAN_PROPERTY));
+
+   /* a property of the function: it is the same one the child inherits,
+      and the child's own is marked by the child */
+   fail_if(!(fid = eolian_class_function_by_name_get(child, "own_size", EOLIAN_PROP_SET)));
+   fail_if(!eolian_function_is_construct_only(fid, EOLIAN_PROP_SET));
+   fail_if(eolian_function_is_construct_only(fid, EOLIAN_PROP_GET));
+
+   /* the child lists an inherited function without the qualifier, which
+      does not lift the restriction its parent declared */
+   fail_if(!(iter = eolian_class_constructors_get(child)));
+   fail_if(!eina_iterator_next(iter, (void **)&ctor));
+   fail_if(eolian_constructor_is_construct_only(ctor));
+   fail_if(!eina_iterator_next(iter, (void **)&ctor));
+   fail_if(!eolian_constructor_is_construct_only(ctor));
+   eina_iterator_free(iter);
+
+   /* NULL inputs */
+   fail_if(eolian_function_is_construct_only(NULL, EOLIAN_PROP_SET));
+   fail_if(eolian_constructor_is_construct_only(NULL));
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
+static void
+_construct_only_error_cb(const Eolian_Object *obj EINA_UNUSED, const char *msg, void *data)
+{
+   Eina_Strbuf *sb = data;
+   eina_strbuf_append(sb, msg);
+   eina_strbuf_append_char(sb, '\n');
+}
+
+/* Each file is valid but for its @construct_only, and is refused for that
+   reason only: the message is checked. */
+EFL_START_TEST(eolian_construct_only_invalid)
+{
+   static const struct { const char *file, *msg; } bad[] = {
+      { "construct_only_foreign.eo", "is declared by 'Construct_Only', not by 'Construct_Only_Foreign'" },
+      { "construct_only_noset.eo", "it has no setter" },
+      { "construct_only_static.eo", "it is static or const" },
+      { "construct_only_const.eo", "it is static or const" },
+      { "construct_only_double.eo", "double construct_only qualifier" },
+      { "construct_only_double_opt.eo", "double optional qualifier" },
+   };
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(bad); i++)
+     {
+        Eina_Strbuf *sb = eina_strbuf_new();
+        Eolian_State *eos = eolian_state_new();
+
+        eolian_state_error_cb_set(eos, _construct_only_error_cb);
+        eolian_state_error_data_set(eos, sb);
+        fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+        fail_if(eolian_state_file_parse(eos, bad[i].file));
+        ck_assert_msg(!!strstr(eina_strbuf_string_get(sb), bad[i].msg),
+                      "%s: unexpected error '%s'", bad[i].file, eina_strbuf_string_get(sb));
+
+        eolian_state_free(eos);
+        eina_strbuf_free(sb);
+     }
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_mixins_require)
 {
    const Eolian_Unit *unit;
@@ -1838,6 +1950,8 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_parts);
    tcase_add_test(tc, eolian_styles);
    tcase_add_test(tc, eolian_deprecated);
+   tcase_add_test(tc, eolian_construct_only);
+   tcase_add_test(tc, eolian_construct_only_invalid);
    tcase_add_test(tc, eolian_mixins_require);
    tcase_add_test(tc, eolian_class_requires_classes);
    tcase_add_test(tc, eolian_class_unimpl);

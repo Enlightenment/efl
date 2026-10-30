@@ -354,6 +354,10 @@ lib.eolian_function_is_static.restype = c_bool
 lib.eolian_function_is_constructor.argtypes = (c_void_p, c_void_p)
 lib.eolian_function_is_constructor.restype = c_bool
 
+# EAPI Eina_Bool eolian_function_is_construct_only(const Eolian_Function *function_id, Eolian_Function_Type ftype);
+lib.eolian_function_is_construct_only.argtypes = (c_void_p, c_int)
+lib.eolian_function_is_construct_only.restype = c_bool
+
 # EAPI Eina_Bool eolian_parameter_is_by_ref(const Eolian_Function_Parameter *param_desc);
 lib.eolian_parameter_is_by_ref.argtypes = (c_void_p,)
 lib.eolian_parameter_is_by_ref.restype = c_bool
@@ -495,6 +499,10 @@ lib.eolian_constructor_function_get.restype = c_void_p
 # EAPI Eina_Bool eolian_constructor_is_optional(const Eolian_Constructor *ctor);
 lib.eolian_constructor_is_optional.argtypes = (c_void_p,)
 lib.eolian_constructor_is_optional.restype = c_bool
+
+# EAPI Eina_Bool eolian_constructor_is_construct_only(const Eolian_Constructor *ctor);
+lib.eolian_constructor_is_construct_only.argtypes = (c_void_p,)
+lib.eolian_constructor_is_construct_only.restype = c_bool
 
 
 #  Eolian_Event  ##############################################################
