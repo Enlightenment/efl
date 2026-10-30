@@ -117,7 +117,7 @@ class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
            get {
            }
            set {
-                [[Constructor-only property to set where to read data from]]
+                [[Sets where to read data from. Normally given at construction; setting it later starts the copy as finalize would.]]
            }
            values {
                 source: Efl.Io.Reader @nullable; [[@Efl.Io.Reader source. Can be $null.]]
@@ -176,7 +176,7 @@ class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
            get {
            }
            set {
-                [[Constructor-only property to set where to write data to]]
+                [[Sets where to write data to. Normally given at construction; setting it later starts the copy as finalize would.]]
            }
            values {
                 destination: Efl.Io.Writer @nullable; [[@Efl.Io.Writer destination. Can be $null.]]

@@ -15,15 +15,13 @@ class @beta Efl.Io.File extends Efl.Loop_Fd
               Defaults to O_RDONLY | O_CLOEXEC.
 
               The flag O_CLOEXEC will be also managed by
-              @Efl.Io.Closer.close_on_exec.set. Setting the property
-              after the file is opened will change its blocking
-              behavior.
+              @Efl.Io.Closer.close_on_exec.set.
             ]]
             get {
             }
 
             set {
-               [[Constructor property to define flags to open the file]]
+               [[Defines the flags to open the file.]]
             }
 
             values {
@@ -37,13 +35,18 @@ class @beta Efl.Io.File extends Efl.Loop_Fd
             }
 
             set {
-               [[Constructor property to define mode to open the file]]
+               [[Defines the mode to open the file.]]
             }
 
             values {
                 mode: uint32; [[Mode to open file, see man:open(2).]]
             }
         }
+    }
+
+    constructors {
+        .flags @optional @construct_only;
+        .mode @optional @construct_only;
     }
 
     implements {

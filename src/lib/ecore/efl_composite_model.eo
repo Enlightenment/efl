@@ -10,7 +10,7 @@ class Efl.Composite_Model extends Efl.Loop_Model implements Efl.Ui.View
       @property index {
          [[Position of this object in the parent model.
 
-           It can only be set before the object is finalized but after the Model it composes is set
+           It must be set after the Model it composes is set
            (and only if that Model does not provide an index already).
            It can only be retrieved after the object has been finalized.
          ]]
@@ -36,7 +36,7 @@ class Efl.Composite_Model extends Efl.Loop_Model implements Efl.Ui.View
       Efl.Model.child_del;
    }
    constructors {
-      .index @optional;
+      .index @optional @construct_only;
       Efl.Ui.View.model;
    }
 }

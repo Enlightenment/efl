@@ -25,10 +25,13 @@ class @beta Efl.Io.Queue extends Efl.Object implements Efl.Io.Reader, Efl.Io.Wri
 
               If you want a buffer of an exact size, always set the
               limit before any further calls that can expand it.
+
+              It may be changed at any time. Lowering it below what is
+              queued drops the data beyond the new limit.
             ]]
             get { }
             set {
-                [[Constructor-only property to set buffer limit. 0 is unlimited]]
+                [[Sets the buffer limit. 0 is unlimited.]]
             }
             values {
                 size: size; [[Defines a maximum buffer size, or 0 to allow unlimited amount of bytes]]
