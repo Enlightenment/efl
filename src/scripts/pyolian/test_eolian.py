@@ -536,7 +536,7 @@ class TestEolianConstructor(object):
         assert isinstance(ctor, eolian.Constructor)
         assert ctor.name == 'Efl.Ui.Win.win_name'
         assert ctor.is_optional is False
-        assert ctor.is_construct_only is False
+        assert ctor.is_construct_only is True
         assert isinstance(ctor.class_, eolian.Class)
         assert ctor.class_.name == 'Efl.Ui.Win'
         assert isinstance(ctor.function, eolian.Function)
