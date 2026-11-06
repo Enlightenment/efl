@@ -26,7 +26,7 @@ interface Efl.Ui.Factory extends Efl.Ui.Property_Bind, Efl.Ui.Factory_Bind
             models: iterator<Efl.Model> @move; [[Efl iterator providing the model to be associated to the new item.
                                                  It should remain valid until the end of the function call.]]
          }
-         return: future<Efl.Gfx.Entity> @move @no_unused; [[Created UI object.]]
+         return: future<array<Efl.Gfx.Entity>> @move @no_unused; [[A future resolving to an array holding the created UI objects, in the order of the models.]]
       }
       release {
          [[Release a UI object and disconnect from models.]]

@@ -26,7 +26,7 @@ abstract Efl.Ui.View_Factory
             models: iterator<Efl.Model> @move; [[Efl iterator providing the model to be associated to the new item. It should
                                      remain valid until the end of the function call.]]
          }
-         return: future<Efl.Gfx.Entity>; [[Created UI object]]
+         return: future<array<Efl.Gfx.Entity>>; [[A future resolving to an array holding the created UI objects, in the order of the models.]]
       }
    }
 }

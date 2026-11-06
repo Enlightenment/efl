@@ -369,6 +369,31 @@ EFL_START_TEST(eolian_ts_owned_transfer)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eolian_ts_factory_create_future_array)
+{
+   const Eolian_Class *k;
+   const Eolian_Function *f;
+   const Eolian_Type *t;
+   int i;
+   const char *names[] = { "Efl.Ui.Factory", "Efl.Ui.View_Factory" };
+
+   _state_get();
+   for (i = 0; i < 2; i++)
+     {
+        k = eolian_state_class_by_name_get(_state, names[i]);
+        fail_if(!k);
+        f = eolian_class_function_by_name_get(k, i ? "create_with_event" : "create", EOLIAN_METHOD);
+        fail_if(!f);
+        t = eolian_function_return_type_get(f, EOLIAN_METHOD);
+        fail_if(!t);
+        ck_assert_int_eq(eolian_type_builtin_type_get(t), EOLIAN_TYPE_BUILTIN_FUTURE);
+        t = eolian_type_base_type_get(t);
+        fail_if(!t);
+        ck_assert_int_eq(eolian_type_builtin_type_get(t), EOLIAN_TYPE_BUILTIN_ARRAY);
+     }
+}
+EFL_END_TEST
+
 void
 eolian_ts_model_test(TCase *tc)
 {
@@ -381,6 +406,7 @@ eolian_ts_model_test(TCase *tc)
    tcase_add_test(tc, eolian_ts_containers_and_text);
    tcase_add_test(tc, eolian_ts_no_beta);
    tcase_add_test(tc, eolian_ts_report_format);
+   tcase_add_test(tc, eolian_ts_factory_create_future_array);
    tcase_add_test(tc, eolian_ts_ids_dense_and_stable);
    tcase_add_test(tc, eolian_ts_controlled_overlay_errors);
    tcase_add_test(tc, eolian_ts_controlled);
