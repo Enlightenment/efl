@@ -1706,6 +1706,7 @@ EFL_START_TEST(eolian_event_notify)
       { "notify_double_deferred.eo", "double deferred qualifier" },
       { "notify_empty.eo", "" },
       { "notify_bad_class.eo", "no property 'Nope.value'" },
+      { "notify_keys.eo", "property 'keyed' has keys" },
    };
    const Eolian_Class *class;
    const Eolian_Event *ev;

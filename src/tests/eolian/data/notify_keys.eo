@@ -1,0 +1,14 @@
+class Notify_Keys {
+   [[Docs for Notify_Keys. @since 1.66]]
+   methods {
+      @property keyed {
+         [[Docs. @since 1.66]]
+         get {}
+         keys { k: int; }
+         values { v: int; }
+      }
+   }
+   events {
+      bad @notify(keyed): void;
+   }
+}
