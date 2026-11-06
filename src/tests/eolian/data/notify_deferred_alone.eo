@@ -1,0 +1,13 @@
+class Notify_Deferred_Alone {
+   [[Docs for Notify_Deferred_Alone. @since 1.66]]
+   methods {
+      @property value {
+         [[Docs. @since 1.66]]
+         get {}
+         values { v: int; }
+      }
+   }
+   events {
+      bad @deferred: void;
+   }
+}

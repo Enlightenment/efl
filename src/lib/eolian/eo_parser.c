@@ -1997,6 +1997,8 @@ parse_event(Eo_Lexer *ls)
         goto end;
      }
 end:
+   if (ev->is_deferred && !has_notify)
+     eo_lexer_syntax_error(ls, "@deferred requires @notify");
    check_next(ls, ':');
    ev->type = eo_lexer_type_release(ls, parse_type_void(ls, EINA_TRUE, EINA_TRUE));
    /* @nullable describes the payload, so it follows the type the way it does on
