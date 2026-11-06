@@ -800,6 +800,11 @@ _validate_event_notify(Validate_State *vals, Eolian_Event *event)
              _eo_parser_log(&event->base, "@notify property '%s': getter is not public", name);
              return EINA_FALSE;
           }
+        if (func->prop_keys_get || func->prop_keys)
+          {
+             _eo_parser_log(&event->base, "@notify: property '%s' has keys", name);
+             return EINA_FALSE;
+          }
         if (func->base.is_beta && vals->stable)
           {
              _eo_parser_log(&event->base, "@notify property '%s' is beta but event '%s' is stable",
