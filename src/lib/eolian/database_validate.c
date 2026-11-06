@@ -786,13 +786,18 @@ _validate_event_notify(Validate_State *vals, Eolian_Event *event)
              if (is_method)
                _eo_parser_log(&event->base, "@notify name '%s' is a method, not a property", name);
              else
-               _eo_parser_log(&event->base, "@notify: no property '%s' in class '%s' or the classes it inherits",
+               _eo_parser_log(&event->base, "@notify: no property '%s' in class '%s' or the classes it inherits or extends",
                               name, event->klass->base.name);
              return EINA_FALSE;
           }
         if (func->type != EOLIAN_PROPERTY && func->type != EOLIAN_PROP_GET)
           {
              _eo_parser_log(&event->base, "@notify property '%s' has no getter", name);
+             return EINA_FALSE;
+          }
+        if (func->get_scope != EOLIAN_SCOPE_PUBLIC)
+          {
+             _eo_parser_log(&event->base, "@notify property '%s': getter is not public", name);
              return EINA_FALSE;
           }
         if (func->base.is_beta && vals->stable)

@@ -2381,12 +2381,16 @@ EOLIAN_API Eina_Bool eolian_event_is_restart(const Eolian_Event *event);
  * @brief Get the properties an event announces a change of.
  *
  * @param[in] event the event handle
- * @return an iterator over const Eolian_Function* (properties with a getter),
- *         in declaration order; empty when the event has no @notify qualifier
+ * @return an iterator over const Eolian_Function* (properties with a public
+ *         getter), in declaration order; empty when the event has no @notify
+ *         qualifier. NULL only when event is NULL.
+ *
+ * The caller frees the iterator with eina_iterator_free(). The functions it
+ * yields are owned by Eolian and must not be freed.
  *
  * The properties come from @notify(name, ...) and belong to the event's class
  * or to a class it inherits or extends. Validation guarantees each one is a
- * property with a getter, and is not beta unless the event is.
+ * property with a public getter, and is not beta unless the event is.
  *
  * @since 1.30
  *
