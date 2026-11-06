@@ -27,6 +27,12 @@ interface Efl.Model
      A model in EFL can have a set of key-value properties, where key can only be a string.
      The value can be anything within an Eina_Value. If a property is not yet available EAGAIN is returned.
 
+     The property names that start with "self.", "child.", "item." or "total."
+     are reserved for composite models and views, which use them to address
+     the model they wrap, its children, one of its items or an aggregate over
+     all of them. A model that is not a composite must not use them for its
+     own properties, so a composite can never clash with the model it wraps.
+
      Additionally a model can have a list of children. The fetching of the children is asynchronous, this has the advantage of
      having as few data sets as possible in the memory itself.
 
@@ -238,6 +244,13 @@ interface Efl.Model
                                                       available.]]
       child,added @beta: Efl.Model_Children_Event; [[Event dispatched when new child is added.]]
       child,removed @beta: Efl.Model_Children_Event; [[Event dispatched when child is removed.]]
-      children,count,changed: void; [[Event dispatched when children count is finished.]]
+      children,count,changed: void; [[Event dispatched when children count is finished.
+
+                                      It is also raised when the children were
+                                      reordered. If the count read after the event
+                                      is the same as before it, the children are
+                                      the same but their order, and so their
+                                      indexes, changed: refresh anything that
+                                      is keyed by index.]]
    }
 }
