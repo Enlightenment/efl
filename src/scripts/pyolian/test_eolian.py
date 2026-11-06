@@ -493,6 +493,27 @@ class TestEolianEvent(object):
         assert ev.class_.name == cls.name
 
 
+class TestEolianEventNotify(object):
+    def test_notify(self):
+        db = eolian.Eolian_State()
+        assert db.directory_add(os.path.join(root_path, 'src', 'tests',
+                                             'eolian', 'data'))
+        assert db.file_parse('notify.eo')
+        cls = db.class_by_name_get('Notify')
+        names = lambda ev: [(f.name, f.class_.name)
+                            for f in ev.notified_properties]
+        assert names(cls.event_by_name_get('changed')) == [('value', 'Notify')]
+        assert names(cls.event_by_name_get('both')) == [('value', 'Notify'),
+                                                        ('other', 'Notify')]
+        assert names(cls.event_by_name_get('qualified')) == [
+            ('inherited_prop', 'Notify_Base')]
+        assert cls.event_by_name_get('plain').notified_properties == []
+        assert cls.event_by_name_get('both').is_deferred is True
+        assert cls.event_by_name_get('changed').is_deferred is False
+        assert cls.event_by_name_get('plain').is_deferred is False
+        del db
+
+
 class TestEolianPart(object):
     def test_part(self, eolian_db):
         cls = eolian_db.class_by_name_get('Efl.Ui.Popup')

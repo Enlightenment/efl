@@ -1190,7 +1190,10 @@ eo_lexer_free(Eo_Lexer *ls)
 
    Eo_Lexer_Dtor *dtor;
    EINA_LIST_FREE(ls->dtors, dtor)
-     dtor->free_cb(dtor->data);
+     {
+        dtor->free_cb(dtor->data);
+        free(dtor);
+     }
 
    eina_hash_free(ls->nodes);
 

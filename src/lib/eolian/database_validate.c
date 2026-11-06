@@ -739,6 +739,78 @@ _validate_style(Validate_State *vals, Eolian_Style *style, Eina_Hash *shash)
    return _validate(&style->base);
 }
 
+/* Looks name up in klass and everything it inherits or extends. A qualified
+ * name (Class.Name.prop) only matches the property of that class. */
+static Eolian_Function *
+_notify_lookup(const Eolian_Class *klass, const char *cname, size_t clen,
+               const char *pname, Eina_Bool *is_method)
+{
+   Eina_List *l;
+   Eolian_Function *func;
+   Eolian_Class *icl;
+
+   if (!clen || (!strncmp(klass->base.name, cname, clen) && !klass->base.name[clen]))
+     {
+        EINA_LIST_FOREACH(klass->properties, l, func)
+          if (!strcmp(func->base.name, pname))
+            return func;
+        EINA_LIST_FOREACH(klass->methods, l, func)
+          if (!strcmp(func->base.name, pname))
+            *is_method = EINA_TRUE;
+     }
+   if (klass->parent && (func = _notify_lookup(klass->parent, cname, clen, pname, is_method)))
+     return func;
+   EINA_LIST_FOREACH(klass->extends, l, icl)
+     if ((func = _notify_lookup(icl, cname, clen, pname, is_method)))
+       return func;
+   return NULL;
+}
+
+static Eina_Bool
+_validate_event_notify(Validate_State *vals, Eolian_Event *event)
+{
+   Eina_List *l;
+   Eina_Stringshare *name;
+
+   event->notified = eina_list_free(event->notified);
+   EINA_LIST_FOREACH(event->notify_names, l, name)
+     {
+        Eina_Bool is_method = EINA_FALSE;
+        const char *dot = strrchr(name, '.');
+        const char *pname = dot ? dot + 1 : name;
+        Eolian_Function *func = _notify_lookup(event->klass, name,
+                                               dot ? (size_t)(dot - name) : 0,
+                                               pname, &is_method);
+        if (!func)
+          {
+             if (is_method)
+               _eo_parser_log(&event->base, "@notify name '%s' is a method, not a property", name);
+             else
+               _eo_parser_log(&event->base, "@notify: no property '%s' in class '%s' or the classes it inherits",
+                              name, event->klass->base.name);
+             return EINA_FALSE;
+          }
+        if (func->type != EOLIAN_PROPERTY && func->type != EOLIAN_PROP_GET)
+          {
+             _eo_parser_log(&event->base, "@notify property '%s' has no getter", name);
+             return EINA_FALSE;
+          }
+        if (func->base.is_beta && vals->stable)
+          {
+             _eo_parser_log(&event->base, "@notify property '%s' is beta but event '%s' is stable",
+                            name, event->base.name);
+             return EINA_FALSE;
+          }
+        if (eina_list_data_find(event->notified, func))
+          {
+             _eo_parser_log(&event->base, "@notify names property '%s' twice", name);
+             return EINA_FALSE;
+          }
+        event->notified = eina_list_append(event->notified, func);
+     }
+   return EINA_TRUE;
+}
+
 static Eina_Bool
 _validate_event(Validate_State *vals, Eolian_Event *event, Eina_Hash *nhash)
 {
@@ -830,6 +902,9 @@ _validate_event(Validate_State *vals, Eolian_Event *event, Eina_Hash *nhash)
              return _reset_stable(vals, was_stable, EINA_FALSE);
           }
      }
+
+   if (!_validate_event_notify(vals, event))
+     return _reset_stable(vals, was_stable, EINA_FALSE);
 
    if (!_validate_doc(event->doc))
      return _reset_stable(vals, was_stable, EINA_FALSE);

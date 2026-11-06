@@ -1,0 +1,27 @@
+class Notify_Empty {
+   [[Docs for Notify_Empty. @since 1.66]]
+   methods {
+      @property value {
+         [[Docs. @since 1.66]]
+         get {}
+         set {}
+         values { v: int; }
+      }
+      @property set_only {
+         [[Docs. @since 1.66]]
+         set {}
+         values { v: int; }
+      }
+      @property beta_prop @beta {
+         [[Docs. @since 1.66]]
+         get {}
+         values { v: int; }
+      }
+      do_it {
+         [[Docs. @since 1.66]]
+      }
+   }
+   events {
+      bad @notify(): void;
+   }
+}

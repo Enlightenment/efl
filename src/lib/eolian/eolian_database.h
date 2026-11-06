@@ -347,9 +347,12 @@ struct _Eolian_Event
    Eolian_Documentation *doc;
    Eolian_Type *type;
    Eolian_Class *klass;
+   Eina_List *notify_names; /* Eina_Stringshare, as written in @notify(...) */
+   Eina_List *notified; /* Eolian_Function, resolved by validation */
    Eolian_Object_Scope scope;
    Eina_Bool is_hot  :1;
    Eina_Bool is_restart :1;
+   Eina_Bool is_deferred :1;
    Eina_Bool nullable :1;
 };
 

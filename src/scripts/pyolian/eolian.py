@@ -927,6 +927,14 @@ class Event(Object):
     def is_restart(self):
         return bool(lib.eolian_event_is_restart(self))
 
+    @cached_property
+    def notified_properties(self):
+        return list(Iterator(Function, lib.eolian_event_notified_properties_get(self)))
+
+    @cached_property
+    def is_deferred(self):
+        return bool(lib.eolian_event_notify_is_deferred(self))
+
 
 class Function(Object):
     def __repr__(self):
