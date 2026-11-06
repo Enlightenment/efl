@@ -78,7 +78,7 @@ interface Efl.Canvas.Scene
            Warning: This function will only evaluate top-level objects; child
            or "sub" objects will be skipped.
          ]]
-         return: Efl.Gfx.Entity @no_unused; [[The canvas object that is over all other objects at the given position.]]
+         return: Efl.Gfx.Entity @nullable @no_unused; [[The canvas object that is over all other objects at the given position, or $null if there is none.]]
          params {
             @in pos: Eina.Position2D; [[The pixel position.]]
             @in include_pass_events_objects: bool; [[
@@ -129,9 +129,9 @@ interface Efl.Canvas.Scene
            Warning: This function will only evaluate top-level objects; child
            or "sub" objects will be skipped.
          ]]
-         return: Efl.Gfx.Entity @no_unused; [[
+         return: Efl.Gfx.Entity @nullable @no_unused; [[
             The object that is over all other objects at the given
-            rectangular region.
+            rectangular region, or $null if there is none.
          ]]
          params {
             @in rect: Eina.Rect; [[The rectangular region.]]
