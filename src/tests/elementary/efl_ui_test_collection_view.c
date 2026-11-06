@@ -107,6 +107,48 @@ EFL_START_TEST(efl_ui_collection_view_bare)
 }
 EFL_END_TEST
 
+/* A position asked for past the end of the content is not a place the view
+   can get stuck at: asking for the top afterwards goes there. */
+EFL_START_TEST(efl_ui_collection_view_scroll_past_max)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eina_Size2D content;
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = _make_model(win);
+   for (i = 0; i < 450; i++)
+     {
+        efl_model_child_add(model);
+     }
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   wait_timer(0.3);
+
+   content = efl_ui_scrollable_content_size_get(lv);
+   ck_assert_int_gt(content.h, 100);
+
+   efl_ui_scrollable_content_pos_set(lv, EINA_POSITION2D(0, content.h));
+   wait_timer(0.3);
+   ck_assert_int_gt(efl_ui_scrollable_content_pos_get(lv).y, 0);
+
+   efl_ui_scrollable_content_pos_set(lv, EINA_POSITION2D(0, 0));
+   wait_timer(0.3);
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, 0);
+}
+EFL_END_TEST
+
 EFL_START_TEST(test_efl_ui_collection_view_basic)
 {
    Efl_Ui_Win *win;
@@ -3163,6 +3205,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, efl_ui_collection_view_bare);
    tcase_add_test(tc, efl_ui_collection_view_manager_ownership);
    tcase_add_test(tc, efl_ui_collection_view_manager_parented);
+   tcase_add_test(tc, efl_ui_collection_view_scroll_past_max);
    tcase_add_test(tc, test_efl_ui_collection_view_select);
    tcase_add_test(tc, test_efl_ui_collection_view_last_selected_is_an_item);
    tcase_add_test(tc, test_efl_ui_collection_view_same_model_keeps_selection);
