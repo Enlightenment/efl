@@ -1700,6 +1700,7 @@ EFL_START_TEST(eolian_event_notify)
       { "notify_method.eo", "is a method" },
       { "notify_unknown.eo", "no property 'nothing_here'" },
       { "notify_beta.eo", "is beta" },
+      { "notify_protected_getter.eo", "getter is not public" },
       { "notify_dup.eo", "twice" },
       { "notify_double.eo", "double notify qualifier" },
       { "notify_double_deferred.eo", "double deferred qualifier" },
@@ -1775,11 +1776,10 @@ EFL_START_TEST(eolian_event_notify)
    /* plain: nothing notified, not deferred */
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "plain"));
-   if ((props = eolian_event_notified_properties_get(ev)))
-     {
-        fail_if(eina_iterator_next(props, (void**)&fn));
-        eina_iterator_free(props);
-     }
+   fail_if(!(props = eolian_event_notified_properties_get(ev)));
+   fail_if(eina_iterator_next(props, (void**)&fn));
+   eina_iterator_free(props);
+   fail_if(eolian_event_notified_properties_get(NULL));
    fail_if(eolian_event_notify_is_deferred(ev));
    fail_if(eina_iterator_next(iter, (void**)&ev));
    eina_iterator_free(iter);
