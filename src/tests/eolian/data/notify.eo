@@ -1,0 +1,30 @@
+import notify_base;
+
+class Notify extends Notify_Base {
+   [[Docs for class Notify. @since 1.66]]
+   methods {
+      @property value {
+         [[Docs for value. @since 1.66]]
+         get {}
+         set {}
+         values {
+            v: int;
+         }
+      }
+      @property other {
+         [[Docs for other. @since 1.66]]
+         get {}
+         values {
+            v: int;
+         }
+      }
+   }
+   events {
+      changed @notify(value): void;
+      both @notify(value, other) @deferred: void;
+      qualified @notify(Notify_Base.inherited_prop): void;
+      inherited @notify(inherited_prop): void;
+      reversed @deferred @hot @notify(other) @restart: void;
+      plain: void;
+   }
+}

@@ -56,6 +56,20 @@ eolian_event_is_restart(const Eolian_Event *event)
    return event->is_restart;
 }
 
+EOLIAN_API Eina_Iterator *
+eolian_event_notified_properties_get(const Eolian_Event *event)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(event, NULL);
+   return eina_list_iterator_new(event->notified);
+}
+
+EOLIAN_API Eina_Bool
+eolian_event_notify_is_deferred(const Eolian_Event *event)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(event, EINA_FALSE);
+   return event->is_deferred;
+}
+
 EOLIAN_API Eina_Stringshare *
 eolian_event_c_macro_get(const Eolian_Event *event)
 {

@@ -1,0 +1,12 @@
+abstract Notify_Base {
+   [[Docs for abstract class Notify_Base. @since 1.66]]
+   methods {
+      @property inherited_prop {
+         [[Docs for inherited_prop. @since 1.66]]
+         get {}
+         values {
+            v: int;
+         }
+      }
+   }
+}

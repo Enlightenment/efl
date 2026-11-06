@@ -1900,6 +1900,39 @@ parse_constructor(Eo_Lexer *ls)
    eo_lexer_dtor_pop(ls);
 }
 
+/* @notify(name[, name...]): each name is a property name or Class.Name.prop.
+ * They are only recorded here; validation resolves them against the class. */
+static void
+parse_event_notify(Eo_Lexer *ls, Eolian_Event *ev)
+{
+   int pline, pcol;
+   Eina_Strbuf *buf = eina_strbuf_new();
+   eo_lexer_dtor_push(ls, EINA_FREE_CB(eina_strbuf_free), buf);
+   eo_lexer_get(ls);
+   pline = ls->line_number, pcol = ls->column;
+   check_next(ls, '(');
+   for (;;)
+     {
+        check(ls, TOK_VALUE);
+        eina_strbuf_reset(buf);
+        for (;;)
+          {
+             eina_strbuf_append(buf, ls->t.value.s);
+             eo_lexer_get(ls);
+             if (ls->t.token != '.') break;
+             eo_lexer_get(ls);
+             eina_strbuf_append_char(buf, '.');
+             check(ls, TOK_VALUE);
+          }
+        ev->notify_names = eina_list_append(ev->notify_names,
+          eina_stringshare_add(eina_strbuf_string_get(buf)));
+        if (ls->t.token != ',') break;
+        eo_lexer_get(ls);
+     }
+   check_match(ls, ')', '(', pline, pcol);
+   eo_lexer_dtor_pop(ls);
+}
+
 static void
 parse_event(Eo_Lexer *ls)
 {
@@ -1924,7 +1957,8 @@ parse_event(Eo_Lexer *ls)
    ev->base.name = eina_stringshare_add(eina_strbuf_string_get(buf));
    eo_lexer_dtor_pop(ls);
    Eina_Bool has_scope = EINA_FALSE, has_beta = EINA_FALSE,
-             has_hot   = EINA_FALSE, has_restart = EINA_FALSE;
+             has_hot   = EINA_FALSE, has_restart = EINA_FALSE,
+             has_notify = EINA_FALSE, has_deferred = EINA_FALSE;
    for (;;) switch (ls->t.kw)
      {
       case KW_at_private:
@@ -1949,6 +1983,15 @@ parse_event(Eo_Lexer *ls)
         CASE_LOCK(ls, restart, "restart qualifier");
         ev->is_restart = EINA_TRUE;
         eo_lexer_get(ls);
+        break;
+      case KW_at_deferred:
+        CASE_LOCK(ls, deferred, "deferred qualifier");
+        ev->is_deferred = EINA_TRUE;
+        eo_lexer_get(ls);
+        break;
+      case KW_at_notify:
+        CASE_LOCK(ls, notify, "notify qualifier");
+        parse_event_notify(ls, ev);
         break;
       default:
         goto end;

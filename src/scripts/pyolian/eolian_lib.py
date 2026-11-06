@@ -535,6 +535,14 @@ lib.eolian_event_is_hot.restype = c_bool
 lib.eolian_event_is_restart.argtypes = (c_void_p,)
 lib.eolian_event_is_restart.restype = c_bool
 
+# EAPI Eina_Iterator *eolian_event_notified_properties_get(const Eolian_Event *event);
+lib.eolian_event_notified_properties_get.argtypes = (c_void_p,)
+lib.eolian_event_notified_properties_get.restype = c_void_p
+
+# EAPI Eina_Bool eolian_event_notify_is_deferred(const Eolian_Event *event);
+lib.eolian_event_notify_is_deferred.argtypes = (c_void_p,)
+lib.eolian_event_notify_is_deferred.restype = c_bool
+
 
 #  Eolian_Part  ###############################################################
 

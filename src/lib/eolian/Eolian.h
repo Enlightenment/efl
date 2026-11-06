@@ -2378,6 +2378,39 @@ EOLIAN_API Eina_Bool eolian_event_is_nullable(const Eolian_Event *event);
 EOLIAN_API Eina_Bool eolian_event_is_restart(const Eolian_Event *event);
 
 /*
+ * @brief Get the properties an event announces a change of.
+ *
+ * @param[in] event the event handle
+ * @return an iterator over const Eolian_Function* (properties with a getter),
+ *         in declaration order; empty when the event has no @notify qualifier
+ *
+ * The properties come from @notify(name, ...) and belong to the event's class
+ * or to a class it inherits or extends. Validation guarantees each one is a
+ * property with a getter, and is not beta unless the event is.
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Iterator *eolian_event_notified_properties_get(const Eolian_Event *event);
+
+/*
+ * @brief Get whether the notified properties are confirmed asynchronously.
+ *
+ * @param[in] event the event handle
+ * @return EINA_TRUE for events marked @deferred, EINA_FALSE otherwise
+ *
+ * A deferred event fires once the new value has been applied, which can be
+ * after the setter returned, so reading the property right after setting it
+ * may still give the old value.
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API Eina_Bool eolian_event_notify_is_deferred(const Eolian_Event *event);
+
+/*
  * @brief Get an iterator to the parts defined in a class.
  *
  * @param[in] klass the class.
