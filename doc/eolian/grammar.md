@@ -357,7 +357,7 @@ events {
    changed: Efl.Gfx.Entity @nullable;     [[The new value, or $NULL.]]
    pressed @hot @protected: Efl.Input.Key; [[Cannot be frozen.]]
    restarted @restart: void;
-   value_changed @notify(value): void;                    [[The `value` property changed.]]
+   value_changed @notify(value): void;                    [[The `value` property may have changed.]]
    resized @notify(Efl.Gfx.Entity.size) @deferred: void;
 }
 ```
@@ -367,8 +367,8 @@ events {
 | `@beta` | not stable API |
 | `@hot` | cannot be frozen by event freezing |
 | `@restart` | restarts event propagation |
-| `@notify(name, ...)` | the event announces a change of these properties; each name is a property of the class or of a class it inherits or extends, or a qualified `Class.Name.prop`. Each must have a public getter, be non-beta when the event is stable, and appear once. Since 1.30 |
-| `@deferred` | the change is confirmed asynchronously, after the setter may have returned. Since 1.30 |
+| `@notify(name, ...)` | the event is emitted when the value of one of these properties may have changed, whatever the cause; a consumer re-reads the getter and compares. Not every change is guaranteed to raise the event (`changed,user` only fires for user edits, for example). Each name is a property of the class or of a class it inherits or extends, or a qualified `Class.Name.prop`. Each must have a public getter and no keys, be non-beta when the event is stable, and appear once. Since 1.30 |
+| `@deferred` | the change is confirmed asynchronously, after the setter may have returned. Only valid together with `@notify`. Since 1.30 |
 | `@private`, `@protected` | scope |
 | `@nullable` | the payload may be `NULL` — goes *after* the type, since it describes the payload |
 
