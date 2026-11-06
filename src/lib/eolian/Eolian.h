@@ -2378,7 +2378,7 @@ EOLIAN_API Eina_Bool eolian_event_is_nullable(const Eolian_Event *event);
 EOLIAN_API Eina_Bool eolian_event_is_restart(const Eolian_Event *event);
 
 /*
- * @brief Get the properties an event announces a change of.
+ * @brief Get the properties an event may announce a change of.
  *
  * @param[in] event the event handle
  * @return an iterator over const Eolian_Function* (properties with a public
@@ -2388,9 +2388,15 @@ EOLIAN_API Eina_Bool eolian_event_is_restart(const Eolian_Event *event);
  * The caller frees the iterator with eina_iterator_free(). The functions it
  * yields are owned by Eolian and must not be freed.
  *
+ * The event is emitted when the value of one of these properties may have
+ * changed, whatever the cause. A consumer re-reads the getter and compares.
+ * Not every change is guaranteed to raise the event: an event such as
+ * changed,user only fires for edits made by the user.
+ *
  * The properties come from @notify(name, ...) and belong to the event's class
  * or to a class it inherits or extends. Validation guarantees each one is a
- * property with a public getter, and is not beta unless the event is.
+ * property with a public getter and no keys, and is not beta unless the event
+ * is.
  *
  * @since 1.30
  *
@@ -2403,6 +2409,7 @@ EOLIAN_API Eina_Iterator *eolian_event_notified_properties_get(const Eolian_Even
  *
  * @param[in] event the event handle
  * @return EINA_TRUE for events marked @deferred, EINA_FALSE otherwise
+ *         (@deferred is only accepted together with @notify)
  *
  * A deferred event fires once the new value has been applied, which can be
  * after the setter returned, so reading the property right after setting it
