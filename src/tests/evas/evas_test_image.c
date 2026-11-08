@@ -1305,6 +1305,32 @@ EFL_START_TEST(evas_object_image_9patch)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_object_image_proxy_source_null)
+{
+   Evas *e;
+   Evas_Object *obj, *proxy;
+
+   e = _setup_evas();
+   obj = evas_object_image_add(e);
+   proxy = efl_add(EFL_CANVAS_PROXY_CLASS, e);
+   fail_if(!proxy);
+
+   /* Efl.Canvas.Proxy.source is @nullable: nothing is set on a new proxy. */
+   ck_assert_ptr_eq(efl_canvas_proxy_source_get(proxy), NULL);
+
+   efl_canvas_proxy_source_set(proxy, obj);
+   ck_assert_ptr_eq(efl_canvas_proxy_source_get(proxy), obj);
+
+   /* ... and setting $null removes it again. */
+   efl_canvas_proxy_source_set(proxy, NULL);
+   ck_assert_ptr_eq(efl_canvas_proxy_source_get(proxy), NULL);
+
+   evas_object_del(proxy);
+   evas_object_del(obj);
+   evas_free(e);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_object_image_save_from_proxy)
 {
    Evas *e;
@@ -1420,6 +1446,7 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_cached_data_comparision);
    tcase_add_test(tc, evas_object_image_9patch);
    tcase_add_test(tc, evas_object_image_save_from_proxy);
+   tcase_add_test(tc, evas_object_image_proxy_source_null);
    tcase_add_test(tc, evas_object_image_load_head_skip);
 }
 

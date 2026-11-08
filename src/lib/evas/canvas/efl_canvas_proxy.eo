@@ -30,7 +30,8 @@ class @beta Efl.Canvas.Proxy extends Efl.Canvas.Image_Internal
          }
          get {}
          values {
-            src: Efl.Canvas.Object; [[Source object to use for the proxy.]]
+            src: Efl.Canvas.Object @nullable; [[Source object to use for the proxy.
+               $null before a source is set, and to remove it.]]
          }
       }
       @property source_clip {
