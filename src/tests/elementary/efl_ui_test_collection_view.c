@@ -919,21 +919,53 @@ EFL_START_TEST(test_efl_ui_collection_view_sizes_agree)
 }
 EFL_END_TEST
 
+static void
+_manager_del(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   *(Eina_Bool *)data = EINA_TRUE;
+}
+
 // A manager set again stays: it is not the one that is replaced.
 EFL_START_TEST(efl_ui_collection_view_manager_twice)
 {
+   Eina_Bool gone = EINA_FALSE;
    Efl_Ui_Win *win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
    Eo *cv = efl_add(EFL_UI_COLLECTION_VIEW_CLASS, win);
    Eo *grid = efl_new(EFL_UI_POSITION_MANAGER_GRID_CLASS);
 
+   efl_event_callback_add(grid, EFL_EVENT_DEL, _manager_del, &gone);
+   efl_ui_collection_view_position_manager_set(cv, grid);
    efl_ref(grid);
    efl_ui_collection_view_position_manager_set(cv, grid);
+   ck_assert(!gone);
+   ck_assert_ptr_eq(efl_ui_collection_view_position_manager_get(cv), grid);
+   ck_assert_int_eq(efl_ref_count(grid), 1);
+   efl_del(cv);
+   ck_assert(gone);
+}
+EFL_END_TEST
+
+// A manager that has only its parent's ref passes no ref of its own, and a manager
+// set again stays (see the collection).
+EFL_START_TEST(efl_ui_collection_view_manager_parented)
+{
+   Eina_Bool gone = EINA_FALSE;
+   Efl_Ui_Win *win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   Eo *cv = efl_add(EFL_UI_COLLECTION_VIEW_CLASS, win);
+   Eo *grid = efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, cv);
+
+   efl_event_callback_add(grid, EFL_EVENT_DEL, _manager_del, &gone);
+   ck_assert_int_eq(efl_ref_count(grid), 1);
    efl_ui_collection_view_position_manager_set(cv, grid);
-   ck_assert(!efl_invalidated_get(grid));
+   ck_assert(!gone);
+   ck_assert_ptr_eq(efl_ui_collection_view_position_manager_get(cv), grid);
+   ck_assert_int_eq(efl_ref_count(grid), 1);
+
+   efl_ui_collection_view_position_manager_set(cv, grid);
+   ck_assert(!gone);
    ck_assert_ptr_eq(efl_ui_collection_view_position_manager_get(cv), grid);
    efl_del(cv);
-   ck_assert(efl_invalidated_get(grid));
-   efl_unref(grid);
+   ck_assert(gone);
 }
 EFL_END_TEST
 
@@ -1221,12 +1253,6 @@ EFL_START_TEST(test_efl_ui_collection_view_shift_tab)
    ck_assert_int_eq(_tab(lv, EFL_UI_FOCUS_DIRECTION_NEXT), NUM_ITEMS - 9);
 }
 EFL_END_TEST
-
-static void
-_manager_del(void *data, const Efl_Event *ev EINA_UNUSED)
-{
-   *(Eina_Bool *)data = EINA_TRUE;
-}
 
 // The ownership of a position manager is passed to the view: it holds the
 // only ref once it is set, and ends the manager it replaces.
@@ -2973,6 +2999,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, efl_ui_collection_view_manager_twice);
    tcase_add_test(tc, efl_ui_collection_view_bare);
    tcase_add_test(tc, efl_ui_collection_view_manager_ownership);
+   tcase_add_test(tc, efl_ui_collection_view_manager_parented);
    tcase_add_test(tc, test_efl_ui_collection_view_select);
    tcase_add_test(tc, test_efl_ui_collection_view_last_selected_is_an_item);
    tcase_add_test(tc, test_efl_ui_collection_view_same_model_keeps_selection);

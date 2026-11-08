@@ -2070,11 +2070,23 @@ _efl_ui_collection_view_position_manager_set(Eo *obj, Efl_Ui_Collection_View_Dat
 {
    Efl_Model *model;
    unsigned int count;
+   Eina_Bool ref_given = EINA_FALSE;
 
    if (manager)
-     EINA_SAFETY_ON_FALSE_RETURN(efl_isa(manager, EFL_UI_POSITION_MANAGER_ENTITY_INTERFACE));
+     {
+        EINA_SAFETY_ON_FALSE_RETURN(efl_isa(manager, EFL_UI_POSITION_MANAGER_ENTITY_INTERFACE));
+        // The ownership is passed to us, with a ref that is not the parent's. A
+        // manager that has only its parent's (efl_add(CLASS, obj)) brings none: it
+        // has nothing to let go of, and unreffing it would be one ref too many.
+        ref_given = (efl_ref_count(manager) - (efl_parent_get(manager) ? 1 : 0)) > 0;
+     }
 
-   if (manager && (manager == pd->manager)) return;
+   // (the manager that is there, set again: it stays, and the ref it came with is let go of)
+   if (manager && (manager == pd->manager))
+     {
+        if (ref_given) efl_unref(manager);
+        return;
+     }
 
    if (pd->manager)
      {
@@ -2090,7 +2102,7 @@ _efl_ui_collection_view_position_manager_set(Eo *obj, Efl_Ui_Collection_View_Dat
 
    efl_parent_set(pd->manager, obj);
    // the ownership is passed to us: the parent is the only holder left
-   efl_unref(pd->manager);
+   if (ref_given) efl_unref(pd->manager);
    efl_event_callback_array_add(pd->manager, manager_cbs(), obj);
    efl_ui_position_manager_entity_data_access_set(pd->manager,
      efl_provider_find(obj, EFL_UI_WIN_CLASS),

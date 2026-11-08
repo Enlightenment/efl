@@ -959,10 +959,23 @@ EFL_CALLBACKS_ARRAY_DEFINE(pos_manager_cbs,
 EOLIAN static void
 _efl_ui_collection_position_manager_set(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Position_Manager_Entity *layouter)
 {
-   if (layouter)
-     EINA_SAFETY_ON_FALSE_RETURN(efl_isa(layouter, EFL_UI_POSITION_MANAGER_ENTITY_INTERFACE));
+   Eina_Bool ref_given = EINA_FALSE;
 
-   if (layouter && (layouter == pd->pos_man)) return;
+   if (layouter)
+     {
+        EINA_SAFETY_ON_FALSE_RETURN(efl_isa(layouter, EFL_UI_POSITION_MANAGER_ENTITY_INTERFACE));
+        // The ownership is passed to us, with a ref that is not the parent's. A
+        // manager that has only its parent's (efl_add(CLASS, obj)) brings none: it
+        // has nothing to let go of, and unreffing it would be one ref too many.
+        ref_given = (efl_ref_count(layouter) - (efl_parent_get(layouter) ? 1 : 0)) > 0;
+     }
+
+   // (the manager that is there, set again: it stays, and the ref it came with is let go of)
+   if (layouter && (layouter == pd->pos_man))
+     {
+        if (ref_given) efl_unref(layouter);
+        return;
+     }
 
    if (pd->pos_man)
      {
@@ -974,7 +987,7 @@ _efl_ui_collection_position_manager_set(Eo *obj, Efl_Ui_Collection_Data *pd, Efl
      {
         efl_parent_set(pd->pos_man, obj);
         // the ownership is passed to us: the parent is the only holder left
-        efl_unref(pd->pos_man);
+        if (ref_given) efl_unref(pd->pos_man);
         efl_event_callback_array_add(pd->pos_man, pos_manager_cbs(), obj);
         efl_ui_position_manager_entity_data_access_set(pd->pos_man,
           efl_provider_find(obj, EFL_UI_WIN_CLASS),
