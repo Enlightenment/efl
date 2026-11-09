@@ -15,8 +15,9 @@ struct Efl.Model_Children_Event {
      ]]
      index: uint; [[index is a hint and is intended to provide a way for applications
                     to control/know children relative positions through listings.]]
-     child: Efl.Object; [[If an object has been built for this index and it is currently tracked by
-                          the parent, it will be available here.]]
+     child: Efl.Object @nullable; [[If an object has been built for this index and it is currently tracked by
+                                    the parent, it will be available here. $NULL when it is not (a removed
+                                    child may already be gone).]]
 }
 
 interface Efl.Model
