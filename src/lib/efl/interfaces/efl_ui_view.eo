@@ -1,7 +1,7 @@
 struct Efl.Model_Changed_Event {
      [[Every time the model is changed on the object. @since 1.23]]
-     current: Efl.Model; [[The newly set model.]]
-     previous: Efl.Model; [[The previously set model.]]
+     current: Efl.Model @nullable; [[The newly set model, $NULL when the model was unset.]]
+     previous: Efl.Model @nullable; [[The previously set model, $NULL when there was none.]]
 }
 
 interface Efl.Ui.View
