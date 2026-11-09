@@ -416,6 +416,11 @@ _size_from_model(Efl_Model *model, Eina_Size2D *r, const char *width, const char
    if (!eina_value_int_convert(vw, &(r->w))) r->w = 0;
    if (!eina_value_int_convert(vh, &(r->h))) r->h = 0;
 
+   /* A model that has not been told a size answers 0 for it, and not an error
+      (an Efl.Ui.Exact_Model answers so for every row nobody measured yet). A
+      size that is nothing at all is no size: the item has to be measured. */
+   if (!r->w && !r->h) goto on_error;
+
    success = EINA_TRUE;
 
  on_error:
@@ -944,25 +949,41 @@ _cache_size_fetch(Eina_List *requests, Efl_Ui_Collection_Request **request,
    // If we do not know the size
    if (!ITEM_SIZE_FROM_MODEL(model, item_size))
      {
-        // (the row has the size that stands in for the ones nobody knows)
-        *based = EINA_TRUE;
         if (lookup->item.entity)
           {
-             ERR("Got a model '%s' and an item '%s', but no size. Recalculating.",
-                 efl_debug_name_get(model), efl_debug_name_get(lookup->item.entity));
-             _entity_propagate(model, lookup->item.entity);
+             Efl_Gfx_Entity *entity = lookup->item.entity;
+             Eina_Size2D min = efl_gfx_hint_size_combined_min_get(entity);
+
+             /* An item that says 0x0 is measured: the model says 0x0 for it
+                as it does for a row nobody measured, which is not a size. */
+             if (min.w || min.h)
+               {
+                  *based = EINA_TRUE;
+                  ERR("Got a model '%s' and an item '%s', but no size. Recalculating.",
+                      efl_debug_name_get(model), efl_debug_name_get(entity));
+               }
+             _entity_propagate(model, entity);
              if (!ITEM_SIZE_FROM_MODEL(model, item_size))
                {
-                  CRI("No size for itme '%s' after recalculating. This is bad.",
-                      efl_debug_name_get(lookup->item.entity));
+                  item_size = efl_gfx_hint_size_combined_min_get(entity);
+                  if (item_size.w || item_size.h)
+                    {
+                       CRI("No size for itme '%s' after recalculating. This is bad.",
+                           efl_debug_name_get(entity));
+                    }
                }
           }
-        else if (!item_base.w && !item_base.h &&
-                 !ITEM_BASE_SIZE_FROM_MODEL(pd->model, item_size))
+        else
           {
-             INF("No base size yet available. Making things up.");
-             item_size.w = 1;
-             item_size.h = 1;
+             // (the row has the size that stands in for the ones nobody knows)
+             *based = EINA_TRUE;
+             if (!item_base.w && !item_base.h &&
+                 !ITEM_BASE_SIZE_FROM_MODEL(pd->model, item_size))
+               {
+                  INF("No base size yet available. Making things up.");
+                  item_size.w = 1;
+                  item_size.h = 1;
+               }
           }
      }
 

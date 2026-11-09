@@ -888,6 +888,103 @@ EFL_START_TEST(test_efl_ui_collection_view_exact_model_zero_size)
 }
 EFL_END_TEST
 
+/* A row whose model says 0x0 has no size: the view measures its item, as it
+   does for a row that says nothing, instead of laying out an item of 0x0. */
+EFL_START_TEST(test_efl_ui_collection_view_zero_size_row_is_measured)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *sizes;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL, *l;
+   Efl_Gfx_Entity *item;
+   int i, tall = 0, short_ = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(200, 100));
+
+   lv = _exact_list(win, &sizes);
+   efl_future_then(sizes, efl_model_children_slice_get(sizes, 0, NUM_ITEMS),
+                   .success = _zero_sizes);
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &realized);
+   for (i = 0; i < 20; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   ck_assert_int_ge(eina_list_count(realized), 2);
+   EINA_LIST_FOREACH(realized, l, item)
+     {
+        Eina_Rect g = efl_gfx_entity_geometry_get(item);
+
+        // the one kept for the focus is not placed
+        if (g.h == 0) continue;
+        if (g.h >= 90) tall++;
+        else if (g.h >= 40) short_++;
+        ck_assert_int_ge(g.h, 40);
+     }
+   ck_assert_int_gt(tall, 0);
+   ck_assert_int_gt(short_, 0);
+
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* A row whose item genuinely measures 0x0 has a size: 0x0. The view must not
+   take its model, which says 0x0 as it does for a row nobody measured, for a
+   missing size and complain of it for every batch. An image that has no file
+   to show is such an item. */
+EFL_START_TEST(test_efl_ui_collection_view_zero_size_item)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_Factory *fl;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL;
+   Eina_Size2D min;
+   int errors = 0, i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(200, 100));
+   eina_log_print_cb_set(_count_err_cri, &errors);
+
+   fl = efl_add(EFL_UI_IMAGE_FACTORY_CLASS, win);
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                       _realized_track, &realized),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, _make_model(win)));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   ck_assert_ptr_nonnull(realized);
+   min = efl_gfx_hint_size_combined_min_get(eina_list_data_get(realized));
+   ck_assert_int_eq(min.w, 0);
+   ck_assert_int_eq(min.h, 0);
+
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(errors, 0);
+
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
 /* The sizes the position manager caches and the sizes it places must agree
    while the window resizes the view. */
 EFL_START_TEST(test_efl_ui_collection_view_sizes_agree)
@@ -3013,6 +3110,8 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_shift_tab);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_zero_size);
+   tcase_add_test(tc, test_efl_ui_collection_view_zero_size_item);
+   tcase_add_test(tc, test_efl_ui_collection_view_zero_size_row_is_measured);
    tcase_add_test(tc, test_efl_ui_collection_view_homogeneous_model);
    tcase_add_test(tc, test_efl_ui_collection_view_item_events_without_info);
    tcase_add_test(tc, test_efl_ui_collection_view_image_factory);
