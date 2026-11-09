@@ -393,7 +393,7 @@ Every `@` keyword, and what it means.
 |---|---|
 | `@protected` | callable by subclasses, not by applications |
 | `@private` | internal |
-| `@deprecated` | the one of two that is kept for compatibility, since a stable member cannot be renamed: the generated C declaration carries `EINA_DEPRECATED`, so C callers are warned and keep working, and `eolian_function_is_deprecated` lets a binding generator leave it out. Once per method or property, in any order with the other qualifiers. Not the same as `@beta` |
+| `@deprecated` | one of two members kept side by side for compatibility, because a stable member cannot be renamed, and this one is the one to stop using. The generated C declaration carries `EINA_DEPRECATED`, so C callers are warned and keep working, and `eolian_function_is_deprecated` reports it; what a binding does with such a member is the binding's choice. Once per method or property, in any order with the other qualifiers. Not the same as `@beta` |
 | `@const` | does not modify the object |
 | `@static` | no object receiver; a package-level function |
 | `@pure_virtual` | declared here, implemented by whoever inherits |
@@ -445,8 +445,11 @@ its `style` property. Each entry is a name, an optional `@beta`, a `;` and its
 documentation. A name appears once in a class: a second declaration is an error, as it
 would be the one variant described twice. `eolian_class_styles_get` lists them, and the
 C header gets a constant named after the class and the style
-(`EFL_UI_TEXTBOX_STYLE_BUSY_BAR`, `"busy_bar"`). The block, like every other, appears
-once in a class.
+(`EFL_UI_TEXTBOX_STYLE_BUSY_BAR`, `"busy_bar"`); the constant of a `@beta` style is
+wrapped in `#ifdef EFL_BETA_API_SUPPORT`. The documentation of a style may carry its
+own `@since`, which in a stable style must be a valid EFL version (1.22 or higher in the
+tree); without one the style takes the `@since` of its class. The block, like every
+other, appears once in a class.
 
 ## 9. Literals
 
