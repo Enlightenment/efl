@@ -247,6 +247,9 @@ _min_size_recompute(Efl_Ui_Position_Manager_Grid_Data *pd)
      }
 }
 
+/* Rebuilding the groups leaves max_min_size at 0x0 when no item says what it
+   is, and a caller may have checked it before: the divisions that follow it
+   are guarded. */
 static void
 _size_cache_require(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd)
 {
@@ -270,11 +273,11 @@ _size_cache_require(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd)
            pd->size_cache[i] = line->group_header_size.h +
                         (ceil(
                           (double)(line->items - header_out)/ /* the number of real items in the group (- the group item) */
-                          (int)(pd->viewport.w/pd->max_min_size.w))) /* devided by the number of items per row */
+                          (int)(pd->viewport.w/MAX(pd->max_min_size.w, 1)))) /* devided by the number of items per row */
                         *pd->max_min_size.h;
          else
            pd->size_cache[i] = (ceil((double)(line->items - header_out)/
-                                  (int)((pd->viewport.h-line->group_header_size.h)/pd->max_min_size.h)))*pd->max_min_size.w;
+                                  (int)((pd->viewport.h-line->group_header_size.h)/MAX(pd->max_min_size.h, 1))))*pd->max_min_size.w;
      }
 }
 
@@ -331,8 +334,8 @@ _search_id(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, int relev
           }
         //now we need to locate at which id we are starting
         int space_top = relevant_space_size - consumed_space;
-        consumed_space += floor(space_top/pd->max_min_size.h)*pd->max_min_size.h;
-        sub_ids = floor(space_top/pd->max_min_size.h)*(pd->viewport.w/pd->max_min_size.w);
+        consumed_space += floor(space_top/MAX(pd->max_min_size.h, 1))*pd->max_min_size.h;
+        sub_ids = floor(space_top/MAX(pd->max_min_size.h, 1))*(pd->viewport.w/MAX(pd->max_min_size.w, 1));
      }
    else
      {
@@ -343,8 +346,8 @@ _search_id(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, int relev
           }
         //now we need to locate at which id we are starting
         const int space_left = relevant_space_size - consumed_space;
-        consumed_space += floor(space_left/pd->max_min_size.w)*pd->max_min_size.w;
-        sub_ids = floor(space_left/pd->max_min_size.w)*((pd->viewport.h-header_height)/pd->max_min_size.h);
+        consumed_space += floor(space_left/MAX(pd->max_min_size.w, 1))*pd->max_min_size.w;
+        sub_ids = floor(space_left/MAX(pd->max_min_size.w, 1))*((pd->viewport.h-header_height)/MAX(pd->max_min_size.h, 1));
         if (line && line->real_group &&
             sub_ids > 0) /* if we are in the first row, we need the group item to be visible, otherwise, we need to add that to the consumed ids */
           {
@@ -402,7 +405,7 @@ _position_items_vertical(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data 
    if (!pd->viewport.w || !pd->viewport.h) return;
 
    start.y -= (ctx->relevant_space_size - ctx->consumed_space);
-   columns = pd->viewport.w/pd->max_min_size.w;
+   columns = MAX(pd->viewport.w/MAX(pd->max_min_size.w, 1), 1);
 
    for (i = ctx->new.start_id; i < ctx->new.end_id; ++i)
      {
@@ -469,7 +472,7 @@ _position_items_horizontal(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Dat
    if (!pd->viewport.w || !pd->viewport.h) return;
 
    start.x -= (ctx->relevant_space_size - ctx->consumed_space);
-   columns = (pd->viewport.h)/pd->max_min_size.h;
+   columns = MAX((pd->viewport.h)/MAX(pd->max_min_size.h, 1), 1);
 
    for (i = ctx->new.start_id; i < ctx->new.end_id; ++i)
      {
@@ -485,7 +488,7 @@ _position_items_horizontal(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Dat
                   ctx->floating_size = size_result.parent_size;
                   ctx->floating_size.w = pd->viewport.w;
                   start.y += size_result.parent_size.h;
-                  columns = (pd->viewport.h - size_result.parent_size.h)/pd->max_min_size.h;
+                  columns = MAX((pd->viewport.h - size_result.parent_size.h)/MAX(pd->max_min_size.h, 1), 1);
                }
           }
         Eina_Rect geom;
@@ -508,7 +511,7 @@ _position_items_horizontal(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Dat
              geom.x += x*pd->max_min_size.w;
              geom.y = pd->viewport.y;
 
-             columns = (pd->viewport.h - size_buffer[buffer_id].size.h)/pd->max_min_size.h;
+             columns = MAX((pd->viewport.h - size_buffer[buffer_id].size.h)/MAX(pd->max_min_size.h, 1), 1);
              if (!ctx->placed_item)
                ctx->placed_item = obj_buffer[buffer_id].entity;
           }
@@ -898,7 +901,7 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_position_single_ite
    else if (idx == 0)
      EINA_SAFETY_ON_FALSE_RETURN_VAL(group_consumed_ids == 0, EINA_RECT(0, 0, 0, 0));
 
-   int columns = pd->viewport.w/pd->max_min_size.w;
+   int columns = pd->viewport.w/MAX(pd->max_min_size.w, 1);
    if (columns == 0) return EINA_RECT(0, 0, 0, 0);
    int sub_pos_id = idx - group_consumed_ids;
 

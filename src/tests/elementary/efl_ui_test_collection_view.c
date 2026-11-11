@@ -2117,6 +2117,72 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_groups_follow_plain_after_group
 }
 EFL_END_TEST
 
+/* The minimum size the grid knows is stale when it is asked to place or find
+   an item, and what it is rebuilt from is nothing that is measured: the
+   rebuild leaves it at 0x0, and nothing the request then does may divide by
+   it. */
+static Eina_Bool _sizes_unmeasured;
+
+static Efl_Ui_Position_Manager_Size_Batch_Result
+_unmeasured_size_cb(void *data EINA_UNUSED, Efl_Ui_Position_Manager_Size_Call_Config conf,
+                    Eina_Rw_Slice memory)
+{
+   Efl_Ui_Position_Manager_Size_Batch_Entity *sizes = memory.mem;
+   Efl_Ui_Position_Manager_Size_Batch_Result result = { 0 };
+   unsigned int i, limit = conf.range.end_id - conf.range.start_id;
+
+   for (i = 0; i < limit && conf.range.start_id + i < _cache_count; i++)
+     {
+        sizes[i].size = _sizes_unmeasured ? EINA_SIZE2D(0, 0) : EINA_SIZE2D(40, 30);
+        sizes[i].element_depth = 0;
+        sizes[i].depth_leader = (conf.range.start_id + i) == 0;
+     }
+   result.filled_items = i;
+   return result;
+}
+
+EFL_START_TEST(test_efl_ui_position_manager_grid_group_header_unmeasured)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_Position_Manager_Entity *manager;
+   Eina_Rect geom;
+   int step;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   _cache_dummy = efl_add(EFL_UI_BUTTON_CLASS, win);
+   _cache_count = 0;
+   _sizes_unmeasured = EINA_FALSE;
+   manager = efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, win,
+                     efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _unmeasured_size_cb, NULL, 0);
+   efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 200, 300));
+   _cache_count = 1;
+   efl_ui_position_manager_entity_item_added(manager, 0, _cache_dummy);
+   for (step = 0; step < 5; step++)
+     {
+        ecore_main_loop_iterate();
+     }
+   geom = efl_ui_position_manager_entity_position_single_item(manager, 0);
+   ck_assert_int_gt(geom.w, 0);
+
+   _sizes_unmeasured = EINA_TRUE;
+   _cache_count = 2;
+   efl_ui_position_manager_entity_item_added(manager, 0, _cache_dummy);
+   geom = efl_ui_position_manager_entity_position_single_item(manager, 0);
+   ck_assert_int_eq(geom.x, 0);
+   ck_assert_int_eq(geom.y, 0);
+   ck_assert_int_eq(geom.w, 0);
+   ck_assert_int_eq(geom.h, 0);
+   for (step = 0; step < 5; step++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   efl_del(manager);
+}
+EFL_END_TEST
+
 // Items appended to a grid with a group followed by plain items are put in the groups that
 // are known, and the sizes of the others are not asked for again: asking for the sizes of
 // twice the items costs twice, not four times.
@@ -3128,6 +3194,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_position_manager_grid_groups_follow);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_groups_follow_plain_after_group);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_group_appends_linear);
+   tcase_add_test(tc, test_efl_ui_position_manager_grid_group_header_unmeasured);
    tcase_add_test(tc, test_efl_ui_collection_view_many_single_adds_idle);
    tcase_add_test(tc, test_efl_ui_collection_view_many_single_adds_grid);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_renumbered);
