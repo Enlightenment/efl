@@ -977,13 +977,10 @@ _native_cb_free(void *image)
      {
         wlid = n->ns_data.wl_surface_dmabuf.resource;
         eina_hash_del(img->native.shared->native_wl_hash, &wlid, img);
-        if (n->ns_data.wl_surface.surface)
+        if (glsym_evas_gl_common_eglDestroyImage && n->ns_data.wl_surface_dmabuf.image)
           {
-             if (glsym_evas_gl_common_eglDestroyImage && n->ns_data.wl_surface_dmabuf.image)
-               {
-                  glsym_evas_gl_common_eglDestroyImage(img->native.disp, n->ns_data.wl_surface_dmabuf.image);
-                  GLERRV("eglDestroyImage() failed.");
-               }
+             glsym_evas_gl_common_eglDestroyImage(img->native.disp, n->ns_data.wl_surface_dmabuf.image);
+             GLERRV("eglDestroyImage() failed.");
           }
      }
    else if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
