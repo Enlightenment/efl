@@ -76,6 +76,9 @@ glsym_func_void_ptr      glsym_evas_gl_common_current_context_get = NULL;
 void        *(*glsym_eglGetProcAddress)            (const char *a) = NULL;
 EGLImageKHR  (*glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e) = NULL;
 int          (*glsym_evas_gl_common_eglDestroyImage) (EGLDisplay a, void *b) = NULL;
+Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_test_image_new) (Evas_Engine_GL_Context *a, const Evas_Native_Surface *b, EGLDisplay c) = NULL;
+Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_native_lookup)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c) = NULL;
+Eina_Bool      (*glsym_evas_gl_common_dmabuf_native_attach)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c, EGLDisplay d) = NULL;
 void         (*glsym_glEGLImageTargetTexture2DOES) (int a, void *b)  = NULL;
 unsigned int (*glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c) = NULL;
 unsigned int (*glsym_eglSetDamageRegionKHR)  (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d) = NULL;
@@ -1362,6 +1365,9 @@ eng_gl_symbols(Outbuf *ob)
 
    LINK2GENERIC(evas_gl_common_eglCreateImage);
    LINK2GENERIC(evas_gl_common_eglDestroyImage);
+   LINK2GENERIC(evas_gl_common_dmabuf_test_image_new);
+   LINK2GENERIC(evas_gl_common_dmabuf_native_lookup);
+   LINK2GENERIC(evas_gl_common_dmabuf_native_attach);
 
    FINDSYM(glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamage", NULL);
    FINDSYM(glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamageEXT", "EGL_EXT_swap_buffers_with_damage");
@@ -2331,6 +2337,15 @@ eng_image_native_set(void *engine, void *image, void *native)
                                                     NULL, 1,
                                                     EVAS_COLORSPACE_ARGB8888);
          }
+#ifdef GL_GLES
+       else if ((ns) && (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF) &&
+                (!ns->data.wl_dmabuf.resource) &&
+                (glsym_evas_gl_common_dmabuf_test_image_new))
+         {
+            return glsym_evas_gl_common_dmabuf_test_image_new(gl_context, ns,
+                                                             ob->egl_disp);
+         }
+#endif
        else
          return NULL;
     }
@@ -2467,6 +2482,16 @@ eng_image_native_set(void *engine, void *image, void *native)
               }
          }
     }
+  else if (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF)
+     {
+#ifdef GL_GLES
+        if (glsym_evas_gl_common_dmabuf_native_lookup)
+          {
+             im2 = glsym_evas_gl_common_dmabuf_native_lookup(gl_context, im, ns);
+             if (im2) return im2;
+          }
+#endif
+     }
   else if (ns->type == EVAS_NATIVE_SURFACE_WL)
      {
 #ifdef GL_GLES
@@ -2908,6 +2933,21 @@ eng_image_native_set(void *engine, void *image, void *native)
               }
          }
     }
+   else if (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF)
+     {
+#ifdef GL_GLES
+        if (native)
+          {
+             if ((!glsym_evas_gl_common_dmabuf_native_attach) ||
+                 (!glsym_evas_gl_common_dmabuf_native_attach(gl_context, im, ns,
+                                                             ob->egl_disp)))
+               {
+                  glsym_evas_gl_common_image_free(im);
+                  return NULL;
+               }
+          }
+#endif
+     }
    else if (ns->type == EVAS_NATIVE_SURFACE_WL)
      {
 #ifdef GL_GLES
