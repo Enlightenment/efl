@@ -25,6 +25,7 @@ common_engine_src = [
   'evas_ector_gl_span_types.h',
   'evas_gl_define.h',
   'evas_gl_context.c',
+  'evas_gl_native_dmabuf.c',
   'evas_gl_file_cache.c',
   'evas_gl_shader.c',
   'evas_gl_rectangle.c',

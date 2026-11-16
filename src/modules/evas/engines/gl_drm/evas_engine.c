@@ -14,47 +14,6 @@
 
 #define EVAS_GL_UPDATE_TILE_SIZE 16
 
-#ifndef DRM_FORMAT_MOD_LINEAR
-# define DRM_FORMAT_MOD_LINEAR 0
-#endif
-#ifndef DRM_FORMAT_MOD_INVALID
-# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
-#endif
-
-#ifndef EGL_DMA_BUF_PLANE3_FD_EXT
-# define EGL_DMA_BUF_PLANE3_FD_EXT 0x3440
-#endif
-#ifndef EGL_DMA_BUF_PLANE3_OFFSET_EXT
-# define EGL_DMA_BUF_PLANE3_OFFSET_EXT 0x3441
-#endif
-#ifndef EGL_DMA_BUF_PLANE3_PITCH_EXT
-# define EGL_DMA_BUF_PLANE3_PITCH_EXT 0x3442
-#endif
-#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT
-# define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3443
-#endif
-#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT
-# define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3444
-#endif
-#ifndef EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT
-# define EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT 0x3445
-#endif
-#ifndef EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT
-# define EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT 0x3446
-#endif
-#ifndef EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT
-# define EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT 0x3447
-#endif
-#ifndef EGL_DMA_BUF_PLANE2_MODIFIER_HIa_EXT
-# define EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT 0x3448
-#endif
-#ifndef EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT
-# define EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT 0x3449
-#endif
-#ifndef EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT
-# define EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT 0x344A
-#endif
-
 struct scanout_handle
 {
    Evas_Native_Scanout_Handler handler;
@@ -68,8 +27,6 @@ int _extn_have_context_priority = 0;
 
 /* local variables */
 static Eina_Bool initted = EINA_FALSE;
-static Eina_Bool dmabuf_present = EINA_FALSE;
-static Eina_Bool dmabuf_modifiers_present = EINA_FALSE;
 static int gl_wins = 0;
 static struct gbm_device *gbm_dev = NULL;
 static int gbm_dev_refs = 0;
@@ -110,6 +67,9 @@ glsym_func_void_ptr glsym_evas_gl_common_current_context_get = NULL;
 void *(*glsym_eglGetProcAddress)(const char *a) = NULL;
 EGLImageKHR  (*glsym_evas_gl_common_eglCreateImage) (EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e) = NULL;
 int          (*glsym_evas_gl_common_eglDestroyImage) (EGLDisplay a, void *b) = NULL;
+Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_test_image_new) (Evas_Engine_GL_Context *a, const Evas_Native_Surface *b, EGLDisplay c) = NULL;
+Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_native_lookup)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c) = NULL;
+Eina_Bool      (*glsym_evas_gl_common_dmabuf_native_attach)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c, EGLDisplay d) = NULL;
 void (*glsym_glEGLImageTargetTexture2DOES)(int a, void *b) = NULL;
 unsigned int (*glsym_eglSwapBuffersWithDamage)(EGLDisplay a, void *b, const EGLint *d, EGLint c) = NULL;
 unsigned int (*glsym_eglQueryWaylandBufferWL)(EGLDisplay a, void *b, EGLint c, EGLint *d) = NULL;
@@ -237,6 +197,9 @@ symbols(void)
    LINK2GENERIC(eglGetProcAddress);
    LINK2GENERIC(evas_gl_common_eglCreateImage);
    LINK2GENERIC(evas_gl_common_eglDestroyImage);
+   LINK2GENERIC(evas_gl_common_dmabuf_test_image_new);
+   LINK2GENERIC(evas_gl_common_dmabuf_native_lookup);
+   LINK2GENERIC(evas_gl_common_dmabuf_native_attach);
    LINK2GENERIC(evas_gl_extension_string_check);
 
    _ckext = glsym_evas_gl_extension_string_check;
@@ -302,10 +265,6 @@ gl_extn_veto(Render_Engine *re)
         if ((!_ckext(str, "EGL_EXT_swap_buffers_with_damage")) &&
             (!_ckext(str, "EGL_KHR_swap_buffers_with_damage")))
           glsym_eglSwapBuffersWithDamage = NULL;
-        if (_ckext(str, "EGL_EXT_image_dma_buf_import"))
-          dmabuf_present = EINA_TRUE;
-        if (_ckext(str, "EGL_EXT_image_dma_buf_import_modifiers"))
-          dmabuf_modifiers_present = EINA_TRUE;
      }
    else
      {
@@ -673,137 +632,6 @@ drm_import_simple_dmabuf(Ecore_Drm2_Device *dev, struct dmabuf_attributes *attri
                                       dmabuf_fd, attributes->n_planes);
 }
 
-/* Code from weston's gl-renderer... */
-static EGLImageKHR
-_gl_import_dmabuf(EGLDisplay display, struct dmabuf_attributes *attributes, Eina_Bool with_modifier)
-{
-   EGLAttrib attribs[50];
-   int atti = 0;
-   Eina_Bool has_modifier = EINA_FALSE;
-
-   if (!dmabuf_present) return NULL;
-   if (!glsym_evas_gl_common_eglDestroyImage) return NULL;
-
-   /* This requires the Mesa commit in
-    * Mesa 10.3 (08264e5dad4df448e7718e782ad9077902089a07) or
-    * Mesa 10.2.7 (55d28925e6109a4afd61f109e845a8a51bd17652).
-    * Otherwise Mesa closes the fd behind our back and re-importing
-    * will fail.
-    * https://bugs.freedesktop.org/show_bug.cgi?id=76188
-    */
-
-   attribs[atti++] = EGL_WIDTH;
-   attribs[atti++] = attributes->width;
-   attribs[atti++] = EGL_HEIGHT;
-   attribs[atti++] = attributes->height;
-   attribs[atti++] = EGL_LINUX_DRM_FOURCC_EXT;
-   attribs[atti++] = attributes->format;
-   /* Passing the modifier attributes to a driver without
-    * EGL_EXT_image_dma_buf_import_modifiers gets the whole import rejected
-    * with EGL_BAD_ATTRIBUTE, which surfaces as a silently black window.
-    * Only send them when the driver actually understands them; otherwise
-    * fall back to letting it work the layout out implicitly. */
-   if ((with_modifier) && (dmabuf_modifiers_present) &&
-       (attributes->modifier[0] != DRM_FORMAT_MOD_INVALID))
-     has_modifier = EINA_TRUE;
-
-   if (attributes->n_planes > 0)
-     {
-        attribs[atti++] = EGL_DMA_BUF_PLANE0_FD_EXT;
-        attribs[atti++] = attributes->fd[0];
-        attribs[atti++] = EGL_DMA_BUF_PLANE0_OFFSET_EXT;
-        attribs[atti++] = attributes->offset[0];
-        attribs[atti++] = EGL_DMA_BUF_PLANE0_PITCH_EXT;
-        attribs[atti++] = attributes->stride[0];
-        if (has_modifier)
-          {
-             attribs[atti++] = EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT;
-             attribs[atti++] = attributes->modifier[0] & 0xFFFFFFFF;
-             attribs[atti++] = EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT;
-             attribs[atti++] = attributes->modifier[0] >> 32;
-          }
-     }
-
-   if (attributes->n_planes > 1)
-     {
-        attribs[atti++] = EGL_DMA_BUF_PLANE1_FD_EXT;
-        attribs[atti++] = attributes->fd[1];
-        attribs[atti++] = EGL_DMA_BUF_PLANE1_OFFSET_EXT;
-        attribs[atti++] = attributes->offset[1];
-        attribs[atti++] = EGL_DMA_BUF_PLANE1_PITCH_EXT;
-        attribs[atti++] = attributes->stride[1];
-        if (has_modifier)
-          {
-             attribs[atti++] = EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT;
-             attribs[atti++] = attributes->modifier[1] & 0xFFFFFFFF;
-             attribs[atti++] = EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT;
-             attribs[atti++] = attributes->modifier[1] >> 32;
-          }
-     }
-
-   if (attributes->n_planes > 2)
-     {
-        attribs[atti++] = EGL_DMA_BUF_PLANE2_FD_EXT;
-        attribs[atti++] = attributes->fd[2];
-        attribs[atti++] = EGL_DMA_BUF_PLANE2_OFFSET_EXT;
-        attribs[atti++] = attributes->offset[2];
-        attribs[atti++] = EGL_DMA_BUF_PLANE2_PITCH_EXT;
-        attribs[atti++] = attributes->stride[2];
-        if (has_modifier)
-          {
-             attribs[atti++] = EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT;
-             attribs[atti++] = attributes->modifier[2] & 0xFFFFFFFF;
-             attribs[atti++] = EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT;
-             attribs[atti++] = attributes->modifier[2] >> 32;
-          }
-     }
-
-   if (attributes->n_planes > 3)
-     {
-        attribs[atti++] = EGL_DMA_BUF_PLANE3_FD_EXT;
-        attribs[atti++] = attributes->fd[3];
-        attribs[atti++] = EGL_DMA_BUF_PLANE3_OFFSET_EXT;
-        attribs[atti++] = attributes->offset[3];
-        attribs[atti++] = EGL_DMA_BUF_PLANE3_PITCH_EXT;
-        attribs[atti++] = attributes->stride[3];
-        if (has_modifier)
-          {
-             attribs[atti++] = EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT;
-             attribs[atti++] = attributes->modifier[3] & 0xFFFFFFFF;
-             attribs[atti++] = EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT;
-             attribs[atti++] = attributes->modifier[3] >> 32;
-          }
-     }
-
-   attribs[atti++] = EGL_NONE;
-
-   return glsym_evas_gl_common_eglCreateImage(display, EGL_NO_CONTEXT,
-                                              EGL_LINUX_DMA_BUF_EXT,
-                                              NULL, attribs);
-}
-
-static EGLImageKHR
-gl_import_simple_dmabuf(EGLDisplay display, struct dmabuf_attributes *attributes)
-{
-   EGLImageKHR img;
-
-   img = _gl_import_dmabuf(display, attributes, EINA_TRUE);
-   if (img) return img;
-
-   /* The explicit layout was refused - a driver may advertise
-    * import_modifiers and still reject a particular modifier.  Retry
-    * implicitly before giving up and rendering nothing. */
-   if ((dmabuf_modifiers_present) &&
-       (attributes->modifier[0] != DRM_FORMAT_MOD_INVALID))
-     {
-        DBG("dmabuf import with modifier %#" PRIx64 " failed (%#x), "
-            "retrying without", attributes->modifier[0], eglGetError());
-        img = _gl_import_dmabuf(display, attributes, EINA_FALSE);
-     }
-
-   return img;
-}
-
 static void
 _native_cb_bind(void *image)
 {
@@ -813,21 +641,7 @@ _native_cb_bind(void *image)
    if (!(img = image)) return;
    if (!(n = img->native.data)) return;
 
-   if (n->ns.type == EVAS_NATIVE_SURFACE_WL_DMABUF)
-     {
-        /* Must re-import every time for coherency. */
-        if (n->ns_data.wl_surface_dmabuf.image)
-          glsym_evas_gl_common_eglDestroyImage(img->native.disp, n->ns_data.wl_surface_dmabuf.image);
-        n->ns_data.wl_surface_dmabuf.image = gl_import_simple_dmabuf(img->native.disp, &n->ns_data.wl_surface_dmabuf.attr);
-        if (!n->ns_data.wl_surface_dmabuf.image)
-          {
-             img->native.invalid = EINA_TRUE;
-             return;
-          }
-        img->native.invalid = EINA_FALSE;
-        glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, n->ns_data.wl_surface_dmabuf.image);
-     }
-   else if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
+   if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
      {
         if (n->ns_data.wl_surface.surface)
           {
@@ -855,15 +669,7 @@ _native_cb_unbind(void *image)
    if (!(img = image)) return;
    if (!(n = img->native.data)) return;
 
-   if (n->ns.type == EVAS_NATIVE_SURFACE_WL_DMABUF)
-     {
-        if (n->ns_data.wl_surface_dmabuf.image)
-          {
-             glsym_evas_gl_common_eglDestroyImage(img->native.disp, n->ns_data.wl_surface_dmabuf.image);
-             n->ns_data.wl_surface_dmabuf.image = NULL;
-          }
-     }
-   else if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
+   if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
      {
         //glBindTexture(GL_TEXTURE_2D, 0); //really need?
      }
@@ -973,17 +779,7 @@ _native_cb_free(void *image)
    if (!(n = img->native.data)) return;
    if (!(img->native.shared)) return;
 
-   if (n->ns.type == EVAS_NATIVE_SURFACE_WL_DMABUF)
-     {
-        wlid = n->ns_data.wl_surface_dmabuf.resource;
-        eina_hash_del(img->native.shared->native_wl_hash, &wlid, img);
-        if (glsym_evas_gl_common_eglDestroyImage && n->ns_data.wl_surface_dmabuf.image)
-          {
-             glsym_evas_gl_common_eglDestroyImage(img->native.disp, n->ns_data.wl_surface_dmabuf.image);
-             GLERRV("eglDestroyImage() failed.");
-          }
-     }
-   else if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
+   if (n->ns.type == EVAS_NATIVE_SURFACE_WL)
      {
         wlid = (void*)n->ns_data.wl_surface.wl_buf;
         eina_hash_del(img->native.shared->native_wl_hash, &wlid, img);
@@ -1261,27 +1057,12 @@ eng_image_native_set(void *engine, void *image, void *native)
                                                         NULL, 1,
                                                         EVAS_COLORSPACE_ARGB8888);
           }
-        else if ((ns) && (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF))
+        else if ((ns) && (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF) &&
+                 (!ns->data.wl_dmabuf.resource) &&
+                 (glsym_evas_gl_common_dmabuf_test_image_new))
           {
-             if (!ns->data.wl_dmabuf.resource)
-               {
-                  struct dmabuf_attributes *attr;
-                  void *v = NULL;
-
-                  attr = ns->data.wl_dmabuf.attr;
-                  if (attr->version == EVAS_DMABUF_ATTRIBUTE_VERSION)
-                    v = gl_import_simple_dmabuf(ob->egl.disp, attr);
-                  if (!v) return NULL;
-
-                  glsym_evas_gl_common_eglDestroyImage(ob->egl.disp, v);
-                  img =
-                    glsym_evas_gl_common_image_new_from_data(ob->gl_context,
-                                                             attr->width,
-                                                             attr->height,
-                                                             NULL, 1,
-                                                             EVAS_COLORSPACE_ARGB8888);
-                  return img;
-               }
+             return glsym_evas_gl_common_dmabuf_test_image_new(ob->gl_context,
+                                                              ns, ob->egl.disp);
           }
         else
           return NULL;
@@ -1331,17 +1112,11 @@ eng_image_native_set(void *engine, void *image, void *native)
 
    if (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF)
      {
-        wlid = wl_buf;
-        img2 = eina_hash_find(ob->gl_context->shared->native_wl_hash, &wlid);
-        if (img2 == img) return img;
-        if (img2)
+        if (glsym_evas_gl_common_dmabuf_native_lookup)
           {
-             if((n = img2->native.data))
-               {
-                  glsym_evas_gl_common_image_ref(img2);
-                  glsym_evas_gl_common_image_free(img);
-                  return img2;
-               }
+             img2 = glsym_evas_gl_common_dmabuf_native_lookup(ob->gl_context,
+                                                             img, ns);
+             if (img2) return img2;
           }
      }
    else if (ns->type == EVAS_NATIVE_SURFACE_WL)
@@ -1387,37 +1162,13 @@ eng_image_native_set(void *engine, void *image, void *native)
      {
         if (native)
           {
-             struct dmabuf_attributes *a;
-
-             a = ns->data.wl_dmabuf.attr;
-             if (a->version != EVAS_DMABUF_ATTRIBUTE_VERSION)
+             if ((!glsym_evas_gl_common_dmabuf_native_attach) ||
+                 (!glsym_evas_gl_common_dmabuf_native_attach(ob->gl_context,
+                                                             img, ns,
+                                                             ob->egl.disp)))
                {
                   glsym_evas_gl_common_image_free(img);
                   return NULL;
-               }
-             if ((n = calloc(1, sizeof(Native))))
-               {
-                  struct dmabuf_attributes *a2;
-
-                  a2 = ns->data.wl_dmabuf.attr;
-                  memcpy(&(n->ns), ns, sizeof(Evas_Native_Surface));
-                  memcpy(&n->ns_data.wl_surface_dmabuf.attr, a2, sizeof(*a2));
-                  eina_hash_add(ob->gl_context->shared->native_wl_hash,
-                                &wlid, img);
-
-                  n->ns_data.wl_surface_dmabuf.resource = wl_buf;
-                  img->native.yinvert = 1;
-                  img->native.loose = 0;
-                  img->native.disp = ob->egl.disp;
-                  img->native.shared = ob->gl_context->shared;
-                  img->native.data = n;
-                  img->native.func.bind = _native_cb_bind;
-                  img->native.func.unbind = _native_cb_unbind;
-                  img->native.func.free = _native_cb_free;
-                  img->native.target = GL_TEXTURE_2D;
-                  img->native.mipmap = 0;
-
-                  glsym_evas_gl_common_image_native_enable(img);
                }
           }
      }

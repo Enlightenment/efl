@@ -869,6 +869,11 @@ extern void       (*glsym_glRenderbufferStorageMultisample)(GLenum target, GLsiz
 #ifdef GL_GLES
 EMODAPI void *           evas_gl_common_eglCreateImage          (EGLDisplay dpy, EGLContext ctx, EGLenum target, EGLClientBuffer buffer, const EGLAttrib *attrib_list);
 EMODAPI int              evas_gl_common_eglDestroyImage         (EGLDisplay dpy, void *im);
+
+EMODAPI Evas_GL_Image *  evas_gl_common_dmabuf_test_image_new   (Evas_Engine_GL_Context *gc, const Evas_Native_Surface *ns, EGLDisplay dpy);
+EMODAPI Evas_GL_Image *  evas_gl_common_dmabuf_native_lookup    (Evas_Engine_GL_Context *gc, Evas_GL_Image *im, const Evas_Native_Surface *ns);
+EMODAPI Eina_Bool        evas_gl_common_dmabuf_native_attach    (Evas_Engine_GL_Context *gc, Evas_GL_Image *im, const Evas_Native_Surface *ns, EGLDisplay dpy);
+
 extern unsigned int   (*eglsym_eglDestroyImage)              (void *a, void *b);
 extern void           (*secsym_glEGLImageTargetTexture2DOES) (int a, void *b);
 extern void          *(*secsym_eglMapImageSEC)               (void *a, void *b, int c, int d);
