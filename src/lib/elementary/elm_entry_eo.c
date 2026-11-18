@@ -986,6 +986,8 @@ void _elm_entry_efl_file_unload(Eo *obj, Elm_Entry_Data *pd);
 
 Efl_Object *_elm_entry_efl_part_part_get(const Eo *obj, Elm_Entry_Data *pd, const char *name);
 
+Eina_Bool _elm_entry_efl_layout_group_part_exist_get(const Eo *obj, Elm_Entry_Data *pd, const char *part);
+
 
 static Eina_Bool
 _elm_entry_class_initializer(Efl_Class *klass)
@@ -1146,6 +1148,7 @@ _elm_entry_class_initializer(Efl_Class *klass)
       EFL_OBJECT_OP_FUNC(efl_file_load, _elm_entry_efl_file_load),
       EFL_OBJECT_OP_FUNC(efl_file_unload, _elm_entry_efl_file_unload),
       EFL_OBJECT_OP_FUNC(efl_part_get, _elm_entry_efl_part_part_get),
+      EFL_OBJECT_OP_FUNC(efl_layout_group_part_exist_get, _elm_entry_efl_layout_group_part_exist_get),
       ELM_ENTRY_EXTRA_OPS
    );
    opsp = &ops;

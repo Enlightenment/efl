@@ -2827,7 +2827,7 @@ _efl_ui_layout_part_known(Eo *obj, Efl_Ui_Layout_Data *pd, const char *part)
           return efl_layout_group_part_exist_get(wd->resize_obj, "efl.background");
         if (eina_streq(part, "shadow")) return EINA_TRUE;
      }
-   return efl_layout_group_part_exist_get(wd->resize_obj, part);
+   return efl_layout_group_part_exist_get(obj, part);
 }
 
 static void

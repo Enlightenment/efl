@@ -6,6 +6,7 @@
 #define EFL_ACCESS_TEXT_BETA
 #define EFL_ACCESS_TEXT_PROTECTED
 #include <Elementary.h>
+#include <Eio.h>
 #include "elm_suite.h"
 
 EFL_START_TEST(elm_entry_legacy_type_check)
@@ -675,6 +676,26 @@ EFL_START_TEST(elm_entry_textnodes_with_no_format)
 }
 EFL_END_TEST
 
+EFL_START_TEST(elm_entry_scrollable_property_bind)
+{
+   Evas_Object *win, *entry;
+   Efl_Io_Model *model;
+   Eina_Error err;
+
+   win = win_add(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+   elm_entry_scrollable_set(entry, EINA_TRUE);
+
+   model = efl_add(EFL_IO_MODEL_CLASS, win,
+                   efl_io_model_path_set(efl_added, "/tmp"));
+   efl_ui_view_model_set(entry, model);
+
+   err = efl_ui_property_bind(entry, "default", "path");
+   ck_assert_int_eq(err, 0);
+   ck_assert_str_eq(elm_object_text_get(entry), "/tmp");
+}
+EFL_END_TEST
+
 void elm_test_entry(TCase *tc)
 {
    tcase_add_test(tc, elm_entry_legacy_type_check);
@@ -697,4 +718,5 @@ void elm_test_entry(TCase *tc)
    tcase_add_test(tc, elm_entry_test_burmese);
    tcase_add_test(tc, elm_entry_keycode);
    tcase_add_test(tc, elm_entry_textnodes_with_no_format);
+   tcase_add_test(tc, elm_entry_scrollable_property_bind);
 }

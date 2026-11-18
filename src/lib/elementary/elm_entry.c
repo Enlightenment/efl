@@ -6312,6 +6312,13 @@ _elm_entry_efl_ui_widget_focus_manager_focus_manager_create(Eo *obj, Elm_Entry_D
 
 /* Efl.Part begin */
 
+// A scrollable entry has the scroller for resize object, its parts are in entry_edje.
+EOLIAN static Eina_Bool
+_elm_entry_efl_layout_group_part_exist_get(const Eo *obj EINA_UNUSED, Elm_Entry_Data *sd, const char *part)
+{
+   return efl_layout_group_part_exist_get(sd->entry_edje, part);
+}
+
 ELM_PART_OVERRIDE(elm_entry, ELM_ENTRY, Elm_Entry_Data)
 ELM_PART_OVERRIDE_CONTENT_SET(elm_entry, ELM_ENTRY, Elm_Entry_Data)
 ELM_PART_OVERRIDE_CONTENT_UNSET(elm_entry, ELM_ENTRY, Elm_Entry_Data)
