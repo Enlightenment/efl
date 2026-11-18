@@ -14,7 +14,7 @@ class Efl.Ui.Radio extends Efl.Ui.Check implements Efl.Access.Widget.Action
 
      A radio button raises @[Efl.Ui.Property_Bind.properties,changed] for "selected" when the
      user presses it. The buttons the group unchecks as a result do not: to follow a whole
-     group from a model, bind the group's value instead.
+     group from a model, bind the group's value instead, as @Efl.Ui.Radio_Box allows.
 
      @since 1.23
    ]]

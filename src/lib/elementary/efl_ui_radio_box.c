@@ -118,6 +118,7 @@ _efl_ui_radio_box_efl_object_constructor(Eo *obj, Efl_Ui_Radio_Box_Data *pd)
    efl_composite_attach(obj, pd->group);
    efl_event_callback_forwarder_add(pd->group, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, obj);
    efl_event_callback_forwarder_add(pd->group, EFL_UI_RADIO_GROUP_EVENT_VALUE_CHANGED, obj);
+   efl_event_callback_forwarder_add(pd->group, EFL_UI_PROPERTY_BIND_EVENT_PROPERTIES_CHANGED, obj);
    return efl_constructor(efl_super(obj, MY_CLASS));
 }
 
@@ -129,6 +130,7 @@ _efl_ui_radio_box_efl_object_destructor(Eo *obj, Efl_Ui_Radio_Box_Data *pd)
 {
    efl_event_callback_forwarder_del(pd->group, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, obj);
    efl_event_callback_forwarder_del(pd->group, EFL_UI_RADIO_GROUP_EVENT_VALUE_CHANGED, obj);
+   efl_event_callback_forwarder_del(pd->group, EFL_UI_PROPERTY_BIND_EVENT_PROPERTIES_CHANGED, obj);
    efl_composite_detach(obj, pd->group);
    efl_unref(pd->group);
    pd->group = NULL;

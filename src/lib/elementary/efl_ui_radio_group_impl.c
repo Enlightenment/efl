@@ -149,8 +149,30 @@ _invalidate_cb(void *data, const Efl_Event *ev)
    efl_ui_radio_group_unregister(data, ev->object);
 }
 
+/* A radio raises properties,changed for "selected" only for what the user
+   did to it, and only while someone listens: the group listens, so that the
+   radio box composing it can tell its own binding that the group's value is
+   the user's. The value the group holds is what changed, whichever radio it
+   was pressed on. */
+static void
+_user_changed_cb(void *data, const Efl_Event *ev)
+{
+   Efl_Ui_Property_Event *evt = ev->info;
+   Eina_Stringshare *property;
+   Eina_Array_Iterator it;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(evt->changed_properties, i, property, it)
+     {
+        if (!eina_streq(property, "selected")) continue;
+        _efl_ui_property_bind_user_changed(data, "selected_value");
+        return;
+     }
+}
+
 EFL_CALLBACKS_ARRAY_DEFINE(radio_btn_cb,
   {EFL_UI_EVENT_SELECTED_CHANGED, _selected_cb},
+  {EFL_UI_PROPERTY_BIND_EVENT_PROPERTIES_CHANGED, _user_changed_cb},
   {EFL_EVENT_INVALIDATE, _invalidate_cb},
 )
 

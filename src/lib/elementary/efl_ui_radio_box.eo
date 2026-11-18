@@ -6,6 +6,13 @@ class Efl.Ui.Radio_Box extends Efl.Ui.Box composites Efl.Ui.Radio_Group
      All @Efl.Ui.Radio widgets are added to the same internal group which you only indirectly
      access through this object.
 
+     The group's @Efl.Ui.Radio_Group.selected_value can be bound to a property of a model with
+     @Efl.Ui.Property_Bind.property_bind: the box shows the model's value, and raises
+     @[Efl.Ui.Property_Bind.properties,changed] for "selected_value" when the user presses a radio,
+     which writes the value back to the model. Setting the value from code does not.
+     A press that deselects the selected radio, which only a group with
+     @Efl.Ui.Single_Selectable.allow_manual_deselection allows, writes -1.
+
      @since 1.24
    ]]
    implements {

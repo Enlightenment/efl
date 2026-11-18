@@ -566,6 +566,168 @@ EFL_START_TEST(radio_click_reaches_the_model)
 }
 EFL_END_TEST
 
+/* A radio box shows and edits the value of its group: binding
+ * "selected_value" follows the model both ways. Radios are packed before the
+ * binding exists, as the group refuses a value none of its radios holds. */
+static Eo *
+_unit_box(Eo *win, Eo *model, Eo **radios)
+{
+   Eo *box = efl_add(EFL_UI_RADIO_BOX_CLASS, win,
+                     efl_gfx_entity_size_set(efl_added, EINA_SIZE2D(300, 150)));
+   int i;
+
+   for (i = 0; i < 3; i++)
+     {
+        radios[i] = efl_add(EFL_UI_RADIO_CLASS, box,
+                            efl_ui_radio_state_value_set(efl_added, i + 1),
+                            efl_gfx_hint_size_min_set(efl_added, EINA_SIZE2D(100, 40)));
+        efl_pack_end(box, radios[i]);
+        efl_gfx_entity_visible_set(radios[i], EINA_TRUE);
+     }
+   efl_ui_view_model_set(box, model);
+   efl_ui_property_bind(box, "selected_value", "unit");
+   efl_gfx_entity_visible_set(box, EINA_TRUE);
+   efl_canvas_group_calculate(box);
+   ecore_main_loop_iterate();
+   return box;
+}
+
+static int
+_model_int(Eo *model, const char *property)
+{
+   Eina_Value *v = _model_get(model, property);
+   int i = -1;
+
+   eina_value_int_convert(v, &i);
+   eina_value_free(v);
+   return i;
+}
+
+EFL_START_TEST(radio_box_shows_the_model_value)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(2));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 2);
+   ck_assert(efl_ui_selectable_selected_get(radios[1]));
+   ck_assert(!efl_ui_selectable_selected_get(radios[0]));
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_follows_the_model)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(1));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   _model_set(model, "unit", eina_value_int_new(3));
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 3);
+   ck_assert(efl_ui_selectable_selected_get(radios[2]));
+   ck_assert(!efl_ui_selectable_selected_get(radios[0]));
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_press_reaches_the_model)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(1));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   model_changes = 0;
+   efl_event_callback_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+   click_object(radios[2]);
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 3);
+   ck_assert_int_eq(_model_int(model, "unit"), 3);
+   // The box's own write comes back through the model and must stop there
+   ck_assert_uint_eq(model_changes, 1);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_programmatic_value_does_not_reach_the_model)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(1));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   efl_ui_radio_group_selected_value_set(box, 2);
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 2);
+   ck_assert_int_eq(_model_int(model, "unit"), 1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_model_change_does_not_loop)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(1));
+   Eo *radios[3];
+
+   _unit_box(win, model, radios);
+   model_changes = 0;
+   efl_event_callback_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+   _model_set(model, "unit", eina_value_int_new(2));
+   ecore_main_loop_iterate();
+   ck_assert_uint_eq(model_changes, 1);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_pressing_the_selected_radio_writes_nothing)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(2));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   model_changes = 0;
+   efl_event_callback_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+   click_object(radios[1]);
+   ecore_main_loop_iterate();
+   ck_assert(efl_ui_selectable_selected_get(radios[1]));
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 2);
+   ck_assert_int_eq(_model_int(model, "unit"), 2);
+   ck_assert_uint_eq(model_changes, 0);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _model_changed, NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_deselecting_press_writes_minus_one)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(2));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   efl_ui_selectable_allow_manual_deselection_set(box, EINA_TRUE);
+   click_object(radios[1]);
+   ecore_main_loop_iterate();
+   ck_assert(!efl_ui_selectable_selected_get(radios[1]));
+   ck_assert_int_eq(_model_int(model, "unit"), -1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(radio_box_shows_a_model_value_of_minus_one)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("unit", eina_value_int_new(2));
+   Eo *radios[3];
+   Eo *box = _unit_box(win, model, radios);
+
+   _model_set(model, "unit", eina_value_int_new(-1));
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), -1);
+   ck_assert(!efl_ui_selectable_selected_get(radios[1]));
+}
+EFL_END_TEST
+
 /* A widget that finds its model through a provider follows the provider to a
  * new model, and then hears that model change as it heard the first. */
 EFL_START_TEST(efl_ui_model_provider_live_edit)
@@ -805,6 +967,14 @@ efl_ui_test_property_bind(TCase *tc)
    tcase_add_test(tc, spin_button_entry_reaches_the_model);
    tcase_add_test(tc, spin_button_stale_entry_is_not_written_back);
    tcase_add_test(tc, radio_click_reaches_the_model);
+   tcase_add_test(tc, radio_box_shows_the_model_value);
+   tcase_add_test(tc, radio_box_follows_the_model);
+   tcase_add_test(tc, radio_box_press_reaches_the_model);
+   tcase_add_test(tc, radio_box_programmatic_value_does_not_reach_the_model);
+   tcase_add_test(tc, radio_box_model_change_does_not_loop);
+   tcase_add_test(tc, radio_box_pressing_the_selected_radio_writes_nothing);
+   tcase_add_test(tc, radio_box_deselecting_press_writes_minus_one);
+   tcase_add_test(tc, radio_box_shows_a_model_value_of_minus_one);
    tcase_add_test(tc, check_click_reaches_the_model);
    tcase_add_test(tc, check_model_change_does_not_loop);
    tcase_add_test(tc, slider_key_reaches_the_model);
