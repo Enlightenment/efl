@@ -4,6 +4,7 @@
 
 #define EFL_ACCESS_OBJECT_BETA
 #include <Elementary.h>
+#include <Eio.h>
 #include "elm_suite.h"
 
 
@@ -149,11 +150,61 @@ EFL_END_TEST
 
 #endif
 
+static void
+_directory_open_count_cb(void *data, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+EFL_START_TEST(elm_fileselector_same_model_does_not_relist)
+{
+   Evas_Object *win, *fileselector;
+   Efl_Io_Model *model, *other;
+   char shown[] = "elm_test-XXXXXX";
+   char elsewhere[] = "elm_test-XXXXXX";
+   int count = 0;
+
+   ck_assert_ptr_ne(mkdtemp(shown), NULL);
+   ck_assert_ptr_ne(mkdtemp(elsewhere), NULL);
+
+   win = win_add(NULL, "fileselector", ELM_WIN_BASIC);
+   fileselector = elm_fileselector_add(win);
+   evas_object_smart_callback_add(fileselector, "directory,open", _directory_open_count_cb, &count);
+
+   model = efl_add(EFL_IO_MODEL_CLASS, win,
+                   efl_io_model_path_set(efl_added, shown));
+   other = efl_add(EFL_IO_MODEL_CLASS, win,
+                   efl_io_model_path_set(efl_added, elsewhere));
+
+   efl_ui_view_model_set(fileselector, model);
+   ck_assert_int_eq(count, 1);
+
+   efl_ui_view_model_set(fileselector, model);
+   ck_assert_int_eq(count, 1);
+
+   efl_ui_view_model_set(fileselector, other);
+   ck_assert_int_eq(count, 2);
+
+   efl_ui_view_model_set(fileselector, other);
+   ck_assert_int_eq(count, 2);
+
+   efl_ui_view_model_set(fileselector, model);
+   ck_assert_int_eq(count, 3);
+
+   evas_object_del(win);
+   rmdir(shown);
+   rmdir(elsewhere);
+}
+EFL_END_TEST
+
 void elm_test_fileselector(TCase *tc)
 {
    tcase_add_test(tc, elm_fileselector_legacy_type_check);
    tcase_add_test(tc, elm_atspi_role_get);
    //FIXME this should be reenabled when issues on travis are fixed with this.
    //tcase_add_test(tc, elm_fileselector_selected);
+   tcase_add_test(tc, elm_fileselector_same_model_does_not_relist);
 }
 

@@ -408,6 +408,9 @@ _elm_fileselector_entry_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Elm_Fileselec
 {
    if (!efl_isa(model, EFL_IO_MODEL_CLASS))
      return ;
+   if (model == efl_ui_view_model_get(sd->button) &&
+       model == efl_ui_view_model_get(sd->entry))
+     return;
    efl_ui_view_model_set(sd->button, model);
    efl_ui_view_model_set(sd->entry, model);
    efl_ui_property_bind(sd->entry, "default", "path");

@@ -357,6 +357,9 @@ _elm_fileselector_button_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Elm_Filesele
    if (!efl_isa(model, EFL_IO_MODEL_CLASS))
      return ;
 
+   if (model == sd->fsd.model)
+     return;
+
    efl_replace(&sd->fsd.model, model);
 
    if (model)
