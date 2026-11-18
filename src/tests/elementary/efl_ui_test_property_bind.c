@@ -766,6 +766,127 @@ EFL_START_TEST(efl_ui_model_provider_live_edit)
 }
 EFL_END_TEST
 
+static unsigned int view_model_changes;
+
+static void
+_view_model_changed(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+   view_model_changes++;
+}
+
+// Setting the model a widget already has changes nothing: no model,changed,
+// and the binding keeps showing what the model holds. Another model is told.
+EFL_START_TEST(same_model_set_again_emits_nothing)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("t", eina_value_string_new("kept"));
+   Eo *other = _model_new("t", eina_value_string_new("other"));
+   Eo *label;
+
+   label = efl_add(EFL_UI_TEXTBOX_CLASS, win,
+                   efl_ui_view_model_set(efl_added, model),
+                   efl_ui_property_bind(efl_added, "text", "t"));
+   ck_assert_str_eq(efl_text_get(label), "kept");
+
+   view_model_changes = 0;
+   efl_event_callback_add(label, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_ui_view_model_set(label, model);
+   ck_assert_uint_eq(view_model_changes, 0);
+   ck_assert_ptr_eq(efl_ui_view_model_get(label), model);
+   ck_assert_str_eq(efl_text_get(label), "kept");
+
+   _model_set(model, "t", eina_value_string_new("still bound"));
+   ck_assert_str_eq(efl_text_get(label), "still bound");
+
+   efl_ui_view_model_set(label, other);
+   ck_assert_uint_eq(view_model_changes, 1);
+   ck_assert_str_eq(efl_text_get(label), "other");
+
+   efl_event_callback_del(label, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_unref(model);
+   efl_unref(other);
+}
+EFL_END_TEST
+
+// A provider set to the model it already has tells nobody, so the widgets it
+// feeds are not made to start over; a model found through a provider and then
+// set explicitly is still announced, as the widget stops following it.
+EFL_START_TEST(provider_set_to_same_model_emits_nothing)
+{
+   Eo *win = _window();
+   Eo *model = _model_new("t", eina_value_string_new("one"));
+   Eo *other = _model_new("t", eina_value_string_new("other"));
+   Eo *box, *provider, *label;
+
+   box = efl_add(EFL_UI_BOX_CLASS, win);
+   provider = efl_add(EFL_MODEL_PROVIDER_CLASS, box);
+   efl_provider_register(box, EFL_MODEL_PROVIDER_CLASS, provider);
+   label = efl_add(EFL_UI_TEXTBOX_CLASS, box,
+                   efl_ui_property_bind(efl_added, "text", "t"));
+   efl_pack_end(box, label);
+   efl_content_set(win, box);
+
+   efl_ui_view_model_set(provider, model);
+   ck_assert_str_eq(efl_text_get(label), "one");
+
+   view_model_changes = 0;
+   efl_event_callback_add(provider, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_event_callback_add(label, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_ui_view_model_set(provider, model);
+   ck_assert_uint_eq(view_model_changes, 0);
+   ck_assert_str_eq(efl_text_get(label), "one");
+
+   efl_ui_view_model_set(label, model);
+   ck_assert_uint_eq(view_model_changes, 1);
+
+   // It no longer follows the provider
+   efl_ui_view_model_set(provider, other);
+   ck_assert_ptr_eq(efl_ui_view_model_get(label), model);
+   ck_assert_str_eq(efl_text_get(label), "one");
+
+   efl_event_callback_del(provider, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_event_callback_del(label, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _view_model_changed, NULL);
+   efl_unref(model);
+   efl_unref(other);
+}
+EFL_END_TEST
+
+// A widget whose model was set explicitly, and then set to NULL, looks for the
+// model of its provider again and shows it.
+EFL_START_TEST(model_set_null_finds_the_provider_model)
+{
+   Eo *win = _window();
+   Eo *own = _model_new("t", eina_value_string_new("own"));
+   Eo *provided = _model_new("t", eina_value_string_new("provided"));
+   Eo *box, *provider, *label;
+
+   box = efl_add(EFL_UI_BOX_CLASS, win);
+   provider = efl_add(EFL_MODEL_PROVIDER_CLASS, box);
+   efl_provider_register(box, EFL_MODEL_PROVIDER_CLASS, provider);
+   efl_ui_view_model_set(provider, provided);
+   label = efl_add(EFL_UI_TEXTBOX_CLASS, box,
+                   efl_ui_view_model_set(efl_added, own),
+                   efl_ui_property_bind(efl_added, "text", "t"));
+   efl_pack_end(box, label);
+   efl_content_set(win, box);
+   ck_assert_ptr_eq(efl_ui_view_model_get(label), own);
+   ck_assert_str_eq(efl_text_get(label), "own");
+
+   efl_ui_view_model_set(label, NULL);
+   ck_assert_ptr_eq(efl_ui_view_model_get(label), provided);
+   ck_assert_str_eq(efl_text_get(label), "provided");
+
+   efl_unref(own);
+   efl_unref(provided);
+}
+EFL_END_TEST
+
 /* A factory binds every item again each time it hands one out, reused or
  * not. Binding the same key again replaces the binding: nothing piles up. */
 EFL_START_TEST(rebinding_a_key_replaces_the_binding)
@@ -970,6 +1091,9 @@ efl_ui_test_property_bind(TCase *tc)
    tcase_add_test(tc, radio_box_shows_the_model_value);
    tcase_add_test(tc, radio_box_follows_the_model);
    tcase_add_test(tc, radio_box_press_reaches_the_model);
+tcase_add_test(tc, same_model_set_again_emits_nothing);
+tcase_add_test(tc, provider_set_to_same_model_emits_nothing);
+tcase_add_test(tc, model_set_null_finds_the_provider_model);
    tcase_add_test(tc, radio_box_programmatic_value_does_not_reach_the_model);
    tcase_add_test(tc, radio_box_model_change_does_not_loop);
    tcase_add_test(tc, radio_box_pressing_the_selected_radio_writes_nothing);

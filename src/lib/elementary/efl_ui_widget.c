@@ -6207,6 +6207,13 @@ _efl_ui_widget_efl_ui_view_model_set(Eo *obj,
 {
    Efl_Model_Changed_Event ev;
 
+   /* The model this widget was given is already its model: nothing changes,
+      and the widgets built on it must not be told to start over. A model
+      found through a provider is not the same, setting it explicitly cuts
+      that link. */
+   if (model && model == pd->properties.model && !pd->properties.provider)
+     return;
+
    ev.current = efl_ref(model);
    ev.previous = efl_ref(pd->properties.model);
 

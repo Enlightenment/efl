@@ -319,6 +319,7 @@ _efl_composite_model_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Efl_Composite_Mo
    Eina_Iterator *properties;
    const char *property;
 
+   if (pd->source == model) return;
    if (pd->source != NULL)
      {
         ERR("Source already set for composite model. It can only be set once.");

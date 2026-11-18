@@ -12,8 +12,17 @@ interface Efl.Ui.View
    ]]
    methods {
       @property model {
-         [[Model that is/will be ]]
-         get {} set {}
+         [[The model the object shows, and that its bound properties read.]]
+         set {
+            [[Setting the non-$null model the object already has changes
+              nothing: no $model,changed event, and whatever the object keeps
+              for that model, such as a selection, stays. On a widget, a
+              different model replaces it and is announced with
+              $model,changed, setting $null looks again for a model provided
+              by a parent, and a model found that way and then set explicitly
+              is announced, as the widget stops following the provider.]]
+         }
+         get {}
          values {
             model: Efl.Model; [[Efl model]]
          }

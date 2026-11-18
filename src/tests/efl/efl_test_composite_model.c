@@ -1457,6 +1457,50 @@ EFL_START_TEST(efl_test_filter_model_removed_row_gone)
 }
 EFL_END_TEST
 
+static unsigned int errors_logged;
+
+static void
+_count_errors(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+              const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+              int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+              void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) errors_logged++;
+}
+
+// A composite model takes its source once. The source it has is no error to
+// be given again, and another one is refused and leaves the model alone.
+EFL_START_TEST(efl_test_composite_model_same_source_again)
+{
+   Efl_Generic_Model *source, *other;
+   Efl_Boolean_Model *model;
+
+   source = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   other = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   efl_model_child_add(source);
+   efl_model_child_add(source);
+   model = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, source));
+
+   eina_log_print_cb_set(_count_errors, NULL);
+   errors_logged = 0;
+   efl_ui_view_model_set(model, source);
+   ck_assert_uint_eq(errors_logged, 0);
+   ck_assert_ptr_eq(efl_ui_view_model_get(model), source);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 2);
+
+   efl_ui_view_model_set(model, other);
+   ck_assert_uint_eq(errors_logged, 1);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_ptr_eq(efl_ui_view_model_get(model), source);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 2);
+
+   efl_unref(model);
+   efl_unref(other);
+   efl_unref(source);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -1468,6 +1512,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model);
    tcase_add_test(tc, efl_test_generic_model_child_added);
    tcase_add_test(tc, efl_test_composite_model_source_properties_first);
+   tcase_add_test(tc, efl_test_composite_model_same_source_again);
    tcase_add_test(tc, efl_test_generic_model_properties_changed_event);
    tcase_add_test(tc, efl_test_generic_model_property_replaced);
    tcase_add_test(tc, efl_test_composite_model_pending_slice_insert);

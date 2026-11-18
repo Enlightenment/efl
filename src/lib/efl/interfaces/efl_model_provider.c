@@ -16,6 +16,10 @@ _efl_model_provider_efl_ui_view_model_set(Eo *obj, Efl_Model_Provider_Data *pd,
 {
    Efl_Model_Changed_Event ev;
 
+   /* The views under it have this model already: telling them again would
+      make each one start over. */
+   if (model == pd->model) return;
+
    ev.previous = efl_ref(pd->model);
    ev.current = efl_ref(model);
    efl_replace(&pd->model, model);

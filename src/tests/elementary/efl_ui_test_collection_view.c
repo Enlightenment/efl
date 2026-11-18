@@ -330,6 +330,152 @@ _realized_row(Eina_List *realized, int index)
    return NULL;
 }
 
+static void
+_count_model_changed(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+/* Setting the model a view already has changes nothing: the selection
+   stays, and so do the items, whether the view wraps the model in a
+   selection model of its own or the model brings one. */
+static void
+_same_model_keeps_selection(Eina_Bool view_wraps)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model, *shown;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eo *item, *after;
+   Eina_List *realized = NULL;
+   unsigned int changed = 0;
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = shown = _make_model(win);
+   if (!view_wraps)
+     model = shown = efl_add(EFL_UI_SELECT_MODEL_CLASS, win,
+                             efl_ui_view_model_set(efl_added, model));
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &realized);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(lv);
+
+   click_object_at(lv, 50, 5);
+   item = _wait_last_selected(lv, 0);
+   ck_assert_ptr_nonnull(item);
+   ck_assert(efl_ui_selectable_selected_get(item));
+   ck_assert_ptr_nonnull(realized);
+
+   efl_event_callback_add(lv, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _count_model_changed, &changed);
+   efl_ui_view_model_set(lv, model);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++) ecore_main_loop_iterate();
+
+   ck_assert_uint_eq(changed, 0);
+   ck_assert_ptr_eq(efl_ui_view_model_get(lv), shown);
+   ck_assert_ptr_nonnull(realized);
+   ck_assert_ptr_nonnull(_realized_row(realized, 0));
+   after = efl_ui_selectable_last_selected_get(lv);
+   ck_assert_ptr_nonnull(after);
+   ck_assert_int_eq(_item_row(after), 0);
+   ck_assert(efl_ui_selectable_selected_get(after));
+
+   /* a different model still resets the view */
+   efl_ui_view_model_set(lv, _make_model(win));
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++) ecore_main_loop_iterate();
+   ck_assert_uint_eq(changed, 1);
+   ck_assert_ptr_ne(efl_ui_view_model_get(lv), shown);
+   ck_assert_ptr_null(efl_ui_selectable_last_selected_get(lv));
+   ck_assert_ptr_nonnull(realized);
+
+   efl_event_callback_del(lv, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _count_model_changed, &changed);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                         _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                         _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+
+/* A collection view fed by a provider keeps its selection when the provider
+   is set to the model it already has, and hears nothing. */
+EFL_START_TEST(test_efl_ui_collection_view_provider_same_model_keeps_selection)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Model_Provider *provider;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eo *item, *after;
+   unsigned int changed = 0;
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = _make_model(win);
+   provider = efl_add(EFL_MODEL_PROVIDER_CLASS, win);
+   efl_provider_register(win, EFL_MODEL_PROVIDER_CLASS, provider);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl));
+   /* A widget starts listening to its provider when something is bound. */
+   ck_assert_int_eq(efl_ui_property_bind(lv, "visible", "shown"), 0);
+   efl_content_set(win, lv);
+   efl_ui_view_model_set(provider, model);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(lv);
+
+   click_object_at(lv, 50, 5);
+   item = _wait_last_selected(lv, 0);
+   ck_assert_ptr_nonnull(item);
+
+   efl_event_callback_add(lv, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _count_model_changed, &changed);
+   efl_ui_view_model_set(provider, model);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++) ecore_main_loop_iterate();
+
+   ck_assert_uint_eq(changed, 0);
+   after = efl_ui_selectable_last_selected_get(lv);
+   ck_assert_ptr_nonnull(after);
+   ck_assert_int_eq(_item_row(after), 0);
+   ck_assert(efl_ui_selectable_selected_get(after));
+   efl_event_callback_del(lv, EFL_UI_VIEW_EVENT_MODEL_CHANGED,
+                          _count_model_changed, &changed);
+}
+EFL_END_TEST
+
+EFL_START_TEST(test_efl_ui_collection_view_same_model_keeps_selection)
+{
+   _same_model_keeps_selection(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(test_efl_ui_collection_view_same_plain_model_keeps_selection)
+{
+   _same_model_keeps_selection(EINA_TRUE);
+}
+EFL_END_TEST
+
 /* Focus coming into a view from below lands on its last row, so the view
    keeps an item for that row, out of sight while the top is shown -- and
    for the new last row once rows are added. */
@@ -2569,6 +2715,9 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, efl_ui_collection_view_manager_ownership);
    tcase_add_test(tc, test_efl_ui_collection_view_select);
    tcase_add_test(tc, test_efl_ui_collection_view_last_selected_is_an_item);
+   tcase_add_test(tc, test_efl_ui_collection_view_same_model_keeps_selection);
+   tcase_add_test(tc, test_efl_ui_collection_view_provider_same_model_keeps_selection);
+   tcase_add_test(tc, test_efl_ui_collection_view_same_plain_model_keeps_selection);
    tcase_add_test(tc, test_efl_ui_collection_view_select_mode_before_model);
    tcase_add_test(tc, test_efl_ui_collection_view_last_row_kept);
    tcase_add_test(tc, test_efl_ui_collection_view_last_row_removed_offscreen);
