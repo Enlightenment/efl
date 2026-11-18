@@ -1102,6 +1102,12 @@ void _register_selection_changed(Efl_Ui_Selection *selection);
 Efl_Ui_Win* efl_ui_win_get(Evas_Object *obj);
 
 /*
+ * Whether a press may deselect @p radio, the selected one of its group: the
+ * group's allow_manual_deselection. True for a radio in no group.
+ */
+Eina_Bool _efl_ui_radio_user_deselect_allowed(Efl_Ui_Radio *radio);
+
+/*
  * Tells whoever is bound to @p property of @p obj that the user changed it.
  *
  * It raises Efl.Ui.Property_Bind's properties,changed, which Efl.Ui.Widget

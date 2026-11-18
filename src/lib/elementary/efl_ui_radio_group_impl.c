@@ -14,19 +14,19 @@ typedef struct {
    Efl_Ui_Radio *fallback_object;
    Eina_List *registered_set;
    Eina_Bool in_value_change;
+   Eina_Bool allow_manual_deselection;
 } Efl_Ui_Radio_Group_Impl_Data;
 
 EOLIAN static void
-_efl_ui_radio_group_impl_efl_ui_single_selectable_allow_manual_deselection_set(Eo *obj EINA_UNUSED, Efl_Ui_Radio_Group_Impl_Data *pd EINA_UNUSED, Eina_Bool allow_manual_deselection EINA_UNUSED)
+_efl_ui_radio_group_impl_efl_ui_single_selectable_allow_manual_deselection_set(Eo *obj EINA_UNUSED, Efl_Ui_Radio_Group_Impl_Data *pd, Eina_Bool allow_manual_deselection)
 {
-   if (allow_manual_deselection == EINA_FALSE)
-     ERR("This is right now not supported.");
+   pd->allow_manual_deselection = !!allow_manual_deselection;
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_radio_group_impl_efl_ui_single_selectable_allow_manual_deselection_get(const Eo *obj EINA_UNUSED, Efl_Ui_Radio_Group_Impl_Data *pd EINA_UNUSED)
+_efl_ui_radio_group_impl_efl_ui_single_selectable_allow_manual_deselection_get(const Eo *obj EINA_UNUSED, Efl_Ui_Radio_Group_Impl_Data *pd)
 {
-   return EINA_FALSE;
+   return pd->allow_manual_deselection;
 }
 
 EOLIAN static void
@@ -56,6 +56,18 @@ _efl_ui_radio_group_impl_efl_ui_radio_group_selected_value_set(Eo *obj EINA_UNUS
    Efl_Ui_Radio *reged;
    Eina_List *n;
 
+   /* -1 is "nothing selected". Only a click is held back by
+      allow_manual_deselection; the program may always ask for it, and a
+      fallback selection takes what would be left empty. */
+   if (selected_value == -1)
+     {
+        if (pd->fallback_object)
+          efl_ui_selectable_selected_set(pd->fallback_object, EINA_TRUE);
+        else if (pd->selected)
+          efl_ui_selectable_selected_set(pd->selected, EINA_FALSE);
+        return;
+     }
+
    EINA_LIST_FOREACH(pd->registered_set, n, reged)
      {
         if (efl_ui_radio_state_value_get(reged) == selected_value)
@@ -71,6 +83,20 @@ EOLIAN static int
 _efl_ui_radio_group_impl_efl_ui_radio_group_selected_value_get(const Eo *obj EINA_UNUSED, Efl_Ui_Radio_Group_Impl_Data *pd)
 {
    return pd->selected ? efl_ui_radio_state_value_get(pd->selected) : -1;
+}
+
+/* Whether a press on the selected @p radio may deselect it: the group it
+   belongs to decides. A radio outside any group has nothing to hold it
+   selected. */
+Eina_Bool
+_efl_ui_radio_user_deselect_allowed(Efl_Ui_Radio *radio)
+{
+   Eo *group = eina_hash_find(radio_group_map, &radio);
+   Efl_Ui_Radio_Group_Impl_Data *pd;
+
+   if (!group) return EINA_TRUE;
+   pd = efl_data_scope_safe_get(group, MY_CLASS);
+   return !pd || pd->allow_manual_deselection;
 }
 
 static void

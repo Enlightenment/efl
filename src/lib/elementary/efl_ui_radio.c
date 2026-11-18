@@ -144,6 +144,8 @@ _activate(Evas_Object *obj)
    else
      {
         //in new API, we just toggle the state of the widget, rest will be automatically handled
+        if (efl_ui_selectable_selected_get(obj) && !_efl_ui_radio_user_deselect_allowed(obj))
+          return;
         efl_ui_selectable_selected_set(obj, !efl_ui_selectable_selected_get(obj));
         _efl_ui_property_bind_user_changed(obj, "selected");
      }

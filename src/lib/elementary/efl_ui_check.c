@@ -72,6 +72,11 @@ _check_legacy_event(Eo *obj)
 static void
 _activate(Evas_Object *obj)
 {
+   /* A radio of a group that does not allow it stays selected when pressed. */
+   if (efl_ui_selectable_selected_get(obj) && efl_isa(obj, EFL_UI_RADIO_CLASS) &&
+       !_efl_ui_radio_user_deselect_allowed(obj))
+     return;
+
    // state will be changed by the later call to the selected_set call
    if (!efl_ui_selectable_selected_get(obj))
      {

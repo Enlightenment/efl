@@ -279,6 +279,109 @@ EFL_START_TEST(radio_box_frees_its_group)
 }
 EFL_END_TEST
 
+/* A box of three radios, laid out so that a press lands on each. */
+static Eo *
+_pressable_box(Eo **radios)
+{
+   Eo *box = efl_add(EFL_UI_RADIO_BOX_CLASS, win,
+                     efl_gfx_entity_size_set(efl_added, EINA_SIZE2D(300, 150)));
+   int i;
+
+   for (i = 0; i < 3; i++)
+     {
+        radios[i] = radio();
+        efl_gfx_hint_size_min_set(radios[i], EINA_SIZE2D(100, 40));
+        efl_pack_end(box, radios[i]);
+        efl_gfx_entity_visible_set(radios[i], EINA_TRUE);
+     }
+   efl_gfx_entity_visible_set(box, EINA_TRUE);
+   efl_canvas_group_calculate(box);
+   ecore_main_loop_iterate();
+   return box;
+}
+
+EFL_START_TEST(press_selected_radio_keeps_it)
+{
+   Eo *radios[3];
+   Eo *box = _pressable_box(radios);
+
+   ck_assert(!efl_ui_selectable_allow_manual_deselection_get(box));
+   efl_ui_radio_group_selected_value_set(box, 1);
+   click_object(radios[0]);
+   ecore_main_loop_iterate();
+   ck_assert(efl_ui_selectable_selected_get(radios[0]));
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(press_selected_radio_deselects_when_allowed)
+{
+   Eo *radios[3];
+   Eo *box = _pressable_box(radios);
+
+   efl_ui_selectable_allow_manual_deselection_set(box, EINA_TRUE);
+   ck_assert(efl_ui_selectable_allow_manual_deselection_get(box));
+   efl_ui_radio_group_selected_value_set(box, 1);
+   click_object(radios[0]);
+   ecore_main_loop_iterate();
+   ck_assert(!efl_ui_selectable_selected_get(radios[0]));
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), -1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(press_selected_radio_falls_back_when_allowed)
+{
+   Eo *radios[3];
+   Eo *box = _pressable_box(radios);
+
+   efl_ui_selectable_allow_manual_deselection_set(box, EINA_TRUE);
+   efl_ui_selectable_fallback_selection_set(box, radios[2]);
+   efl_ui_radio_group_selected_value_set(box, 1);
+   click_object(radios[0]);
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(box), 3);
+}
+EFL_END_TEST
+
+EFL_START_TEST(selected_value_minus_one_deselects)
+{
+   Eo *r1 = radio();
+   Eo *r2 = radio();
+
+   efl_ui_radio_group_register(radio_group, r1);
+   efl_ui_radio_group_register(radio_group, r2);
+   efl_ui_radio_group_selected_value_set(radio_group, 2);
+
+   RESET_EVT
+   efl_ui_radio_group_selected_value_set(radio_group, -1);
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(radio_group), -1);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(radio_group), NULL);
+   ck_assert(!efl_ui_selectable_selected_get(r2));
+   EXPECT_EVT(1, -1);
+
+   // Nothing selected already: nothing to do, and no event
+   RESET_EVT
+   efl_ui_radio_group_selected_value_set(radio_group, -1);
+   ck_assert_int_eq(changed_evt.called, 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(selected_value_minus_one_applies_the_fallback)
+{
+   Eo *r1 = radio();
+   Eo *r2 = radio();
+
+   efl_ui_radio_group_register(radio_group, r1);
+   efl_ui_radio_group_register(radio_group, r2);
+   efl_ui_selectable_fallback_selection_set(radio_group, r1);
+   efl_ui_radio_group_selected_value_set(radio_group, 2);
+
+   efl_ui_radio_group_selected_value_set(radio_group, -1);
+   ck_assert_int_eq(efl_ui_radio_group_selected_value_get(radio_group), 1);
+   ck_assert(efl_ui_selectable_selected_get(r1));
+}
+EFL_END_TEST
+
 void efl_ui_test_radio_group(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -295,4 +398,9 @@ void efl_ui_test_radio_group(TCase *tc)
    tcase_add_test(tc, delete_setted);
    tcase_add_test(tc, group_invalid_value);
    tcase_add_test(tc, radio_box_frees_its_group);
+   tcase_add_test(tc, press_selected_radio_keeps_it);
+   tcase_add_test(tc, press_selected_radio_deselects_when_allowed);
+   tcase_add_test(tc, press_selected_radio_falls_back_when_allowed);
+   tcase_add_test(tc, selected_value_minus_one_deselects);
+   tcase_add_test(tc, selected_value_minus_one_applies_the_fallback);
 }
