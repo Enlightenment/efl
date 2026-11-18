@@ -2180,10 +2180,19 @@ _elm_fileselector_path_set_internal(Evas_Object *obj, const char *_path)
 }
 
 EOLIAN static void
-_elm_fileselector_efl_ui_view_model_set(Eo *obj, Elm_Fileselector_Data *sd EINA_UNUSED, Efl_Model *model)
+_elm_fileselector_efl_ui_view_model_set(Eo *obj, Elm_Fileselector_Data *sd, Efl_Model *model)
 {
+   Efl_Model *shown = sd->model;
+
    if (!efl_isa(model, EFL_IO_MODEL_CLASS))
      return ;
+
+   // _populate() shows a filter over the model it is given
+   if (shown && efl_isa(shown, EFL_FILTER_MODEL_CLASS))
+     shown = efl_ui_view_model_get(shown);
+   if (model == shown)
+     return;
+
    _populate(obj, model, NULL, NULL);
 }
 
