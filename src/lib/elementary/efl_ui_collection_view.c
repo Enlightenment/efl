@@ -291,6 +291,8 @@ _entity_cleanup(Efl_Ui_Collection_View *obj, Efl_Ui_Factory *factory,
    efl_event_callback_array_del(entities[0], active_item_cbs(), obj);
    efl_replace(&item->entity, NULL);
    efl_event_callback_call(obj, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, entities[0]);
+   /* A raw pointer, and the view may be gone by the time it is reused. */
+   efl_ui_item_container_set(entities[0], NULL);
    if (!scheduled_release)
      {
         efl_ui_factory_release(factory, EINA_C_ARRAY_ITERATOR_NEW(entities));
@@ -764,6 +766,7 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
         if (!lookup)
           {
              Efl_Gfx_Entity *entities[1] = { child };
+             efl_ui_item_container_set(child, NULL);
              efl_ui_factory_release(pd->factory, EINA_C_ARRAY_ITERATOR_NEW(entities));
              continue;
           }
@@ -2695,6 +2698,43 @@ _efl_ui_collection_view_efl_object_constructor(Eo *obj, Efl_Ui_Collection_View_D
    return obj;
 }
 
+/* The entities the factory is holding, taken out of this view.
+ *
+ * The factory keeps what it is given back, to hand to whoever asks next, and
+ * it outlives the view. What the view made of an entity when it took it --
+ * a member of its pan, a sub-object of the widget -- is left in place while
+ * it is held, because undoing and redoing it on every reuse is a theme
+ * applied again each time the chain has a scale or a theme of its own. But
+ * both take their members down with them, and the pan is deleted right after
+ * this: a view deleted with entities held left the factory with entities
+ * that were gone, and the next view it served was handed those. After
+ * _all_cleanup() every entity this view made is held. */
+static void
+_factory_held_detach(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd)
+{
+   Eina_Iterator *it;
+   Eina_Array held;
+   Efl_Gfx_Entity *entity;
+   unsigned int i;
+
+   if (!pd->pan) return;
+
+   eina_array_step_set(&held, sizeof (Eina_Array), 16);
+   it = efl_canvas_group_members_iterate(pd->pan);
+   EINA_ITERATOR_FOREACH(it, entity)
+     if (efl_key_data_get(entity, COLLECTION_VIEW_MANAGED) == COLLECTION_VIEW_MANAGED_YES)
+       eina_array_push(&held, entity);
+   eina_iterator_free(it);
+
+   for (i = 0; i < eina_array_count(&held); i++)
+     {
+        entity = eina_array_data_get(&held, i);
+        efl_canvas_group_member_remove(pd->pan, entity);
+        efl_ui_widget_sub_object_del(obj, entity);
+     }
+   eina_array_flush(&held);
+}
+
 EOLIAN static void
 _efl_ui_collection_view_efl_object_invalidate(Eo *obj,
                                               Efl_Ui_Collection_View_Data *pd)
@@ -2740,6 +2780,7 @@ _efl_ui_collection_view_efl_object_invalidate(Eo *obj,
      }
 
    _all_cleanup(obj, pd);
+   _factory_held_detach(obj, pd);
 
    /* Every entity went back to the factory above: the view has no further
     * use for it, and the reference it took in factory_set is the one thing

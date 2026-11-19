@@ -3,6 +3,7 @@
 #endif
 
 #include <Efl_Ui.h>
+#include <Elementary.h>
 #include "efl_ui_suite.h"
 #include "efl_ui_homogeneous_model.eo.h"
 #include "efl_ui_exact_model.eo.h"
@@ -2707,8 +2708,158 @@ EFL_START_TEST(efl_ui_collection_view_keeps_a_given_select_model)
 }
 EFL_END_TEST
 
+static void
+_realized_alive_cb(void *data, const Efl_Event *ev)
+{
+   int *counts = data;
+
+   counts[0]++;
+   if (efl_invalidated_get(ev->info)) counts[1]++;
+}
+
+/* A factory outlives the view it served, and keeps what the view gave back
+ * to reuse for the next one. What it keeps must still be there: the items
+ * were members of the dead view's pan, which took them down with it. */
+static void
+_factory_outlives_view(const Efl_Class *klass)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Ui_Collection_View *first, *second;
+   Efl_Ui_Factory *fl;
+   int counts[2] = { 0, 0 };
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(200, 200));
+
+   model = _make_model(win);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   first = efl_add(klass, win,
+                   efl_ui_collection_view_factory_set(efl_added, fl),
+                   efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, first);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(first);
+
+   efl_del(first);
+   get_me_to_those_events(win);
+
+   second = efl_add(klass, win,
+                    efl_ui_collection_view_factory_set(efl_added, fl),
+                    efl_ui_view_model_set(efl_added, model),
+                    efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                           _realized_alive_cb, counts));
+   efl_content_set(win, second);
+   get_me_to_those_events(second);
+
+   ck_assert_int_gt(counts[0], 0);
+   ck_assert_int_eq(counts[1], 0);
+}
+
+EFL_START_TEST(efl_ui_collection_view_factory_outlives_a_deleted_view)
+{
+   _factory_outlives_view(EFL_UI_COLLECTION_VIEW_CLASS);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_list_view_factory_outlives_a_deleted_view)
+{
+   _factory_outlives_view(EFL_UI_LIST_VIEW_CLASS);
+}
+EFL_END_TEST
+
+static void
+_theme_applied_cb(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+static void
+_count_themes_cb(void *data, const Efl_Event *ev)
+{
+   int *counts = data;
+
+   /* One counter per item made, in the order they are made. */
+   efl_event_callback_add(ev->info, EFL_UI_LAYOUT_EVENT_THEME_CHANGED,
+                          _theme_applied_cb, &counts[1 + counts[0]++]);
+}
+
+/* A row's item goes back to the factory and comes out again as the view
+ * scrolls. What it is as the view's sub-object is not taken apart and put
+ * together each time: with a scale or a theme of its own in the chain, that
+ * is the whole theme applied again for every row that comes into view. */
+static void
+_scroll_does_not_apply_themes_again(double scale, Eina_Bool own_theme)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Ui_Collection_View *lv;
+   Efl_Ui_Factory *fl;
+   int counts[64] = { 0 };
+   int i, before, after, made;
+   Elm_Theme *th = NULL;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(200, 200));
+   model = _make_model(win);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS),
+                efl_event_callback_add(efl_added, EFL_UI_FACTORY_EVENT_ITEM_CONSTRUCTING,
+                                       _count_themes_cb, counts));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_gfx_entity_scale_set(efl_added, scale),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   if (own_theme)
+     {
+        th = elm_theme_new();
+        elm_theme_set(th, "default");
+        elm_object_theme_set(lv, th);
+     }
+   efl_content_set(win, lv);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(lv);
+
+   made = counts[0];
+   ck_assert_int_gt(made, 0);
+   for (i = 0, before = 0; i < made; i++) before += counts[1 + i];
+
+   for (i = 0; i < 6; i++)
+     {
+        efl_ui_scrollable_content_pos_set(lv, EINA_POSITION2D(0, (i % 2) ? 0 : 400 + (i * 20)));
+        get_me_to_those_events(lv);
+     }
+
+   /* Only the items made on the way count for anything: the ones that were
+      there are reused and left as they are. */
+   for (i = 0, after = 0; i < made; i++) after += counts[1 + i];
+   ck_assert_int_eq(after, before);
+   if (th) elm_theme_free(th);
+}
+
+EFL_START_TEST(efl_ui_list_view_scroll_keeps_the_themes_of_reused_items)
+{
+   _scroll_does_not_apply_themes_again(2.0, EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_list_view_scroll_keeps_the_themes_with_a_theme_of_its_own)
+{
+   _scroll_does_not_apply_themes_again(1.0, EINA_TRUE);
+}
+EFL_END_TEST
+
 void efl_ui_test_collection_view(TCase *tc)
 {
+   tcase_add_test(tc, efl_ui_list_view_scroll_keeps_the_themes_of_reused_items);
+   tcase_add_test(tc, efl_ui_list_view_scroll_keeps_the_themes_with_a_theme_of_its_own);
+   tcase_add_test(tc, efl_ui_collection_view_factory_outlives_a_deleted_view);
+   tcase_add_test(tc, efl_ui_list_view_factory_outlives_a_deleted_view);
    tcase_add_test(tc, test_efl_ui_collection_view_basic);
    tcase_add_test(tc, efl_ui_collection_view_manager_twice);
    tcase_add_test(tc, efl_ui_collection_view_bare);
