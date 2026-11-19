@@ -2516,8 +2516,11 @@ _content_created(Eo *obj, void *data, const Eina_Value value)
 
    EINA_VALUE_ARRAY_FOREACH(&value, len, i, content)
      {
-        // Recycle old content
+        // Recycle old content, out of the part first: setting the new content
+        // deletes whatever the part still holds, and the factory keeps what it
+        // is given back.
         old_content[0] = efl_content_get(efl_part(obj, request->key));
+        efl_content_unset(efl_part(obj, request->key));
         if (old_content[0]) efl_ui_factory_release(request->factory, EINA_C_ARRAY_ITERATOR_NEW(old_content));
 
         // Set new content
