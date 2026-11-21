@@ -21,9 +21,7 @@ class @beta Elm.Code_Widget extends Efl.Ui.Layout
    c_prefix: efl_ui_code_widget;
    methods {
       @property code {
-         [[The underlying code object that this widget renders.
-           This can only be set during construction, once the widget is created the
-           backing code object cannot be changed.]]
+         [[The underlying code object that this widget renders.]]
          set {
          }
          get {
@@ -312,7 +310,7 @@ class @beta Elm.Code_Widget extends Efl.Ui.Layout
       Efl.Ui.Widget.theme_apply;
    }
    constructors {
-      .code;
+      .code @construct_only;
    }
    events {
       line,clicked: Elm.Code_Line; [[Called when text line was clicked]]

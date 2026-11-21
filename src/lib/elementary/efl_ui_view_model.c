@@ -29,7 +29,6 @@ struct _Efl_Ui_View_Model_Data
       Eina_Bool child_added : 1;
       Eina_Bool child_removed : 1;
    } propagating; // Boolean to prevent reentrance event emission on the same object
-   Eina_Bool finalized : 1;
    Eina_Bool children_bind : 1; // Define if child object should be automatically bound
 };
 
@@ -529,8 +528,6 @@ _efl_ui_view_model_property_changed(void *data, const Efl_Event *event)
 static void
 _efl_ui_view_model_children_bind_set(Eo *obj EINA_UNUSED, Efl_Ui_View_Model_Data *pd, Eina_Bool enable)
 {
-   if (pd->finalized) return;
-
    pd->children_bind = enable;
 }
 
@@ -654,14 +651,6 @@ _efl_ui_view_model_efl_object_constructor(Eo *obj, Efl_Ui_View_Model_Data *pd)
    efl_event_callback_array_priority_add(obj, efl_ui_view_model_intercept(), EFL_CALLBACK_PRIORITY_BEFORE, pd);
 
    return obj;
-}
-
-static Efl_Object *
-_efl_ui_view_model_efl_object_finalize(Eo *obj, Efl_Ui_View_Model_Data *pd)
-{
-   pd->finalized = EINA_TRUE;
-
-   return efl_finalize(efl_super(obj, EFL_UI_VIEW_MODEL_CLASS));
 }
 
 static void

@@ -46,17 +46,6 @@ static Eina_Unicode status_icons[] = {
  0
 };
 
-#define EO_CONSTRUCTOR_CHECK_RETURN(obj) do { \
-   Eina_Bool finalized; \
-   \
-   finalized = efl_finalized_get(obj); \
-   if (finalized) \
-     { \
-        ERR("This function is only allowed during construction."); \
-        return; \
-     } \
-} while (0)
-
 static void _elm_code_widget_resize(Elm_Code_Widget *widget, Elm_Code_Line *newline);
 static Evas_Object *_elm_code_widget_grid_for_row_get(Elm_Code_Widget_Data *pd, unsigned int row);
 
@@ -2346,8 +2335,6 @@ _elm_code_widget_columns_get(const Eo *obj EINA_UNUSED, Elm_Code_Widget_Data *pd
 EOLIAN static void
 _elm_code_widget_code_set(Eo *obj, Elm_Code_Widget_Data *pd, Elm_Code *code)
 {
-   EO_CONSTRUCTOR_CHECK_RETURN(obj);
-
    pd->code = code;
 
    if (code)

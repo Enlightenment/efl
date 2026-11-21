@@ -6009,13 +6009,8 @@ _efl_ui_win_efl_ui_l10n_l10n_text_get(const Eo *obj, Efl_Ui_Win_Data *sd, const 
 }
 
 EOLIAN static void
-_efl_ui_win_win_type_set(Eo *obj, Efl_Ui_Win_Data *sd, Efl_Ui_Win_Type type)
+_efl_ui_win_win_type_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Efl_Ui_Win_Type type)
 {
-   if (efl_finalized_get(obj))
-     {
-        ERR("This function is only allowed during construction.");
-        return;
-     }
    sd->type = type;
 }
 
@@ -6026,14 +6021,9 @@ _efl_ui_win_win_type_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
 }
 
 EOLIAN static void
-_efl_ui_win_win_name_set(Eo *obj, Efl_Ui_Win_Data *sd, const char *name)
+_efl_ui_win_win_name_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, const char *name)
 {
-   if (efl_finalized_get(obj))
-     {
-        ERR("This function is only allowed during construction.");
-        return;
-     }
-   sd->name = eina_stringshare_add(name);
+   eina_stringshare_replace(&sd->name, name);
 }
 
 EOLIAN static const char *
@@ -6043,13 +6033,8 @@ _efl_ui_win_win_name_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
 }
 
 EOLIAN static void
-_efl_ui_win_accel_preference_set(Eo *obj, Efl_Ui_Win_Data *pd, const char *accel)
+_efl_ui_win_accel_preference_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, const char *accel)
 {
-   if (efl_finalized_get(obj))
-     {
-        ERR("This function is only allowed during construction.");
-        return;
-     }
    eina_stringshare_replace(&pd->accel_pref, accel);
 }
 
