@@ -143,6 +143,19 @@ EFL_START_TEST(eolian_styles_generation)
 }
 EFL_END_TEST
 
+/* The class's own source defines and reflects what it deprecates: only its
+   callers are warned, so the source silences the deprecation around itself. */
+EFL_START_TEST(eolian_deprecated_source_generation)
+{
+   char output_filepath[PATH_MAX + 128] = "";
+   snprintf(output_filepath, PATH_MAX, "%s/eolian_styles",
+            eina_environment_tmp_get());
+   _remove_ref(output_filepath, "eo.c");
+   fail_if(0 != _eolian_gen_execute(TESTS_SRC_DIR"/data/styles.eo", "-gc", output_filepath));
+   fail_if(!_files_compare(TESTS_SRC_DIR"/data/styles_ref.c", output_filepath, "eo.c"));
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_default_values_generation)
 {
    char output_filepath[PATH_MAX + 128] = "";
@@ -265,4 +278,5 @@ void eolian_generation_test(TCase *tc)
    tcase_add_test(tc, eolian_function_pointers);
    tcase_add_test(tc, owning);
    tcase_add_test(tc, eolian_styles_generation);
+   tcase_add_test(tc, eolian_deprecated_source_generation);
 }

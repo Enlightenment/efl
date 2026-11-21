@@ -384,6 +384,26 @@ _write_stub_header(const Eolian_State *eos, const Eolian_State *state, const cha
 }
 
 static Eina_Bool
+_has_deprecated(const Eolian_Class *cl)
+{
+   Eina_Bool found = EINA_FALSE;
+   const Eolian_Implement *imp;
+
+   if (!cl) return EINA_FALSE;
+   Eina_Iterator *itr = eolian_class_implements_get(cl);
+   EINA_ITERATOR_FOREACH(itr, imp)
+     {
+        if (eolian_function_is_deprecated(eolian_implement_function_get(imp, NULL)))
+          {
+             found = EINA_TRUE;
+             break;
+          }
+     }
+   eina_iterator_free(itr);
+   return found;
+}
+
+static Eina_Bool
 _write_source(const Eolian_State *eos, const char *ofname,
               const char *ifname, Eina_Bool eot)
 {
@@ -392,8 +412,16 @@ _write_source(const Eolian_State *eos, const char *ofname,
    Eina_Bool ret = EINA_FALSE;
 
    const Eolian_Class *cl = eolian_state_class_by_file_get(eos, ifname);
+   /* The class itself defines and registers what it deprecates; only its
+      callers are to be warned. */
+   Eina_Bool deprecated = _has_deprecated(cl);
+   if (deprecated)
+     eina_strbuf_append(buf, "#pragma GCC diagnostic push\n"
+                        "#pragma GCC diagnostic ignored \"-Wdeprecated-declarations\"\n\n");
    eo_gen_types_source_gen(eolian_state_objects_by_file_get(eos, ifname), buf);
    eo_gen_source_gen(cl, buf);
+   if (deprecated)
+     eina_strbuf_append(buf, "\n#pragma GCC diagnostic pop\n");
    if (cl || eot)
      {
         /* always have at least a stub in order to allow unconditional generation */
