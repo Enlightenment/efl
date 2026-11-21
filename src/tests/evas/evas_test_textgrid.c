@@ -380,6 +380,127 @@ EFL_START_TEST(evas_textgrid_test_truecolor_cellrow_set)
 }
 EFL_END_TEST
 
+static void
+_text_cells_fill(Evas_Object *tg, int only)
+{
+   int x, y;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   for (y = 0; y < GRID_H; y++)
+     {
+        Evas_Textgrid_Cell *cells = evas_object_textgrid_cellrow_get(tg, y);
+        Evas_Textgrid_Truecolor *row =
+          evas_object_textgrid_truecolor_cellrow_get(tg, y);
+
+        for (x = 0; x < GRID_W; x++)
+          {
+             int idx = y * GRID_W + x;
+
+             cells[x].codepoint = (!(x & 1) && ((only < 0) || (only == idx))) ?
+               'A' + idx % 26 : 0;
+             cells[x].bold = x & 1;
+             cells[x].italic = y & 1;
+             cells[x].fg_truecolor = 1;
+             cells[x].bg_truecolor = 1;
+             row[x].fg.r = 40 + idx * 7;
+             row[x].fg.g = 255 - idx * 5;
+             row[x].fg.b = 90 + idx * 3;
+             row[x].fg.a = 255;
+             memset(&row[x].bg, 0, sizeof(row[x].bg));
+          }
+     }
+   evas_object_textgrid_update_add(tg, 0, 0, GRID_W, GRID_H);
+}
+
+/* The glyphs of a row are drawn together: they must come out as if each
+ * were drawn alone, whether the object is clipped (to nothing too) or
+ * partly covered, by one object or by several.
+ * Only every other column holds a glyph, so none overlaps another and the
+ * painted pixels of the single renders add up to the whole one. */
+EFL_START_TEST(evas_textgrid_test_text_cells_independent)
+{
+   int variant;
+
+   for (variant = 0; variant < 5; variant++)
+     {
+        START_TG_TEST();
+        Evas_Object *tg = _textgrid_new(e);
+        unsigned int *full, *single, *sum;
+        int idx, i;
+
+        if (variant == 1)
+          {
+             Evas_Object *clipper = evas_object_rectangle_add(e);
+
+             evas_object_geometry_set(clipper, cw / 2 + 1, ch / 2 + 1,
+                                      cw * 5 + 3, ch * 2 + 2);
+             evas_object_show(clipper);
+             evas_object_clip_set(tg, clipper);
+          }
+        else if (variant == 2)
+          {
+             Evas_Object *cover = evas_object_rectangle_add(e);
+
+             evas_object_color_set(cover, 0, 0, 255, 255);
+             evas_object_geometry_set(cover, cw * 2 + 3, ch + 2,
+                                      cw * 2 + 5, ch + 7);
+             evas_object_show(cover);
+          }
+        else if (variant == 3)
+          {
+             int i;
+
+             /* two opaque objects cut the same row of glyphs */
+             for (i = 0; i < 2; i++)
+               {
+                  Evas_Object *cover = evas_object_rectangle_add(e);
+
+                  evas_object_color_set(cover, 0, 0, 255, 255);
+                  evas_object_geometry_set(cover, cw * (1 + 4 * i) + 3,
+                                           ch + 2, cw * 2 + 2, ch);
+                  evas_object_show(cover);
+               }
+          }
+        else if (variant == 4)
+          {
+             Evas_Object *clipper = evas_object_rectangle_add(e);
+
+             evas_object_geometry_set(clipper, cw, ch, 0, 0);
+             evas_object_show(clipper);
+             evas_object_clip_set(tg, clipper);
+          }
+
+        sum = calloc(CANVAS_W * CANVAS_H, sizeof(unsigned int));
+        fail_if(!sum);
+        _text_cells_fill(tg, -1);
+        full = _snapshot(ee);
+        for (idx = 0; idx < GRID_W * GRID_H; idx++)
+          {
+             if ((idx % GRID_W) & 1) continue;
+             _text_cells_fill(tg, idx);
+             single = _snapshot(ee);
+             for (i = 0; i < CANVAS_W * CANVAS_H; i++)
+               {
+                  if (!single[i]) continue;
+                  if (sum[i] && (sum[i] != single[i]))
+                    ck_abort_msg("variant %d: glyph %d paints pixel %d "
+                                 "over another glyph", variant, idx, i);
+                  sum[i] = single[i];
+               }
+             free(single);
+          }
+        for (i = 0; i < CANVAS_W * CANVAS_H; i++)
+          if (full[i] != sum[i])
+            ck_abort_msg("variant %d pixel (%d,%d): %#08x alone, %#08x in "
+                         "the grid", variant, i % CANVAS_W, i / CANVAS_W,
+                         sum[i], full[i]);
+        free(sum);
+        free(full);
+        END_TG_TEST();
+     }
+}
+EFL_END_TEST
+
 void evas_test_textgrid(TCase *tc)
 {
    tcase_add_test(tc, evas_textgrid_test_truecolor_setget);
@@ -390,6 +511,7 @@ void evas_test_textgrid(TCase *tc)
    tcase_add_test(tc, evas_textgrid_test_truecolor_resize_zeroed);
    tcase_add_test(tc, evas_textgrid_test_truecolor_disable_fallback);
    tcase_add_test(tc, evas_textgrid_test_truecolor_cellrow_set);
+   tcase_add_test(tc, evas_textgrid_test_text_cells_independent);
 }
 
 #endif // BUILD_ENGINE_BUFFER
