@@ -35,6 +35,7 @@ EVAS_API void               evas_common_draw_context_apply_clean_cutouts     (Cu
 EVAS_API void               evas_common_draw_context_set_anti_alias          (RGBA_Draw_Context *dc, unsigned char aa);
 EVAS_API void               evas_common_draw_context_set_color_interpolation (RGBA_Draw_Context *dc, int color_space);
 EVAS_API void               evas_common_draw_context_set_render_op           (RGBA_Draw_Context *dc, int op);
+EVAS_API void               evas_common_draw_context_set_no_dither           (RGBA_Draw_Context *dc, Eina_Bool no_dither);
 EVAS_API void               evas_common_draw_context_target_set              (RGBA_Draw_Context *dc, int x, int y, int w, int h);
 
 #endif /* _EVAS_DRAW_H */

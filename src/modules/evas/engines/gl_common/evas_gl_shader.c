@@ -1047,6 +1047,8 @@ evas_gl_common_shader_program_get(Evas_Engine_GL_Context *gc,
                                            sw, sh, w, h, smooth, tex, tex_only,
                                            mtex, mask_smooth, mask_color, mw, mh,
                                            alphaonly, psam, pnomul, pmasksam);
+   if ((type == SHD_IMAGE) && gc->dc && gc->dc->no_dither)
+     flags &= ~SHADER_FLAG_DITHER;
    p = eina_hash_find(gc->shared->shaders_hash, &flags);
    if (!p)
      {

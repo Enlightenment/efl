@@ -881,3 +881,9 @@ evas_common_draw_context_set_render_op(RGBA_Draw_Context *dc , int op)
 {
    dc->render_op = op;
 }
+
+EVAS_API void
+evas_common_draw_context_set_no_dither(RGBA_Draw_Context *dc, Eina_Bool no_dither)
+{
+   dc->no_dither = !!no_dither;
+}

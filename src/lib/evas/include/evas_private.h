@@ -915,6 +915,7 @@ struct _Evas_Func
    int  (*context_color_interpolation_get) (void *engine, void *context);
    void (*context_render_op_set)           (void *engine, void *context, int render_op);
    int  (*context_render_op_get)           (void *engine, void *context);
+   void (*context_no_dither_set)           (void *engine, void *context, Eina_Bool no_dither);
 
    void (*rectangle_draw)                  (void *engine, void *data, void *context, void *surface, int x, int y, int w, int h, Eina_Bool do_async);
 

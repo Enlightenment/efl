@@ -1228,11 +1228,14 @@ evas_object_textgrid_render(Evas_Object *eo_obj,
         xp = obj->cur->geometry.x + x;
         ENFN->context_cutout_target(engine, context, xp, yp,
                                     o->cur.w * w, o->cur.h * h);
+        /* One pixel per cell: GL dither would add a level to flat colors. */
+        ENFN->context_no_dither_set(engine, context, EINA_TRUE);
         async_unref = ENFN->image_draw(engine, output, context, surface,
                                        o->bg.image,
                                        0, 0, o->cur.w, o->cur.h,
                                        xp, yp, o->cur.w * w, o->cur.h * h,
                                        EINA_FALSE, do_async);
+        ENFN->context_no_dither_set(engine, context, EINA_FALSE);
         if ((do_async) && (async_unref))
           {
              evas_cache_image_ref((Image_Entry *)o->bg.image);

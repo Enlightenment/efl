@@ -667,6 +667,12 @@ eng_context_render_op_get(void *data EINA_UNUSED, void *context)
 }
 
 static void
+eng_context_no_dither_set(void *data EINA_UNUSED, void *context, Eina_Bool no_dither)
+{
+   evas_common_draw_context_set_no_dither(context, no_dither);
+}
+
+static void
 _draw_thread_rectangle_draw(void *data)
 {
     Evas_Thread_Command_Rect *rect = data;
@@ -4713,6 +4719,7 @@ static Evas_Func func =
      eng_context_color_interpolation_get,
      eng_context_render_op_set,
      eng_context_render_op_get,
+     eng_context_no_dither_set,
      /* rect draw funcs */
      eng_rectangle_draw,
      /* line draw funcs */

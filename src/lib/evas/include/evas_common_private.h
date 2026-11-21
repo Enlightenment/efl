@@ -717,6 +717,7 @@ struct _RGBA_Draw_Context
    } interpolation;
    unsigned char render_op;
    unsigned char anti_alias : 1;
+   unsigned char no_dither : 1;
 };
 
 #ifdef BUILD_PIPE_RENDER
