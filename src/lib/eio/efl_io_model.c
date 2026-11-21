@@ -1115,8 +1115,16 @@ _efl_io_model_efl_object_finalize(Eo *obj, Efl_Io_Model_Data *pd)
 static void
 _efl_io_model_path_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *priv, const char *path)
 {
-   char *sanitized = eina_file_path_sanitize(path);
-   priv->path = eina_stringshare_add(sanitized);
+   char *sanitized;
+
+   if (!path)
+     {
+        eina_stringshare_replace(&priv->path, NULL);
+        return;
+     }
+
+   sanitized = eina_file_path_sanitize(path);
+   eina_stringshare_replace(&priv->path, sanitized);
    free(sanitized);
 }
 
