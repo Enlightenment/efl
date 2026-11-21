@@ -51,7 +51,7 @@ interface Efl.Ui.Radio_Group extends Efl.Ui.Single_Selectable
       }
    }
    events {
-     value,changed : int; [[Emitted each time the $selected_value changes. The event information
+     value,changed @notify(selected_value): int; [[Emitted each time the $selected_value changes. The event information
                             contains the @Efl.Ui.Radio.state_value of the newly selected button or
                             -1 if no button is now selected.]]
    }

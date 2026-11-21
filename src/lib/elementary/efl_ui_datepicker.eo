@@ -72,6 +72,6 @@ class Efl.Ui.Datepicker extends Efl.Ui.Layout_Base
       Efl.Object.destructor;
    }
    events {
-      date,changed: void; [[Called when date value is changed]]
+      date,changed @notify(date): void; [[Called when date value is changed]]
    }
 }

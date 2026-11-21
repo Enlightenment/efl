@@ -80,7 +80,7 @@ mixin Efl.Ui.Focus.Object
         @empty .on_focus_update;
     }
     events {
-        focus,changed : bool; [[Emitted if the focus state has changed.]]
+        focus,changed @notify(focus): bool; [[Emitted if the focus state has changed.]]
         focus_manager,changed: Efl.Ui.Focus.Manager; [[Emitted when a new manager is the parent for this object.]]
         focus_parent,changed: Efl.Ui.Focus.Object; [[Emitted when a new logical parent should be used.]]
         child_focus,changed: bool; [[Emitted if child_focus has changed.]]

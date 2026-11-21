@@ -105,6 +105,6 @@ class @beta Efl.Ui.Calendar extends Efl.Ui.Layout_Base
       Efl.Ui.Format.apply_formatted_value;
    }
    events {
-      changed: void; [[Emitted when the selected date in the calendar is changed]]
+      changed @notify(date): void; [[Emitted when the selected date in the calendar is changed]]
    }
 }
