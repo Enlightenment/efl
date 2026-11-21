@@ -2922,22 +2922,10 @@ static void
 _draw_thread_multi_font_draw(void *data)
 {
    Evas_Thread_Command_Multi_Font *mf = data;
-   Evas_Font_Array_Data           *itr;
 
-   EINA_INARRAY_FOREACH(mf->texts->array, itr)
-     {
-        unsigned int r, g, b, a;
-        int x = mf->x + itr->x, y = mf->y;
-
-        r = itr->color.r;
-        g = itr->color.g;
-        b = itr->color.b;
-        a = itr->color.a;
-
-        eng_context_color_set(NULL, mf->context, r, g, b, a);
-        evas_common_font_draw(mf->surface, mf->context, x, y, itr->glyphs);
-        evas_common_cpu_end_opt();
-     }
+   evas_common_font_draw_array(mf->surface, mf->context, mf->x, mf->y,
+                               mf->texts);
+   evas_common_cpu_end_opt();
 
    evas_common_draw_context_free(mf->context);
    eina_mempool_free(_mp_command_multi_font, mf);
@@ -2975,6 +2963,9 @@ eng_multi_font_draw(void *engine EINA_UNUSED, void *data EINA_UNUSED, void *cont
 
    if (do_async)
      return _multi_font_draw_thread_cmd(surface, context, x, y, texts);
+
+   evas_common_font_draw_array(surface, context, x, y, texts);
+   evas_common_cpu_end_opt();
 
    return EINA_FALSE;
 }
