@@ -32,15 +32,16 @@ class @beta Efl.Ui.Internal_Text_Scroller extends Efl.Ui.Scroller
          }
       }
       initialize {
-         [[The Efl.Canvas.Textblock content of this scroller.
-           This should be called upon constructing the object.
-         ]]
+         [[The Efl.Canvas.Textblock content of this scroller.]]
          params {
             text_obj: Efl.Canvas.Textblock; [[The text object to query]]
             text_table: Efl.Ui.Table; [[The table container of
                the $text_obj]]
          }
       }
+   }
+   constructors {
+      .initialize @optional @construct_only;
    }
    implements {
       Efl.Object.constructor;

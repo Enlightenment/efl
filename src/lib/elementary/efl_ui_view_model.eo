@@ -118,9 +118,7 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
       @property children_bind {
          [[Define if we will intercept all children object reference and
            bind them through the ViewModel with the same property logic as this
-           one. Be careful of recursivity.
-
-           This can only be applied at construction time.]]
+           one. Be careful of recursivity.]]
          get {
          }
          set {
@@ -132,13 +130,12 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
    }
    implements {
       Efl.Object.constructor;
-      Efl.Object.finalize;
       Efl.Object.destructor;
       Efl.Model.children_slice_get;
       Efl.Model.properties { get; }
       Efl.Model.property { set; get; }
    }
    constructors {
-      Efl.Ui.View_Model.children_bind @optional;
+      Efl.Ui.View_Model.children_bind @optional @construct_only;
    }
 }

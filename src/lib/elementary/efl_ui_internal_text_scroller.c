@@ -167,17 +167,11 @@ _efl_ui_internal_text_scroller_efl_object_destructor(Eo *obj,
 }
 
 EOLIAN static void
-_efl_ui_internal_text_scroller_initialize(Eo *obj,
+_efl_ui_internal_text_scroller_initialize(Eo *obj EINA_UNUSED,
                                        Efl_Ui_Internal_Text_Scroller_Data *sd,
                                        Efl_Canvas_Textblock *text_obj,
                                        Efl_Ui_Table *text_table)
 {
-   if (efl_finalized_get(obj))
-     {
-        ERR("Can only be called on construction");
-        return;
-     }
-
    sd->text_obj = text_obj;
    sd->text_table = text_table;
 }
