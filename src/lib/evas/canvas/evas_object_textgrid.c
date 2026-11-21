@@ -823,8 +823,8 @@ _drop_glyphs_ref(const void *container EINA_UNUSED, void *data, void *fdata)
    Evas_Font_Array_Data *fad = data;
    Evas_Public_Data     *pd = fdata;
 
-   if (fad->glyphs)
-     evas_common_font_glyphs_unref(fad->glyphs);
+   if (!fad->glyphs) return EINA_TRUE;
+   evas_common_font_glyphs_unref(fad->glyphs);
    eina_array_pop(&pd->glyph_unref_queue);
 
    return EINA_TRUE;
@@ -956,7 +956,8 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
    int rx = 0, rw = 0, run;
    int line_th, underline_y, strikethrough_y;
    Evas_Textgrid_Liga_Run lrun;
-   Eina_Bool liga_on;
+   Eina_Bool liga_on, multi_font;
+   Evas_Font_Array sync_texts = { NULL, 0 };
 
    /* render object to surface with context, and offset by x,y */
    Evas_Textgrid_Data *o = type_private_data;
@@ -1067,6 +1068,12 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
         if (tc) tc += o->cur.w;
      }
    yp = obj->cur->geometry.y + y;
+   multi_font = !!ENFN->multi_font_draw;
+   if ((multi_font) && (!do_async))
+     {
+        sync_texts.array = eina_inarray_new(sizeof(Evas_Font_Array_Data), 64);
+        multi_font = !!sync_texts.array;
+     }
    // draw the row data that is generated from the cell array
    for (yy = 0, cells = o->cur.cells; yy < o->cur.h; yy++)
      {
@@ -1090,7 +1097,7 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
 
         if (row->texts_num)
           {
-             if ((do_async) && (ENFN->multi_font_draw))
+             if (multi_font)
                {
                   Evas_Font_Set *font, *current_font;
                   Eina_Bool async_unref;
@@ -1099,14 +1106,31 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
                   xx = 0;
                   do
                     {
-                       texts = malloc(sizeof(*texts));
-                       if (!texts)
+                       if (do_async)
                          {
-                            ERR("Failed to allocate Evas_Font_Array.");
-                            return;
+                            texts = malloc(sizeof(*texts));
+                            if (!texts)
+                              {
+                                 ERR("Failed to allocate Evas_Font_Array.");
+                                 goto done;
+                              }
+                            /* One allocation for a typical run, bounded
+                             * for a row that alternates fonts. */
+                            texts->array = eina_inarray_new(sizeof(Evas_Font_Array_Data),
+                                                            MIN(row->texts_num - xx, 32));
+                            if (!texts->array)
+                              {
+                                 ERR("Failed to allocate Evas_Font_Array_Data array.");
+                                 free(texts);
+                                 goto done;
+                              }
+                            texts->refcount = 1;
                          }
-                       texts->array = eina_inarray_new(sizeof(Evas_Font_Array_Data), 1);
-                       texts->refcount = 1;
+                       else
+                         {
+                            texts = &sync_texts;
+                            eina_inarray_resize(texts->array, 0);
+                         }
 
                        text = &row->texts[xx];
                        font = _textgrid_font_get(o, text->bold, text->italic);
@@ -1120,20 +1144,20 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
 
                             props = &text->text_props;
                             evas_common_font_draw_prepare(props);
-                            if (props->glyphs)
-                              {
-                                 evas_common_font_glyphs_ref(props->glyphs);
-                                 evas_unref_queue_glyph_put(obj->layer->evas,
-                                                            props->glyphs);
-                              }
 
                             fad = eina_inarray_grow(texts->array, 1);
                             if (!fad)
                               {
                                  ERR("Failed to allocate Evas_Font_Array_Data.");
-                                 eina_inarray_free(texts->array);
-                                 free(texts);
-                                 return;
+                                 if (do_async)
+                                   {
+                                      eina_inarray_foreach(texts->array,
+                                                           _drop_glyphs_ref,
+                                                           obj->layer->evas);
+                                      eina_inarray_free(texts->array);
+                                      free(texts);
+                                   }
+                                 goto done;
                               }
                             fad->color.r = text->r;
                             fad->color.g = text->g;
@@ -1141,8 +1165,12 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
                             fad->color.a = text->a;
                             fad->x = text->x;
                             fad->glyphs = props->glyphs;
-
-                            fad++;
+                            if ((do_async) && (props->glyphs))
+                              {
+                                 evas_common_font_glyphs_ref(props->glyphs);
+                                 evas_unref_queue_glyph_put(obj->layer->evas,
+                                                            props->glyphs);
+                              }
 
                             xx++;
                             if (xx >= row->texts_num)
@@ -1155,13 +1183,14 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
 
                        ENFN->context_cutout_target(engine, context,
                                                    xp - w, yp + o->ascent - h,
-                                                   w * 3, h * 3);
+                                                   (o->cur.w + 2) * w, h * 3);
                        async_unref =
                          ENFN->multi_font_draw(engine, output, context, surface,
                                                current_font,
                                                xp,
                                                yp + o->ascent,
                                                ww, hh, ww, hh, texts, do_async);
+                       if (!do_async) continue;
                        if (async_unref)
                          evas_unref_queue_texts_put(obj->layer->evas, texts);
                        else
@@ -1220,6 +1249,8 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
           }
         yp += h;
      }
+done:
+   if (sync_texts.array) eina_inarray_free(sync_texts.array);
 }
 
 static void
