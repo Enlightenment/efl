@@ -1900,8 +1900,8 @@ parse_constructor(Eo_Lexer *ls)
    eo_lexer_dtor_pop(ls);
 }
 
-/* @notify(name[, name...]): each name is a property name or Class.Name.prop.
- * They are only recorded here; validation resolves them against the class. */
+// @notify(name[, name...]): each name is a property name or Class.Name.prop.
+// They are only recorded here; validation resolves them against the class.
 static void
 parse_event_notify(Eo_Lexer *ls, Eolian_Event *ev)
 {
@@ -1925,7 +1925,7 @@ parse_event_notify(Eo_Lexer *ls, Eolian_Event *ev)
              check(ls, TOK_VALUE);
           }
         ev->notify_names = eina_list_append(ev->notify_names,
-          eina_stringshare_add(eina_strbuf_string_get(buf)));
+                                            eina_stringshare_add(eina_strbuf_string_get(buf)));
         if (ls->t.token != ',') break;
         eo_lexer_get(ls);
      }
