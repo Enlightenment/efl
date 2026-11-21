@@ -1695,7 +1695,10 @@ EFL_END_TEST
 
 EFL_START_TEST(eolian_event_notify)
 {
-   static const struct { const char *file, *msg; } bad[] = {
+   static const struct
+   {
+      const char *file, *msg;
+   } bad[] = {
       { "notify_no_getter.eo", "has no getter" },
       { "notify_method.eo", "is a method" },
       { "notify_unknown.eo", "no property 'nothing_here'" },
@@ -1722,7 +1725,7 @@ EFL_START_TEST(eolian_event_notify)
    fail_if(!(class = eolian_unit_class_by_name_get(unit, "Notify")));
    fail_if(!(iter = eolian_class_events_get(class)));
 
-   /* changed @notify(value) */
+   // changed @notify(value)
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "changed"));
    fail_if(!(props = eolian_event_notified_properties_get(ev)));
@@ -1733,7 +1736,7 @@ EFL_START_TEST(eolian_event_notify)
    eina_iterator_free(props);
    fail_if(eolian_event_notify_is_deferred(ev));
 
-   /* both @notify(value, other) @deferred */
+   // both @notify(value, other) @deferred
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "both"));
    fail_if(!(props = eolian_event_notified_properties_get(ev)));
@@ -1745,7 +1748,7 @@ EFL_START_TEST(eolian_event_notify)
    eina_iterator_free(props);
    fail_if(!eolian_event_notify_is_deferred(ev));
 
-   /* qualified @notify(Notify_Base.inherited_prop) */
+   // qualified @notify(Notify_Base.inherited_prop)
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "qualified"));
    fail_if(!(props = eolian_event_notified_properties_get(ev)));
@@ -1756,7 +1759,7 @@ EFL_START_TEST(eolian_event_notify)
    eina_iterator_free(props);
    fail_if(eolian_event_notify_is_deferred(ev));
 
-   /* inherited @notify(inherited_prop), found by the unqualified name */
+   // inherited @notify(inherited_prop), found by the unqualified name
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "inherited"));
    fail_if(!(props = eolian_event_notified_properties_get(ev)));
@@ -1764,7 +1767,7 @@ EFL_START_TEST(eolian_event_notify)
    fail_if(strcmp(eolian_class_name_get(eolian_function_class_get(fn)), "Notify_Base"));
    eina_iterator_free(props);
 
-   /* qualifiers in any order, mixed with the older ones */
+   // qualifiers in any order, mixed with the older ones
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "reversed"));
    fail_if(!eolian_event_is_hot(ev));
@@ -1775,7 +1778,7 @@ EFL_START_TEST(eolian_event_notify)
    fail_if(strcmp(eolian_function_name_get(fn), "other"));
    eina_iterator_free(props);
 
-   /* plain: nothing notified, not deferred */
+   // plain: nothing notified, not deferred
    fail_if(!eina_iterator_next(iter, (void**)&ev));
    fail_if(strcmp(eolian_event_name_get(ev), "plain"));
    fail_if(!(props = eolian_event_notified_properties_get(ev)));
@@ -1787,13 +1790,13 @@ EFL_START_TEST(eolian_event_notify)
    eina_iterator_free(iter);
    eolian_state_free(eos);
 
-   /* a beta event may name a beta property */
+   // a beta event may name a beta property
    eos = eolian_state_new();
    fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
    fail_if(!eolian_state_file_parse(eos, "notify_ok_beta.eo"));
    eolian_state_free(eos);
 
-   /* each invalid file is refused for the reason in its message */
+   // each invalid file is refused for the reason in its message
    for (i = 0; i < EINA_C_ARRAY_LENGTH(bad); i++)
      {
         Eina_Strbuf *sb = eina_strbuf_new();

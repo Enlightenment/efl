@@ -739,8 +739,8 @@ _validate_style(Validate_State *vals, Eolian_Style *style, Eina_Hash *shash)
    return _validate(&style->base);
 }
 
-/* Looks name up in klass and everything it inherits or extends. A qualified
- * name (Class.Name.prop) only matches the property of that class. */
+// Looks name up in klass and everything it inherits or extends. A qualified
+// name (Class.Name.prop) only matches the property of that class.
 static Eolian_Function *
 _notify_lookup(const Eolian_Class *klass, const char *cname, size_t clen,
                const char *pname, Eina_Bool *is_method)
