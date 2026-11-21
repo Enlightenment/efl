@@ -1383,6 +1383,14 @@ EFL_START_TEST(eolian_function_types)
 
    fail_if(eina_iterator_next(iter, &dummy));
 
+   /* Function pointer whose return carries qualifiers */
+   fail_if(!(decl = eolian_unit_alias_by_name_get(unit, "OwnedFunc")));
+   fail_if(!(fid = eolian_typedecl_function_pointer_get(decl)));
+   fail_if(!(type_name = eolian_function_return_c_type_get(fid, EOLIAN_FUNCTION_POINTER)));
+   fail_if(strcmp(type_name, "char *"));
+   fail_if(!eolian_function_return_is_move(fid, EOLIAN_FUNCTION_POINTER));
+   fail_if(eolian_function_return_allow_unused(fid, EOLIAN_FUNCTION_POINTER));
+
    /* Function pointer receiving another function pointer */
    fail_if(!(decl = eolian_unit_alias_by_name_get(unit, "FuncAsArgFunc")));
    fail_if(eolian_typedecl_type_get(decl) != EOLIAN_TYPEDECL_FUNCTION_POINTER);

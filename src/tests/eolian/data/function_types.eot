@@ -21,6 +21,11 @@ function ComplexFunc {
   return: double;
 };
 
+// typedef char *(*OwnedFunc)(void *data);
+function OwnedFunc {
+  return: mstring @move @no_unused;
+};
+
 // typedef void (*FuncAsArgFunc)(void *data, VoidFunc cb, SimpleFunc another_cb);
 function FuncAsArgFunc {
   params {

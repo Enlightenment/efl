@@ -1031,7 +1031,7 @@ typedef struct _Eo_Ret_Def
 
 static void
 parse_return(Eo_Lexer *ls, Eo_Ret_Def *ret, Eina_Bool allow_void,
-             Eina_Bool allow_def, Eina_Bool is_funcptr)
+             Eina_Bool allow_def)
 {
    eo_lexer_get(ls);
    check_next(ls, ':');
@@ -1056,7 +1056,7 @@ parse_return(Eo_Lexer *ls, Eo_Ret_Def *ret, Eina_Bool allow_void,
      }
    Eina_Bool has_no_unused = EINA_FALSE, has_move = EINA_FALSE,
              has_by_ref = EINA_FALSE, has_nullable = EINA_FALSE;
-   if (!is_funcptr) for (;;) switch (ls->t.kw)
+   for (;;) switch (ls->t.kw)
      {
       case KW_at_no_unused:
         CASE_LOCK(ls, no_unused, "no_unused qualifier");
@@ -1265,7 +1265,7 @@ parse_accessor:
       case KW_return:
         CASE_LOCK(ls, return, "return")
         Eo_Ret_Def ret;
-        parse_return(ls, &ret, is_get, EINA_TRUE, EINA_FALSE);
+        parse_return(ls, &ret, is_get, EINA_TRUE);
         if (ret.default_ret_val)
           eo_lexer_expr_release_ref(ls, ret.default_ret_val);
         if (is_get)
@@ -1496,11 +1496,14 @@ tags_done:
       case KW_return:
         CASE_LOCK(ls, return, "return");
         Eo_Ret_Def ret;
-        parse_return(ls, &ret, EINA_FALSE, EINA_FALSE, EINA_TRUE);
+        parse_return(ls, &ret, EINA_FALSE, EINA_FALSE);
         meth->get_ret_type = eo_lexer_type_release(ls, ret.type);
         meth->get_return_doc = ret.doc;
         meth->get_ret_val = NULL;
-        meth->get_return_no_unused = EINA_FALSE;
+        meth->get_return_no_unused = ret.no_unused;
+        meth->get_return_move = ret.move;
+        meth->get_return_by_ref = ret.by_ref;
+        meth->get_return_nullable = ret.nullable;
         break;
       case KW_params:
         CASE_LOCK(ls, params, "params definition");
@@ -1590,7 +1593,7 @@ body:
       case KW_return:
         CASE_LOCK(ls, return, "return")
         Eo_Ret_Def ret;
-        parse_return(ls, &ret, EINA_FALSE, EINA_TRUE, EINA_FALSE);
+        parse_return(ls, &ret, EINA_FALSE, EINA_TRUE);
         if (ret.default_ret_val)
           eo_lexer_expr_release_ref(ls, ret.default_ret_val);
         meth->get_ret_type = eo_lexer_type_release(ls, ret.type);
