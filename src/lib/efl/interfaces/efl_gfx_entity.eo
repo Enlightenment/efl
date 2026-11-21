@@ -103,8 +103,8 @@ interface Efl.Gfx.Entity {
       }
    }
    events {
-      visibility,changed: bool; [[Object's visibility state changed, the event value is the new state.]]
-      position,changed: Eina.Position2D; [[Object was moved, its position during the event is the new one.]]
-      size,changed: Eina.Size2D; [[Object was resized, its size during the event is the new one.]]
+      visibility,changed @notify(visible): bool; [[Object's visibility state changed, the event value is the new state.]]
+      position,changed @notify(position): Eina.Position2D; [[Object was moved, its position during the event is the new one.]]
+      size,changed @notify(size): Eina.Size2D; [[Object was resized, its size during the event is the new one.]]
    }
 }

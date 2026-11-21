@@ -19,6 +19,6 @@ interface Efl.Ui.Selectable {
     }
   }
   events {
-    selected,changed : bool; [[Called when the selected state has changed.]]
+    selected,changed @notify(selected): bool; [[Called when the selected state has changed.]]
   }
 }

@@ -128,7 +128,7 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
    }
    events {
       transition,start @beta : Efl.Ui.Spotlight.Transition_Event; [[A transition animation has started.]]
-      transition,end @beta : Efl.Ui.Spotlight.Transition_Event; [[A transition animation has ended.]]
+      transition,end @beta @notify(active_element): Efl.Ui.Spotlight.Transition_Event; [[A transition animation has ended.]]
    }
    implements {
       Efl.Object.constructor;

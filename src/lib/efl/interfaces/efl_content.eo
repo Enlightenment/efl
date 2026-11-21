@@ -31,6 +31,6 @@ interface Efl.Content
       }
    }
    events {
-      content,changed: Efl.Gfx.Entity @nullable;    [[Sent after the content is set or unset using the current content object.]]
+      content,changed @notify(content): Efl.Gfx.Entity @nullable;    [[Sent after the content is set or unset using the current content object.]]
    }
 }

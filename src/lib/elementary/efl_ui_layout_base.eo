@@ -141,6 +141,6 @@ abstract Efl.Ui.Layout_Base extends Efl.Ui.Widget implements Efl.Container,
       Efl.Ui.I18n.language { get; set; }
    }
    events {
-      theme,changed: void; [[Called when theme changed]]
+      theme,changed @notify(theme): void; [[Called when theme changed]]
    }
 }

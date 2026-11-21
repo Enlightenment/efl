@@ -86,6 +86,6 @@ class @beta Efl.Ui.Panel extends Efl.Ui.Layout_Base
       Efl.Content.content_unset;
    }
    events {
-      toggled: void; [[Called when the hidden state was toggled]]
+      toggled @notify(hidden): void; [[Called when the hidden state was toggled]]
    }
 }

@@ -174,7 +174,7 @@ interface Efl.Ui.Scrollable
    }
    events {
       scroll,started: void; [[Called when scroll operation starts.]]
-      scroll,changed: void; [[Called when scrolling.]]
+      scroll,changed @notify(content_pos): void; [[Called when scrolling.]]
       scroll,finished: void; [[Called when scroll operation finishes.]]
       scroll,up: void; [[Called when scrolling upwards.]]
       scroll,down: void; [[Called when scrolling downwards.]]

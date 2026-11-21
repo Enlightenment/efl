@@ -43,6 +43,6 @@ class Efl.Ui.Timepicker extends Efl.Ui.Layout_Base
       Efl.Ui.Widget.theme_apply;
    }
    events {
-      time,changed: void; [[Called when time is changed]]
+      time,changed @notify(time): void; [[Called when time is changed]]
    }
 }
