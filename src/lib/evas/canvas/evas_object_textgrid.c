@@ -93,6 +93,21 @@ struct _Evas_Textgrid_Data
 
    Evas_Textgrid_Liga            *liga; /* NULL when ligatures are off */
 
+   /* Cell backgrounds: one premultiplied ARGB pixel per cell, drawn as a
+    * single image scaled up to the grid with nearest filtering.  The
+    * pixels outlive the engine image, which wraps them without a copy
+    * and is recreated from them when the engine drops it.  Where the
+    * image cannot do the job (see _textgrid_bg_rects_wanted()) the
+    * backgrounds are drawn as rects instead, one per run of cells of
+    * the same color. */
+   struct {
+      DATA32                     *pixels;
+      void                       *image;
+      Eina_Bool                   rects;
+      Eina_Bool                   image_failed;
+      int                         runs; /* sum of the rows' bg_runs */
+   } bg;
+
    unsigned int                   changed : 1;
    unsigned int                   core_change : 1;
    unsigned int                   row_change : 1;
@@ -113,9 +128,10 @@ struct _Evas_Textgrid_Data
 struct _Evas_Object_Textgrid_Row
 {
    int ch1, ch2; // change region, -1 == none
+   int bg_runs; // runs of same-colored backgrounds, what rects would take
    int rects_num, texts_num, lines_num;
    int rects_alloc, texts_alloc, lines_alloc;
-   Evas_Object_Textgrid_Rect *rects; // rects + colors
+   Evas_Object_Textgrid_Rect *rects; // only filled when bg is drawn as rects
    Evas_Object_Textgrid_Text *texts; // text
    Evas_Object_Textgrid_Line *lines; // underlines, strikethroughs, overlines
 };
@@ -405,6 +421,7 @@ evas_object_textgrid_init(Evas_Object *eo_obj)
    memset(o->palette_standard, 0, sizeof(o->palette_standard));
    memset(o->palette_extended, 0, sizeof(o->palette_extended));
    o->text_props_cache = _textgrid_cache_new();
+   o->bg.rects = EINA_TRUE;
 }
 
 /* Reset a row for reuse without freeing its backing arrays.
@@ -496,11 +513,39 @@ evas_object_textgrid_rows_reset(Evas_Object *eo_obj)
 }
 
 static void
-evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj EINA_UNUSED)
+_textgrid_bg_image_free(Evas_Object_Protected_Data *obj, Evas_Textgrid_Data *o)
+{
+   o->bg.image_failed = EINA_FALSE;
+   if (!o->bg.image) return;
+   if ((obj->layer) && (obj->layer->evas) && (ENC))
+     ENFN->image_free(ENC, o->bg.image);
+   o->bg.image = NULL;
+}
+
+/* Called when the engine is about to drop its images: the pixels are
+ * kept, the next render wraps them in a new image.  What the engine
+ * drew from the old one is gone with its surface, so redraw it all. */
+void
+evas_object_textgrid_engine_image_unset(Evas_Object *eo_obj)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Evas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
+
+   _textgrid_bg_image_free(obj, o);
+   o->changed = 1;
+   o->pal_change = 1;
+   evas_object_change(eo_obj, obj);
+}
+
+static void
+evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
 {
    Evas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
 
    /* free obj */
+   _textgrid_bg_image_free(obj, o);
+   free(o->bg.pixels);
+   o->bg.pixels = NULL;
    evas_object_textgrid_rows_clear(eo_obj);
    if (o->cur.rows) free(o->cur.rows);
    if (o->cur.font_name) eina_stringshare_del(o->cur.font_name);
@@ -690,7 +735,6 @@ evas_object_textgrid_row_text_append(Evas_Object_Textgrid_Row *row,
           }
         if (cached)
           {
-             /* Cache hit: copy the cached props and take an independent ref */
              /* Cache hit: copy the cached props and take an independent ref.
               * The glyph array is shared too, so a cell costs no allocation
               * until its glyphs change. */
@@ -839,6 +883,39 @@ _drop_glyphs_ref(const void *container EINA_UNUSED, void *data, void *fdata)
    return EINA_TRUE;
 }
 
+/* Premultiplied ARGB of a cell background; alpha 0 means no color. */
+static inline DATA32
+_textgrid_bg_pixel(const Evas_Object_Textgrid_Color *c)
+{
+   if (c->a == 0) return 0;
+   return ((DATA32)c->a << 24) | ((DATA32)c->r << 16) |
+          ((DATA32)c->g << 8) | c->b;
+}
+
+/* A scaled image costs per pixel of the area redrawn, rects cost per rect:
+ * a grid whose rows hold few runs of background color is cheaper as rects,
+ * a grid whose rows hold many is cheaper as the image.  The grid changes
+ * form when the average number of runs per row goes below the first limit
+ * (to rects) or above the second (to the image).  Between the two it keeps
+ * its form, so that a grid hovering around one limit does not switch, and
+ * regenerate every row, each frame. */
+#define TEXTGRID_BG_RECTS_BELOW_RUNS_PER_ROW 3
+#define TEXTGRID_BG_IMAGE_ABOVE_RUNS_PER_ROW 6
+
+/* The image cannot be used when the engine cannot make one, and with a
+ * render op other than BLEND, where a pixel of alpha 0 would be copied
+ * (or subtracted) instead of leaving the canvas alone. */
+static inline Eina_Bool
+_textgrid_bg_rects_wanted(Evas_Textgrid_Data *o,
+                          Evas_Object_Protected_Data *obj)
+{
+   if ((o->bg.image_failed) || (obj->cur->render_op != EVAS_RENDER_BLEND))
+     return EINA_TRUE;
+   if (o->bg.rects)
+     return o->bg.runs <= (TEXTGRID_BG_IMAGE_ABOVE_RUNS_PER_ROW * o->cur.h);
+   return o->bg.runs < (TEXTGRID_BG_RECTS_BELOW_RUNS_PER_ROW * o->cur.h);
+}
+
 /* Append the resolved background color of one cell to the run of
  * same-colored rectangles being built for the row.  The run state is
  * passed by pointer and kept by the caller across cells. */
@@ -935,7 +1012,7 @@ _textgrid_render_cell_text(Evas_Object_Textgrid_Row *row,
    if (c)
      {
         /* XXX: underlines, strikethroughs and overlines don't get merged
-         * into horizontal runs like bg rects above */
+         * into horizontal runs */
         if (cells->underline)
           evas_object_textgrid_row_line_append(row, xp, w,
                                                underline_y, line_th,
@@ -951,7 +1028,7 @@ _textgrid_render_cell_text(Evas_Object_Textgrid_Row *row,
 }
 
 static void
-evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
+evas_object_textgrid_render(Evas_Object *eo_obj,
                             Evas_Object_Protected_Data *obj,
                             void *type_private_data,
                             void *engine, void *output, void *context, void *surface,
@@ -961,11 +1038,14 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
    const Evas_Textgrid_Truecolor *tc;
    const Evas_Object_Textgrid_Color *c;
    Evas_Object_Textgrid_Color rc;
+   DATA32 *px = NULL;
    int xx, yy, xp, yp, w, h, ww, hh;
-   int rx = 0, rw = 0, run;
+   int rx = 0, rw = 0, run, nruns;
+   DATA32 prev;
+   int bg_x1 = INT_MAX, bg_x2 = -1, bg_y1 = INT_MAX, bg_y2 = -1;
    int line_th, underline_y, strikethrough_y;
    Evas_Textgrid_Liga_Run lrun;
-   Eina_Bool liga_on, multi_font;
+   Eina_Bool liga_on, rects_wanted, multi_font;
    Evas_Font_Array sync_texts = { NULL, 0 };
 
    /* render object to surface with context, and offset by x,y */
@@ -974,6 +1054,39 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
    ENFN->context_render_op_set(engine, context, obj->cur->render_op);
 
    if (!(o->font_normal) || (!o->cur.cells)) return;
+
+   rects_wanted = _textgrid_bg_rects_wanted(o, obj);
+   if (!rects_wanted)
+     {
+        if (!o->bg.pixels)
+          o->bg.pixels = calloc(o->cur.w * o->cur.h, sizeof(DATA32));
+        if ((o->bg.pixels) && (!o->bg.image))
+          {
+             o->bg.image = ENFN->image_new_from_data(engine, o->cur.w,
+                                                     o->cur.h, o->bg.pixels,
+                                                     EINA_TRUE,
+                                                     EVAS_COLORSPACE_ARGB8888);
+             /* Dirty from the start, so that the cache never clones the
+              * pixels into a copy that later writes would not reach. */
+             if (o->bg.image)
+               o->bg.image = ENFN->image_dirty_region(engine, o->bg.image,
+                                                      0, 0, o->cur.w,
+                                                      o->cur.h);
+          }
+        if ((!o->bg.pixels) || (!o->bg.image))
+          {
+             ERR("No image for the textgrid backgrounds, using rects.");
+             o->bg.image_failed = EINA_TRUE;
+             rects_wanted = EINA_TRUE;
+          }
+     }
+   if (rects_wanted != o->bg.rects)
+     {
+        /* Rows only hold the backgrounds of the form used when they
+         * were generated */
+        o->bg.rects = rects_wanted;
+        evas_object_textgrid_rows_reset(eo_obj);
+     }
 
    w = o->cur.char_width;
    h = o->cur.char_height;
@@ -1001,14 +1114,19 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
 
         if (row->ch1 >= 0)
           {
+             if (row->ch1 < bg_x1) bg_x1 = row->ch1;
+             if (row->ch2 > bg_x2) bg_x2 = row->ch2;
+             if (yy < bg_y1) bg_y1 = yy;
+             bg_y2 = yy;
              row->ch1 = -1;
              row->ch2 = 0;
-             run = 0;
              lrun.len = 0;
              xp = 0;
-             /* Run state as one 4-byte color: comparing and copying it is
-              * a single load and store in the per-cell loop. */
+             run = 0;
+             nruns = 0;
+             prev = 0;
              rc.r = rc.g = rc.b = rc.a = 0;
+             if (!rects_wanted) px = o->bg.pixels + (yy * o->cur.w);
              if (tc)
                {
                   const Evas_Textgrid_Truecolor *t = tc;
@@ -1020,8 +1138,16 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
                        else
                          c = _textgrid_palette_color_get(o, cells->bg_extended,
                                                          cells->bg);
-                       _textgrid_render_cell_bg(row, &run, &rc, &rx, &rw,
-                                                c, xp, w);
+                       if (px)
+                         {
+                            DATA32 pix = _textgrid_bg_pixel(c);
+
+                            if ((pix) && (pix != prev)) nruns++;
+                            prev = pix;
+                            *px++ = pix;
+                         }
+                       else _textgrid_render_cell_bg(row, &run, &rc, &rx, &rw,
+                                                     c, xp, w);
                        c = NULL;
                        if ((cells->codepoint > 0) || (cells->underline) ||
                            (cells->strikethrough) || (cells->overline))
@@ -1047,8 +1173,16 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
                     {
                        c = _textgrid_palette_color_get(o, cells->bg_extended,
                                                        cells->bg);
-                       _textgrid_render_cell_bg(row, &run, &rc, &rx, &rw,
-                                                c, xp, w);
+                       if (px)
+                         {
+                            DATA32 pix = _textgrid_bg_pixel(c);
+
+                            if ((pix) && (pix != prev)) nruns++;
+                            prev = pix;
+                            *px++ = pix;
+                         }
+                       else _textgrid_render_cell_bg(row, &run, &rc, &rx, &rw,
+                                                     c, xp, w);
                        c = NULL;
                        if ((cells->codepoint > 0) || (cells->underline) ||
                            (cells->strikethrough) || (cells->overline))
@@ -1072,11 +1206,39 @@ evas_object_textgrid_render(Evas_Object *eo_obj EINA_UNUSED,
                   evas_object_textgrid_row_rect_append(row, rx, rw,
                                                        rc.r, rc.g, rc.b, rc.a);
                }
+             if (rects_wanted) nruns = row->rects_num;
+             o->bg.runs += nruns - row->bg_runs;
+             row->bg_runs = nruns;
           }
         else cells += o->cur.w; /* skipped row: cells move as a block */
         if (tc) tc += o->cur.w;
      }
+
+   if ((!rects_wanted) && (bg_y2 >= 0))
+     o->bg.image = ENFN->image_dirty_region(engine, o->bg.image,
+                                            bg_x1, bg_y1,
+                                            bg_x2 - bg_x1 + 1,
+                                            bg_y2 - bg_y1 + 1);
+
    yp = obj->cur->geometry.y + y;
+   if (!rects_wanted)
+     {
+        Eina_Bool async_unref;
+
+        xp = obj->cur->geometry.x + x;
+        ENFN->context_cutout_target(engine, context, xp, yp,
+                                    o->cur.w * w, o->cur.h * h);
+        async_unref = ENFN->image_draw(engine, output, context, surface,
+                                       o->bg.image,
+                                       0, 0, o->cur.w, o->cur.h,
+                                       xp, yp, o->cur.w * w, o->cur.h * h,
+                                       EINA_FALSE, do_async);
+        if ((do_async) && (async_unref))
+          {
+             evas_cache_image_ref((Image_Entry *)o->bg.image);
+             evas_unref_queue_image_put(obj->layer->evas, o->bg.image);
+          }
+     }
    multi_font = !!ENFN->multi_font_draw;
    if ((multi_font) && (!do_async))
      {
@@ -1507,6 +1669,13 @@ _evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
 
    evas_object_async_block(obj);
    evas_object_textgrid_rows_clear(eo_obj);
+   _textgrid_bg_image_free(obj, o);
+   free(o->bg.pixels);
+   o->bg.pixels = NULL;
+   /* Start from a run count that keeps the current form: the rows are
+    * regenerated anyway, and counted again, by the next render. */
+   o->bg.runs = o->bg.rects ? 0 :
+     TEXTGRID_BG_RECTS_BELOW_RUNS_PER_ROW * h;
    if (o->cur.rows)
      {
         free(o->cur.rows);
@@ -1549,7 +1718,6 @@ _evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
              for (j = 0; j < i; j++)
                {
                   free(o->cur.rows[j].texts);
-                  free(o->cur.rows[j].rects);
                   free(o->cur.rows[j].lines);
                }
              free(o->cur.rows);
@@ -1560,27 +1728,6 @@ _evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
           }
         r->texts_alloc = w;
 
-        r->rects = calloc(w, sizeof(Evas_Object_Textgrid_Rect));
-        if (!r->rects)
-          {
-             int j;
-             free(r->texts);
-             r->texts = NULL;
-             r->texts_alloc = 0;
-             for (j = 0; j < i; j++)
-               {
-                  free(o->cur.rows[j].texts);
-                  free(o->cur.rows[j].rects);
-                  free(o->cur.rows[j].lines);
-               }
-             free(o->cur.rows);
-             o->cur.rows = NULL;
-             free(o->cur.cells);
-             o->cur.cells = NULL;
-             return;
-          }
-        r->rects_alloc = w;
-
         r->lines = calloc(8, sizeof(Evas_Object_Textgrid_Line));
         if (!r->lines)
           {
@@ -1588,13 +1735,9 @@ _evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
              free(r->texts);
              r->texts = NULL;
              r->texts_alloc = 0;
-             free(r->rects);
-             r->rects = NULL;
-             r->rects_alloc = 0;
              for (j = 0; j < i; j++)
                {
                   free(o->cur.rows[j].texts);
-                  free(o->cur.rows[j].rects);
                   free(o->cur.rows[j].lines);
                }
              free(o->cur.rows);

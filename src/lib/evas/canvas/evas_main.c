@@ -1110,6 +1110,8 @@ _image_data_unset(Evas_Object_Protected_Data *obj, Eina_List **list)
         data->engine_data =
           obj->layer->evas->engine.func->polygon_points_clear(ENC,
                                                               data->engine_data))
+   else if (efl_isa(obj->object, EVAS_TEXTGRID_CLASS))
+     evas_object_textgrid_engine_image_unset(obj->object);
    else return;
 #undef CHECK
    evas_object_ref(obj->object);

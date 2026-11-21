@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include "evas_suite.h"
+#include "evas_common_private.h"
+#include "evas_private.h"
 
 #define TEST_FONT_NAME "DejaVuSansMono"
 #define TEST_FONT_SOURCE TESTS_SRC_DIR "/fonts/TestFontMono.eet"
@@ -63,19 +65,26 @@ _backdrop_add(Evas *e)
 }
 
 static Evas_Object *
-_textgrid_new(Evas *e)
+_textgrid_sized_new(Evas *e, int font_size, int gw, int gh)
 {
    Evas_Object *tg = evas_object_textgrid_add(e);
 
    fail_if(!tg);
    evas_object_textgrid_font_source_set(tg, TEST_FONT_SOURCE);
-   evas_object_textgrid_font_set(tg, TEST_FONT_NAME, 16);
-   evas_object_textgrid_size_set(tg, GRID_W, GRID_H);
+   evas_object_textgrid_font_set(tg, TEST_FONT_NAME, font_size);
+   evas_object_textgrid_size_set(tg, gw, gh);
    evas_object_textgrid_cell_size_get(tg, &cw, &ch);
    fail_if((cw <= 0) || (ch <= 0));
-   evas_object_geometry_set(tg, 0, 0, cw * GRID_W, ch * GRID_H);
+   fail_if((cw * gw > CANVAS_W) || (ch * gh > CANVAS_H));
+   evas_object_geometry_set(tg, 0, 0, cw * gw, ch * gh);
    evas_object_show(tg);
    return tg;
+}
+
+static Evas_Object *
+_textgrid_new(Evas *e)
+{
+   return _textgrid_sized_new(e, 16, GRID_W, GRID_H);
 }
 
 static void
@@ -394,6 +403,366 @@ EFL_START_TEST(evas_textgrid_test_truecolor_cellrow_set)
 }
 EFL_END_TEST
 
+/* Background pixel tests.  A model holds the premultiplied ARGB every
+ * cell is expected to show, and the whole canvas is compared against it,
+ * pixel by pixel, so that a cell edge landing one pixel off is caught. */
+#define MODEL_W 16
+#define MODEL_H 8
+
+typedef unsigned int Model[MODEL_H][MODEL_W];
+
+static unsigned int
+_model_color(int x, int y)
+{
+   return ARGB(255, 10 + x * 13, 20 + y * 29, (x * 37 + y * 91) & 0xff);
+}
+
+static void
+_model_fill(Model model, int gw, int gh)
+{
+   int x, y;
+
+   for (y = 0; y < gh; y++)
+     for (x = 0; x < gw; x++)
+       model[y][x] = _model_color(x, y);
+}
+
+/* Write the model colors of cells [x1, x2] x [y1, y2] as truecolor
+ * backgrounds, and flag them as changed. */
+static void
+_model_apply(Evas_Object *tg, Model model, int x1, int y1, int x2, int y2)
+{
+   int x, y;
+
+   for (y = y1; y <= y2; y++)
+     {
+        Evas_Textgrid_Truecolor *tcs;
+        Evas_Textgrid_Cell *cells;
+
+        tcs = evas_object_textgrid_truecolor_cellrow_get(tg, y);
+        cells = evas_object_textgrid_cellrow_get(tg, y);
+        fail_if((!tcs) || (!cells));
+        for (x = x1; x <= x2; x++)
+          {
+             unsigned int c = model[y][x];
+
+             tcs[x].bg.a = c >> 24;
+             tcs[x].bg.r = (c >> 16) & 0xff;
+             tcs[x].bg.g = (c >> 8) & 0xff;
+             tcs[x].bg.b = c & 0xff;
+             cells[x].bg_truecolor = 1;
+          }
+     }
+   evas_object_textgrid_update_add(tg, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+}
+
+/* What a cell of model color 0 lets through, when something sits under
+ * the grid */
+static unsigned int _model_under = COL_CANVAS;
+
+/* Every canvas pixel must show the model color of the cell it falls in,
+ * or the bare canvas outside the grid and outside the clip, if any. */
+static void
+_model_check(const unsigned int *pix, Model model, int gw, int gh,
+             const Eina_Rectangle *clip)
+{
+   int px, py;
+
+   for (py = 0; py < CANVAS_H; py++)
+     for (px = 0; px < CANVAS_W; px++)
+       {
+          unsigned int expected = COL_CANVAS;
+          unsigned int got = pix[py * CANVAS_W + px];
+
+          if ((px < cw * gw) && (py < ch * gh) &&
+              ((!clip) || ((px >= clip->x) && (px < clip->x + clip->w) &&
+                           (py >= clip->y) && (py < clip->y + clip->h))))
+            {
+               expected = model[py / ch][px / cw];
+               if (!expected) expected = _model_under;
+            }
+          if (got != expected)
+            ck_abort_msg("pixel (%d,%d) in cell (%d,%d) of %dx%d px got "
+                         "%#08x expected %#08x", px, py, px / cw, py / ch,
+                         cw, ch, got, expected);
+       }
+}
+
+static void
+_model_snapshot_check(Ecore_Evas *ee, Model model, int gw, int gh)
+{
+   unsigned int *pix = _snapshot(ee);
+
+   _model_check(pix, model, gw, gh, NULL);
+   free(pix);
+}
+
+/* Each cell shows its own color over its whole rectangle, whatever the
+ * cell size */
+EFL_START_TEST(evas_textgrid_test_bg_cells_exact)
+{
+   static const int sizes[] = { 9, 16, 23 };
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(sizes); i++)
+     {
+        START_TG_TEST();
+        Evas_Object *tg = _textgrid_sized_new(e, sizes[i], MODEL_W - 4,
+                                              MODEL_H - 2);
+        Model model;
+
+        evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+        _model_fill(model, MODEL_W - 4, MODEL_H - 2);
+        _model_apply(tg, model, 0, 0, MODEL_W - 5, MODEL_H - 3);
+        _model_snapshot_check(ee, model, MODEL_W - 4, MODEL_H - 2);
+        END_TG_TEST();
+     }
+}
+EFL_END_TEST
+
+/* A frame after changing one row updates that row, and only that row;
+ * then the same for a few cells in the middle of a row */
+EFL_START_TEST(evas_textgrid_test_bg_partial_update)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+   int x;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   _model_fill(model, GRID_W, GRID_H);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   for (x = 0; x < GRID_W; x++)
+     model[2][x] = ARGB(255, 250 - x, x * 3, 17);
+   _model_apply(tg, model, 0, 2, GRID_W - 1, 2);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   model[0][3] = COL_BLUE;
+   model[0][4] = COL_GREEN;
+   _model_apply(tg, model, 3, 0, 4, 0);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   /* first and last cells of the grid */
+   model[0][0] = COL_GREEN;
+   model[GRID_H - 1][GRID_W - 1] = COL_RED;
+   _model_apply(tg, model, 0, 0, 0, 0);
+   _model_apply(tg, model, GRID_W - 1, GRID_H - 1, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   /* nothing changed: the frame is the same */
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* Alpha 0 stays transparent, also for a cell that had a color before;
+ * a partially transparent color is drawn premultiplied */
+EFL_START_TEST(evas_textgrid_test_bg_transparent)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   _model_fill(model, GRID_W, GRID_H);
+   model[1][1] = 0;
+   model[1][2] = ARGB(128, 64, 0, 32);
+   model[3][7] = 0;
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   model[0][0] = 0;
+   model[1][2] = 0;
+   model[3][0] = ARGB(128, 0, 128, 0);
+   _model_apply(tg, model, 0, 0, 2, 3);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* A resized grid starts clear, and is correct when smaller and larger */
+EFL_START_TEST(evas_textgrid_test_bg_resize)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+   int x, y, gw, gh;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   _model_fill(model, GRID_W, GRID_H);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   gw = 4;
+   gh = 2;
+   evas_object_textgrid_size_set(tg, gw, gh);
+   evas_object_geometry_set(tg, 0, 0, cw * gw, ch * gh);
+   memset(model, 0, sizeof(model));
+   _model_snapshot_check(ee, model, gw, gh);
+   _model_fill(model, gw, gh);
+   _model_apply(tg, model, 0, 0, gw - 1, gh - 1);
+   _model_snapshot_check(ee, model, gw, gh);
+
+   gw = 12;
+   gh = 6;
+   evas_object_textgrid_size_set(tg, gw, gh);
+   evas_object_geometry_set(tg, 0, 0, cw * gw, ch * gh);
+   for (y = 0; y < gh; y++)
+     for (x = 0; x < gw; x++)
+       model[y][x] = _model_color(gw - x, gh - y);
+   _model_apply(tg, model, 0, 0, gw - 1, gh - 1);
+   _model_snapshot_check(ee, model, gw, gh);
+
+   /* and a change of one row afterwards */
+   for (x = 0; x < gw; x++)
+     model[5][x] = COL_BLUE;
+   _model_apply(tg, model, 0, 5, gw - 1, 5);
+   _model_snapshot_check(ee, model, gw, gh);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* A palette entry change redraws every cell using it, with no cell
+ * touched */
+EFL_START_TEST(evas_textgrid_test_bg_palette_change)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+   int x, y;
+
+   _palette_std_set(tg, 0, COL_RED);
+   _palette_std_set(tg, 1, COL_BLUE);
+   for (y = 0; y < GRID_H; y++)
+     for (x = 0; x < GRID_W; x++)
+       {
+          evas_object_textgrid_cellrow_get(tg, y)[x].bg = (x + y) & 1;
+          model[y][x] = ((x + y) & 1) ? COL_BLUE : COL_RED;
+       }
+   evas_object_textgrid_update_add(tg, 0, 0, GRID_W, GRID_H);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   _palette_std_set(tg, 1, COL_GREEN);
+   for (y = 0; y < GRID_H; y++)
+     for (x = 0; x < GRID_W; x++)
+       if ((x + y) & 1) model[y][x] = COL_GREEN;
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* The grid is clipped through the image like any other object */
+EFL_START_TEST(evas_textgrid_test_bg_clipped)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Evas_Object *clipper = evas_object_rectangle_add(e);
+   Eina_Rectangle clip = { cw + 3, ch + 5, 3 * cw + 1, 2 * ch - 2 };
+   Model model;
+   unsigned int *pix;
+
+   evas_object_geometry_set(clipper, clip.x, clip.y, clip.w, clip.h);
+   evas_object_show(clipper);
+   evas_object_clip_set(tg, clipper);
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   _model_fill(model, GRID_W, GRID_H);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   pix = _snapshot(ee);
+   _model_check(pix, model, GRID_W, GRID_H, &clip);
+   free(pix);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* The engine can drop its images while the grid lives on, as the
+ * wayland backends do when they switch surfaces */
+
+EFL_START_TEST(evas_textgrid_test_bg_engine_image_dropped)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+   unsigned int *pix;
+   int i;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   _model_fill(model, GRID_W, GRID_H);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   /* Wipe what the canvas shows: only a redraw can bring it back */
+   pix = (unsigned int *)ecore_evas_buffer_pixels_get(ee);
+   for (i = 0; i < CANVAS_W * CANVAS_H; i++) pix[i] = 0x55aa55aa;
+   _evas_canvas_image_data_regenerate(_evas_canvas_image_data_unset(e));
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   model[1][1] = COL_RED;
+   _model_apply(tg, model, 1, 1, 1, 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* With MUL a cell of alpha 0 must leave the canvas alone: a transparent
+ * pixel would zero it.  White cells multiply to no change.  Then the
+ * switch back to BLEND redraws everything. */
+EFL_START_TEST(evas_textgrid_test_bg_render_op_mul)
+{
+   START_TG_TEST();
+   Evas_Object *under = evas_object_rectangle_add(e);
+   Evas_Object *tg;
+   Model model;
+   int x, y;
+
+   tg = _textgrid_new(e);
+   evas_object_color_set(under, 0x11, 0x22, 0x33, 255);
+   evas_object_geometry_set(under, 0, 0, cw * GRID_W, ch * GRID_H);
+   evas_object_stack_below(under, tg);
+   evas_object_show(under);
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+   for (y = 0; y < GRID_H; y++)
+     for (x = 0; x < GRID_W; x++)
+       model[y][x] = ((x + y) % 3) ? ARGB(255, 255, 255, 255) : 0;
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+
+   _model_under = ARGB(255, 0x11, 0x22, 0x33);
+   evas_object_render_op_set(tg, EVAS_RENDER_MUL);
+   {
+      unsigned int *pix = _snapshot(ee);
+
+      for (y = 0; y < GRID_H; y++)
+        for (x = 0; x < GRID_W; x++)
+          model[y][x] = _model_under;
+      _model_check(pix, model, GRID_W, GRID_H, NULL);
+      free(pix);
+   }
+
+   evas_object_render_op_set(tg, EVAS_RENDER_BLEND);
+   _model_fill(model, GRID_W, GRID_H);
+   model[1][2] = 0;
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   model[1][2] = _model_under;
+   {
+      unsigned int *pix = _snapshot(ee);
+
+      _model_check(pix, model, GRID_W, GRID_H, NULL);
+      free(pix);
+   }
+   _model_under = COL_CANVAS;
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
 static void
 _text_cells_fill(Evas_Object *tg, int only)
 {
@@ -515,6 +884,86 @@ EFL_START_TEST(evas_textgrid_test_text_cells_independent)
 }
 EFL_END_TEST
 
+/* What a grid of the given size shows, one color for all its cells when
+ * few runs are wanted, one per cell when many are */
+static void
+_bg_model_fill(Model model, int gw, int gh, Eina_Bool many)
+{
+   int x, y;
+
+   for (y = 0; y < gh; y++)
+     for (x = 0; x < gw; x++)
+       model[y][x] = many ? _model_color(x, y) : COL_RED;
+}
+
+static void
+_textgrid_grid_resize(Evas_Object *tg, int gw, int gh)
+{
+   evas_object_textgrid_size_set(tg, gw, gh);
+   evas_object_resize(tg, cw * gw, ch * gh);
+}
+
+/* The backgrounds are drawn as rects, or as an image, according to how
+ * many runs of color the rows hold.  Whichever it is, and whenever it
+ * changes, the pixels must be those of the model: when going through
+ * partial updates, around the limits, and across a resize. */
+EFL_START_TEST(evas_textgrid_test_bg_form_switch)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Model model;
+   int x, y, i;
+
+   evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
+
+   /* one run per row: rects */
+   _bg_model_fill(model, GRID_W, GRID_H, EINA_FALSE);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   /* a run per cell: the image */
+   _bg_model_fill(model, GRID_W, GRID_H, EINA_TRUE);
+   _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+   _model_snapshot_check(ee, model, GRID_W, GRID_H);
+
+   /* between the limits, one row at a time, in both directions */
+   for (i = 0; i < 2; i++)
+     {
+        for (y = 0; y < GRID_H; y++)
+          {
+             for (x = 0; x < GRID_W; x++)
+               model[y][x] = (x < 4 + i * 2) ? _model_color(x, y) : COL_BLUE;
+             _model_apply(tg, model, 0, y, GRID_W - 1, y);
+             _model_snapshot_check(ee, model, GRID_W, GRID_H);
+          }
+        _bg_model_fill(model, GRID_W, GRID_H, EINA_FALSE);
+        _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+        _model_snapshot_check(ee, model, GRID_W, GRID_H);
+        _bg_model_fill(model, GRID_W, GRID_H, EINA_TRUE);
+        _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
+        _model_snapshot_check(ee, model, GRID_W, GRID_H);
+     }
+
+   /* a resize keeps working in either form, and with the same cells
+    * as before it has to show them again once they are set again */
+   for (i = 0; i < 4; i++)
+     {
+        int gw = (i & 1) ? GRID_W - 2 : GRID_W;
+        int gh = (i & 1) ? GRID_H - 1 : GRID_H;
+
+        _textgrid_grid_resize(tg, gw, gh);
+        _bg_model_fill(model, gw, gh, i < 2);
+        _model_apply(tg, model, 0, 0, gw - 1, gh - 1);
+        _model_snapshot_check(ee, model, gw, gh);
+        _bg_model_fill(model, gw, gh, i >= 2);
+        _model_apply(tg, model, 0, 0, gw - 1, gh - 1);
+        _model_snapshot_check(ee, model, gw, gh);
+     }
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
 /* Glyph arrays are shared between the cells showing the same character.
  * Dropping what the font keeps in cache, as when memory runs low, must
  * leave the output as it was, for cells redrawn and for cells new. */
@@ -567,7 +1016,16 @@ void evas_test_textgrid(TCase *tc)
    tcase_add_test(tc, evas_textgrid_test_truecolor_resize_zeroed);
    tcase_add_test(tc, evas_textgrid_test_truecolor_disable_fallback);
    tcase_add_test(tc, evas_textgrid_test_truecolor_cellrow_set);
+   tcase_add_test(tc, evas_textgrid_test_bg_cells_exact);
+   tcase_add_test(tc, evas_textgrid_test_bg_partial_update);
+   tcase_add_test(tc, evas_textgrid_test_bg_transparent);
+   tcase_add_test(tc, evas_textgrid_test_bg_resize);
+   tcase_add_test(tc, evas_textgrid_test_bg_palette_change);
+   tcase_add_test(tc, evas_textgrid_test_bg_clipped);
+   tcase_add_test(tc, evas_textgrid_test_bg_engine_image_dropped);
+   tcase_add_test(tc, evas_textgrid_test_bg_render_op_mul);
    tcase_add_test(tc, evas_textgrid_test_text_cells_independent);
+   tcase_add_test(tc, evas_textgrid_test_bg_form_switch);
    tcase_add_test(tc, evas_textgrid_test_text_after_font_cache_flush);
 }
 
