@@ -691,8 +691,17 @@ evas_object_textgrid_row_text_append(Evas_Object_Textgrid_Row *row,
         if (cached)
           {
              /* Cache hit: copy the cached props and take an independent ref */
+             /* Cache hit: copy the cached props and take an independent ref.
+              * The glyph array is shared too, so a cell costs no allocation
+              * until its glyphs change. */
+             evas_common_font_draw_prepare(cached);
              evas_common_text_props_content_copy_and_ref(&(text->text_props),
                                                          cached);
+             if (cached->glyphs)
+               {
+                  text->text_props.glyphs = cached->glyphs;
+                  evas_common_font_glyphs_ref(cached->glyphs);
+               }
              break;
           }
 
