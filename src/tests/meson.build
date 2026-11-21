@@ -9,6 +9,24 @@ executable('timeout', 'timeout.c',
 python3_prog = find_program('python3', required: false)
 
 if python3_prog.found()
+  test('check-eo-c-fidelity', python3_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-eo-c-fidelity.py')],
+       workdir: meson.project_source_root(),
+       suite: 'lint',
+       timeout: master_timeout)
+
+  test('check-grammar-doc', python3_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-grammar-doc.py')],
+       workdir: meson.project_source_root(),
+       suite: 'lint',
+       timeout: master_timeout)
+
+  test('check-static-decl', python3_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-static-decl.py')],
+       workdir: meson.project_source_root(),
+       suite: 'lint',
+       timeout: master_timeout)
+
   # Slower than the other lints: it reads every implementation body in the
   # tree to find out what C actually does about NULL.
   test('check-nullable', python3_prog,
