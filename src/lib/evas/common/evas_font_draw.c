@@ -301,23 +301,34 @@ error:
    eina_inarray_free(glyphs);
 }
 
-EVAS_API Eina_Bool
-evas_common_font_draw_cb(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, Evas_Glyph_Array *glyphs, Evas_Common_Font_Draw_Cb cb)
+typedef Eina_Bool (*Evas_Font_Draw_Area_Cb)(RGBA_Image *dst, RGBA_Draw_Context *dc, const void *data, int ext_x, int ext_y, int ext_w, int ext_h, int im_w, int im_h);
+
+typedef struct
+{
+   int x, y;
+   Evas_Glyph_Array *glyphs;
+   RGBA_Gfx_Func func;
+   Evas_Common_Font_Draw_Cb cb;
+} Evas_Font_Draw_Glyphs;
+
+typedef struct
+{
+   int x, y;
+   Evas_Font_Array *texts;
+} Evas_Font_Draw_Array;
+
+/* Calls cb once per area the clip and the cutouts leave visible. */
+static Eina_Bool
+_font_draw_clipped(RGBA_Image *dst, RGBA_Draw_Context *dc, Evas_Font_Draw_Area_Cb cb, const void *data)
 {
    int ext_x, ext_y, ext_w, ext_h;
    int im_w, im_h;
-   RGBA_Gfx_Func func;
    Cutout_Rect  *r;
    int c, cx, cy, cw, ch;
    int i;
 
-   if (!glyphs) return EINA_FALSE;
-
    im_w = dst->cache_entry.w;
    im_h = dst->cache_entry.h;
-
-//   evas_common_font_size_use(fn);
-   func = evas_common_gfx_func_composite_mask_color_span_get(dc->col.col, dst->cache_entry.flags.alpha, 1, dc->render_op);
 
    if (!dc->cutout.rects)
      {
@@ -346,9 +357,7 @@ evas_common_font_draw_cb(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, E
         if (ext_w <= 0) return EINA_FALSE;
         if (ext_h <= 0) return EINA_FALSE;
 
-        return cb(dst, dc, x, y, glyphs,
-                  func, ext_x, ext_y, ext_w, ext_h,
-                  im_w, im_h);
+        return cb(dst, dc, data, ext_x, ext_y, ext_w, ext_h, im_w, im_h);
      }
    else
      {
@@ -363,8 +372,7 @@ evas_common_font_draw_cb(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, E
                {
                   r = dc->cache.rects->rects + i;
                   evas_common_draw_context_set_clip(dc, r->x, r->y, r->w, r->h);
-                  ret |= cb(dst, dc, x, y, glyphs,
-                            func, r->x, r->y, r->w, r->h,
+                  ret |= cb(dst, dc, data, r->x, r->y, r->w, r->h,
                             im_w, im_h);
                }
              evas_common_draw_context_cache_update(dc);
@@ -373,6 +381,64 @@ evas_common_font_draw_cb(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, E
 
         return ret;
      }
+}
+
+static Eina_Bool
+_font_draw_glyphs_area(RGBA_Image *dst, RGBA_Draw_Context *dc, const void *data, int ext_x, int ext_y, int ext_w, int ext_h, int im_w, int im_h)
+{
+   const Evas_Font_Draw_Glyphs *d = data;
+
+   return d->cb(dst, dc, d->x, d->y, d->glyphs, d->func,
+                ext_x, ext_y, ext_w, ext_h, im_w, im_h);
+}
+
+static Eina_Bool
+_font_draw_array_area(RGBA_Image *dst, RGBA_Draw_Context *dc, const void *data, int ext_x, int ext_y, int ext_w, int ext_h, int im_w, int im_h)
+{
+   const Evas_Font_Draw_Array *d = data;
+   Evas_Font_Array_Data *fad;
+   Eina_Bool ret = EINA_FALSE;
+
+   EINA_INARRAY_FOREACH(d->texts->array, fad)
+     {
+        evas_common_draw_context_set_color(dc, fad->color.r, fad->color.g,
+                                           fad->color.b, fad->color.a);
+        ret |= evas_common_font_rgba_draw(dst, dc, d->x + fad->x, d->y,
+                                          fad->glyphs, NULL,
+                                          ext_x, ext_y, ext_w, ext_h,
+                                          im_w, im_h);
+     }
+   return ret;
+}
+
+EVAS_API Eina_Bool
+evas_common_font_draw_cb(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, Evas_Glyph_Array *glyphs, Evas_Common_Font_Draw_Cb cb)
+{
+   Evas_Font_Draw_Glyphs d;
+
+   if (!glyphs) return EINA_FALSE;
+
+   d.x = x;
+   d.y = y;
+   d.glyphs = glyphs;
+   d.cb = cb;
+   d.func = evas_common_gfx_func_composite_mask_color_span_get(dc->col.col, dst->cache_entry.flags.alpha, 1, dc->render_op);
+
+   return _font_draw_clipped(dst, dc, _font_draw_glyphs_area, &d);
+}
+
+EVAS_API void
+evas_common_font_draw_array(RGBA_Image *dst, RGBA_Draw_Context *dc, int x, int y, Evas_Font_Array *texts)
+{
+   Evas_Font_Draw_Array d;
+
+   if ((!texts) || (!texts->array)) return;
+
+   d.x = x;
+   d.y = y;
+   d.texts = texts;
+
+   _font_draw_clipped(dst, dc, _font_draw_array_area, &d);
 }
 
 EVAS_API void
