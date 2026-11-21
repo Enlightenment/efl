@@ -501,6 +501,48 @@ EFL_START_TEST(evas_textgrid_test_text_cells_independent)
 }
 EFL_END_TEST
 
+/* Glyph arrays are shared between the cells showing the same character.
+ * Dropping what the font keeps in cache, as when memory runs low, must
+ * leave the output as it was, for cells redrawn and for cells new. */
+EFL_START_TEST(evas_textgrid_test_text_after_font_cache_flush)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   unsigned int *before, *after;
+   int i;
+
+   _text_cells_fill(tg, -1);
+   before = _snapshot(ee);
+
+   for (i = 0; i < 3; i++)
+     {
+        evas_font_cache_flush(e);
+        evas_object_textgrid_update_add(tg, 0, 0, GRID_W, GRID_H);
+        after = _snapshot(ee);
+        fail_if(!_pixels_equal(before, after));
+        free(after);
+     }
+
+   /* other characters, with the shared ones still around */
+   evas_font_cache_flush(e);
+   evas_object_textgrid_cellrow_get(tg, 0)[2].codepoint = 'Z';
+   evas_object_textgrid_cellrow_get(tg, 0)[4].codepoint = 'A';
+   evas_object_textgrid_update_add(tg, 0, 0, GRID_W, 1);
+   after = _snapshot(ee);
+   fail_if(_pixels_equal(before, after));
+   evas_object_textgrid_cellrow_get(tg, 0)[2].codepoint = 'A' + 2;
+   evas_object_textgrid_cellrow_get(tg, 0)[4].codepoint = 'A' + 4;
+   evas_object_textgrid_update_add(tg, 0, 0, GRID_W, 1);
+   free(after);
+   after = _snapshot(ee);
+   fail_if(!_pixels_equal(before, after));
+
+   free(before);
+   free(after);
+   END_TG_TEST();
+}
+EFL_END_TEST
+
 void evas_test_textgrid(TCase *tc)
 {
    tcase_add_test(tc, evas_textgrid_test_truecolor_setget);
@@ -512,6 +554,7 @@ void evas_test_textgrid(TCase *tc)
    tcase_add_test(tc, evas_textgrid_test_truecolor_disable_fallback);
    tcase_add_test(tc, evas_textgrid_test_truecolor_cellrow_set);
    tcase_add_test(tc, evas_textgrid_test_text_cells_independent);
+   tcase_add_test(tc, evas_textgrid_test_text_after_font_cache_flush);
 }
 
 #endif // BUILD_ENGINE_BUFFER
