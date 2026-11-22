@@ -2581,10 +2581,15 @@ evas_gl_common_context_font_push(Evas_Engine_GL_Context *gc,
    Evas_GL_Program *prog;
    int pn = 0;
 
-   prog = evas_gl_common_shader_program_get(gc, SHD_FONT, NULL, 0, r, g, b, a,
-                                            sw, sh, w, h, EINA_FALSE, tex, EINA_FALSE,
-                                            mtex, mask_smooth, mask_color, mw, mh,
-                                            EINA_FALSE, NULL, NULL, &masksam);
+   prog = mtex ? NULL : gc->shared->font_prog;
+   if (!prog)
+     {
+        prog = evas_gl_common_shader_program_get(gc, SHD_FONT, NULL, 0, r, g, b, a,
+                                                 sw, sh, w, h, EINA_FALSE, tex, EINA_FALSE,
+                                                 mtex, mask_smooth, mask_color, mw, mh,
+                                                 EINA_FALSE, NULL, NULL, &masksam);
+        if (!mtex) gc->shared->font_prog = prog;
+     }
 
    pn = _evas_gl_common_context_push(SHD_FONT,
                                      gc, tex, mtex,

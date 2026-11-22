@@ -222,6 +222,10 @@ struct _Evas_GL_Shared
 
    Eet_File           *shaders_cache;
    Eina_Hash          *shaders_hash;
+   /* Program of glyphs drawn without a mask: what shaders_hash gives for
+    * them depends on nothing else.  NULL until the first one is drawn and
+    * whenever programs are deleted. */
+   Evas_GL_Program    *font_prog;
    Eina_Stringshare   *shaders_checksum;
 
 #ifdef GL_GLES

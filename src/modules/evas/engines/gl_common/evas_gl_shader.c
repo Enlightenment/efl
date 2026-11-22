@@ -760,6 +760,7 @@ evas_gl_common_shaders_flush(Evas_GL_Shared *shared)
         Eina_Iterator *it;
         Evas_GL_Program *p;
 
+        shared->font_prog = NULL;
         _evas_gl_common_shader_binary_save(shared);
 
         it = eina_hash_iterator_data_new(shared->shaders_hash);
@@ -790,6 +791,7 @@ evas_gl_common_shader_program_shutdown(Evas_GL_Shared *shared)
         eet_shutdown();
      }
 
+   shared->font_prog = NULL;
    eina_hash_free(shared->shaders_hash);
    shared->shaders_hash = NULL;
 }
