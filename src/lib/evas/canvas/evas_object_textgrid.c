@@ -42,6 +42,24 @@ struct _Evas_Textgrid_Cache_Key
 static Evas_Text_Props _textgrid_run_rejected;
 #define TEXTGRID_RUN_REJECTED (&_textgrid_run_rejected)
 
+/* Script and font instance of a single codepoint in a style, so that a
+ * cell does not walk the font set and the script tables every time it is
+ * drawn.  Direct mapped.  An entry is valid while its generation is the
+ * grid's: the generation moves on when the font sets change (see
+ * _textgrid_cache_invalidate()), which drops every entry at once.  The
+ * font set itself is not kept: its address can be reused by another set. */
+#define TEXTGRID_RUN_MEMO_SIZE 256
+
+typedef struct _Evas_Textgrid_Run_Memo Evas_Textgrid_Run_Memo;
+struct _Evas_Textgrid_Run_Memo
+{
+   Evas_Font_Instance *fi;
+   Eina_Unicode        cp;
+   Evas_Script_Type    script;
+   unsigned int        generation; /* 0: unused */
+   unsigned char       style; /* bold | italic << 1 */
+};
+
 /* Ligature state, allocated only while ligatures are enabled */
 typedef struct _Evas_Textgrid_Liga Evas_Textgrid_Liga;
 struct _Evas_Textgrid_Liga
@@ -90,6 +108,9 @@ struct _Evas_Textgrid_Data
     * Each cached entry holds one content ref.  On cache hit the row's copy
     * takes its own independent ref via evas_common_text_props_content_copy_and_ref. */
    Eina_Hash                     *text_props_cache;
+
+   Evas_Textgrid_Run_Memo        *run_memo; /* TEXTGRID_RUN_MEMO_SIZE, lazy */
+   unsigned int                   run_memo_generation; /* never 0 */
 
    Evas_Textgrid_Liga            *liga; /* NULL when ligatures are off */
 
@@ -297,6 +318,14 @@ _textgrid_cache_invalidate(Evas_Textgrid_Data *o)
 {
    if (o->text_props_cache)
      eina_hash_free_buckets(o->text_props_cache);
+   if (++o->run_memo_generation == 0)
+     {
+        /* wrapped: entries of an old generation could look valid again */
+        if (o->run_memo)
+          memset(o->run_memo, 0,
+                 TEXTGRID_RUN_MEMO_SIZE * sizeof(Evas_Textgrid_Run_Memo));
+        o->run_memo_generation = 1;
+     }
 }
 
 static Eina_Bool
@@ -421,6 +450,7 @@ evas_object_textgrid_init(Evas_Object *eo_obj)
    memset(o->palette_standard, 0, sizeof(o->palette_standard));
    memset(o->palette_extended, 0, sizeof(o->palette_extended));
    o->text_props_cache = _textgrid_cache_new();
+   o->run_memo_generation = 1;
    o->bg.rects = EINA_TRUE;
 }
 
@@ -566,6 +596,8 @@ evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
         eina_hash_free(o->text_props_cache);
         o->text_props_cache = NULL;
      }
+   free(o->run_memo);
+   o->run_memo = NULL;
    _textgrid_liga_free(o);
 }
 
@@ -695,15 +727,50 @@ evas_object_textgrid_row_text_append(Evas_Object_Textgrid_Row *row,
         row->texts = t;
      }
 
-   script = evas_common_language_script_type_get(cps, len);
    text = &row->texts[row->texts_num - 1];
    text->bold = is_bold;
    text->italic = is_italic;
    font = _textgrid_font_get(o, is_bold, is_italic);
-   run_end = ENFN->font_run_end_get(ENC, font, &script_fi, &cur_fi,
-                                    script, cps, len);
-   /* Never shape across a font-instance boundary. */
-   if ((run_end > 0) && (run_end < len)) len = run_end;
+   if (len == 1)
+     {
+        Evas_Textgrid_Run_Memo *memo = NULL;
+        unsigned char style = (is_bold ? 1 : 0) | (is_italic ? 2 : 0);
+
+        if (!o->run_memo)
+          o->run_memo = calloc(TEXTGRID_RUN_MEMO_SIZE,
+                               sizeof(Evas_Textgrid_Run_Memo));
+        if (o->run_memo)
+          memo = &o->run_memo[(((cps[0] * 0x9E3779B1u) >> 24) +
+                               (style * 85)) % TEXTGRID_RUN_MEMO_SIZE];
+        if ((memo) && (memo->generation == o->run_memo_generation) &&
+            (memo->cp == cps[0]) && (memo->style == style))
+          {
+             script = memo->script;
+             cur_fi = memo->fi;
+          }
+        else
+          {
+             script = evas_common_language_script_type_get(cps, 1);
+             ENFN->font_run_end_get(ENC, font, &script_fi, &cur_fi,
+                                    script, cps, 1);
+             if ((memo) && (cur_fi))
+               {
+                  memo->generation = o->run_memo_generation;
+                  memo->style = style;
+                  memo->cp = cps[0];
+                  memo->script = script;
+                  memo->fi = cur_fi;
+               }
+          }
+     }
+   else
+     {
+        script = evas_common_language_script_type_get(cps, len);
+        run_end = ENFN->font_run_end_get(ENC, font, &script_fi, &cur_fi,
+                                         script, cps, len);
+        /* Never shape across a font-instance boundary. */
+        if ((run_end > 0) && (run_end < len)) len = run_end;
+     }
    n = len;
 
    /* At most two passes: a rejected run retries as a single cell. */

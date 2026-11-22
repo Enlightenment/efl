@@ -1006,6 +1006,167 @@ EFL_START_TEST(evas_textgrid_test_text_after_font_cache_flush)
 }
 EFL_END_TEST
 
+/* The script and font of a codepoint are remembered by the grid.  Every
+ * style, and a codepoint the font does not have, must show what a grid
+ * that has remembered nothing shows. */
+static const Eina_Unicode _memo_cps[] =
+  { 'A', 'A', 'A', 'A', 'b', 'b', 0x2588, 0x2588, 0x4e2d, 0x4e2d, 0x1f, 'a', ' ',
+    'A', 'b', 0x4e2d };
+
+static void
+_memo_cells_fill(Evas_Object *tg, int rot)
+{
+   int x, y;
+
+   for (y = 0; y < GRID_H; y++)
+     {
+        Evas_Textgrid_Cell *cells = evas_object_textgrid_cellrow_get(tg, y);
+
+        for (x = 0; x < GRID_W; x++)
+          {
+             int k = (y * GRID_W + x + rot) %
+               (int)(sizeof(_memo_cps) / sizeof(_memo_cps[0]));
+
+             cells[x].codepoint = _memo_cps[k];
+             cells[x].bold = (k >> 1) & 1;
+             cells[x].italic = (k >> 2) & 1;
+             cells[x].fg = 0;
+             cells[x].bg = 1;
+          }
+     }
+   evas_object_textgrid_update_add(tg, 0, 0, GRID_W, GRID_H);
+}
+
+static void
+_memo_palette_set(Evas_Object *tg)
+{
+   _palette_std_set(tg, 0, ARGB(255, 250, 250, 250));
+   _palette_std_set(tg, 1, ARGB(255, 20, 40, 160));
+}
+
+/* A grid shown several times must match a grid shown once.  The grid
+ * shown once also remembers codepoints it has already drawn, so this
+ * checks that the outcome does not depend on the order of drawing and on
+ * what the slots held before; it does not compare with a path that
+ * remembers nothing.  Stale entries are covered by the font change test. */
+EFL_START_TEST(evas_textgrid_test_text_remembered_matches_fresh)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   unsigned int *warm, *fresh;
+   int pass;
+
+   _memo_palette_set(tg);
+   for (pass = 0; pass < 4; pass++)
+     {
+        /* a different layout each time, the same characters */
+        _memo_cells_fill(tg, pass * 3);
+        free(_snapshot(ee));
+     }
+   _memo_cells_fill(tg, 5);
+   warm = _snapshot(ee);
+
+   evas_object_del(tg);
+   tg = _textgrid_new(e);
+   _memo_palette_set(tg);
+   _memo_cells_fill(tg, 5);
+   fresh = _snapshot(ee);
+
+   fail_if(!_pixels_equal(warm, fresh));
+   free(warm);
+   free(fresh);
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* After a change of size or of font, what was remembered about the old
+ * font must not be used.  Entries are valid for one generation of the font
+ * sets, so this fails whenever a change leaves them valid, whatever the
+ * allocator does. */
+EFL_START_TEST(evas_textgrid_test_text_remembered_font_change)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   unsigned int *changed, *fresh;
+   int variant;
+
+   for (variant = 0; variant < 3; variant++)
+     {
+        _memo_palette_set(tg);
+        _memo_cells_fill(tg, 0);
+        free(_snapshot(ee));
+        _memo_cells_fill(tg, 0);
+        free(_snapshot(ee));
+
+        if (variant == 0)
+          evas_object_textgrid_font_set(tg, TEST_FONT_NAME, 12);
+        else if (variant == 1)
+          {
+             evas_object_textgrid_font_source_set(tg, NULL);
+             evas_object_textgrid_font_set(tg, "Sans", 13);
+          }
+        else
+          {
+             evas_object_textgrid_font_source_set(tg, TEST_FONT_SOURCE);
+             evas_object_textgrid_font_set(tg, TEST_FONT_NAME, 16);
+          }
+        evas_object_textgrid_cell_size_get(tg, &cw, &ch);
+        evas_object_resize(tg, cw * GRID_W, ch * GRID_H);
+        _memo_cells_fill(tg, 2);
+        changed = _snapshot(ee);
+
+        {
+           Evas_Object *ref = evas_object_textgrid_add(e);
+           const char *src, *name;
+           Evas_Font_Size size;
+
+           evas_object_textgrid_font_get(tg, &name, &size);
+           src = efl_text_font_source_get(tg);
+           evas_object_textgrid_font_source_set(ref, src);
+           evas_object_textgrid_font_set(ref, name, size);
+           evas_object_textgrid_size_set(ref, GRID_W, GRID_H);
+           evas_object_geometry_set(ref, 0, 0, cw * GRID_W, ch * GRID_H);
+           _memo_palette_set(ref);
+           _memo_cells_fill(ref, 2);
+           evas_object_hide(tg);
+           evas_object_show(ref);
+           fresh = _snapshot(ee);
+           evas_object_del(ref);
+           evas_object_show(tg);
+        }
+        fail_if(!_pixels_equal(changed, fresh));
+        free(changed);
+        free(fresh);
+     }
+   END_TG_TEST();
+}
+EFL_END_TEST
+
+/* Dropping what the engine keeps in its font cache must not change what
+ * the grid shows for characters it remembers. */
+EFL_START_TEST(evas_textgrid_test_text_remembered_after_cache_flush)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   unsigned int *before, *after;
+   int pass;
+
+   _memo_palette_set(tg);
+   _memo_cells_fill(tg, 0);
+   before = _snapshot(ee);
+   for (pass = 0; pass < 3; pass++)
+     {
+        evas_font_cache_flush(e);
+        _memo_cells_fill(tg, 0);
+        after = _snapshot(ee);
+        fail_if(!_pixels_equal(before, after));
+        free(after);
+     }
+   free(before);
+   END_TG_TEST();
+}
+EFL_END_TEST
+
 void evas_test_textgrid(TCase *tc)
 {
    tcase_add_test(tc, evas_textgrid_test_truecolor_setget);
@@ -1027,6 +1188,9 @@ void evas_test_textgrid(TCase *tc)
    tcase_add_test(tc, evas_textgrid_test_text_cells_independent);
    tcase_add_test(tc, evas_textgrid_test_bg_form_switch);
    tcase_add_test(tc, evas_textgrid_test_text_after_font_cache_flush);
+   tcase_add_test(tc, evas_textgrid_test_text_remembered_matches_fresh);
+   tcase_add_test(tc, evas_textgrid_test_text_remembered_font_change);
+   tcase_add_test(tc, evas_textgrid_test_text_remembered_after_cache_flush);
 }
 
 #endif // BUILD_ENGINE_BUFFER
