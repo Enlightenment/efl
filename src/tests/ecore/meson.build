@@ -59,8 +59,11 @@ if get_option('fb')
   ecore_suite_src += 'ecore_test_ecore_fb.c'
 endif
 
+ecore_suite_drm2_args = []
 if get_option('drm')
-  ecore_suite_deps += ecore_drm2
+  ecore_suite_deps += [ecore_drm2] + ecore_drm2_deps + ecore_drm2_ext_deps
+  ecore_suite_src += 'ecore_test_ecore_drm2_fb.c'
+  ecore_suite_drm2_args += '-DBUILD_ECORE_DRM2_TESTS'
 endif
 
 if get_option('x11')
@@ -71,7 +74,7 @@ endif
 ecore_suite = executable('ecore_suite',
   ecore_suite_src,
   dependencies: [ecore_suite_deps, check],
-  c_args : [
+  c_args : ecore_suite_drm2_args + [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
 )

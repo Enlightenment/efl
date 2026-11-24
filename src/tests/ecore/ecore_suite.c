@@ -25,6 +25,9 @@ static const Efl_Test_Case etc[] = {
 #if HAVE_ECORE_FB
   { "Ecore_Fb", ecore_test_ecore_fb },
 #endif
+#ifdef BUILD_ECORE_DRM2_TESTS
+  { "Ecore_Drm2_Fb", ecore_test_ecore_drm2_fb },
+#endif
   { "Ecore_Input", ecore_test_ecore_input },
   { "Ecore_File", ecore_test_ecore_file },
   { "Ecore_Job", ecore_test_ecore_job },

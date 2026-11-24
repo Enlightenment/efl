@@ -1,5 +1,7 @@
 #include "ecore_drm2_private.h"
 
+#include <poll.h>
+
 #define FLIP_TIMEOUT 1.0
 
 static Eina_Bool
@@ -280,7 +282,15 @@ ecore_drm2_fb_flip_complete(Ecore_Drm2_Output *output)
         ecore_main_loop_thread_safe_call_async
           (_cb_mainloop_async_timer_del, output);
      }
-   if (!output->pending.fb) fprintf(stderr, "XXX--XXX eeeeek pending fb is NULL so current would become null ----------------------------------\n");
+   /* A flip resubmitted by _cb_flip_timeout() can race with the event of the
+    * original one, and the kernel then sends one event per accepted commit.
+    * current.fb must survive the extra one: ecore_drm2_fb_flip(NULL, output)
+    * needs it to generate the next tick. */
+   if (!output->pending.fb)
+     {
+        WRN("Flip event received with no flip pending");
+        return !!output->next.fb;
+     }
    if (output->current.fb && (output->current.fb != output->pending.fb))
      _ecore_drm2_fb_buffer_release(output, &output->current);
 
@@ -474,18 +484,40 @@ err:
    return EINA_FALSE;
 }
 
-static int _fb_atomic_flip(Ecore_Drm2_Output *output);
+static int _fb_atomic_commit(Ecore_Drm2_Output *output, int tries);
 static int _fb_flip(Ecore_Drm2_Output *output);
+
+static Eina_Bool
+_fb_flip_event_queued(const Ecore_Drm2_Output *output)
+{
+   struct pollfd pfd = { .fd = output->fd, .events = POLLIN };
+
+   return poll(&pfd, 1, 0) > 0;
+}
 
 static Eina_Bool
 _cb_flip_timeout(void *data)
 {
    Ecore_Drm2_Output *output = data;
+   Eina_Bool wait_for_event;
 
    output->flip_timeout = NULL;
+   if (!output->pending.fb) return EINA_FALSE;
+
    ERR("flip event callback timout %0.2fsec - try again", FLIP_TIMEOUT);
-   if (_ecore_drm2_use_atomic) _fb_atomic_flip(output);
-   else _fb_flip(output);
+   /* EBUSY means the kernel still owns the flip we are waiting for, and a
+    * readable fd means its event is already there. Committing again in either
+    * case would produce a second event for a single pending flip. */
+   wait_for_event = _fb_flip_event_queued(output);
+   if (!wait_for_event)
+     {
+        if (_ecore_drm2_use_atomic)
+          wait_for_event = (_fb_atomic_commit(output, 1) == -EBUSY);
+        else
+          _fb_flip(output);
+     }
+   if (wait_for_event)
+     output->flip_timeout = ecore_timer_add(FLIP_TIMEOUT, _cb_flip_timeout, output);
    return EINA_FALSE;
 }
 
@@ -497,8 +529,9 @@ _cb_mainloop_async_timer_reset(void *data)
    output->flip_timeout = ecore_timer_add(FLIP_TIMEOUT, _cb_flip_timeout, output);
 }
 
+/* Returns 0, or the negative errno of the last failed commit. */
 static int
-_fb_atomic_flip(Ecore_Drm2_Output *output)
+_fb_atomic_commit(Ecore_Drm2_Output *output, int tries)
 {
    int res = 0;
    uint32_t flags =
@@ -516,7 +549,7 @@ _fb_atomic_flip(Ecore_Drm2_Output *output)
 
    // sometimes we get a EBUSY ... so try again a few times.
    int i;
-   for (i = 0; i < 10; i++)
+   for (i = 0; i < tries; i++)
      {
         res =
           sym_drmModeAtomicCommit(output->fd, output->prep.atomic_req, flags,
@@ -528,8 +561,8 @@ _fb_atomic_flip(Ecore_Drm2_Output *output)
 
    if (res < 0)
      {
-        ERR("Failed Atomic Commit: %m");
-        return -1;
+        ERR("Failed Atomic Commit: %s", strerror(-res));
+        return res;
      }
    else
      {
@@ -539,6 +572,12 @@ _fb_atomic_flip(Ecore_Drm2_Output *output)
      }
 
    return 0;
+}
+
+static int
+_fb_atomic_flip(Ecore_Drm2_Output *output)
+{
+   return _fb_atomic_commit(output, 10) ? -1 : 0;
 }
 
 static int

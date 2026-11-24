@@ -1,0 +1,217 @@
+#ifdef HAVE_CONFIG_H
+# include <config.h>
+#endif
+
+#include "ecore_suite.h"
+
+/* The flip state machine is driven by kernel events that no test machine can
+ * be asked to delay, so its source is built here against a fake libdrm. */
+#include "ecore_drm2_fb.c"
+
+int _ecore_drm2_log_dom = -1;
+Eina_Bool _ecore_drm2_use_atomic = EINA_TRUE;
+
+static int _commit_attempts = 0;
+static int _commits_accepted = 0;
+static int _commit_result = 0;
+static char _fake_atomic_req;
+
+static int
+_fake_atomic_commit(int fd EINA_UNUSED, drmModeAtomicReqPtr req EINA_UNUSED, uint32_t flags,
+                    void *user_data EINA_UNUSED)
+{
+   if (flags & DRM_MODE_ATOMIC_TEST_ONLY) return 0;
+
+   _commit_attempts++;
+   if (_commit_result) return _commit_result;
+   _commits_accepted++;
+   return 0;
+}
+
+static void *
+_fake_atomic_alloc(void)
+{
+   return &_fake_atomic_req;
+}
+
+static void
+_fake_atomic_free(drmModeAtomicReqPtr req EINA_UNUSED)
+{
+}
+
+static int
+_fake_atomic_add_property(drmModeAtomicReqPtr req EINA_UNUSED, uint32_t object_id EINA_UNUSED,
+                          uint32_t property_id EINA_UNUSED, uint64_t value EINA_UNUSED)
+{
+   return 1;
+}
+
+static void
+_fake_atomic_set_cursor(drmModeAtomicReqPtr req EINA_UNUSED, int cursor EINA_UNUSED)
+{
+}
+
+static int
+_fake_rm_fb(int fd EINA_UNUSED, uint32_t id EINA_UNUSED)
+{
+   return 0;
+}
+
+int (*sym_drmIoctl)(int fd, unsigned long request, void *arg) = NULL;
+void *(*sym_drmModeAtomicAlloc)(void) = _fake_atomic_alloc;
+void (*sym_drmModeAtomicFree)(drmModeAtomicReqPtr req) = _fake_atomic_free;
+int (*sym_drmModeAtomicAddProperty)(drmModeAtomicReqPtr req, uint32_t object_id, uint32_t property_id, uint64_t value) = _fake_atomic_add_property;
+int (*sym_drmModeAtomicCommit)(int fd, drmModeAtomicReqPtr req, uint32_t flags, void *user_data) = _fake_atomic_commit;
+void (*sym_drmModeAtomicSetCursor)(drmModeAtomicReqPtr req, int cursor) = _fake_atomic_set_cursor;
+int (*sym_drmModeSetCrtc)(int fd, uint32_t crtcId, uint32_t bufferId, uint32_t x, uint32_t y, uint32_t *connectors, int count, drmModeModeInfoPtr mode) = NULL;
+int (*sym_drmModeAddFB)(int fd, uint32_t width, uint32_t height, uint8_t depth, uint8_t bpp, uint32_t pitch, uint32_t bo_handle, uint32_t *buf_id) = NULL;
+int (*sym_drmModeAddFB2)(int fd, uint32_t width, uint32_t height, uint32_t pixel_format, uint32_t bo_handles[4], uint32_t pitches[4], uint32_t offsets[4], uint32_t *buf_id, uint32_t flags) = NULL;
+int (*sym_drmModeRmFB)(int fd, uint32_t bufferId) = _fake_rm_fb;
+int (*sym_drmModePageFlip)(int fd, uint32_t crtc_id, uint32_t fb_id, uint32_t flags, void *user_data) = NULL;
+int (*sym_drmModeDirtyFB)(int fd, uint32_t bufferId, drmModeClipPtr clips, uint32_t num_clips) = NULL;
+int (*sym_drmPrimeFDToHandle)(int fd, int prime_fd, uint32_t *handle) = NULL;
+
+typedef struct _Flip_Fixture
+{
+   Ecore_Drm2_Output output;
+   Ecore_Drm2_Crtc_State crtc;
+   Ecore_Drm2_Output_Mode mode;
+   Ecore_Drm2_Fb *fb;
+   int event_fds[2];
+} Flip_Fixture;
+
+/* Leaves one accepted flip of f->fb waiting for its event. */
+static void
+_flip_fixture_init(Flip_Fixture *f)
+{
+   ecore_init();
+   _ecore_drm2_log_dom = EINA_LOG_DOMAIN_GLOBAL;
+   _commit_attempts = 0;
+   _commits_accepted = 0;
+   _commit_result = 0;
+
+   memset(f, 0, sizeof(Flip_Fixture));
+   ck_assert_int_eq(pipe(f->event_fds), 0);
+   f->output.fd = f->event_fds[0];
+   f->output.enabled = EINA_TRUE;
+   f->output.current_mode = &f->mode;
+   f->output.crtc_state = &f->crtc;
+
+   f->fb = calloc(1, sizeof(Ecore_Drm2_Fb));
+   ck_assert_ptr_nonnull(f->fb);
+   f->fb->ref = 1;
+   f->fb->gbm = EINA_TRUE;
+
+   ck_assert_int_eq(ecore_drm2_fb_flip(f->fb, &f->output), 0);
+   ck_assert_ptr_eq(f->output.pending.fb, f->fb);
+   ck_assert_int_eq(_commits_accepted, 1);
+}
+
+static void
+_flip_fixture_shutdown(Flip_Fixture *f)
+{
+   if (f->output.flip_timeout) ecore_timer_del(f->output.flip_timeout);
+   if (f->output.pending.fb)
+     _ecore_drm2_fb_buffer_release(&f->output, &f->output.pending);
+   if (f->output.current.fb)
+     _ecore_drm2_fb_buffer_release(&f->output, &f->output.current);
+   ecore_drm2_fb_discard(f->fb);
+   close(f->event_fds[0]);
+   close(f->event_fds[1]);
+   ecore_shutdown();
+}
+
+static void
+_flip_timeout_fire(Flip_Fixture *f)
+{
+   if (f->output.flip_timeout) ecore_timer_del(f->output.flip_timeout);
+   _cb_flip_timeout(&f->output);
+}
+
+EFL_START_TEST(ecore_test_drm2_fb_extra_flip_event_keeps_current)
+{
+   Flip_Fixture f;
+
+   _flip_fixture_init(&f);
+
+   ecore_drm2_fb_flip_complete(&f.output);
+   ecore_drm2_fb_flip_complete(&f.output);
+   ck_assert_ptr_eq(f.output.current.fb, f.fb);
+
+   ck_assert_int_eq(ecore_drm2_fb_flip(NULL, &f.output), 0);
+   ck_assert_int_eq(_commits_accepted, 2);
+   ecore_drm2_fb_flip_complete(&f.output);
+
+   _flip_fixture_shutdown(&f);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_fb_timeout_waits_while_busy)
+{
+   Flip_Fixture f;
+
+   _flip_fixture_init(&f);
+
+   _commit_result = -EBUSY;
+   _flip_timeout_fire(&f);
+   ck_assert_int_eq(_commit_attempts, 2);
+   ck_assert_int_eq(_commits_accepted, 1);
+   ck_assert_ptr_nonnull(f.output.flip_timeout);
+   ck_assert_ptr_eq(f.output.pending.fb, f.fb);
+
+   _flip_fixture_shutdown(&f);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_fb_timeout_leaves_queued_event)
+{
+   Flip_Fixture f;
+
+   _flip_fixture_init(&f);
+
+   ck_assert_int_eq(write(f.event_fds[1], "e", 1), 1);
+   _flip_timeout_fire(&f);
+   ck_assert_int_eq(_commit_attempts, 1);
+   ck_assert_ptr_nonnull(f.output.flip_timeout);
+
+   _flip_fixture_shutdown(&f);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_fb_timeout_recovers_lost_event)
+{
+   Flip_Fixture f;
+
+   _flip_fixture_init(&f);
+
+   _flip_timeout_fire(&f);
+   ck_assert_int_eq(_commits_accepted, 2);
+   ck_assert_ptr_nonnull(f.output.flip_timeout);
+
+   _flip_fixture_shutdown(&f);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_fb_timeout_after_completion_is_ignored)
+{
+   Flip_Fixture f;
+
+   _flip_fixture_init(&f);
+
+   ecore_drm2_fb_flip_complete(&f.output);
+   _cb_flip_timeout(&f.output);
+   ck_assert_int_eq(_commit_attempts, 1);
+
+   _flip_fixture_shutdown(&f);
+}
+EFL_END_TEST
+
+void
+ecore_test_ecore_drm2_fb(TCase *tc)
+{
+   tcase_add_test(tc, ecore_test_drm2_fb_extra_flip_event_keeps_current);
+   tcase_add_test(tc, ecore_test_drm2_fb_timeout_waits_while_busy);
+   tcase_add_test(tc, ecore_test_drm2_fb_timeout_leaves_queued_event);
+   tcase_add_test(tc, ecore_test_drm2_fb_timeout_recovers_lost_event);
+   tcase_add_test(tc, ecore_test_drm2_fb_timeout_after_completion_is_ignored);
+}
