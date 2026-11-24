@@ -2180,7 +2180,7 @@ typedef enum
    WIN_FWD_EVAS  /* legacy evas_event_callback_add on the canvas */
 } Win_Forward_Kind;
 
-static const struct
+typedef struct
 {
    const Efl_Event_Description *desc;
    size_t           counter;
@@ -2188,106 +2188,117 @@ static const struct
    int              evas_type;
    void            *cb;
    Eina_Bool        no_legacy;
-} _win_forward[] = {
-   { EFL_EVENT_POINTER_MOVE,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_move), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_DOWN,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_down), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_UP,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_up), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_IN,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_in), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_OUT,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_out), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_CANCEL,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_cancel), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_POINTER_WHEEL,
-     offsetof(Efl_Ui_Win_Data, event_forward.pointer_wheel), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_FINGER_MOVE,
-     offsetof(Efl_Ui_Win_Data, event_forward.finger_move), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_FINGER_DOWN,
-     offsetof(Efl_Ui_Win_Data, event_forward.finger_down), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_FINGER_UP,
-     offsetof(Efl_Ui_Win_Data, event_forward.finger_up), WIN_FWD_EFL, 0,
-     _evas_event_pointer_cb, EINA_FALSE },
-   { EFL_EVENT_KEY_DOWN,
-     offsetof(Efl_Ui_Win_Data, event_forward.key_down), WIN_FWD_EFL, 0,
-     _evas_event_key_cb, EINA_TRUE },
-   { EFL_EVENT_KEY_UP,
-     offsetof(Efl_Ui_Win_Data, event_forward.key_up), WIN_FWD_EFL, 0,
-     _evas_event_key_cb, EINA_TRUE },
-   { EFL_CANVAS_SCENE_EVENT_RENDER_POST,
-     offsetof(Efl_Ui_Win_Data, event_forward.render_post), WIN_FWD_EVAS, EVAS_CALLBACK_RENDER_POST,
-     _elm_win_evas_render_post, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_RENDER_PRE,
-     offsetof(Efl_Ui_Win_Data, event_forward.render_pre), WIN_FWD_EVAS, EVAS_CALLBACK_RENDER_PRE,
-     _elm_win_evas_render_pre, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_SCENE_FOCUS_IN,
-     offsetof(Efl_Ui_Win_Data, event_forward.focus_in), WIN_FWD_EVAS, EVAS_CALLBACK_CANVAS_FOCUS_IN,
-     _elm_win_evas_focus_in, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_SCENE_FOCUS_OUT,
-     offsetof(Efl_Ui_Win_Data, event_forward.focus_out), WIN_FWD_EVAS,
-     EVAS_CALLBACK_CANVAS_FOCUS_OUT,
-     _elm_win_evas_focus_out, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_OBJECT_FOCUS_IN,
-     offsetof(Efl_Ui_Win_Data, event_forward.object_focus_in), WIN_FWD_EFL, 0,
-     _evas_event_focus_object_cb, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_OBJECT_FOCUS_OUT,
-     offsetof(Efl_Ui_Win_Data, event_forward.object_focus_out), WIN_FWD_EFL, 0,
-     _evas_event_focus_object_cb, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED,
-     offsetof(Efl_Ui_Win_Data, event_forward.device_changed), WIN_FWD_EVAS,
-     EVAS_CALLBACK_DEVICE_CHANGED,
-     _elm_win_evas_device_changed, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED,
-     offsetof(Efl_Ui_Win_Data, event_forward.device_added), WIN_FWD_EFL, 0,
-     _evas_event_device_cb, EINA_FALSE },
-   { EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED,
-     offsetof(Efl_Ui_Win_Data, event_forward.device_removed), WIN_FWD_EFL, 0,
-     _evas_event_device_cb, EINA_FALSE },
-};
+} Win_Forward;
 
-static int
+/* Built at runtime: on Windows the event descriptions live in other DLLs,
+ * so their addresses are not constant and cannot initialize a static
+ * table. The returned table ends with a NULL desc. */
+static const Win_Forward *
+_win_forward_get(void)
+{
+   const Win_Forward tmp[] = {
+      { EFL_EVENT_POINTER_MOVE,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_move), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_DOWN,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_down), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_UP,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_up), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_IN,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_in), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_OUT,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_out), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_CANCEL,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_cancel), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_POINTER_WHEEL,
+        offsetof(Efl_Ui_Win_Data, event_forward.pointer_wheel), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_FINGER_MOVE,
+        offsetof(Efl_Ui_Win_Data, event_forward.finger_move), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_FINGER_DOWN,
+        offsetof(Efl_Ui_Win_Data, event_forward.finger_down), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_FINGER_UP,
+        offsetof(Efl_Ui_Win_Data, event_forward.finger_up), WIN_FWD_EFL, 0,
+        _evas_event_pointer_cb, EINA_FALSE },
+      { EFL_EVENT_KEY_DOWN,
+        offsetof(Efl_Ui_Win_Data, event_forward.key_down), WIN_FWD_EFL, 0,
+        _evas_event_key_cb, EINA_TRUE },
+      { EFL_EVENT_KEY_UP,
+        offsetof(Efl_Ui_Win_Data, event_forward.key_up), WIN_FWD_EFL, 0,
+        _evas_event_key_cb, EINA_TRUE },
+      { EFL_CANVAS_SCENE_EVENT_RENDER_POST,
+        offsetof(Efl_Ui_Win_Data, event_forward.render_post), WIN_FWD_EVAS,
+        EVAS_CALLBACK_RENDER_POST,
+        _elm_win_evas_render_post, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_RENDER_PRE,
+        offsetof(Efl_Ui_Win_Data, event_forward.render_pre), WIN_FWD_EVAS, EVAS_CALLBACK_RENDER_PRE,
+        _elm_win_evas_render_pre, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_SCENE_FOCUS_IN,
+        offsetof(Efl_Ui_Win_Data, event_forward.focus_in), WIN_FWD_EVAS,
+        EVAS_CALLBACK_CANVAS_FOCUS_IN,
+        _elm_win_evas_focus_in, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_SCENE_FOCUS_OUT,
+        offsetof(Efl_Ui_Win_Data, event_forward.focus_out), WIN_FWD_EVAS,
+        EVAS_CALLBACK_CANVAS_FOCUS_OUT,
+        _elm_win_evas_focus_out, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_OBJECT_FOCUS_IN,
+        offsetof(Efl_Ui_Win_Data, event_forward.object_focus_in), WIN_FWD_EFL, 0,
+        _evas_event_focus_object_cb, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_OBJECT_FOCUS_OUT,
+        offsetof(Efl_Ui_Win_Data, event_forward.object_focus_out), WIN_FWD_EFL, 0,
+        _evas_event_focus_object_cb, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED,
+        offsetof(Efl_Ui_Win_Data, event_forward.device_changed), WIN_FWD_EVAS,
+        EVAS_CALLBACK_DEVICE_CHANGED,
+        _elm_win_evas_device_changed, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED,
+        offsetof(Efl_Ui_Win_Data, event_forward.device_added), WIN_FWD_EFL, 0,
+        _evas_event_device_cb, EINA_FALSE },
+      { EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED,
+        offsetof(Efl_Ui_Win_Data, event_forward.device_removed), WIN_FWD_EFL, 0,
+        _evas_event_device_cb, EINA_FALSE },
+   };
+   static Win_Forward table[EINA_C_ARRAY_LENGTH(tmp) + 1];
+
+   if (!table[0].desc) memcpy(table, tmp, sizeof(tmp));
+   return table;
+}
+
+static const Win_Forward *
 _win_forward_find(const Efl_Event_Description *desc)
 {
-   unsigned int i;
+   const Win_Forward *fwd;
 
-   for (i = 0; i < EINA_C_ARRAY_LENGTH(_win_forward); i++)
+   for (fwd = _win_forward_get(); fwd->desc; fwd++)
      {
-        if (_win_forward[i].desc == desc) return (int)i;
+        if (fwd->desc == desc) return fwd;
      }
-   return -1;
+   return NULL;
 }
 
 static void
-_win_forward_connect(Efl_Ui_Win_Data *sd, unsigned int idx)
+_win_forward_connect(Efl_Ui_Win_Data *sd, const Win_Forward *fwd)
 {
-   if (_win_forward[idx].kind == WIN_FWD_EVAS)
-     evas_event_callback_add(sd->evas, _win_forward[idx].evas_type,
-                             _win_forward[idx].cb, sd->obj);
+   if (fwd->kind == WIN_FWD_EVAS)
+     evas_event_callback_add(sd->evas, fwd->evas_type, fwd->cb, sd->obj);
    else
-     efl_event_callback_add(sd->evas, _win_forward[idx].desc,
-                            _win_forward[idx].cb, sd->obj);
+     efl_event_callback_add(sd->evas, fwd->desc, fwd->cb, sd->obj);
 }
 
 static void
-_win_forward_disconnect(Efl_Ui_Win_Data *sd, unsigned int idx)
+_win_forward_disconnect(Efl_Ui_Win_Data *sd, const Win_Forward *fwd)
 {
-   if (_win_forward[idx].kind == WIN_FWD_EVAS)
-     evas_event_callback_del_full(sd->evas, _win_forward[idx].evas_type,
-                                  _win_forward[idx].cb, sd->obj);
+   if (fwd->kind == WIN_FWD_EVAS)
+     evas_event_callback_del_full(sd->evas, fwd->evas_type, fwd->cb, sd->obj);
    else
-     efl_event_callback_del(sd->evas, _win_forward[idx].desc,
-                            _win_forward[idx].cb, sd->obj);
+     efl_event_callback_del(sd->evas, fwd->desc, fwd->cb, sd->obj);
 }
 
 /* Callbacks can be added before the canvas exists (efl_add arguments,
@@ -2296,13 +2307,13 @@ _win_forward_disconnect(Efl_Ui_Win_Data *sd, unsigned int idx)
 static void
 _win_forward_connect_pending(Efl_Ui_Win_Data *sd)
 {
-   unsigned int i;
+   const Win_Forward *fwd;
 
-   for (i = 0; i < EINA_C_ARRAY_LENGTH(_win_forward); i++)
+   for (fwd = _win_forward_get(); fwd->desc; fwd++)
      {
-        short *counter = (short *)((char *)sd + _win_forward[i].counter);
+        short *counter = (short *)((char *)sd + fwd->counter);
 
-        if (*counter > 0) _win_forward_connect(sd, i);
+        if (*counter > 0) _win_forward_connect(sd, fwd);
      }
 }
 
@@ -2317,14 +2328,14 @@ _win_event_add_cb(void *data, const Efl_Event *ev)
    if (sd->event_forward_frozen) return;
    for (i = 0; array[i].desc; i++)
      {
-        int idx = _win_forward_find(array[i].desc);
+        const Win_Forward *fwd = _win_forward_find(array[i].desc);
         short *counter;
 
-        if (idx < 0) continue;
+        if (!fwd) continue;
         // Legacy API: Must grab key
-        if (_win_forward[idx].no_legacy && elm_widget_is_legacy(win)) continue;
-        counter = (short *)((char *)sd + _win_forward[idx].counter);
-        if (!((*counter)++) && sd->evas) _win_forward_connect(sd, idx);
+        if (fwd->no_legacy && elm_widget_is_legacy(win)) continue;
+        counter = (short *)((char *)sd + fwd->counter);
+        if (!((*counter)++) && sd->evas) _win_forward_connect(sd, fwd);
      }
 }
 
@@ -2339,14 +2350,14 @@ _win_event_del_cb(void *data, const Efl_Event *ev)
    if (sd->event_forward_frozen) return;
    for (i = 0; array[i].desc; i++)
      {
-        int idx = _win_forward_find(array[i].desc);
+        const Win_Forward *fwd = _win_forward_find(array[i].desc);
         short *counter;
 
-        if (idx < 0) continue;
-        if (_win_forward[idx].no_legacy && elm_widget_is_legacy(win)) continue;
-        counter = (short *)((char *)sd + _win_forward[idx].counter);
+        if (!fwd) continue;
+        if (fwd->no_legacy && elm_widget_is_legacy(win)) continue;
+        counter = (short *)((char *)sd + fwd->counter);
         if (*counter <= 0) continue;
-        if (!(--(*counter)) && sd->evas) _win_forward_disconnect(sd, idx);
+        if (!(--(*counter)) && sd->evas) _win_forward_disconnect(sd, fwd);
      }
 }
 
