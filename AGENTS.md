@@ -266,6 +266,10 @@ Use the EFL facilities rather than reinventing them:
 * `Eina_Bool`, `Eina_Stringshare`, `Eina_Hash`, `Eina_Inarray`, `Eina_Rectangle`.
 * `EINA_SAFETY_ON_NULL_RETURN(_VAL)` to check arguments of public API.
 * The library's log domain (`ERR()`, `WRN()`, `DBG()`), never `printf`.
+* `EFL_CALLBACKS_ARRAY_DEFINE`, or a table filled at runtime, for any
+  table holding event descriptions (`EFL_EVENT_*`) or other data exported
+  by another library: on Windows their addresses are not constant, and a
+  `static` initializer using them does not compile.
 
 Every struct you add is laid out for memory:
 
