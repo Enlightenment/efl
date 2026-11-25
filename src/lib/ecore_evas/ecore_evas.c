@@ -3095,8 +3095,8 @@ _ecore_evas_animators_do(Ecore_Evas *ee)
      }
 }
 
-EAPI void
-ecore_evas_animator_tick(Ecore_Evas *ee, Eina_Rectangle *viewport, double loop_time)
+static void
+_ecore_evas_animator_tick(Ecore_Evas *ee, Eina_Rectangle *viewport, double loop_time, Eina_Bool global_tick)
 {
    Ecore_Evas *subee;
    Eina_List *l;
@@ -3122,18 +3122,24 @@ ecore_evas_animator_tick(Ecore_Evas *ee, Eina_Rectangle *viewport, double loop_t
    EINA_LIST_FOREACH(ee->sub_ecore_evas, l, subee)
      {
         if (subee->evas)
-          ecore_evas_animator_tick(subee, NULL, loop_time);
+          _ecore_evas_animator_tick(subee, NULL, loop_time, global_tick);
      }
 
    // We are a source of sync for general animator.
    // Let's only trigger the animator once per rendering loop
-   if (!ecore_main_loop_animator_ticked_get())
+   if (global_tick && !ecore_main_loop_animator_ticked_get())
      {
         // FIXME: We might want to enforce also Ecore_Animatore frametime
         ecore_animator_custom_tick();
      }
 
    DBG("Animator ticked on %p.", ee->evas);
+}
+
+EAPI void
+ecore_evas_animator_tick(Ecore_Evas *ee, Eina_Rectangle *viewport, double loop_time)
+{
+   _ecore_evas_animator_tick(ee, viewport, loop_time, !ee->animator_tick_local);
 }
 
 // Per Ecore_Evas ticking
@@ -3160,6 +3166,16 @@ ecore_evas_tick_end(Ecore_Evas *ee)
    ee->engine.func->fn_animator_unregister(ee);
 }
 
+// An Ecore_Evas that ticks its own window only is never the source of the
+// global animators, whatever functions its engine provides.
+static Eina_Bool
+_ecore_evas_is_global_tick_source(const Ecore_Evas *ee)
+{
+   return ee->engine.func->fn_animator_register &&
+     ee->engine.func->fn_animator_unregister &&
+     !ee->animator_tick_local;
+}
+
 // Need all possible tick to tick for animator fallback as we don't
 // know if a window is the source of animator
 static void
@@ -3168,9 +3184,7 @@ _ecore_evas_custom_tick_begin(void *data EINA_UNUSED)
    Ecore_Evas *ee;
 
    EINA_INLIST_FOREACH(ecore_evases, ee)
-     if (!ee->deleted &&
-         ee->engine.func->fn_animator_register &&
-         ee->engine.func->fn_animator_unregister)
+     if (!ee->deleted && _ecore_evas_is_global_tick_source(ee))
        ecore_evas_tick_begin(ee);
 }
 
@@ -3180,9 +3194,7 @@ _ecore_evas_custom_tick_end(void *data EINA_UNUSED)
    Ecore_Evas *ee;
 
    EINA_INLIST_FOREACH(ecore_evases, ee)
-     if (!ee->deleted &&
-         ee->engine.func->fn_animator_register &&
-         ee->engine.func->fn_animator_unregister)
+     if (!ee->deleted && _ecore_evas_is_global_tick_source(ee))
        ecore_evas_tick_end(ee);
 }
 
@@ -3198,11 +3210,8 @@ _ecore_evas_tick_source_find(void)
      {
         if (!ee->deleted)
           {
-             if ((ee->engine.func->fn_animator_register) &&
-                 (ee->engine.func->fn_animator_unregister))
-               {
-                  source = EINA_TRUE;
-               }
+             if (_ecore_evas_is_global_tick_source(ee))
+               source = EINA_TRUE;
              if (ee->driver)
                {
                   if ((!strcmp(ee->driver, "software_x11")) ||
@@ -3217,9 +3226,7 @@ _ecore_evas_tick_source_find(void)
    // actually be the true tick source of all other window. In
    // that scenario, we have to forcefully fallback.
    EINA_INLIST_FOREACH(ecore_evases, ee)
-     if (!ee->deleted &&
-         (!ee->engine.func->fn_animator_register ||
-          !ee->engine.func->fn_animator_unregister))
+     if (!ee->deleted && !_ecore_evas_is_global_tick_source(ee))
        {
           source = EINA_FALSE;
           break;
