@@ -104,7 +104,8 @@ int main () {
     ) == true
     config_h.set('ECORE_'+ecore_x_check[0].to_upper(), '1')
   else
-    error('extension '+ecore_x_check[0]+' not found for X11')
+    hint = ecore_x_check[0] == 'Xpresent' ? ', or configure with -Dxpresent=false' : ''
+    error('extension '+ecore_x_check[0]+' not found for X11'+hint)
   endif
   ecore_x_ext_deps += x_lib
 endforeach

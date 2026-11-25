@@ -376,6 +376,7 @@ Required by default:
 * libxext
 * libxfixes
 * libxinerama
+* libxpresent
 * libxrandr
 * libxrender
 * libxss

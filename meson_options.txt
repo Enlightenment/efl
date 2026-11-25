@@ -158,8 +158,8 @@ option('network-backend',
 
 option('xpresent',
   type : 'boolean',
-  value : false,
-  description : 'X11 XPresent extension support in efl'
+  value : true,
+  description : 'X11 XPresent extension support (Present events, per-window animator ticking in ecore_evas)'
 )
 
 option('xinput2',
