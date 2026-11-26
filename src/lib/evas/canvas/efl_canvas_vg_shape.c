@@ -156,6 +156,7 @@ _efl_canvas_vg_shape_efl_object_destructor(Eo *obj, Efl_Canvas_Vg_Shape_Data *pd
    if (pd->stroke.marker) efl_unref(pd->stroke.marker);
 
    efl_gfx_path_reset(obj);
+   efl_gfx_shape_stroke_dash_set(obj, NULL, 0);
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 
