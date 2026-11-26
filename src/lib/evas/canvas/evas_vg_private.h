@@ -176,6 +176,7 @@ _maybe_set_gl_comp(Ector_Surface *ector,
 void                        efl_canvas_vg_node_vg_obj_set(Efl_VG *node, Efl_VG *vg_obj, Efl_Canvas_Vg_Object_Data *vd);
 void                        efl_canvas_vg_node_change(Efl_VG *node);
 void                        efl_canvas_vg_container_vg_obj_update(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd);
+void                        efl_canvas_vg_bounds_transform(const Eina_Matrix3 *m, Eina_Rect *bounds);
 void                        efl_canvas_vg_container_blend_buffer_clear(Efl_VG *obj, Efl_Canvas_Vg_Container_Data *cd);
 
 static inline void

@@ -13,6 +13,7 @@
 #define EFL_BETA_API_SUPPORT 1
 #define EFL_EO_API_SUPPORT 1
 
+#include <math.h>
 #include <stdio.h>
 
 #include <Evas.h>
@@ -320,6 +321,143 @@ EFL_START_TEST(evas_vg_shape_dash_is_released)
 }
 EFL_END_TEST
 
+// A node's transformation moves what it draws, and the surface the shapes
+// are rasterized into has to cover the result, not the untransformed path.
+static void
+_build_transformed_shape(Evas *e, const Eina_Matrix3 *m)
+{
+   Eo *vg, *shape;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   efl_gfx_path_append_rect(shape, 0, 0, 50, 50, 0, 0);
+   efl_gfx_color_set(shape, 255, 255, 255, 255);
+   if (m) efl_canvas_vg_node_transformation_set(shape, m);
+
+   efl_canvas_vg_object_root_node_set(vg, shape);
+}
+
+static void
+_build_translated_shape(Evas *e)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 100, 100);
+   _build_transformed_shape(e, &m);
+}
+
+static void
+_build_scaled_shape(Evas *e)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_scale(&m, 2, 2);
+   _build_transformed_shape(e, &m);
+}
+
+static void
+_build_rotated_shape(Evas *e)
+{
+   Eina_Matrix3 m;
+
+   // A diamond: the square turned by 45 degrees, its corner at (128, 128).
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 128, 128);
+   eina_matrix3_rotate(&m, M_PI_4);
+   _build_transformed_shape(e, &m);
+}
+
+static void
+_assert_scene_pixels(void (*build)(Evas *e), int in_x, int in_y,
+                     int out_x, int out_y)
+{
+   unsigned int in = 0, out = 0;
+
+   if (!_scene_sample("buffer", build, 2, in_x, in_y, &in)) return;
+   ck_assert(_scene_sample("buffer", build, 2, out_x, out_y, &out));
+
+   ck_assert_msg((in & 0xff) > 200,
+                 "(%d, %d) should be drawn, got %08x", in_x, in_y, in);
+   ck_assert_msg((out & 0xff) < 50,
+                 "(%d, %d) should not be drawn, got %08x", out_x, out_y, out);
+}
+
+EFL_START_TEST(evas_vg_translated_shape_is_not_clipped)
+{
+   // Moved to (100, 100) - (150, 150), away from its untransformed bounds.
+   _assert_scene_pixels(_build_translated_shape, 125, 125, 25, 25);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_scaled_shape_is_not_clipped)
+{
+   // Scaled to (0, 0) - (100, 100): (90, 90) lies beyond the 50 unit square.
+   _assert_scene_pixels(_build_scaled_shape, 90, 90, 110, 110);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_rotated_shape_is_not_clipped)
+{
+   // (128, 175) is inside the diamond and far from the 50 unit square, while
+   // (100, 135) is inside the diamond's bounding box but outside the diamond.
+   _assert_scene_pixels(_build_rotated_shape, 128, 175, 100, 135);
+}
+EFL_END_TEST
+
+// What Edje does for an interpolated SVG state: load the file, keep the
+// viewbox the loader reports, interpolate a copy of the tree and set it as
+// the root node.  The loader already mapped the viewbox to the object size,
+// so the result has to look like the plain file.
+static void
+_build_loaded_svg(Evas *e)
+{
+   Eo *vg;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL);
+}
+
+static void
+_build_interpolated_svg(Evas *e)
+{
+   Eo *vg, *src, *dest, *root;
+   Eina_Rect viewbox;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+
+   efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL);
+   src = efl_ref(efl_canvas_vg_object_root_node_get(vg));
+   viewbox = efl_canvas_vg_object_viewbox_get(vg);
+   efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL);
+   dest = efl_ref(efl_canvas_vg_object_root_node_get(vg));
+
+   root = efl_duplicate(src);
+   efl_canvas_vg_object_viewbox_set(vg, viewbox);
+   ck_assert(efl_gfx_path_interpolate(root, src, dest, 0));
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   efl_unref(root);
+   efl_unref(src);
+   efl_unref(dest);
+}
+
+EFL_START_TEST(evas_vg_interpolated_svg_matches_loaded_svg)
+{
+   // The 25 unit square of a 50 unit viewbox covers 128 pixels of 256.
+   _assert_scene_pixels(_build_loaded_svg, 120, 120, 136, 136);
+   _assert_scene_pixels(_build_interpolated_svg, 120, 120, 136, 136);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -327,4 +465,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_tiny_surface_cache);
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
    tcase_add_test(tc, evas_vg_shape_dash_is_released);
+   tcase_add_test(tc, evas_vg_translated_shape_is_not_clipped);
+   tcase_add_test(tc, evas_vg_scaled_shape_is_not_clipped);
+   tcase_add_test(tc, evas_vg_rotated_shape_is_not_clipped);
+   tcase_add_test(tc, evas_vg_interpolated_svg_matches_loaded_svg);
 }

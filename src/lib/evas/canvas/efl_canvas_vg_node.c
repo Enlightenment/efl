@@ -74,6 +74,29 @@ _efl_canvas_vg_node_transformation_set(Eo *obj,
    pd->flags |= EFL_GFX_CHANGE_FLAG_MATRIX;
 }
 
+void
+efl_canvas_vg_bounds_transform(const Eina_Matrix3 *m, Eina_Rect *bounds)
+{
+   Eina_Quad q;
+   double min_x, min_y, max_x, max_y;
+   int x, y;
+
+   if (!m) return;
+
+   eina_matrix3_point_transform(m, bounds->x, bounds->y, &q.x0, &q.y0);
+   eina_matrix3_point_transform(m, bounds->x + bounds->w, bounds->y, &q.x1, &q.y1);
+   eina_matrix3_point_transform(m, bounds->x + bounds->w, bounds->y + bounds->h, &q.x2, &q.y2);
+   eina_matrix3_point_transform(m, bounds->x, bounds->y + bounds->h, &q.x3, &q.y3);
+   min_x = fmin(fmin(q.x0, q.x1), fmin(q.x2, q.x3));
+   min_y = fmin(fmin(q.y0, q.y1), fmin(q.y2, q.y3));
+   max_x = fmax(fmax(q.x0, q.x1), fmax(q.x2, q.x3));
+   max_y = fmax(fmax(q.y0, q.y1), fmax(q.y2, q.y3));
+
+   x = floor(min_x);
+   y = floor(min_y);
+   EINA_RECT_SET(*bounds, x, y, ceil(max_x) - x, ceil(max_y) - y);
+}
+
 const Eina_Matrix3 *
 _efl_canvas_vg_node_transformation_get(const Eo *obj EINA_UNUSED, Efl_Canvas_Vg_Node_Data *pd)
 {

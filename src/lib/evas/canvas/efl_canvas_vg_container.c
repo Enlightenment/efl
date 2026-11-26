@@ -456,6 +456,7 @@ _efl_canvas_vg_container_efl_gfx_path_bounds_get(const Eo *obj EINA_UNUSED,
    EINA_LIST_FOREACH(pd->children, l, child)
      {
         Eina_Position2D pos = efl_gfx_entity_position_get(child);
+        const Eina_Matrix3 *child_matrix = efl_canvas_vg_node_transformation_get(child);
         double miterlimit = 0.0, stroke_gap = 0.0;
         int stroke_gap_int;
 
@@ -469,8 +470,6 @@ _efl_canvas_vg_container_efl_gfx_path_bounds_get(const Eo *obj EINA_UNUSED,
         if (first)
           {
              efl_gfx_path_bounds_get(child, r);
-             r->pos.x += pos.x;
-             r->pos.y += pos.y;
              if (stroke_gap_int > 0)
                {
                   r->pos.x -= stroke_gap_int / 2;
@@ -478,13 +477,14 @@ _efl_canvas_vg_container_efl_gfx_path_bounds_get(const Eo *obj EINA_UNUSED,
                   r->size.w += stroke_gap_int;
                   r->size.h += stroke_gap_int;
                }
+             efl_canvas_vg_bounds_transform(child_matrix, r);
+             r->pos.x += pos.x;
+             r->pos.y += pos.y;
              first = EINA_FALSE;
           }
         else
           {
              efl_gfx_path_bounds_get(child, &s);
-             s.pos.x += pos.x;
-             s.pos.y += pos.y;
              if (stroke_gap_int > 0)
                {
                   s.pos.x -= stroke_gap_int / 2;
@@ -492,6 +492,9 @@ _efl_canvas_vg_container_efl_gfx_path_bounds_get(const Eo *obj EINA_UNUSED,
                   s.size.w += stroke_gap_int;
                   s.size.h += stroke_gap_int;
                }
+             efl_canvas_vg_bounds_transform(child_matrix, &s);
+             s.pos.x += pos.x;
+             s.pos.y += pos.y;
              eina_rectangle_union(&r->rect, &s.rect);
           }
      }

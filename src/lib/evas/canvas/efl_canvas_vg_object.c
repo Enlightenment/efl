@@ -820,7 +820,11 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
 
    // Get changed boundary and fit the size.
    if (pd->changed)
-     efl_gfx_path_bounds_get(user_entry->root, &user_entry->path_bounds);
+     {
+        efl_gfx_path_bounds_get(user_entry->root, &user_entry->path_bounds);
+        efl_canvas_vg_bounds_transform(efl_canvas_vg_node_transformation_get(user_entry->root),
+                                       &user_entry->path_bounds);
+     }
 
    if (user_entry->path_bounds.w != 0 && user_entry->path_bounds.h != 0)
      {
@@ -831,17 +835,6 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
      }
    // If size of the drawing area is 0, no render.
    else return;
-
-   if (pd->viewbox.w != 0 && pd->viewbox.h !=0)
-     {
-        double sx = 0, sy= 0;
-        sx = (double)w / (double)pd->viewbox.w;
-        sy = (double)h / (double)pd->viewbox.h;
-        render_rect.x = (render_rect.x - pd->viewbox.x) * sx;
-        render_rect.y = (render_rect.y - pd->viewbox.y) * sy;
-        render_rect.w *= sx;
-        render_rect.h *= sy;
-     }
 
    //if the size doesn't match, drop previous cache surface.
    if ((user_entry->w != render_rect.w ) ||
