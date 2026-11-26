@@ -1,0 +1,11 @@
+collections {
+   group { name: "g";
+      parts {
+         part { name: "v"; type: VECTOR;
+            description { state: "default" 0.0;
+               image.normal: "x.json";
+            }
+         }
+      }
+   }
+}

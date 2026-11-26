@@ -2327,7 +2327,7 @@ _handle_vector_image(void)
 
    ed->vg.id = -1;
 
-   for (i = 0; i < edje_file->image_dir->vectors_count; ++i)
+   for (i = 0; edje_file->image_dir && (i < edje_file->image_dir->vectors_count); ++i)
      {
         if (!strcmp(edje_file->image_dir->vectors[i].entry, name))
           {
