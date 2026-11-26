@@ -28,3 +28,16 @@ test('edje-suite', edje_suite,
   env : test_env,
   timeout : master_timeout
 )
+
+sh = find_program('sh', required : false)
+
+if sh.found()
+  test('edje-cc-vector-image-without-images-block', sh,
+    args : [files('edje_cc_expect_error.sh'), 'Failed to find the vector resource',
+            edje_cc, files('data/test_error_vector_no_images.edc'),
+            join_paths(meson.current_build_dir(), 'test_error_vector_no_images.edj')],
+    env : test_env,
+    depends : edje_depends,
+    timeout : master_timeout
+  )
+endif
