@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #define EFL_BETA_API_SUPPORT
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
@@ -174,6 +175,56 @@ EFL_START_TEST(efl_exe_test_closer_properties)
 }
 EFL_END_TEST
 
+/* An Exe that is never run has no descriptor of its own to close. It used to
+ * take the one numbered zero for one of its pipe ends, and closed standard
+ * input, or whatever the process had opened in its place, as it went away. */
+EFL_START_TEST(efl_exe_test_unrun_closes_nothing)
+{
+   Eo *exe;
+
+   /* Whatever the suite was started with, descriptor zero is open here:
+    * open hands out the lowest one that is free. */
+   if (fcntl(0, F_GETFD) == -1)
+     ck_assert_int_eq(open("/dev/null", O_RDONLY), 0);
+
+   exe = efl_add(EFL_EXE_CLASS, efl_main_loop_get(),
+                 efl_core_command_line_command_string_set(efl_added, "true"));
+   ck_assert_ptr_ne(exe, NULL);
+   efl_del(exe);
+
+   ck_assert_int_ne(fcntl(0, F_GETFD), -1);
+}
+EFL_END_TEST
+
+/* Running an Exe marks the two ends of its exit pipe close-on-exec. It used to
+ * mark descriptor zero instead, before the write end was assigned, and every
+ * program the process started afterwards went without its standard input. */
+EFL_START_TEST(efl_exe_test_run_keeps_stdin_inheritable)
+{
+   Exe_Run run = { NULL, -1, EINA_FALSE };
+   Eo *exe;
+   int flags;
+
+   if (fcntl(0, F_GETFD) == -1)
+     ck_assert_int_eq(open("/dev/null", O_RDONLY), 0);
+   flags = fcntl(0, F_GETFD);
+   ck_assert_int_ne(flags, -1);
+   ck_assert_int_ne(fcntl(0, F_SETFD, flags & ~FD_CLOEXEC), -1);
+
+   exe = efl_add(EFL_EXE_CLASS, efl_main_loop_get(),
+                 efl_core_command_line_command_string_set(efl_added, "true"),
+                 efl_event_callback_add(efl_added, EFL_TASK_EVENT_EXIT,
+                                        _exe_exited, &run));
+   ck_assert_ptr_ne(exe, NULL);
+   ck_assert(efl_task_run(exe));
+
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert_int_eq(fcntl(0, F_GETFD) & FD_CLOEXEC, 0);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_exe(TCase *tc)
 {
@@ -181,4 +232,6 @@ efl_app_test_efl_exe(TCase *tc)
    tcase_add_test(tc, efl_exe_test_env_reaches_the_child);
    tcase_add_test(tc, efl_exe_test_env_set_releases_previous);
    tcase_add_test(tc, efl_exe_test_closer_properties);
+   tcase_add_test(tc, efl_exe_test_unrun_closes_nothing);
+   tcase_add_test(tc, efl_exe_test_run_keeps_stdin_inheritable);
 }

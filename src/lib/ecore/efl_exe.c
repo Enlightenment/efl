@@ -386,8 +386,8 @@ _efl_exe_efl_task_run(Eo *obj, Efl_Exe_Data *pd)
      }
 
    pd->fd.exited_read = pipe_exited[0];
-   eina_file_close_on_exec(pd->fd.exited_write,  EINA_TRUE);
    pd->fd.exited_write = pipe_exited[1];
+   eina_file_close_on_exec(pd->fd.exited_write,  EINA_TRUE);
    eina_file_close_on_exec(pd->fd.exited_read,  EINA_TRUE);
 
    if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
@@ -730,6 +730,7 @@ _efl_exe_efl_object_constructor(Eo *obj, Efl_Exe_Data *pd)
    pd->fd.in = -1;
    pd->fd.out = -1;
    pd->fd.exited_read = -1;
+   pd->fd.exited_write = -1;
 #endif
    pd->fd.can_write = EINA_TRUE;
    pd->flags = 0;
