@@ -122,6 +122,133 @@ EFL_START_TEST(ecore_test_ecore_evas_fallback_selection)
 }
 EFL_END_TEST
 
+static Eina_Value
+_no_matching_type_and_exit(void *data, const Eina_Value value, const Eina_Future *dead_future EINA_UNUSED)
+{
+   Eina_Bool *failed = data;
+   Eina_Error err = 0;
+
+   ck_assert_ptr_eq(eina_value_type_get(&value), EINA_VALUE_TYPE_ERROR);
+   eina_value_error_get(&value, &err);
+   ck_assert_int_eq(err, ecore_evas_no_matching_type);
+   *failed = EINA_TRUE;
+
+   efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+
+   return EINA_VALUE_EMPTY;
+}
+
+// A selection nobody set, or set to none of the types asked for, is an error
+// the future delivers: neither a value of another type nor no future at all.
+EFL_START_TEST(ecore_test_ecore_evas_fallback_selection_no_match)
+{
+   const char *plain[] = {"text/plain"};
+   const char *png[] = {"image/png"};
+   Eina_Bool failed = EINA_FALSE;
+   Ecore_Evas *ee;
+   Eina_Future *f;
+
+   ecore_evas_init();
+
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+
+   f = ecore_evas_selection_get(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER, EINA_C_ARRAY_ITERATOR_NEW(plain));
+   ck_assert_ptr_ne(f, NULL);
+   eina_future_then(f, _no_matching_type_and_exit, &failed);
+   efl_task_run(efl_main_loop_get());
+   ck_assert_int_eq(failed, EINA_TRUE);
+
+   ecore_evas_selection_set(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER,
+                            eina_content_new((Eina_Slice)EINA_SLICE_STR_FULL("asdf"), "text/plain"));
+
+   failed = EINA_FALSE;
+   f = ecore_evas_selection_get(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER, EINA_C_ARRAY_ITERATOR_NEW(png));
+   ck_assert_ptr_ne(f, NULL);
+   eina_future_then(f, _no_matching_type_and_exit, &failed);
+   efl_task_run(efl_main_loop_get());
+   ck_assert_int_eq(failed, EINA_TRUE);
+
+   ecore_evas_free(ee);
+   ecore_evas_shutdown();
+}
+EFL_END_TEST
+
+static Eina_Content *
+_shout_converter(Eina_Content *from, const char *to_type)
+{
+   return eina_content_new(eina_content_data_get(from), to_type);
+}
+
+static Eina_Value
+_type_and_exit(void *data, const Eina_Value value, const Eina_Future *dead_future EINA_UNUSED)
+{
+   const char **type = data;
+
+   if (eina_value_type_get(&value) == EINA_VALUE_TYPE_CONTENT)
+     {
+        Eina_Content *content = eina_value_to_content(&value);
+
+        *type = eina_stringshare_add(eina_content_type_get(content));
+        eina_content_free(content);
+     }
+   efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+
+   return EINA_VALUE_EMPTY;
+}
+
+// Asking for a selection leaves the types it is offered in alone: the types
+// not asked for used to lose a reference at each request, until the type a
+// conversion leads to was gone and could no longer be asked for.
+EFL_START_TEST(ecore_test_ecore_evas_fallback_selection_types_kept)
+{
+   const char *whisper[] = {"application/x-ecore-test-whisper"};
+   const char *shout[] = {"application/x-ecore-test-shout"};
+   const char *got = NULL;
+   Eina_Bool abort_on_critical;
+   int abort_level;
+   Ecore_Evas *ee;
+   int i;
+
+   ecore_evas_init();
+   /* Giving up a string that is already gone is logged, not returned. */
+   abort_on_critical = eina_log_abort_on_critical_get();
+   abort_level = eina_log_abort_on_critical_level_get();
+   eina_log_abort_on_critical_level_set(EINA_LOG_LEVEL_CRITICAL);
+   eina_log_abort_on_critical_set(EINA_TRUE);
+   eina_content_converter_conversion_register(whisper[0], shout[0], _shout_converter);
+
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+   ecore_evas_selection_set(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER,
+                            eina_content_new((Eina_Slice)EINA_SLICE_STR_FULL("asdf"), whisper[0]));
+
+   for (i = 0; i < 4; i++)
+     {
+        got = NULL;
+        eina_future_then(ecore_evas_selection_get(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER,
+                                                  EINA_C_ARRAY_ITERATOR_NEW(whisper)),
+                         _type_and_exit, &got);
+        efl_task_run(efl_main_loop_get());
+        ck_assert_str_eq(got, whisper[0]);
+        eina_stringshare_del(got);
+     }
+
+   got = NULL;
+   eina_future_then(ecore_evas_selection_get(ee, 0, ECORE_EVAS_SELECTION_BUFFER_COPY_AND_PASTE_BUFFER,
+                                             EINA_C_ARRAY_ITERATOR_NEW(shout)),
+                    _type_and_exit, &got);
+   efl_task_run(efl_main_loop_get());
+   ck_assert_str_eq(got, shout[0]);
+   eina_stringshare_del(got);
+
+   eina_log_abort_on_critical_set(abort_on_critical);
+   eina_log_abort_on_critical_level_set(abort_level);
+   ecore_evas_free(ee);
+   ecore_evas_shutdown();
+}
+EFL_END_TEST
+
 // Resizing a buffer canvas while an asynchronous render is in flight must not
 // free the output buffer the draw thread is still writing to.
 EFL_START_TEST(ecore_test_ecore_evas_buffer_resize_async)
@@ -1332,6 +1459,8 @@ void ecore_test_ecore_evas(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_associate);
    tcase_add_test(tc, ecore_test_ecore_evas_cocoa);
    tcase_add_test(tc, ecore_test_ecore_evas_fallback_selection);
+   tcase_add_test(tc, ecore_test_ecore_evas_fallback_selection_no_match);
+   tcase_add_test(tc, ecore_test_ecore_evas_fallback_selection_types_kept);
    tcase_add_test(tc, ecore_test_ecore_evas_buffer_resize_async);
    tcase_add_test(tc, ecore_test_ecore_evas_tick_source_given_back);
    tcase_add_test(tc, ecore_test_ecore_evas_tick_source_application_kept);

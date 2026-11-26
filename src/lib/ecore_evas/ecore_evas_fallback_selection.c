@@ -53,6 +53,17 @@ fallback_selection_has_owner(Ecore_Evas *ee EINA_UNUSED, unsigned int seat EINA_
    return EINA_FALSE; //if the real selection buffer does not contain it, then we dont know it either.
 }
 
+// The types asked for were shared for the request they came with.
+static void
+_acceptable_types_free(Eina_Array *acceptable_types)
+{
+   Eina_Stringshare *type;
+
+   while ((type = eina_array_pop(acceptable_types)))
+     eina_stringshare_del(type);
+   eina_array_free(acceptable_types);
+}
+
 Eina_Stringshare*
 available_types(Eina_Array *acceptable_types, Eina_Array *available_types)
 {
@@ -68,9 +79,10 @@ available_types(Eina_Array *acceptable_types, Eina_Array *available_types)
           {
              found_type = eina_stringshare_ref(type);
           }
-        eina_stringshare_del(type);
      }
-  eina_array_free(acceptable_types);
+   // The types on offer belong to the content and to the conversions it can
+   // go through.
+   _acceptable_types_free(acceptable_types);
 
   return found_type;
 }
@@ -85,14 +97,27 @@ fallback_selection_request(Ecore_Evas *ee EINA_UNUSED, unsigned int seat, Ecore_
    Eina_Value value;
 
    if (!callbacks.delivery)
-     return eina_future_resolved(efl_loop_future_scheduler_get(efl_main_loop_get()), eina_value_int_init(0));
+     {
+        _acceptable_types_free(acceptable_type);
+        return eina_future_rejected(efl_loop_future_scheduler_get(efl_main_loop_get()), ecore_evas_no_matching_type);
+     }
 
    serving_type = available_types(acceptable_type, callbacks.available_types);
    if (!serving_type)
-     return NULL; //Silent return cause we cannot deliver a good type
+     return eina_future_rejected(efl_loop_future_scheduler_get(efl_main_loop_get()), ecore_evas_no_matching_type);
 
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(callbacks.delivery(ee, seat, selection, serving_type, &slice_data), NULL);
+   if (!callbacks.delivery(ee, seat, selection, serving_type, &slice_data))
+     {
+        ERR("Selection %d could not deliver the type %s it offers", selection, serving_type);
+        eina_stringshare_del(serving_type);
+        return eina_future_rejected(efl_loop_future_scheduler_get(efl_main_loop_get()), ecore_evas_no_matching_type);
+     }
+   // The content keeps a copy of its own of what was delivered.
    result = eina_content_new(eina_rw_slice_slice_get(slice_data), serving_type);
+   eina_stringshare_del(serving_type);
+   free(slice_data.mem);
+   if (!result)
+     return eina_future_rejected(efl_loop_future_scheduler_get(efl_main_loop_get()), EINVAL);
    value = eina_value_content_init(result);
    eina_content_free(result);
 
