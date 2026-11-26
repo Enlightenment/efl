@@ -256,10 +256,75 @@ EFL_START_TEST(evas_vg_radial_without_solution_pads_to_first_stop)
 }
 EFL_END_TEST
 
+// The dash array of a shape is owned by the shape that holds it: a copy, an
+// interpolation and the renderer a draw creates each hold their own, and all
+// of them must be released with their owner.  A leak here only shows under
+// valgrind, so the assertions pin the values the API hands back.
+static void
+_build_dashed_shapes(Evas *e)
+{
+   static const Efl_Gfx_Dash dash[] = { { 4, 2 }, { 8, 6 } };
+   static const Efl_Gfx_Dash other[] = { { 8, 6 }, { 16, 10 } };
+   const Efl_Gfx_Dash *got = NULL;
+   unsigned int len = 0;
+   Eo *vg, *from, *to, *dup, *mid;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+
+   from = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   efl_gfx_path_append_rect(from, 8, 8, 100, 100, 0, 0);
+   efl_gfx_shape_stroke_width_set(from, 4);
+   efl_gfx_shape_stroke_color_set(from, 255, 255, 255, 255);
+   efl_gfx_shape_stroke_dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
+   efl_gfx_shape_stroke_dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
+
+   to = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   efl_gfx_path_append_rect(to, 8, 8, 100, 100, 0, 0);
+   efl_gfx_shape_stroke_dash_set(to, other, EINA_C_ARRAY_LENGTH(other));
+
+   dup = efl_duplicate(from);
+   efl_gfx_shape_stroke_dash_get(dup, &got, &len);
+   ck_assert_uint_eq(len, 2);
+   ck_assert(got != dash);
+   ck_assert(got[1].gap == 6);
+
+   mid = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   ck_assert(efl_gfx_path_interpolate(mid, from, to, 0.5));
+   efl_gfx_shape_stroke_dash_get(mid, &got, &len);
+   ck_assert_uint_eq(len, 2);
+   ck_assert(got[0].length == 6);
+   ck_assert(got[1].gap == 8);
+
+   efl_gfx_path_copy_from(mid, to);
+   efl_gfx_shape_stroke_dash_get(mid, &got, &len);
+   ck_assert(got[1].length == 16);
+
+   efl_gfx_shape_stroke_dash_set(dup, NULL, 0);
+   efl_gfx_shape_stroke_dash_get(dup, &got, &len);
+   ck_assert_uint_eq(len, 0);
+   ck_assert(!got);
+
+   efl_del(dup);
+   efl_del(mid);
+   efl_canvas_vg_object_root_node_set(vg, from);
+}
+
+EFL_START_TEST(evas_vg_shape_dash_is_released)
+{
+   unsigned int px = 0;
+
+   // Drawing makes the software renderer take its own copy of the dash.
+   _scene_sample("buffer", _build_dashed_shapes, 2, 128, 128, &px);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
    tcase_add_test(tc, evas_vg_container_alpha_is_applied);
    tcase_add_test(tc, evas_vg_tiny_surface_cache);
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
+   tcase_add_test(tc, evas_vg_shape_dash_is_released);
 }
