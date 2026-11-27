@@ -5,7 +5,8 @@ pals = [
   'mauve-sunset',
   'candy-mint',
   'ebony-brass',
-  'white-pill'
+  'white-pill',
+  'atelier'
 ]
 
 foreach p: pals
