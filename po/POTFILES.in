@@ -1126,13 +1126,6 @@ src/lib/ector/ector_surface.h
 src/lib/ector/ector_util.h
 src/lib/ector/gl/ector_gl_buffer.c
 src/lib/ector/gl/Ector_GL.h
-src/lib/ector/gl/ector_gl_private.h
-src/lib/ector/gl/ector_gl_shader.c
-src/lib/ector/gl/ector_gl_surface.c
-src/lib/ector/gl/ector_renderer_gl.c
-src/lib/ector/gl/ector_renderer_gl_gradient_linear.c
-src/lib/ector/gl/ector_renderer_gl_gradient_radial.c
-src/lib/ector/gl/ector_renderer_gl_shape.c
 src/lib/ector/software/ector_renderer_software_gradient_linear.c
 src/lib/ector/software/ector_renderer_software_gradient_radial.c
 src/lib/ector/software/ector_renderer_software_image.c

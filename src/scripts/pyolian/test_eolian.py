@@ -255,7 +255,6 @@ class TestEolianNamespace(object):
                              'Ector.Buffer',
                              'Ector.Renderer',
                              'Ector.Renderer.Cairo',
-                             'Ector.Renderer.GL',
                              'Ector.Renderer.Gradient',
                              'Ector.Renderer.Software',
                              'Ector.Software.Buffer',
