@@ -144,7 +144,10 @@ _evas_ector_gl_buffer_gl_buffer_prepare(Eo *obj, Evas_Ector_GL_Buffer_Data *pd,
 
    pd->re = re;
    gc = gl_generic_context_find(re, 1);
-   im = evas_gl_common_image_surface_new(gc, w, h, EINA_TRUE, EINA_FALSE);
+   if (pd->alpha_only)
+     im = evas_gl_common_image_surface_coverage_new(gc, w, h);
+   else
+     im = evas_gl_common_image_surface_new(gc, w, h, EINA_TRUE, EINA_FALSE);
    if (!im) fail("Failed to create GL surface!");
    _surface_clear(gc, im);
 
@@ -280,6 +283,12 @@ _evas_ector_gl_buffer_ector_buffer_map(Eo *obj EINA_UNUSED, Evas_Ector_GL_Buffer
    map->im = tofree ? im : NULL;
 
    len = W * H;
+
+   /* Red holds the value of a coverage surface: reading one back gives
+    * nothing else, a one channel texture having no other. */
+   if (pd->alpha_only)
+     for (int k = 0; k < len; k++)
+       data[k] = (uint32_t) R_VAL(&data[k]) * 0x01010101u;
    if (cspace == EFL_GFX_COLORSPACE_GRY8)
      {
         uint8_t *data8 = malloc(len);
@@ -349,6 +358,7 @@ _evas_ector_gl_buffer_ector_buffer_unmap(Eo *obj EINA_UNUSED, Evas_Ector_GL_Buff
                        MAP_DUMP(old_glim, "out_w_nofree");
                        pd->glim = evas_gl_common_image_surface_update(old_glim);
                     }
+                  if (pd->glim) pd->glim->coverage = pd->alpha_only;
                }
              else
                {

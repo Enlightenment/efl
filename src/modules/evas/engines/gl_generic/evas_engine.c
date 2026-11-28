@@ -1583,8 +1583,11 @@ eng_font_draw(void *engine EINA_UNUSED, void *data, void *context, void *surface
    Evas_Engine_GL_Context *gl_context;
 
    gl_context = _font_ext_set(data, context, surface);
+   /* color glyphs leave their alpha in a coverage surface */
+   gl_context->filter_alpha = ((Evas_GL_Image *) surface)->coverage;
    evas_common_font_draw_prepare(intl_props);
    evas_common_font_draw(gl_context->font_surface, context, x, y, intl_props->glyphs);
+   gl_context->filter_alpha = EINA_FALSE;
    _font_ext_clear(context);
 
    return EINA_FALSE;

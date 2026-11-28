@@ -762,6 +762,45 @@ evas_gl_common_image_surface_new(Evas_Engine_GL_Context *gc, unsigned int w, uns
    return im;
 }
 
+/* A surface for coverage: one byte per pixel where GL allows it, else the
+ * RGBA of other surfaces. Shaders write the same value to every channel, so
+ * that both read alike when sampled. */
+Evas_GL_Image *
+evas_gl_common_image_surface_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h)
+{
+   Evas_GL_Image *im;
+   Evas_GL_Texture *tex = NULL;
+
+   if (((int)w > gc->shared->info.max_texture_size) ||
+       ((int)h > gc->shared->info.max_texture_size))
+     return NULL;
+
+   if (gc->shared->info.coverage_target)
+     tex = evas_gl_common_texture_render_coverage_new(gc, w, h);
+
+   if (!tex)
+     im = evas_gl_common_image_surface_new(gc, w, h, EINA_TRUE, EINA_FALSE);
+   else
+     {
+        im = calloc(1, sizeof(Evas_GL_Image));
+        if (!im)
+          {
+             evas_gl_common_texture_free(tex, EINA_TRUE);
+             return NULL;
+          }
+        im->references = 1;
+        im->gc = gc;
+        im->cs.space = EVAS_COLORSPACE_ARGB8888;
+        im->alpha = 1;
+        im->w = w;
+        im->h = h;
+        im->tex = tex;
+        im->tex_only = 1;
+     }
+   if (im) im->coverage = 1;
+   return im;
+}
+
 Evas_GL_Image *
 evas_gl_common_image_surface_noscale_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha)
 {

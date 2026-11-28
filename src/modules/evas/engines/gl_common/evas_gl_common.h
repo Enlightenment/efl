@@ -162,6 +162,8 @@ struct _Evas_GL_Shared
       Eina_Bool etc2              : 1;
       Eina_Bool etc1_subimage     : 1;
       Eina_Bool s3tc              : 1;
+      /* a one channel texture can be rendered to, and sampled as four */
+      Eina_Bool coverage_target   : 1;
       // tuning params - per gpu/cpu combo?
 #define DEF_CUTOUT                   64
 #define DEF_CUTOUT_SIZE_MIN     (64*64)
@@ -553,6 +555,8 @@ struct _Evas_GL_Image
    Eina_Bool          direct        : 1; // evas gl direct renderable
    /*Disable generate atlas for texture unit, EINA_FALSE by default*/
    Eina_Bool          disable_atlas : 1;
+   /* a surface keeping one value per pixel, which reads as all channels */
+   Eina_Bool          coverage      : 1;
 };
 
 struct _Evas_GL_Font_Texture
@@ -774,6 +778,8 @@ void              evas_gl_texture_pool_empty(Evas_GL_Texture_Pool *pt);
 Evas_GL_Texture  *evas_gl_common_texture_new(Evas_Engine_GL_Context *gc, RGBA_Image *im, Eina_Bool disable_atlas);
 Evas_GL_Texture  *evas_gl_common_texture_native_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, Evas_GL_Image *im);
 Evas_GL_Texture  *evas_gl_common_texture_render_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, int stencil);
+void              evas_gl_common_texture_coverage_probe(Evas_GL_Shared *shared);
+Evas_GL_Texture  *evas_gl_common_texture_render_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h);
 Evas_GL_Texture  *evas_gl_common_texture_render_noscale_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
 Evas_GL_Texture  *evas_gl_common_texture_render_noscale_noatlas_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
 Evas_GL_Texture  *evas_gl_common_texture_dynamic_new(Evas_Engine_GL_Context *gc, Evas_GL_Image *im);
@@ -806,6 +812,7 @@ Evas_GL_Image    *evas_gl_common_image_alpha_set(Evas_GL_Image *im, int alpha);
 void              evas_gl_common_image_scale_hint_set(Evas_GL_Image *im, int hint);
 void              evas_gl_common_image_content_hint_set(Evas_GL_Image *im, int hint);
 void              evas_gl_common_image_cache_flush(Evas_Engine_GL_Context *gc);
+Evas_GL_Image    *evas_gl_common_image_surface_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h);
 Evas_GL_Image    *evas_gl_common_image_surface_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, int stencil);
 Evas_GL_Image    *evas_gl_common_image_surface_noscale_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
 Evas_GL_Image    *evas_gl_common_image_surface_noscale_noatlas_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);

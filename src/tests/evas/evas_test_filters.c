@@ -848,6 +848,13 @@ EFL_START_TEST(evas_filter_gl_alpha_writes)
         A "displace { m, src = input, dst = a, intensity = 4 }" SHOW, NULL },
       { C "m = buffer { 'rgba' } fill { dst = m, color = '#808080' } "
         A "displace { m, src = c, dst = a, intensity = 4 }" SHOW, NULL },
+      /* transform runs in software: alpha buffers are read back and written */
+      { A "b = buffer { 'alpha' } blend { dst = a } "
+        "transform { op = 'vflip', src = a, dst = b } "
+        "blend { b, color = 'blue' }", NULL },
+      { A "b = buffer { 'alpha' } blend { dst = a } "
+        "transform { op = 'vflip', src = a, dst = b } "
+        "blur { 2, src = b, dst = a }" SHOW, NULL },
       /* Software unites the mask with the source instead of masking when the
        * destination is an alpha buffer: compare with what a full mask leaves. */
       { "m = buffer { 'alpha' } fill { dst = m, color = 'white' } "

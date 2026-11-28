@@ -1,5 +1,18 @@
 #include "evas_gl_private.h"
 
+/* not in the headers of GLES 2 and of old desktop GL */
+#ifndef GL_R8
+# define GL_R8 0x8229
+#endif
+#ifndef GL_RED
+# define GL_RED 0x1903
+#endif
+#ifndef GL_TEXTURE_SWIZZLE_G
+# define GL_TEXTURE_SWIZZLE_G 0x8E43
+# define GL_TEXTURE_SWIZZLE_B 0x8E44
+# define GL_TEXTURE_SWIZZLE_A 0x8E45
+#endif
+
 static const GLenum rgba_fmt   = GL_RGBA;
 static const GLenum rgba_ifmt  = GL_RGBA;
 
@@ -294,6 +307,7 @@ _evas_gl_texture_size_get(int w, int h, int intfmt, Eina_Bool *comp)
       case GL_RGB:
         return w * h * 4;
       case GL_ALPHA:
+      case GL_R8:
         return w * h * 1;
       case GL_ALPHA4:
         return w * h / 2; // TODO: Check this
@@ -1116,6 +1130,72 @@ evas_gl_common_texture_render_new(Evas_Engine_GL_Context *gc, unsigned int w, un
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
+   tex->pt->references++;
+   return tex;
+}
+
+/* Sampling a one channel texture gives (r, 0, 0, 1): give its value to every
+ * channel, as a white premultiplied texel of that coverage would. */
+static void
+_tex_coverage_swizzle(GLuint texture)
+{
+   glBindTexture(GL_TEXTURE_2D, texture);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
+}
+
+/* Rendering to GL_R8 and swizzling come from GL 3.3, GLES 3 or extensions:
+ * rather than sorting those out, try it. */
+void
+evas_gl_common_texture_coverage_probe(Evas_GL_Shared *shared)
+{
+   GLuint texture = 0, fb = 0;
+   GLint previous_fb = 0, previous_tex = 0;
+   const char *s;
+
+   shared->info.coverage_target = 0;
+   s = getenv("EVAS_GL_COVERAGE_TARGET");
+   if (s && !atoi(s)) return;
+
+   while (glGetError() != GL_NO_ERROR);
+
+   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_fb);
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_tex);
+   glGenTextures(1, &texture);
+   glBindTexture(GL_TEXTURE_2D, texture);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 4, 4, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+   _tex_coverage_swizzle(texture);
+   glsym_glGenFramebuffers(1, &fb);
+   glsym_glBindFramebuffer(GL_FRAMEBUFFER, fb);
+   glsym_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                GL_TEXTURE_2D, texture, 0);
+   if ((glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) &&
+       (glGetError() == GL_NO_ERROR))
+     shared->info.coverage_target = 1;
+
+   glsym_glBindFramebuffer(GL_FRAMEBUFFER, previous_fb);
+   glsym_glDeleteFramebuffers(1, &fb);
+   glBindTexture(GL_TEXTURE_2D, previous_tex);
+   glDeleteTextures(1, &texture);
+   while (glGetError() != GL_NO_ERROR);
+}
+
+Evas_GL_Texture *
+evas_gl_common_texture_render_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h)
+{
+   Evas_GL_Texture *tex;
+
+   tex = evas_gl_common_texture_alloc(gc, w, h, EINA_TRUE);
+   if (!tex) return NULL;
+   tex->pt = _pool_tex_render_new(gc, w, h, GL_R8, GL_RED, 0);
+   if (!tex->pt)
+     {
+        evas_gl_common_texture_light_free(tex);
+        return NULL;
+     }
+   _tex_coverage_swizzle(tex->pt->texture);
+   glBindTexture(gc->state.current.tex_target, gc->state.current.cur_tex);
    tex->pt->references++;
    return tex;
 }

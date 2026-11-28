@@ -1037,6 +1037,7 @@ evas_gl_common_context_new(void)
         GETENVOPT("EVAS_GL_ATLAS_ALLOC_ALPHA_SIZE", atlas.max_alloc_alpha_size, MIN_ATLAS_ALLOC_ALPHA, MAX_ATLAS_ALLOC_ALPHA);
         GETENVOPT("EVAS_GL_ATLAS_MAX_W", atlas.max_w, 0, MAX_ATLAS_W);
         GETENVOPT("EVAS_GL_ATLAS_MAX_H", atlas.max_h, 0, MAX_ATLAS_H);
+        evas_gl_common_texture_coverage_probe(shared);
         s = (const char *)getenv("EVAS_GL_GET_PROGRAM_BINARY");
         if (s)
           {
@@ -2588,7 +2589,8 @@ evas_gl_common_context_font_push(Evas_Engine_GL_Context *gc,
                                                  sw, sh, w, h, EINA_FALSE, tex, EINA_FALSE,
                                                  mtex, mask_smooth, mask_color, mw, mh,
                                                  EINA_FALSE, NULL, NULL, &masksam);
-        if (!mtex) gc->shared->font_prog = prog;
+        /* not the program of a coverage surface, which differs */
+        if (!mtex && !gc->filter_alpha) gc->shared->font_prog = prog;
      }
 
    pn = _evas_gl_common_context_push(SHD_FONT,
