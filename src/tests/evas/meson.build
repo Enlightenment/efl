@@ -12,6 +12,7 @@ evas_suite_src = [
   'evas_test_render_engines.c',
   'evas_test_vg.c',
   'evas_test_filters.c',
+  'evas_test_filter_values.c',
   'evas_test_image.c',
   'evas_test_mask.c',
   'evas_test_evasgl.c',

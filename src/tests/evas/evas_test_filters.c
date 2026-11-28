@@ -996,7 +996,8 @@ _color_letters_check(const char *engine)
       "blur { 3, color = '#0000ff' }",
       "a = buffer { 'alpha' } blur { 3, dst = a } blend { a, color = 'red' }",
       "a = buffer { 'alpha' } blend { dst = a } blend { a, color = 'red' }",
-      "grow { 3, color = 'blue' } blend { color = 'red' }",
+      "a = buffer { 'alpha' } grow { 3, dst = a } "
+      "blend { a, color = 'blue' } blend { color = 'red' }",
    };
    int failed = 0;
 
@@ -1088,85 +1089,12 @@ EFL_START_TEST(evas_filter_gl_blur_offset)
 }
 EFL_END_TEST
 
-/* Agreeing with each other is not enough for what both engines share: these
- * check the coverage a program leaves. Each fills buffers with a known one,
- * and shows the result in black over white. */
-typedef struct _Value_Case Value_Case;
-struct _Value_Case
-{
-   const char *code;
-   int coverage;
-};
-
-#define A "a = buffer { 'alpha' } blend { dst = a } " \
-          "fill { dst = a, color = '#00000060' } " /* 96 */
-#define B "b = buffer { 'alpha' } blend { dst = b } " \
-          "fill { dst = b, color = '#00000060' } "
-#define RAISE "points = '0:0-128:192-255:255'" /* 96 gives 144 */
-#define ZERO "points = '0:0-255:0'"
-#define SHOW_A " blend { a, color = 'black' }"
-#define SHOW_B " blend { b, color = 'black' }"
-
-static void
-_values_check(const char *engine)
-{
-   static const Value_Case cases[] = {
-      { A "b = buffer { 'alpha' } curve { " RAISE ", src = a, dst = b }"
-        SHOW_B, 144 },
-      /* a curve replaces what its destination held... */
-      { A B "curve { " ZERO ", src = a, dst = b }" SHOW_B, 0 },
-      /* ...also when that is its source */
-      { A "curve { " RAISE ", src = a, dst = a }" SHOW_A, 144 },
-      { A "curve { " ZERO ", src = a, dst = a }" SHOW_A, 0 },
-      { "c = buffer { 'rgba' } blend { dst = c } "
-        "fill { dst = c, color = '#00000060' } "
-        "curve { " ZERO ", channel = 'a', src = c, dst = c } "
-        "blend { c }", 0 },
-      /* a map of middle grey displaces nothing */
-      { "m = buffer { 'rgba' } fill { dst = m, color = '#808080' } " A
-        "displace { m, src = a, dst = a, intensity = 1 }" SHOW_A, 96 },
-   };
-   int failed = 0;
-
-   for (unsigned k = 0; k < EINA_C_ARRAY_LENGTH(cases); k++)
-     {
-        DATA32 *pixels;
-        int got;
-
-        pixels = _engine_filter_render(engine, cases[k].code);
-        if (!pixels) return;
-        /* inside the text object, which the buffers cover */
-        got = 255 - (int) (pixels[(40 * GL_W) + 20] & 0xff);
-        free(pixels);
-        if (abs(got - cases[k].coverage) <= 6) continue;
-        fprintf(stderr, "%s: coverage %d, expected %d, with: %s\n",
-                engine, got, cases[k].coverage, cases[k].code);
-        failed++;
-     }
-   ck_assert_int_eq(failed, 0);
-}
-
-#undef A
-#undef B
-#undef RAISE
-#undef ZERO
-#undef SHOW_A
-#undef SHOW_B
-
-EFL_START_TEST(evas_filter_values)
-{
-   _values_check("buffer");
-}
-EFL_END_TEST
-
-EFL_START_TEST(evas_filter_gl_values)
-{
-   _values_check("opengl_x11");
-}
-EFL_END_TEST
+void evas_test_filter_values(TCase *tc);
 
 void evas_test_filters(TCase *tc)
 {
+   evas_test_filter_values(tc);
+
    tcase_add_test(tc, evas_filter_parser);
    tcase_add_test(tc, evas_filter_text_padding_test);
    tcase_add_test(tc, evas_filter_text_render_test);
@@ -1174,11 +1102,9 @@ void evas_test_filters(TCase *tc)
    tcase_add_test(tc, evas_filter_parser_missing_lua_classes);
    tcase_add_test(tc, evas_filter_group_forwards_test);
    tcase_add_test(tc, evas_filter_color_glyphs);
-   tcase_add_test(tc, evas_filter_values);
    if (getenv("DISPLAY"))
      {
         tcase_add_test(tc, evas_filter_gl_color_glyphs);
-        tcase_add_test(tc, evas_filter_gl_values);
         tcase_add_test(tc, evas_filter_gl_text_color);
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
         tcase_add_test(tc, evas_filter_gl_inverse_color);

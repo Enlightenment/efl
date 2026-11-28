@@ -1,0 +1,755 @@
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
+
+#include <stdio.h>
+#include <stdint.h>
+#include <unistd.h>
+
+#include <Ecore_Evas.h>
+
+#include "evas_suite.h"
+
+/* What the filter commands leave in their buffers, checked against values
+ * derived from their documentation, on each engine on its own: comparing the
+ * engines with each other can not see what they share.
+ *
+ * The program runs on an image object of W x H, which all its buffers then
+ * are, over white. "a" and "b" are alpha buffers and "c", "d" RGBA ones, all
+ * starting empty. The object "s" is a 16x8 source, red on its left half and
+ * blue on its right one. */
+
+#define W 128
+#define H 64
+
+/* "input" is read into a buffer of its own: Evas logs errors for a program
+ * which never uses it. */
+#define BUFFERS \
+   "a = buffer { 'alpha' } b = buffer { 'alpha' } " \
+   "c = buffer { 'rgba' } d = buffer { 'rgba' } " \
+   "z = buffer { 'rgba' } blend { dst = z } "
+
+typedef struct _Probe Probe;
+struct _Probe
+{
+   int x, y, r, g, b;
+};
+
+typedef struct _Value_Case Value_Case;
+struct _Value_Case
+{
+   const char *name;
+   const char *code;
+   Probe probes[8];
+   int count;
+};
+
+#define CASE(Name, Code, ...) \
+   { Name, Code, { __VA_ARGS__ }, \
+     sizeof((Probe[]) { __VA_ARGS__ }) / sizeof(Probe) }
+
+/* a pixel of a color, and one showing a coverage in black over white */
+#define RGB(x, y, r, g, b) { x, y, r, g, b }
+#define COV(x, y, v) { x, y, 255 - (v), 255 - (v), 255 - (v) }
+#define WHITE(x, y) { x, y, 255, 255, 255 }
+#define RED(x, y) { x, y, 255, 0, 0 }
+#define BLUE(x, y) { x, y, 0, 0, 255 }
+
+/* fills of [32, 64[ x [16, 48[ and other shapes */
+#define SQUARE "l = 32, r = 64, t = 16, b = 16"
+#define SHOW_A " blend { a, color = 'black' }"
+#define SHOW_B " blend { b, color = 'black' }"
+#define SHOW_C " blend { c }"
+#define SHOW_D " blend { d }"
+
+static const Value_Case _fill_cases[] = {
+   CASE("fill covers its margins",
+        "fill { dst = c, color = 'red', " SQUARE " }" SHOW_C,
+        RED(32, 16), RED(63, 47), WHITE(31, 32), WHITE(64, 32),
+        WHITE(48, 15), WHITE(48, 48)),
+   CASE("fill of an alpha buffer takes the color's alpha",
+        "fill { dst = a, color = '#ff000060', " SQUARE " }" SHOW_A,
+        COV(48, 32, 96), WHITE(16, 32)),
+   CASE("fill with a translucent color",
+        "fill { dst = c, color = '#ff000080' }" SHOW_C,
+        RGB(64, 32, 255, 127, 127)),
+   CASE("fill replaces",
+        "fill { dst = c, color = 'red' } "
+        "fill { dst = c, color = '#00000000', " SQUARE " }" SHOW_C,
+        WHITE(48, 32), RED(16, 32)),
+   CASE("fill with margins wider than the buffer",
+        "fill { dst = a, color = 'black', l = 200 } "
+        "fill { dst = a, color = 'black', t = 100 } "
+        "fill { dst = a, color = 'black', l = 80, r = 80 } "
+        "fill { dst = c, color = 'red', l = 200, t = 100 }"
+        SHOW_A SHOW_C,
+        WHITE(64, 32), WHITE(2, 2), WHITE(126, 62)),
+};
+
+static const Value_Case _blend_cases[] = {
+   CASE("blend between alpha buffers adds coverage",
+        "fill { dst = a, color = '#00000060' } "
+        "fill { dst = b, color = '#00000060' } "
+        "blend { src = a, dst = b }" SHOW_B,
+        COV(64, 32, 156)),
+   CASE("blend with an offset",
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "blend { src = a, dst = b, ox = 20, oy = 10 }" SHOW_B,
+        COV(52, 26, 255), COV(83, 57, 255), WHITE(51, 30), WHITE(60, 25),
+        WHITE(84, 30)),
+   CASE("blend with a negative offset",
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "blend { src = a, dst = b, ox = -20, oy = -10 }" SHOW_B,
+        COV(12, 6, 255), COV(43, 37, 255), WHITE(44, 20), WHITE(20, 38)),
+   CASE("blend of alpha into rgba takes the color",
+        "fill { dst = a, color = '#00000060' } "
+        "blend { src = a, dst = c, color = 'red' }" SHOW_C,
+        RGB(64, 32, 255, 159, 159)),
+   CASE("blend between rgba buffers with an offset",
+        "fill { dst = c, color = 'red', " SQUARE " } "
+        "blend { src = c, dst = d, ox = 20, oy = 10 }" SHOW_D,
+        RED(52, 26), RED(83, 57), WHITE(51, 30), WHITE(84, 30)),
+   CASE("blend between rgba buffers over a color",
+        "fill { dst = c, color = 'red', " SQUARE " } "
+        "fill { dst = d, color = 'blue' } "
+        "blend { src = c, dst = d }" SHOW_D,
+        RED(48, 32), BLUE(16, 32)),
+   CASE("blend of rgba into alpha takes the grey level",
+        "fill { dst = c, color = 'red' } blend { src = c, dst = a }" SHOW_A,
+        COV(64, 32, 76)),
+   CASE("blend of rgba into alpha, alphaonly",
+        "fill { dst = c, color = 'red' } "
+        "blend { src = c, dst = a, alphaonly = true }" SHOW_A,
+        COV(64, 32, 255)),
+};
+
+static const Value_Case _fillmode_cases[] = {
+   CASE("fillmode none",
+        "s = buffer { src = 's' } blend { src = s }",
+        RED(4, 4), BLUE(12, 4), WHITE(20, 4), WHITE(4, 12)),
+   CASE("fillmode none with an offset",
+        "s = buffer { src = 's' } blend { src = s, ox = 40, oy = 20 }",
+        RED(44, 24), BLUE(52, 24), WHITE(36, 24), WHITE(44, 16),
+        WHITE(60, 24)),
+   CASE("fillmode repeat",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'repeat' }",
+        RED(4, 4), RED(20, 4), BLUE(28, 4), RED(4, 12), BLUE(124, 60)),
+   CASE("fillmode repeat with an offset",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat', ox = 4, oy = 2 }",
+        BLUE(2, 4), RED(6, 4), BLUE(14, 4), RED(22, 30)),
+   CASE("fillmode repeat_x",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'repeat_x' }",
+        RED(100, 4), BLUE(108, 4), WHITE(4, 12)),
+   CASE("fillmode repeat_y",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'repeat_y' }",
+        RED(4, 60), BLUE(12, 60), WHITE(20, 4)),
+   CASE("fillmode stretch",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'stretch' }",
+        RED(16, 4), RED(16, 60), BLUE(112, 4), BLUE(112, 60)),
+   CASE("fillmode stretch_x",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'stretch_x' }",
+        RED(16, 4), BLUE(112, 4), WHITE(16, 12)),
+   CASE("fillmode stretch_y",
+        "s = buffer { src = 's' } blend { src = s, fillmode = 'stretch_y' }",
+        RED(4, 60), BLUE(12, 60), WHITE(20, 4)),
+   CASE("fillmode repeat_x_stretch_y",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_x_stretch_y' }",
+        RED(4, 60), RED(100, 60), BLUE(108, 60)),
+   CASE("fillmode repeat_y_stretch_x",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_y_stretch_x' }",
+        RED(16, 60), BLUE(112, 60), BLUE(112, 4)),
+   CASE("fillmode repeat with a negative offset",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat', ox = -4, oy = -2 }",
+        RED(2, 2), BLUE(6, 2), RED(14, 2), BLUE(122, 60)),
+   CASE("fillmode repeat_x with offsets",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_x', ox = 4, oy = 20 }",
+        BLUE(2, 24), RED(6, 24), RED(118, 24), WHITE(6, 16), WHITE(6, 32)),
+   CASE("fillmode repeat_x with a negative offset",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_x', ox = -4, oy = -4 }",
+        RED(2, 2), BLUE(6, 2), WHITE(2, 6)),
+   CASE("fillmode repeat_y with offsets",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_y', ox = 40, oy = 4 }",
+        RED(44, 2), BLUE(52, 60), WHITE(36, 30), WHITE(60, 30)),
+   CASE("fillmode repeat_x far down",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_x', oy = 40 }",
+        RED(4, 44), BLUE(124, 44), WHITE(4, 36), WHITE(4, 52)),
+   CASE("fillmode repeat_y far right",
+        "s = buffer { src = 's' } "
+        "blend { src = s, fillmode = 'repeat_y', ox = 80 }",
+        RED(84, 60), BLUE(92, 4), WHITE(76, 30), WHITE(100, 30)),
+};
+
+/* a vertical stripe, [32, 96[ over the whole height, then a horizontal one */
+#define VSTRIPE "fill { dst = a, color = 'black', l = 32, r = 32 } "
+#define HSTRIPE "fill { dst = a, color = 'black', t = 16, b = 16 } "
+
+static const Value_Case _blur_cases[] = {
+   CASE("blur keeps a flat area",
+        "fill { dst = a, color = '#00000060' } "
+        "blur { 6, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 96), COV(40, 32, 96)),
+   CASE("blur rx spreads across a vertical edge",
+        VSTRIPE "blur { rx = 8, ry = 0, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(16, 32, 0), COV(112, 32, 0)),
+   CASE("blur ry leaves a vertical edge",
+        VSTRIPE "blur { rx = 0, ry = 8, src = a, dst = b }" SHOW_B,
+        COV(31, 32, 0), COV(32, 32, 255), COV(95, 32, 255), COV(96, 32, 0)),
+   CASE("blur rx leaves a horizontal edge",
+        HSTRIPE "blur { rx = 8, ry = 0, src = a, dst = b }" SHOW_B,
+        COV(64, 15, 0), COV(64, 16, 255), COV(64, 47, 255), COV(64, 48, 0)),
+   CASE("2D blur keeps the middle of a large shape",
+        "fill { dst = a, color = 'black', l = 32, r = 32, t = 8, b = 8 } "
+        "blur { 6, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(8, 32, 0)),
+   CASE("blur in place",
+        VSTRIPE "blur { rx = 8, ry = 0, src = a, dst = a }" SHOW_A,
+        COV(64, 32, 255), COV(16, 32, 0)),
+   CASE("2D blur in place",
+        "fill { dst = a, color = 'black', l = 32, r = 32, t = 8, b = 8 } "
+        "blur { 6, src = a, dst = a }" SHOW_A,
+        COV(64, 32, 255), COV(8, 32, 0)),
+   CASE("box blur",
+        VSTRIPE "blur { rx = 6, ry = 0, type = 'box', src = a, dst = b }"
+        SHOW_B,
+        COV(64, 32, 255), COV(16, 32, 0)),
+   CASE("box blur repeated",
+        VSTRIPE "blur { rx = 4, ry = 0, type = 'box', count = 3, "
+        "src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(16, 32, 0)),
+   CASE("gaussian blur",
+        VSTRIPE "blur { rx = 8, ry = 0, type = 'gaussian', src = a, dst = b }"
+        SHOW_B,
+        COV(64, 32, 255), COV(16, 32, 0)),
+   CASE("blur of alpha into rgba takes the color",
+        VSTRIPE "blur { 4, src = a, dst = c, color = 'red' }" SHOW_C,
+        RED(64, 32), WHITE(16, 32)),
+   CASE("blur of an rgba buffer",
+        "fill { dst = c, color = 'red', l = 32, r = 32 } "
+        "blur { 4, src = c, dst = d }" SHOW_D,
+        RED(64, 32), WHITE(16, 32)),
+   CASE("blur with an offset",
+        VSTRIPE "blur { rx = 4, ry = 0, ox = 24, src = a, dst = b }" SHOW_B,
+        COV(40, 32, 0), COV(88, 32, 255), COV(112, 32, 255)),
+   CASE("blur adds to its destination",
+        VSTRIPE "fill { dst = b, color = '#00000060' } "
+        "blur { rx = 4, ry = 0, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(8, 32, 96)),
+   CASE("blur ry in place",
+        HSTRIPE "blur { rx = 0, ry = 8, src = a, dst = a }" SHOW_A,
+        COV(64, 32, 255), COV(64, 4, 0)),
+   CASE("blur of an rgba buffer in place",
+        "fill { dst = c, color = 'red', l = 32, r = 32 } "
+        "blur { rx = 4, ry = 0, src = c, dst = c }" SHOW_C,
+        RED(64, 32), WHITE(16, 32)),
+};
+
+#define BOX "fill { dst = a, color = 'black', l = 48, r = 48, t = 16, b = 16 } "
+
+static const Value_Case _grow_cases[] = {
+   CASE("grow expands",
+        BOX "grow { 4, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(46, 32, 255), COV(81, 32, 255),
+        COV(64, 14, 255), COV(36, 32, 0), COV(92, 32, 0), COV(64, 4, 0)),
+   CASE("grow by a negative radius shrinks",
+        BOX "grow { -4, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(49, 32, 0), COV(79, 32, 0), COV(64, 17, 0),
+        COV(56, 32, 255)),
+   CASE("grow in place",
+        BOX "grow { 4, src = a, dst = a }" SHOW_A,
+        COV(64, 32, 255), COV(46, 32, 255), COV(36, 32, 0)),
+   CASE("grow over a destination with content",
+        "fill { dst = b, color = '#00000060', r = 112 } " BOX
+        "grow { 4, src = a, dst = b }" SHOW_B,
+        COV(64, 32, 255), COV(8, 32, 96), COV(36, 32, 0)),
+   CASE("shrink in place",
+        BOX "grow { -4, src = a, dst = a }" SHOW_A,
+        COV(56, 32, 255), COV(49, 32, 0)),
+};
+
+/* a mask of [48, 96[ over the whole height */
+#define MASK96 "fill { dst = b, color = '#00000060', l = 48, r = 32 } "
+
+static const Value_Case _mask_cases[] = {
+   CASE("mask between alpha buffers multiplies",
+        "fill { dst = a, color = 'black', " SQUARE " } " MASK96
+        "m = buffer { 'alpha' } mask { b, src = a, dst = m } "
+        "blend { m, color = 'black' }",
+        COV(56, 32, 96), COV(40, 32, 0), COV(80, 32, 0), COV(56, 8, 0)),
+   CASE("mask of an rgba buffer by an alpha one",
+        "fill { dst = c, color = 'red' } "
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "mask { a, src = c, dst = d }" SHOW_D,
+        RED(48, 32), WHITE(16, 32), WHITE(80, 32)),
+   CASE("mask of an alpha buffer by an rgba one",
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "fill { dst = c, color = 'red' } "
+        "mask { c, src = a, dst = d }" SHOW_D,
+        RED(48, 32), WHITE(16, 32), WHITE(80, 32)),
+   CASE("mask of alpha into rgba takes the color",
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "fill { dst = b, color = 'black' } "
+        "mask { b, src = a, dst = c, color = 'blue' }" SHOW_C,
+        BLUE(48, 32), WHITE(16, 32)),
+   CASE("mask between rgba buffers",
+        "fill { dst = c, color = 'white' } "
+        "fill { dst = d, color = 'red', " SQUARE " } "
+        "e = buffer { 'rgba' } mask { d, src = c, dst = e } blend { e }",
+        RED(48, 32), WHITE(16, 32)),
+   CASE("mask repeats a smaller texture",
+        "s = buffer { src = 's' } fill { dst = a, color = 'black' } "
+        "mask { s, src = a, dst = c }" SHOW_C,
+        RED(4, 4), BLUE(12, 4), RED(20, 4), BLUE(124, 60)),
+   CASE("mask stretches a smaller texture",
+        "s = buffer { src = 's' } fill { dst = a, color = 'black' } "
+        "mask { s, src = a, dst = c, fillmode = 'stretch' }" SHOW_C,
+        RED(16, 4), RED(16, 60), BLUE(112, 60)),
+   CASE("mask in place",
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "fill { dst = b, color = '#00000060' } "
+        "mask { b, src = a, dst = a }" SHOW_A,
+        /* blended over itself, as any destination */
+        COV(48, 32, 255), WHITE(16, 32)),
+   CASE("mask of an rgba buffer in place",
+        "fill { dst = c, color = 'red' } "
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "mask { a, src = c, dst = c }" SHOW_C,
+        RED(48, 32), RED(16, 32)),
+   CASE("mask repeats a smaller texture over alpha coverage",
+        "s = buffer { src = 's' } "
+        "fill { dst = a, color = 'black', " SQUARE " } "
+        "mask { s, src = a, dst = c }" SHOW_C,
+        RED(36, 20), BLUE(44, 20), RED(52, 20), BLUE(60, 44), WHITE(68, 20)),
+};
+
+static const Value_Case _curve_cases[] = {
+   CASE("curve to another buffer",
+        "fill { dst = a, color = '#00000060' } "
+        "curve { points = '0:0-128:192-255:255', src = a, dst = b }" SHOW_B,
+        COV(64, 32, 144)),
+   CASE("curve replaces its destination",
+        "fill { dst = a, color = '#00000060' } "
+        "fill { dst = b, color = '#00000060' } "
+        "curve { points = '0:0-255:0', src = a, dst = b }" SHOW_B,
+        COV(64, 32, 0)),
+   CASE("curve in place",
+        "fill { dst = a, color = '#00000060' } "
+        "curve { points = '0:0-128:192-255:255', src = a, dst = a }" SHOW_A,
+        COV(64, 32, 144)),
+   CASE("curve in place down to nothing",
+        "fill { dst = a, color = '#00000060' } "
+        "curve { points = '0:0-255:0', src = a, dst = a }" SHOW_A,
+        COV(64, 32, 0)),
+   CASE("rgba curve in place down to nothing",
+        "fill { dst = c, color = '#00000060' } "
+        "curve { points = '0:0-255:0', channel = 'a', src = c, dst = c }"
+        SHOW_C,
+        COV(64, 32, 0)),
+   CASE("curve without interpolation",
+        "fill { dst = a, color = '#00000060', r = 64 } "
+        "fill { dst = a, color = '#000000a0', l = 64 } "
+        "curve { points = '0:0-128:200', interpolation = 'none', "
+        "src = a, dst = b }" SHOW_B,
+        COV(32, 32, 0), COV(96, 32, 200)),
+   CASE("curve of a channel is ignored on alpha",
+        "fill { dst = a, color = '#00000060' } "
+        "curve { points = '0:0-128:192-255:255', channel = 'r', "
+        "src = a, dst = b }" SHOW_B,
+        COV(64, 32, 144)),
+   CASE("curve of the red channel",
+        "fill { dst = c, color = 'black' } "
+        "curve { points = '0:200-255:200', channel = 'r', src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 200, 0, 0)),
+   CASE("curve of the green channel",
+        "fill { dst = c, color = 'black' } "
+        "curve { points = '0:200-255:200', channel = 'g', src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 0, 200, 0)),
+   CASE("curve of the blue channel",
+        "fill { dst = c, color = 'black' } "
+        "curve { points = '0:200-255:200', channel = 'b', src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 0, 0, 200)),
+   CASE("curve of the color channels",
+        "fill { dst = c, color = 'black' } "
+        "curve { points = '0:128-255:128', channel = 'rgb', src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 128, 128, 128)),
+   CASE("curve of the alpha channel",
+        "fill { dst = c, color = 'red' } "
+        "curve { points = '0:0-255:128', channel = 'a', src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 255, 127, 127)),
+};
+
+/* a map moving by its red and green, 255 reaching 16 * 127 / 128 */
+#define MAP(Color) "fill { dst = c, color = '" Color "' } "
+#define DISPLACED "displace { c, src = a, dst = b, intensity = 16 }" SHOW_B
+#define COLUMN "fill { dst = a, color = 'black', l = 48, r = 48 } "
+#define ROW "fill { dst = a, color = 'black', t = 16, b = 16 } "
+
+static const Value_Case _displace_cases[] = {
+   CASE("displace by nothing",
+        MAP("#808080") COLUMN DISPLACED,
+        COV(56, 32, 255), COV(72, 32, 255), COV(40, 32, 0), COV(88, 32, 0)),
+   CASE("displace takes pixels from the right",
+        MAP("#ff8080") COLUMN DISPLACED,
+        /* 16px: from [48, 80[ to [32, 64[ */
+        COV(34, 32, 255), COV(61, 32, 255), COV(68, 32, 0), COV(29, 32, 0)),
+   CASE("displace takes pixels from the left",
+        MAP("#008080") COLUMN DISPLACED,
+        COV(67, 32, 255), COV(93, 32, 255), COV(61, 32, 0), COV(99, 32, 0)),
+   CASE("displace takes pixels from below",
+        MAP("#80ff80") ROW DISPLACED,
+        COV(64, 4, 255), COV(64, 40, 0)),
+   CASE("displace takes pixels from above",
+        MAP("#800080") ROW DISPLACED,
+        COV(64, 56, 255), COV(64, 24, 0)),
+   CASE("displace through a transparent map",
+        MAP("#00000000") COLUMN DISPLACED,
+        COV(64, 32, 0)),
+   CASE("displace in place",
+        MAP("#808080") "fill { dst = a, color = '#00000060' } "
+        "displace { c, src = a, dst = a, intensity = 1 }" SHOW_A,
+        COV(64, 32, 96)),
+   CASE("displace an rgba buffer",
+        MAP("#ff8080") "fill { dst = d, color = 'red', l = 48, r = 48 } "
+        "e = buffer { 'rgba' } "
+        "displace { c, src = d, dst = e, intensity = 16 } blend { e }",
+        RED(40, 32), WHITE(72, 32)),
+};
+
+#define TOP "fill { dst = a, color = 'black', b = 48 } "
+
+static const Value_Case _transform_cases[] = {
+   CASE("vflip of an alpha buffer",
+        TOP "transform { op = 'vflip', src = a, dst = b }" SHOW_B,
+        COV(64, 56, 255), COV(64, 8, 0), COV(64, 32, 0)),
+   CASE("vflip of an rgba buffer",
+        "fill { dst = c, color = 'red', b = 48 } "
+        "transform { op = 'vflip', src = c, dst = d }" SHOW_D,
+        RED(64, 56), WHITE(64, 8)),
+   CASE("vflip in place",
+        TOP "transform { op = 'vflip', src = a, dst = a }" SHOW_A,
+        COV(64, 56, 255), COV(64, 8, 0)),
+};
+
+static const Value_Case _color_cases[] = {
+   CASE("grayscale of red",
+        "fill { dst = c, color = 'red' } grayscale { src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 76, 76, 76)),
+   CASE("grayscale of green",
+        "fill { dst = c, color = '#0f0' } grayscale { src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 150, 150, 150)),
+   CASE("grayscale of blue",
+        "fill { dst = c, color = 'blue' } grayscale { src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 29, 29, 29)),
+   CASE("grayscale keeps alpha",
+        "fill { dst = c, color = '#ff000080' } grayscale { src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 165, 165, 165)),
+   CASE("grayscale in place",
+        "fill { dst = c, color = 'red' } grayscale { src = c, dst = c }"
+        SHOW_C,
+        RGB(64, 32, 76, 76, 76)),
+   CASE("inverse color",
+        "fill { dst = c, color = 'red' } inverse_color { src = c, dst = d }"
+        SHOW_D,
+        RGB(64, 32, 0, 255, 255)),
+   CASE("inverse color keeps alpha",
+        "fill { dst = c, color = '#ff000080' } "
+        "inverse_color { src = c, dst = d }" SHOW_D,
+        RGB(64, 32, 127, 255, 255)),
+   CASE("inverse color in place",
+        "fill { dst = c, color = 'red' } inverse_color { src = c, dst = c }"
+        SHOW_C,
+        RGB(64, 32, 0, 255, 255)),
+};
+
+/* The light on a flat map is the same everywhere, and takes the color. */
+static const Value_Case _bump_cases[] = {
+   CASE("bump leaves nothing where its source is empty",
+        "fill { dst = b, color = 'black' } "
+        "bump { map = b, src = a, dst = c, color = 'red' }" SHOW_C,
+        WHITE(32, 32), WHITE(96, 32)),
+};
+
+typedef struct _Snapshot Snapshot;
+struct _Snapshot
+{
+   Evas_Object *snap;
+   const char *file;
+};
+
+static void
+_snapshot_save(void *data, Evas *e, void *event_info EINA_UNUSED)
+{
+   Snapshot *s = data;
+
+   evas_event_callback_del(e, EVAS_CALLBACK_RENDER_POST, _snapshot_save);
+   evas_object_image_save(s->snap, s->file, NULL, NULL);
+}
+
+static Eina_Bool
+_render(const char *engine, const char *code, uint32_t *out)
+{
+   Ecore_Evas *ee;
+   Evas_Object *bg, *source, *o, *snap;
+   Evas *evas;
+   uint32_t *pixels;
+   int x, y;
+
+   ee = ecore_evas_new(engine, 0, 0, W, H, NULL);
+   if (!ee) return EINA_FALSE;
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   evas = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(evas);
+   evas_object_resize(bg, W, H);
+   evas_object_show(bg);
+
+   source = evas_object_image_filled_add(evas);
+   evas_object_image_size_set(source, 16, 8);
+   evas_object_image_alpha_set(source, EINA_TRUE);
+   pixels = evas_object_image_data_get(source, EINA_TRUE);
+   for (y = 0; y < 8; y++)
+     for (x = 0; x < 16; x++)
+       pixels[(y * evas_object_image_stride_get(source) / 4) + x] =
+         (x < 8) ? 0xffff0000 : 0xff0000ff;
+   evas_object_image_data_set(source, pixels);
+   evas_object_image_data_update_add(source, 0, 0, 16, 8);
+   /* rendered for the filter, not on the canvas */
+   evas_object_resize(source, 16, 8);
+   evas_object_move(source, -100, -100);
+   evas_object_show(source);
+
+   o = evas_object_image_filled_add(evas);
+   evas_object_image_size_set(o, W, H);
+   evas_object_image_alpha_set(o, EINA_TRUE);
+   pixels = evas_object_image_data_get(o, EINA_TRUE);
+   memset(pixels, 0, (size_t) evas_object_image_stride_get(o) * H);
+   evas_object_image_data_set(o, pixels);
+   evas_object_image_data_update_add(o, 0, 0, W, H);
+   evas_object_resize(o, W, H);
+   /* in this order: a source set before any program logs errors */
+   efl_gfx_filter_program_set(o, code, "evas_test_filter_values");
+   if (strstr(code, "src = 's'"))
+     efl_gfx_filter_source_set(o, "s", source);
+   evas_object_show(o);
+
+   snap = evas_object_image_filled_add(evas);
+   evas_object_image_snapshot_set(snap, EINA_TRUE);
+   evas_object_resize(snap, W, H);
+   evas_object_show(snap);
+
+   ecore_evas_manual_render(ee);
+   if (!strcmp(engine, "buffer"))
+     memcpy(out, ecore_evas_buffer_pixels_get(ee), W * H * sizeof(uint32_t));
+   else
+     {
+        Eina_Tmpstr *file = NULL;
+        Ecore_Evas *loader;
+        Evas_Object *im;
+        Snapshot shot;
+        int fd;
+
+        fd = eina_file_mkstemp("evas_test_filter_XXXXXX.png", &file);
+        fail_if(fd < 0);
+        close(fd);
+        /* a snapshot is only readable once rendered */
+        shot.snap = snap;
+        shot.file = file;
+        evas_damage_rectangle_add(evas, 0, 0, W, H);
+        evas_event_callback_add(evas, EVAS_CALLBACK_RENDER_POST,
+                                _snapshot_save, &shot);
+        ecore_evas_manual_render(ee);
+
+        loader = ecore_evas_buffer_new(1, 1);
+        im = evas_object_image_add(ecore_evas_get(loader));
+        evas_object_image_file_set(im, file, NULL);
+        pixels = evas_object_image_data_get(im, EINA_FALSE);
+        fail_if(!pixels);
+        memcpy(out, pixels, W * H * sizeof(uint32_t));
+        evas_object_image_data_set(im, pixels);
+        ecore_evas_free(loader);
+        unlink(file);
+        eina_tmpstr_del(file);
+     }
+   ecore_evas_free(ee);
+
+   return EINA_TRUE;
+}
+
+/* A program which fails to parse or to run only says so in the log: count
+ * those errors, or a case expecting nothing would pass. */
+static int _errors;
+
+static void
+_error_count(const Eina_Log_Domain *d, Eina_Log_Level level, const char *file,
+             const char *fnc, int line, const char *fmt, void *data,
+             va_list args)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) _errors++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
+}
+
+static void
+_cases_check(const char *engine, const Value_Case *cases, int count)
+{
+   static uint32_t out[W * H];
+   int failed = 0;
+
+   for (int n = 0; n < count; n++)
+     {
+        const Value_Case *t = &cases[n];
+        char code[1024];
+
+        snprintf(code, sizeof(code), BUFFERS "%s", t->code);
+        _errors = 0;
+        eina_log_print_cb_set(_error_count, NULL);
+        if (!_render(engine, code, out)) return;
+        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        if (_errors)
+          {
+             fprintf(stderr, "VALUE %s: %s: %d errors logged\n",
+                     engine, t->name, _errors);
+             failed++;
+             continue;
+          }
+
+        for (int k = 0; k < t->count; k++)
+          {
+             const Probe *p = &t->probes[k];
+             const uint32_t got = out[(p->y * W) + p->x];
+             const int r = (got >> 16) & 0xff, g = (got >> 8) & 0xff,
+                       b = got & 0xff;
+
+             if ((abs(r - p->r) <= 8) && (abs(g - p->g) <= 8) &&
+                 (abs(b - p->b) <= 8))
+               continue;
+             fprintf(stderr, "VALUE %s: %s: at %d,%d got %d,%d,%d "
+                     "expected %d,%d,%d\n", engine, t->name, p->x, p->y,
+                     r, g, b, p->r, p->g, p->b);
+             failed++;
+             break;
+          }
+     }
+   ck_assert_int_eq(failed, 0);
+}
+
+#define GROUP(Name) \
+   EFL_START_TEST(evas_filter_values_##Name) \
+   { \
+      _cases_check("buffer", _##Name##_cases, \
+                   EINA_C_ARRAY_LENGTH(_##Name##_cases)); \
+   } \
+   EFL_END_TEST \
+   EFL_START_TEST(evas_filter_gl_values_##Name) \
+   { \
+      _cases_check("opengl_x11", _##Name##_cases, \
+                   EINA_C_ARRAY_LENGTH(_##Name##_cases)); \
+   } \
+   EFL_END_TEST
+
+GROUP(fill)
+GROUP(blend)
+GROUP(fillmode)
+GROUP(blur)
+GROUP(grow)
+GROUP(mask)
+GROUP(curve)
+GROUP(displace)
+GROUP(transform)
+GROUP(color)
+GROUP(bump)
+
+/* Neither of these is a mistake of the program: they must not log errors. */
+static void
+_quiet_check(const char *engine)
+{
+   Ecore_Evas *ee;
+   Evas_Object *o, *text, *source;
+
+   ee = ecore_evas_new(engine, 0, 0, W, H, NULL);
+   if (!ee) return;
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   _errors = 0;
+   eina_log_print_cb_set(_error_count, NULL);
+
+   source = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_resize(source, 16, 8);
+   evas_object_show(source);
+
+   /* a source set ahead of the program using it */
+   o = evas_object_image_filled_add(ecore_evas_get(ee));
+   evas_object_image_size_set(o, W, H);
+   evas_object_resize(o, W, H);
+   efl_gfx_filter_source_set(o, "s", source);
+   efl_gfx_filter_program_set(o, "s = buffer { src = 's' } blend { src = s } "
+                              "blend { }", "quiet");
+   evas_object_show(o);
+
+   /* programs which never read their input */
+   o = evas_object_image_filled_add(ecore_evas_get(ee));
+   evas_object_image_size_set(o, W, H);
+   evas_object_resize(o, W, H);
+   efl_gfx_filter_program_set(o, "fill { color = 'red' }", "quiet");
+   evas_object_show(o);
+   text = evas_object_text_add(ecore_evas_get(ee));
+   evas_object_text_font_set(text, "DejaVuSans", 20);
+   evas_object_text_text_set(text, "Text");
+   efl_gfx_filter_program_set(text, "fill { color = 'red' }", "quiet");
+   evas_object_show(text);
+
+   ecore_evas_manual_render(ee);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(_errors, 0);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_filter_quiet)
+{
+   _quiet_check("buffer");
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_filter_gl_quiet)
+{
+   _quiet_check("opengl_x11");
+}
+EFL_END_TEST
+
+void evas_test_filter_values(TCase *tc)
+{
+   tcase_add_test(tc, evas_filter_quiet);
+   if (getenv("DISPLAY")) tcase_add_test(tc, evas_filter_gl_quiet);
+
+#define ADD(Name) \
+   tcase_add_test(tc, evas_filter_values_##Name); \
+   if (getenv("DISPLAY")) tcase_add_test(tc, evas_filter_gl_values_##Name);
+
+   ADD(fill);
+   ADD(blend);
+   ADD(fillmode);
+   ADD(blur);
+   ADD(grow);
+   ADD(mask);
+   ADD(curve);
+   ADD(displace);
+   ADD(transform);
+   ADD(color);
+   ADD(bump);
+}
