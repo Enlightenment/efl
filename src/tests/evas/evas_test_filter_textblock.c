@@ -91,6 +91,10 @@ _render(const char *engine, const Scene *s, uint32_t *out)
                             "font_size=40 color=#000'");
    evas_object_textblock_style_set(tb, style);
    if (s->code) efl_gfx_filter_program_set(tb, s->code, "f");
+   /* more programs, for the markups which name them */
+   efl_gfx_filter_program_set(tb, "blend { color = '#00f' }", "blue");
+   efl_gfx_filter_data_set(tb, "tint", "'#0f0'", EINA_TRUE);
+   efl_gfx_filter_program_set(tb, "blend { color = tint }", "tinted");
    evas_object_textblock_text_markup_set(tb, s->markup);
    evas_object_move(tb, 8, 8);
    evas_object_resize(tb, W - 16, H - 16);
@@ -258,6 +262,62 @@ _textblock_check(const char *engine)
      {
         fprintf(stderr, "VALUE %s: textblock filter color: %d blue pixels\n",
                 engine, _count(got, 0, 0, 255));
+        failed++;
+     }
+
+   /* plain text again after filtered spans, of two programs */
+   failed += _same_as_plain(engine, "two programs and a plain end",
+                            SCENE(SPAN " <gfx_filter=other>x</gfx_filter>"
+                                  " end", "blend { }"),
+                            TEXT " x end");
+   failed += _same_as_plain(engine, "span over two lines",
+                            SCENE("<gfx_filter=f>Fil<br/>ter</gfx_filter>",
+                                  "blend { }"),
+                            "Fil<br/>ter");
+   /* white text takes the color of each program */
+   s = SCENE("<color=#fff><gfx_filter=blue>Fil</gfx_filter>"
+             "<gfx_filter=tinted>ter</gfx_filter></color>", NULL);
+   if (!_render(engine, &s, got)) return;
+   if ((_count(got, 0, 0, 255) < 80) || (_count(got, 0, 255, 0) < 80) ||
+       _errors)
+     {
+        fprintf(stderr, "VALUE %s: textblock programs and data: %d blue, %d "
+                "green, %d errors\n", engine, _count(got, 0, 0, 255),
+                _count(got, 0, 255, 0), _errors);
+        failed++;
+     }
+
+   /* A padding moves the text of the whole block, as that of a style does,
+    * and none of the span is cut */
+   s = SCENE("Ab " TEXT, NULL);
+   if (!_render(engine, &s, want)) return;
+   s = SCENE("Ab " SPAN, "padding_set { 6 } blend { }");
+   if (!_render(engine, &s, got)) return;
+   for (int y = H - 1; y >= 6; y--)
+     for (int x = W - 1; x >= 6; x--)
+       want[(y * W) + x] = want[((y - 6) * W) + x - 6];
+   if ((_differ(got, want) > 60) || _errors)
+     {
+        fprintf(stderr, "VALUE %s: textblock forced padding: %d pixels differ "
+                "from the moved plain text, %d errors\n", engine,
+                _differ(got, want), _errors);
+        failed++;
+     }
+
+   /* a grown outline keeps around the glyphs */
+   s = SCENE(TEXT, NULL);
+   if (!_render(engine, &s, want)) return;
+   s = SCENE(SPAN, "a = buffer { 'alpha' } grow { 3, dst = a } "
+             "blend { a, color = 'black' }");
+   if (!_render(engine, &s, got)) return;
+   a = _box(want);
+   b = _box(got);
+   /* grow moves edges by less than its radius */
+   if ((b.w < a.w + 2) || (b.h < a.h + 2) || (abs(a.x - b.x) > 6) || _errors)
+     {
+        fprintf(stderr, "VALUE %s: textblock grow covers %d,%d %dx%d, the "
+                "text %d,%d %dx%d, %d errors\n", engine, b.x, b.y, b.w, b.h,
+                a.x, a.y, a.w, a.h, _errors);
         failed++;
      }
 

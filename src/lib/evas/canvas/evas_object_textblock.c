@@ -15543,7 +15543,8 @@ _efl_canvas_textblock_efl_canvas_filter_internal_filter_state_prepare(
 
    program = _filter_program_find(o, ti->parent.format->gfx_filter->name);
    if (program) evas_filter_program_padding_get(program->pgm, &pad, NULL);
-   state->w = ti->parent.w; // + l + r; (already included)
+   /* the item is sized as its text, without the padding of the filter */
+   state->w = ti->parent.w + pad.l + pad.r;
    state->h = ti->parent.h + pad.t + pad.b;
    state->scale = obj->cur->scale;
 }
