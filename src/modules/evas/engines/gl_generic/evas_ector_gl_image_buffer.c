@@ -80,16 +80,11 @@ _evas_ector_gl_image_buffer_evas_ector_buffer_engine_image_set(Eo *obj EINA_UNUS
    EINA_SAFETY_ON_FALSE_RETURN(!pd->glim);
    EINA_SAFETY_ON_NULL_RETURN(im);
 
+   /* As before any draw of it: create the texture of the image, or upload
+    * the pixels changed since it was. */
+   evas_gl_common_image_update(re->window_gl_context_get(re->software.ob), im);
    if (!im->tex)
-     {
-        Evas_Engine_GL_Context *gc;
-
-        gc = re->window_gl_context_get(re->software.ob);
-        evas_gl_common_image_update(gc, im);
-
-        if (!im->tex)
-          fail("Image has no texture!");
-     }
+     fail("Image has no texture!");
 
    pd->re = re;
    evas_gl_common_image_ref(im);
