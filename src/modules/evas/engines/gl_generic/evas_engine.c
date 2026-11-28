@@ -3854,9 +3854,9 @@ eng_image_data_slice_add(void *engine, void *image,
              if (!im->im->image.data) goto fail;
              for (int y = 0; y < h; y++)
                {
-                  const unsigned char *src = slice->bytes + h * stride;
-                  unsigned char *dst = im->im->image.data8 + bpp * w;
-                  memcpy(dst, src, w * bpp);
+                  const unsigned char *src = slice->bytes + ((size_t) y * stride);
+                  unsigned char *dst = im->im->image.data8 + ((size_t) y * bpp * w);
+                  memcpy(dst, src, (size_t) w * bpp);
                }
           }
         else

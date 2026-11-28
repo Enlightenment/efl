@@ -1240,6 +1240,39 @@ EFL_START_TEST(evas_object_image_buffer_managed_gl)
 }
 EFL_END_TEST
 
+/* As evas_object_image_buffer_copy, on a GL canvas: a strided source, freed
+ * before the pixels are read back. */
+EFL_START_TEST(evas_object_image_buffer_copy_gl)
+{
+   const int w = 8, h = 4;
+   const int stride = (w + 3) * 4;
+   unsigned char *src;
+   Eina_Slice slice;
+   Ecore_Evas *ee;
+   Eo *o;
+
+   ee = _gl_ecore_evas_new();
+   if (ee)
+     {
+        src = malloc((size_t) stride * h);
+        fail_if(!src);
+        _buffer_pattern_fill(src, w, h, stride);
+
+        o = efl_add(EFL_CANVAS_IMAGE_CLASS, ecore_evas_get(ee));
+        slice = (Eina_Slice) { .len = (size_t) stride * h, .mem = src };
+        fail_if(!efl_gfx_buffer_copy_set(o, &slice, EINA_SIZE2D(w, h), stride,
+                                         EFL_GFX_COLORSPACE_ARGB8888, 0));
+
+        memset(src, 0xa5, (size_t) stride * h);
+        free(src);
+        _buffer_pattern_check(o, w, h);
+
+        efl_del(o);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 #if BUILD_LOADER_JP2K
 EFL_START_TEST(evas_object_image_jp2k_loader_data)
 {
@@ -1513,6 +1546,7 @@ void evas_test_image_object(TCase *tc)
    if (getenv("DISPLAY"))
      {
         tcase_add_test(tc, evas_object_image_buffer_managed_gl);
+        tcase_add_test(tc, evas_object_image_buffer_copy_gl);
      }
    tcase_add_test(tc, evas_object_image_partially_load_orientation);
    tcase_add_test(tc, evas_object_image_cached_data_comparision);
