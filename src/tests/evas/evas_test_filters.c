@@ -581,15 +581,15 @@ _gl_snapshot_save(void *data, Evas *e EINA_UNUSED, void *event_info EINA_UNUSED)
 }
 
 static Eina_Bool
-_gl_canvas_new(Gl_Canvas *c)
+_engine_canvas_new(Gl_Canvas *c, const char *engine)
 {
    Evas_Object *bg;
    Evas *evas;
 
-   c->ee = ecore_evas_new("opengl_x11", 0, 0, GL_W, GL_H, NULL);
+   c->ee = ecore_evas_new(engine, 0, 0, GL_W, GL_H, NULL);
    if (!c->ee)
      {
-        printf("Could not create an opengl_x11 canvas, skipping.\n");
+        printf("Could not create a %s canvas, skipping.\n", engine);
         return EINA_FALSE;
      }
    ecore_evas_show(c->ee);
@@ -616,6 +616,12 @@ _gl_canvas_new(Gl_Canvas *c)
    c->loader = ecore_evas_buffer_new(1, 1);
 
    return EINA_TRUE;
+}
+
+static Eina_Bool
+_gl_canvas_new(Gl_Canvas *c)
+{
+   return _engine_canvas_new(c, "opengl_x11");
 }
 
 static void
@@ -736,6 +742,81 @@ EFL_START_TEST(evas_filter_gl_buffers_start_empty)
 }
 EFL_END_TEST
 
+typedef struct _Gl_Case Gl_Case;
+struct _Gl_Case
+{
+   const char *code;
+   const char *reference; /* what software renders, NULL for the same code */
+};
+
+static DATA32 *
+_engine_filter_render(const char *engine, const char *code)
+{
+   Gl_Canvas c;
+   DATA32 *pixels;
+
+   if (!_engine_canvas_new(&c, engine)) return NULL;
+   evas_object_color_set(c.text, 0, 0, 0, 255);
+   pixels = _gl_filter_render(&c, code);
+   _gl_canvas_free(&c);
+
+   return pixels;
+}
+
+/* Pixels which are not close to the software rendering. The engines do not
+ * blur and antialias identically, so this is for wrong colors and shapes. */
+static int
+_gl_software_differ(const Gl_Case *t)
+{
+   DATA32 *sw, *gl;
+   int differ = 0;
+
+   gl = _engine_filter_render("opengl_x11", t->code);
+   if (!gl) return 0;
+   sw = _engine_filter_render("buffer", t->reference ? t->reference : t->code);
+   fail_if(!sw);
+   for (int k = 0; k < GL_W * GL_H; k++)
+     for (int shift = 0; shift < 24; shift += 8)
+       if (abs((int) ((gl[k] >> shift) & 0xff) -
+               (int) ((sw[k] >> shift) & 0xff)) > 64)
+         {
+            differ++;
+            break;
+         }
+   free(sw);
+   free(gl);
+
+   return differ;
+}
+
+static void
+_gl_cases_check(const Gl_Case *cases, int count)
+{
+   int failed = 0;
+
+   for (int k = 0; k < count; k++)
+     {
+        int differ = _gl_software_differ(&cases[k]);
+
+        if (differ <= 100) continue;
+        fprintf(stderr, "%d pixels differ from software with: %s\n",
+                differ, cases[k].code);
+        failed++;
+     }
+   ck_assert_int_eq(failed, 0);
+}
+
+EFL_START_TEST(evas_filter_gl_inverse_color)
+{
+   static const Gl_Case cases[] = {
+      { "c = buffer { 'rgba' } blend { dst = c, color = 'red' } "
+        "inverse_color { src = c }", NULL },
+   };
+
+   _gl_cases_check(cases, EINA_C_ARRAY_LENGTH(cases));
+}
+EFL_END_TEST
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -748,5 +829,6 @@ void evas_test_filters(TCase *tc)
      {
         tcase_add_test(tc, evas_filter_gl_text_color);
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
+        tcase_add_test(tc, evas_filter_gl_inverse_color);
      }
 }

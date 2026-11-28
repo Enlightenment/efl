@@ -278,7 +278,7 @@ vec4 fetch_pixel(float ox, float oy)
 #endif
 
 #ifdef SHD_FILTER_INVERSE_COLOR
-   c.rgb = c.a - c.rgba;
+   c.rgb = c.a - c.rgb;
 #endif
 
 #ifndef SHD_FILTER_BLUR

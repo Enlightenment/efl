@@ -256,7 +256,7 @@ static const char fragment_glsl[] =
    "   c.b = c.r;\n"
    "#endif\n"
    "#ifdef SHD_FILTER_INVERSE_COLOR\n"
-   "   c.rgb = c.a - c.rgba;\n"
+   "   c.rgb = c.a - c.rgb;\n"
    "#endif\n"
    "#ifndef SHD_FILTER_BLUR\n"
    "   gl_FragColor =\n"
