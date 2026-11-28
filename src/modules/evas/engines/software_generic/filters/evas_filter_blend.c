@@ -275,6 +275,17 @@ _filter_blend_cpu_rgba(Evas_Filter_Command *cmd)
    return _filter_blend_cpu_generic_do(cmd, _image_draw_cpu_rgba_rgba);
 }
 
+/* The first position of the source along an axis: repeated tiles start
+ * before the destination, a stretched source covers it. */
+static int
+_axis_start(int offset, int slen, Eina_Bool repeat, Eina_Bool stretch)
+{
+   if (stretch) return 0;
+   if (!repeat) return offset;
+   offset %= slen;
+   return (offset > 0) ? offset - slen : offset;
+}
+
 static Eina_Bool
 _mapped_blend(void *drawctx,
               const void *src_map, unsigned int src_stride,
@@ -286,9 +297,10 @@ _mapped_blend(void *drawctx,
               int dw, int dh,
               draw_func image_draw)
 {
-   int right = 0, bottom = 0, left = 0, top = 0;
-   int row, col, rows, cols;
+   const Eina_Bool repeat_x = !!(fillmode & EVAS_FILTER_FILL_MODE_REPEAT_X);
+   const Eina_Bool repeat_y = !!(fillmode & EVAS_FILTER_FILL_MODE_REPEAT_Y);
    Eina_Bool ret = EINA_TRUE;
+   int x0, y0, x, y, rows, cols;
 
    EINA_SAFETY_ON_FALSE_RETURN_VAL((sx == 0) && (sy == 0), EINA_FALSE);
 
@@ -306,143 +318,36 @@ _mapped_blend(void *drawctx,
         return EINA_TRUE;
      }
 
-   if (fillmode & EVAS_FILTER_FILL_MODE_REPEAT_X)
-     {
-        if (dx > 0) left = dx % sw;
-        else if (dx < 0) left = sw + (dx % sw);
-        cols = (dw  /*- left*/) / sw;
-        if (left > 0)
-          right = dw - (sw * (cols - 1)) - left;
-        else
-          right = dw - (sw * cols);
-        dx = 0;
-     }
-   else if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X)
-     {
-        cols = 0;
-        dx = 0;
-     }
-   else
-     {
-        // FIXME: Probably wrong if dx != 0
-        cols = 0;
-        dw -= dx;
-     }
+   if ((sw <= 0) || (sh <= 0)) return EINA_TRUE;
 
-   if (fillmode & EVAS_FILTER_FILL_MODE_REPEAT_Y)
-     {
-        if (dy > 0) top = dy % sh;
-        else if (dy < 0) top = sh + (dy % sh);
-        rows = (dh /*- top*/) / sh;
-        if (top > 0)
-          bottom = dh - (sh * (rows - 1)) - top;
-        else
-          bottom = dh - (sh * rows);
-        dy = 0;
-     }
-   else if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y)
-     {
-        rows = 0;
-        dy = 0;
-     }
-   else
-     {
-        // FIXME: Probably wrong if dy != 0
-        rows = 0;
-        dh -= dy;
-     }
+   x0 = _axis_start(dx, sw, repeat_x,
+                    !!(fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X));
+   y0 = _axis_start(dy, sh, repeat_y,
+                    !!(fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y));
 
-   if (top > 0) row = -1;
-   else row = 0;
-   for (; row <= rows; row++)
+   for (y = y0; y < dh; y += sh)
      {
-        int src_x, src_y, src_w, src_h;
-        int dst_x, dst_y, dst_w, dst_h;
+        const int src_y = MAX(0, -y);
+        const int dst_y = MAX(0, y);
+        const int h = MIN(sh - src_y, dh - dst_y);
 
-        if (row == -1 && top > 0)
+        for (x = x0; (h > 0) && (x < dw); x += sw)
           {
-             // repeat only
-             src_h = top;
-             src_y = sh - top;
-             dst_y = dy;
-             dst_h = src_h;
-          }
-        else if (row == rows && bottom > 0)
-          {
-             // repeat only
-             src_h = bottom;
-             src_y = 0;
-             dst_y = top + dy + row * sh;
-             dst_h = src_h;
-          }
-        else
-          {
-             src_y = 0;
-             if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y)
-               {
-                  src_h = sh;
-                  dst_h = dh;
-                  dst_y = 0;
-               }
-             else
-               {
-                  dst_y = top + dy + row * sh;
-                  src_h = MIN(dh - dst_y, sh);
-                  dst_h = src_h;
-               }
-          }
-        if (src_h <= 0 || dst_h <= 0) break;
+             const int src_x = MAX(0, -x);
+             const int dst_x = MAX(0, x);
+             const int w = MIN(sw - src_x, dw - dst_x);
 
-        if (left > 0) col = -1;
-        else col = 0;
-        for (; col <= cols; col++)
-          {
-             if (col == -1 && left > 0)
-               {
-                  // repeat only
-                  src_w = left;
-                  src_x = sw - left;
-                  dst_x = dx;
-                  dst_w = src_w;
-               }
-             else if (col == cols && right > 0)
-               {
-                  // repeat only
-                  src_w = right;
-                  src_x = 0;
-                  dst_x = left + dx + col * sw;
-                  dst_w = src_w;
-               }
-             else
-               {
-                  src_x = 0;
-                  if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X)
-                    {
-                       src_w = sw;
-                       dst_w = dw;
-                       dst_x = 0;
-                    }
-                  else
-                    {
-                       dst_x = left + dx + col * sw;
-                       src_w = MIN(dw - dst_x, sw);
-                       dst_w = src_w;
-                    }
-               }
-             if (src_w <= 0 || dst_w <= 0) break;
-
-             XDBG("blend: [%d,%d] %d,%d,%dx%d --> %d,%d,%dx%d "
-                  "(src %dx%d, dst %dx%d)",
-                  col, row, src_x, src_y, src_w, src_h,
-                  dst_x, dst_y, dst_w, dst_h,
-                  sw, sh, dw, dh);
-             image_draw(drawctx,
-                        src_map, src_stride, dst_map, dst_stride,
-                        src_x, src_y, src_w, src_h,
-                        dst_x, dst_y, dst_w, dst_h,
-                        EINA_TRUE, EINA_FALSE);
+             if (w > 0)
+               image_draw(drawctx,
+                          src_map, src_stride, dst_map, dst_stride,
+                          src_x, src_y, w, h,
+                          dst_x, dst_y, w, h,
+                          EINA_TRUE, EINA_FALSE);
+             if (!repeat_x) break;
           }
+        if (!repeat_y) break;
      }
+
    return ret;
 }
 

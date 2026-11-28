@@ -1,6 +1,55 @@
 #include "gl_engine_filter.h"
 
-// Copied logic from SW engine
+/* The pieces of the source along one axis, as the software engine tiles it:
+ * a stretched axis has one, a repeated one as many as needed, else there is
+ * one at the offset. Those two are cut to the destination. */
+typedef struct _Blend_Axis Blend_Axis;
+struct _Blend_Axis
+{
+   int pos;
+   Eina_Bool repeat, stretch;
+};
+
+static void
+_axis_init(Blend_Axis *axis, int offset, int slen, Eina_Bool repeat, Eina_Bool stretch)
+{
+   axis->repeat = repeat;
+   axis->stretch = stretch;
+   axis->pos = offset;
+   if (repeat)
+     {
+        offset %= slen;
+        axis->pos = (offset > 0) ? offset - slen : offset;
+     }
+}
+
+static Eina_Bool
+_axis_next(Blend_Axis *axis, int s, int slen, int d, int dlen,
+           int *src, int *src_len, int *dst, int *dst_len)
+{
+   while (axis->pos < dlen)
+     {
+        const int pos = axis->pos;
+        const int cut = MAX(0, -pos);
+        const int len = MIN(slen - cut, dlen - MAX(0, pos));
+
+        if (axis->stretch)
+          {
+             *src = s; *src_len = slen; *dst = d; *dst_len = dlen;
+             axis->pos = dlen;
+             return EINA_TRUE;
+          }
+        axis->pos = axis->repeat ? pos + slen : dlen;
+        if (len > 0)
+          {
+             *src = cut; *src_len = len; *dst = MAX(0, pos); *dst_len = len;
+             return EINA_TRUE;
+          }
+     }
+
+   return EINA_FALSE;
+}
+
 static Eina_Bool
 _mapped_blend(Evas_Engine_GL_Context *gc,
               Evas_GL_Image *image,
@@ -9,9 +58,8 @@ _mapped_blend(Evas_Engine_GL_Context *gc,
               int dx, int dy, int dw, int dh,
               Eina_Bool alphaonly)
 {
-   int right = 0, bottom = 0, left = 0, top = 0;
-   int row, col, rows, cols;
-   Eina_Bool ret = EINA_TRUE;
+   Blend_Axis rows, cols;
+   int src_x, src_y, src_w, src_h, dst_x, dst_y, dst_w, dst_h;
 
    if (fillmode == EVAS_FILTER_FILL_MODE_NONE)
      {
@@ -20,140 +68,24 @@ _mapped_blend(Evas_Engine_GL_Context *gc,
         return EINA_TRUE;
      }
 
-   if (fillmode & EVAS_FILTER_FILL_MODE_REPEAT_X)
-     {
-        if (dx > 0) left = dx % sw;
-        else if (dx < 0) left = sw + (dx % sw);
-        cols = (dw  /*- left*/) / sw;
-        if (left > 0)
-          right = dw - (sw * (cols - 1)) - left;
-        else
-          right = dw - (sw * cols);
-        dx = 0;
-     }
-   else if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X)
-     {
-        cols = 0;
-     }
-   else
-     {
-        // FIXME: Probably wrong if dx != 0
-        cols = 0;
-        dw -= dx;
-     }
+   if ((sw <= 0) || (sh <= 0)) return EINA_TRUE;
 
-   if (fillmode & EVAS_FILTER_FILL_MODE_REPEAT_Y)
+   _axis_init(&rows, dy, sh, !!(fillmode & EVAS_FILTER_FILL_MODE_REPEAT_Y),
+              !!(fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y));
+   while (_axis_next(&rows, sy, sh, dy, dh, &src_y, &src_h, &dst_y, &dst_h))
      {
-        if (dy > 0) top = dy % sh;
-        else if (dy < 0) top = sh + (dy % sh);
-        rows = (dh /*- top*/) / sh;
-        if (top > 0)
-          bottom = dh - (sh * (rows - 1)) - top;
-        else
-          bottom = dh - (sh * rows);
-        dy = 0;
-     }
-   else if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y)
-     {
-        rows = 0;
-     }
-   else
-     {
-        // FIXME: Probably wrong if dy != 0
-        rows = 0;
-        dh -= dy;
-     }
-
-   if (top > 0) row = -1;
-   else row = 0;
-   for (; row <= rows; row++)
-     {
-        int src_x, src_y, src_w, src_h;
-        int dst_x, dst_y, dst_w, dst_h;
-
-        if (row == -1 && top > 0)
+        _axis_init(&cols, dx, sw, !!(fillmode & EVAS_FILTER_FILL_MODE_REPEAT_X),
+                   !!(fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X));
+        while (_axis_next(&cols, sx, sw, dx, dw, &src_x, &src_w, &dst_x, &dst_w))
           {
-             // repeat only
-             src_h = top;
-             src_y = sh - top;
-             dst_y = dy;
-             dst_h = src_h;
-          }
-        else if (row == rows && bottom > 0)
-          {
-             // repeat only
-             src_h = bottom;
-             src_y = 0;
-             dst_y = top + dy + row * sh;
-             dst_h = src_h;
-          }
-        else
-          {
-             src_y = 0;
-             if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y)
-               {
-                  src_y = sy;
-                  src_h = sh;
-                  dst_y = dy;
-                  dst_h = dh;
-               }
-             else
-               {
-                  dst_y = top + dy + row * sh;
-                  src_h = MIN(dh - dst_y, sh);
-                  dst_h = src_h;
-               }
-          }
-        if (src_h <= 0 || dst_h <= 0) break;
-
-        if (left > 0) col = -1;
-        else col = 0;
-        for (; col <= cols; col++)
-          {
-             if (col == -1 && left > 0)
-               {
-                  // repeat only
-                  src_w = left;
-                  src_x = sw - left;
-                  dst_x = dx;
-                  dst_w = src_w;
-               }
-             else if (col == cols && right > 0)
-               {
-                  // repeat only
-                  src_w = right;
-                  src_x = 0;
-                  dst_x = left + dx + col * sw;
-                  dst_w = src_w;
-               }
-             else
-               {
-                  src_x = 0;
-                  if (fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X)
-                    {
-                       src_x = sx;
-                       src_w = sw;
-                       dst_x = dx;
-                       dst_w = dw;
-                    }
-                  else
-                    {
-                       dst_x = left + dx + col * sw;
-                       src_w = MIN(dw - dst_x, sw);
-                       dst_w = src_w;
-                    }
-               }
-             if (src_w <= 0 || dst_w <= 0) break;
-
-             DBG("blend: [%d,%d] %d,%d,%dx%d --> %d,%d,%dx%d "
-                 "(src %dx%d, dst %dx%d)",
-                 col, row, src_x, src_y, src_w, src_h,
-                 dst_x, dst_y, dst_w, dst_h, sw, sh, dw, dh);
+             DBG("blend: %d,%d,%dx%d --> %d,%d,%dx%d",
+                 src_x, src_y, src_w, src_h, dst_x, dst_y, dst_w, dst_h);
              evas_gl_common_filter_blend_push(gc, image->tex, src_x, src_y, src_w, src_h,
                                               dst_x, dst_y, dst_w, dst_h, alphaonly);
           }
      }
-   return ret;
+
+   return EINA_TRUE;
 }
 
 static Eina_Bool
