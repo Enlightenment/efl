@@ -141,9 +141,12 @@ _evas_dmabuf_surface_wait(Ecore_Wl2_Surface *s, Ecore_Wl2_Dmabuf_Private *p)
    if (!best && (eina_list_count(p->buffers) < MAX_BUFFERS))
      {
         best = ecore_wl2_surface_buffer_create(s);
-        /* Start at -1 so it's age is incremented to 0 for first draw */
-        ecore_wl2_buffer_age_set(best, -1);
-        p->buffers = eina_list_append(p->buffers, best);
+        if (best)
+          {
+             /* Start at -1 so it's age is incremented to 0 for first draw */
+             ecore_wl2_buffer_age_set(best, -1);
+             p->buffers = eina_list_append(p->buffers, best);
+          }
      }
    return best;
 }
