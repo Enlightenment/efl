@@ -1360,6 +1360,30 @@ fail:
    return NULL;
 }
 
+/* An operation which can not run in place goes through a temporary buffer:
+ * its result then replaces the buffer, whatever the drawing context says. */
+static Evas_Filter_Command *
+_command_copy_back(Evas_Filter_Context *ctx, void *draw_context,
+                   const Evas_Filter_Buffer *from, const Evas_Filter_Buffer *to)
+{
+   Evas_Filter_Command *cmd;
+   int R, G, B, A, render_op;
+
+   ENFN->context_color_get(ENC, draw_context, &R, &G, &B, &A);
+   render_op = ENFN->context_render_op_get(ENC, draw_context);
+   ENFN->context_color_set(ENC, draw_context, 255, 255, 255, 255);
+   ENFN->context_render_op_set(ENC, draw_context, EVAS_RENDER_COPY);
+
+   cmd = evas_filter_command_blend_add(ctx, draw_context, from->id, to->id,
+                                       0, 0, EVAS_FILTER_FILL_MODE_NONE,
+                                       to->alpha_only);
+
+   ENFN->context_color_set(ENC, draw_context, R, G, B, A);
+   ENFN->context_render_op_set(ENC, draw_context, render_op);
+
+   return cmd;
+}
+
 Evas_Filter_Command *
 evas_filter_command_curve_add(Evas_Filter_Context *ctx,
                               void *draw_context EINA_UNUSED,
@@ -1411,10 +1435,7 @@ evas_filter_command_curve_add(Evas_Filter_Context *ctx,
 
    if (tmp)
      {
-        blendcmd = evas_filter_command_blend_add(ctx, draw_context, curve_out->id,
-                                                out->id, 0, 0,
-                                                EVAS_FILTER_FILL_MODE_NONE,
-                                                out->alpha_only);
+        blendcmd = _command_copy_back(ctx, draw_context, curve_out, out);
         if (!blendcmd)
           {
              _command_del(ctx, cmd);
@@ -1435,7 +1456,6 @@ evas_filter_command_displacement_map_add(Evas_Filter_Context *ctx,
 {
    Evas_Filter_Buffer *in, *out, *map, *tmp = NULL, *disp_out;
    Evas_Filter_Command *cmd = NULL;
-   Eina_Bool alphaonly = EINA_FALSE;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(ctx, NULL);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(intensity >= 0, NULL);
@@ -1476,10 +1496,7 @@ evas_filter_command_displacement_map_add(Evas_Filter_Context *ctx,
      {
         Evas_Filter_Command *fillcmd;
 
-        fillcmd = evas_filter_command_blend_add(ctx, draw_context, disp_out->id,
-                                                out->id, 0, 0,
-                                                EVAS_FILTER_FILL_MODE_NONE,
-                                                alphaonly);
+        fillcmd = _command_copy_back(ctx, draw_context, disp_out, out);
         if (!fillcmd) goto fail;
      }
 

@@ -33,8 +33,8 @@ _gl_filter_curve(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    gc->dc = evas_common_draw_context_new();
    _gl_filter_multiplier_set(gc->dc, cmd);
    evas_common_draw_context_clip_clip(gc->dc, 0, 0, w, h);
-   if (cmd->input == cmd->output)
-     gc->dc->render_op = EVAS_RENDER_COPY;
+   /* as software, a curve replaces what its destination holds */
+   gc->dc->render_op = EVAS_RENDER_COPY;
 
    points = cmd->curve.data;
    channel = (int) cmd->curve.channel;
