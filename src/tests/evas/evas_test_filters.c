@@ -910,6 +910,169 @@ EFL_START_TEST(evas_filter_gl_blur_width)
 }
 EFL_END_TEST
 
+/* Color glyphs, from a font with one: U+F0000, a square red on the left and
+ * green on the right (see fonts/generate_color_test_font.py). */
+#define COLOR_FONT "DejaVuSans," TESTS_SRC_DIR "/fonts/evas_test_color.ttf"
+#define SQUARE "\xf3\xb0\x80\x80"
+
+static void
+_color_text_set(Gl_Canvas *c, const char *text)
+{
+   evas_object_color_set(c->text, 0, 0, 0, 255);
+   evas_object_text_font_set(c->text, COLOR_FONT, 64);
+   evas_object_text_text_set(c->text, text);
+}
+
+static DATA32 *
+_color_render_alpha(const char *engine, const char *text, const char *code,
+                    int alpha)
+{
+   Gl_Canvas c;
+   DATA32 *pixels;
+
+   if (!_engine_canvas_new(&c, engine)) return NULL;
+   _color_text_set(&c, text);
+   evas_object_color_set(c.text, 0, 0, 0, alpha);
+   pixels = _gl_filter_render(&c, code);
+   _gl_canvas_free(&c);
+
+   return pixels;
+}
+
+static DATA32 *
+_color_render(const char *engine, const char *text, const char *code)
+{
+   return _color_render_alpha(engine, text, code, 255);
+}
+
+/* pixels close to a color */
+static int
+_color_count(const DATA32 *pixels, int r, int g, int b)
+{
+   int count = 0;
+
+   for (int k = 0; k < GL_W * GL_H; k++)
+     if ((abs((int) ((pixels[k] >> 16) & 0xff) - r) < 24) &&
+         (abs((int) ((pixels[k] >> 8) & 0xff) - g) < 24) &&
+         (abs((int) (pixels[k] & 0xff) - b) < 24))
+       count++;
+
+   return count;
+}
+
+static void
+_color_glyphs_check(const char *engine)
+{
+   DATA32 *plain, *filtered, *tinted;
+   int red, green;
+
+   plain = _color_render(engine, SQUARE, NULL);
+   if (!plain) return;
+   red = _color_count(plain, 255, 0, 0);
+   green = _color_count(plain, 0, 255, 0);
+   fail_if((red < 500) || (green < 500));
+
+   filtered = _color_render(engine, SQUARE, "blend { }");
+   ck_assert_int_lt(abs(_color_count(filtered, 255, 0, 0) - red), red / 10);
+   ck_assert_int_lt(abs(_color_count(filtered, 0, 255, 0) - green), green / 10);
+
+   /* a filter color multiplies the glyph's: red stays, green turns black */
+   tinted = _color_render(engine, SQUARE, "blend { color = '#ff0000' }");
+   ck_assert_int_lt(abs(_color_count(tinted, 255, 0, 0) - red), red / 10);
+   ck_assert_int_lt(abs(_color_count(tinted, 0, 0, 0) - green), green / 10);
+   ck_assert_int_eq(_color_count(tinted, 0, 255, 0), 0);
+
+   free(plain);
+   free(filtered);
+   free(tinted);
+}
+
+/* Other letters must filter alike with or without a color glyph after them. */
+static void
+_color_letters_check(const char *engine)
+{
+   static const char *programs[] = {
+      "blend { color = '#ff0000' }",
+      "blur { 3, color = '#0000ff' }",
+      "a = buffer { 'alpha' } blur { 3, dst = a } blend { a, color = 'red' }",
+      "a = buffer { 'alpha' } blend { dst = a } blend { a, color = 'red' }",
+      "grow { 3, color = 'blue' } blend { color = 'red' }",
+   };
+   int failed = 0;
+
+   /* each program with an opaque text, then with a translucent one */
+   for (unsigned n = 0; n < 2 * EINA_C_ARRAY_LENGTH(programs); n++)
+     {
+        const char *code = programs[n % EINA_C_ARRAY_LENGTH(programs)];
+        const int alpha = (n < EINA_C_ARRAY_LENGTH(programs)) ? 255 : 64;
+        DATA32 *alone, *with;
+        int differ = 0;
+
+        alone = _color_render_alpha(engine, "AbAb", code, alpha);
+        if (!alone) return;
+        with = _color_render_alpha(engine, "AbAb" SQUARE, code, alpha);
+        /* the letters, short of where the square and its blur begin */
+        for (int y = 0; y < GL_H; y++)
+          for (int x = 0; x < 150; x++)
+            {
+               const DATA32 p = alone[(y * GL_W) + x], q = with[(y * GL_W) + x];
+
+               if ((abs((int) ((p >> 16) & 0xff) - (int) ((q >> 16) & 0xff)) > 32) ||
+                   (abs((int) (p & 0xff) - (int) (q & 0xff)) > 32))
+                 differ++;
+            }
+        free(alone);
+        free(with);
+        if (differ <= 50) continue;
+        fprintf(stderr, "%s: %d letter pixels change with a color glyph, "
+                "alpha %d: %s\n", engine, differ, alpha, code);
+        failed++;
+     }
+   ck_assert_int_eq(failed, 0);
+}
+
+/* The filter follows the text as color glyphs come and go. */
+static void
+_color_text_change_check(const char *engine)
+{
+   static const char *code = "blend { }";
+   static const char *texts[] = { "AbAb", "Ab" SQUARE, "AbAb", SQUARE };
+   Gl_Canvas c;
+
+   if (!_engine_canvas_new(&c, engine)) return;
+   _color_text_set(&c, "x");
+   free(_gl_filter_render(&c, code));
+   for (unsigned n = 0; n < EINA_C_ARRAY_LENGTH(texts); n++)
+     {
+        DATA32 *changed, *fresh;
+
+        evas_object_text_text_set(c.text, texts[n]);
+        changed = _gl_filter_render(&c, code);
+        fresh = _color_render(engine, texts[n], code);
+        ck_assert_int_eq(memcmp(changed, fresh,
+                                GL_W * GL_H * sizeof(DATA32)), 0);
+        free(changed);
+        free(fresh);
+     }
+   _gl_canvas_free(&c);
+}
+
+EFL_START_TEST(evas_filter_color_glyphs)
+{
+   _color_glyphs_check("buffer");
+   _color_letters_check("buffer");
+   _color_text_change_check("buffer");
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_filter_gl_color_glyphs)
+{
+   _color_glyphs_check("opengl_x11");
+   _color_letters_check("opengl_x11");
+   _color_text_change_check("opengl_x11");
+}
+EFL_END_TEST
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -918,8 +1081,10 @@ void evas_test_filters(TCase *tc)
    tcase_add_test(tc, evas_filter_state_test);
    tcase_add_test(tc, evas_filter_parser_missing_lua_classes);
    tcase_add_test(tc, evas_filter_group_forwards_test);
+   tcase_add_test(tc, evas_filter_color_glyphs);
    if (getenv("DISPLAY"))
      {
+        tcase_add_test(tc, evas_filter_gl_color_glyphs);
         tcase_add_test(tc, evas_filter_gl_text_color);
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
         tcase_add_test(tc, evas_filter_gl_inverse_color);

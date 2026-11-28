@@ -361,6 +361,7 @@ EVAS_API int               evas_common_font_ascent_get           (RGBA_Font *fn)
 EVAS_API int               evas_common_font_descent_get          (RGBA_Font *fn);
 EVAS_API int               evas_common_font_max_ascent_get       (RGBA_Font *fn);
 EVAS_API int               evas_common_font_max_descent_get      (RGBA_Font *fn);
+EVAS_API Eina_Bool         evas_common_font_instance_color_get            (RGBA_Font_Int *fi);
 EVAS_API int               evas_common_font_instance_ascent_get           (RGBA_Font_Int *fi);
 EVAS_API int               evas_common_font_instance_descent_get          (RGBA_Font_Int *fi);
 EVAS_API int               evas_common_font_instance_max_ascent_get       (RGBA_Font_Int *fi);

@@ -99,6 +99,14 @@ evas_common_font_freetype_face_get(RGBA_Font *font)
    return fi->src->ft.face;
 }
 
+/* Whether glyphs of this font are color images rather than coverage */
+EVAS_API Eina_Bool
+evas_common_font_instance_color_get(RGBA_Font_Int *fi)
+{
+   evas_common_font_int_reload(fi);
+   return fi->src->ft.face && FT_HAS_COLOR(fi->src->ft.face);
+}
+
 EVAS_API int
 evas_common_font_instance_ascent_get(RGBA_Font_Int *fi)
 {

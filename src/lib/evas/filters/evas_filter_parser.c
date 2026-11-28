@@ -3037,7 +3037,13 @@ evas_filter_program_padding_get(Evas_Filter_Program *pgm,
 
 /** Create an empty filter program for style parsing */
 
-EVAS_API Evas_Filter_Program *
+EVAS_API Eina_Bool
+evas_filter_program_input_alpha_get(const Evas_Filter_Program *pgm)
+{
+   return pgm->input_alpha;
+}
+
+Evas_Filter_Program *
 evas_filter_program_new(const char *name, Eina_Bool input_alpha)
 {
    Evas_Filter_Program *pgm;

@@ -284,6 +284,20 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
         evas_object_map_update(eo_obj, x, y, 0, 0, iw, ih, iw, ih);
      }
 
+   /* The program was built for one format of input, the object may need the
+    * other now: build it again. */
+   if (pd->data->chain &&
+       (evas_filter_program_input_alpha_get(pd->data->chain) != alpha))
+     {
+        fcow = FCOW_BEGIN(pd);
+        evas_filter_context_unref(fcow->context);
+        fcow->context = NULL;
+        evas_filter_program_del(fcow->chain);
+        fcow->chain = NULL;
+        fcow->changed = EINA_TRUE;
+        FCOW_END(fcow, pd);
+     }
+
    if (!pd->data->chain)
      {
         Evas_Filter_Program *pgm;

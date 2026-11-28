@@ -120,6 +120,7 @@ EVAS_API Evas_Filter_Program *evas_filter_program_new(const char *name, Eina_Boo
 EVAS_API Eina_Bool           evas_filter_program_state_set(Evas_Filter_Program *pgm, const Efl_Canvas_Filter_State *state);
 EVAS_API Eina_Bool           evas_filter_program_parse(Evas_Filter_Program *pgm, const char *str);
 EVAS_API void                evas_filter_program_del(Evas_Filter_Program *pgm);
+Eina_Bool                    evas_filter_program_input_alpha_get(const Evas_Filter_Program *pgm);
 EVAS_API Eina_Bool           evas_filter_program_padding_get(Evas_Filter_Program *pgm, Evas_Filter_Padding *final, Evas_Filter_Padding *calc);
 EVAS_API void                evas_filter_program_source_set_all(Evas_Filter_Program *pgm, Eina_Hash *sources);
 void                     evas_filter_program_data_set_all(Evas_Filter_Program *pgm, Eina_Inlist *data);
@@ -128,6 +129,7 @@ void                     evas_filter_program_data_set_all(Evas_Filter_Program *p
 Evas_Filter_Context     *evas_filter_context_new(Evas_Public_Data *evas, Eina_Bool async, void *user_data);
 void                    *evas_filter_context_data_get(Evas_Filter_Context *ctx);
 Eina_Bool                evas_filter_context_async_get(Evas_Filter_Context *ctx);
+Eina_Bool                    evas_filter_context_gl_get(const Evas_Filter_Context *ctx);
 void                     evas_filter_context_size_get(Evas_Filter_Context *ctx, int *w, int *H);
 int                      evas_filter_context_ref(Evas_Filter_Context *ctx);
 void                     evas_filter_context_unref(Evas_Filter_Context *ctx);

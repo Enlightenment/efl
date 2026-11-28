@@ -95,6 +95,12 @@ evas_filter_context_size_get(Evas_Filter_Context *ctx, int *w, int *h)
    if (h) *h = ctx->h;
 }
 
+Eina_Bool
+evas_filter_context_gl_get(const Evas_Filter_Context *ctx)
+{
+   return ctx->gl;
+}
+
 /* Private function to reset the filter context. Used from parser.c */
 void
 evas_filter_context_clear(Evas_Filter_Context *ctx, Eina_Bool keep_buffers)
