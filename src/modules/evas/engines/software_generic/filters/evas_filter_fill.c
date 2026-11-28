@@ -27,9 +27,12 @@ _fill_cpu(Evas_Filter_Command *cmd)
      {
         x = MAX(0, cmd->draw.clip.l);
         y = MAX(0, cmd->draw.clip.t);
-        w = CLAMP(0, fb->w - x - cmd->draw.clip.r, fb->w - x);
-        h = CLAMP(0, fb->h - y - cmd->draw.clip.b, fb->h - y);
+        w = fb->w - x - MAX(0, cmd->draw.clip.r);
+        h = fb->h - y - MAX(0, cmd->draw.clip.b);
      }
+
+   /* margins may leave nothing of the buffer */
+   if ((w <= 0) || (h <= 0)) return EINA_TRUE;
 
    map = _buffer_map_all(fb->buffer, &len, E_WRITE, fb->alpha_only ? E_ALPHA : E_ARGB, &stride);
    if (!map) return EINA_FALSE;
@@ -47,7 +50,7 @@ _fill_cpu(Evas_Filter_Command *cmd)
      {
         for (k = 0; k < h; k++)
           {
-             uint32_t *dst = ((uint32_t *) (ptr + (y + k) * stride)) + x;
+             uint32_t *dst = ((uint32_t *) (ptr + k * stride)) + x;
              draw_memset32(dst, color, w);
           }
      }
