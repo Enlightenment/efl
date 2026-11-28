@@ -3128,6 +3128,10 @@ _ecore_evas_wl_common_new_internal(const char *disp_name, Ecore_Window parent, i
    wdata->display = ewd;
 
    wdata->win = ecore_wl2_window_new(ewd, p, x, y, w, h);
+   /* ecore_wl2 windows start out as ECORE_WL2_WINDOW_TYPE_NONE, which never
+    * get a shell surface and so are never mapped. An Ecore_Evas is a normal
+    * window unless told otherwise; elementary sets its own type anyway. */
+   ecore_wl2_window_type_set(wdata->win, ECORE_WL2_WINDOW_TYPE_TOPLEVEL);
    ecore_wl2_window_close_callback_set(wdata->win,
                                        _ecore_evas_wl_common_win_close, ee);
    ee->prop.window = (Ecore_Window)wdata->win;
