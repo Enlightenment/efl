@@ -66,6 +66,19 @@ test('evas-cpu-disable', evas_cpu_disable,
   timeout : master_timeout
 )
 
+# Drives the software sample scaler directly with a mask that only partly
+# covers the clip; needs the internal draw context, as above.
+evas_scale_sample_mask = executable('evas_scale_sample_mask',
+  ['evas_test_scale_sample_mask.c'],
+  dependencies: [evas_bin, evas, evas_ext_none_static_deps, eet], #internal headers, as above
+  c_args : ['-DEVAS_BUILD']
+)
+
+test('evas-scale-sample-mask', evas_scale_sample_mask,
+  env : test_env,
+  timeout : master_timeout
+)
+
 # Compares every C/NEON pair in the evas span and point op tables. It includes
 # the op translation units directly rather than linking them, because the copy
 # tables are static; that keeps the library itself untouched. Skips (exit 77)
