@@ -146,17 +146,37 @@ _evas_common_scale_rgba_sample_scale_mask(int y,
                                           DATA32 *srcptr, int src_w)
 {
    DATA32 *buf;
-   int x;
+   int x, dx = 0, dy = 0;
 
-   /* clamp/map to mask geometry */
+   /* clamp/map to mask geometry: nothing is drawn outside of the mask.
+    * dptr, srcptr, row_ptr and lin_ptr all start at the unclamped clip origin,
+    * so moving the left or top edge moves them too and shrinks the span. */
    if (EINA_UNLIKELY(dst_clip_x < mask_x))
-     dst_clip_x = mask_x;
+     {
+        dx = mask_x - dst_clip_x;
+        dst_clip_x = mask_x;
+        dst_clip_w -= dx;
+     }
    if (EINA_UNLIKELY(dst_clip_y < mask_y))
-     dst_clip_y = mask_y;
+     {
+        dy = mask_y - dst_clip_y;
+        dst_clip_y = mask_y;
+        dst_clip_h -= dy;
+     }
    if (EINA_UNLIKELY(dst_clip_x + dst_clip_w > mask_x + (int)mask_ie->cache_entry.w))
      dst_clip_w = mask_x + mask_ie->cache_entry.w - dst_clip_x;
    if (EINA_UNLIKELY(dst_clip_y + dst_clip_h > mask_y + (int)mask_ie->cache_entry.h))
      dst_clip_h = mask_y + mask_ie->cache_entry.h - dst_clip_y;
+   if ((dst_clip_w <= 0) || (dst_clip_h <= y)) return;
+
+   dptr += (dy * dst_w) + dx;
+   if (srcptr)
+     srcptr += (dy * src_w) + dx;
+   else
+     {
+        row_ptr += dy;
+        lin_ptr += dx;
+     }
 
    /* a scanline buffer */
    buf = alloca(dst_clip_w * sizeof(DATA32));
