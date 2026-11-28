@@ -188,6 +188,7 @@ struct _Evas_Filter_Command
       {
          float dx, dy;
          int count;
+         int downscale; // factor the input was downscaled by, 0 if it was not
          Evas_Filter_Blur_Type type;
          Eina_Bool auto_count : 1; // If true, BOX blur will be smooth using
       } blur;

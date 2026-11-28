@@ -874,6 +874,42 @@ EFL_END_TEST
 #undef SHOW
 #undef TEXT
 
+/* Both engines blur as much: the width matters to the eye where it moves the
+ * edge of a glyph by more than the noise of the two implementations. */
+EFL_START_TEST(evas_filter_gl_blur_width)
+{
+   static const int radii[] = { 4, 6, 8, 12, 16, 24, 48 };
+   int failed = 0;
+
+   for (unsigned r = 0; r < EINA_C_ARRAY_LENGTH(radii); r++)
+     for (int flat = 0; flat < 2; flat++)
+       {
+          DATA32 *sw, *gl;
+          char code[128];
+          int differ = 0;
+
+          snprintf(code, sizeof(code),
+                   "padding_set { 50 } blur { %s%d, color = 'black' }",
+                   flat ? "ry = 0, rx = " : "", radii[r]);
+          gl = _engine_filter_render("opengl_x11", code);
+          if (!gl) return;
+          sw = _engine_filter_render("buffer", code);
+          fail_if(!sw);
+          for (int k = 0; k < GL_W * GL_H; k++)
+            if (abs((int) (gl[k] & 0xff) - (int) (sw[k] & 0xff)) > 12)
+              differ++;
+          free(sw);
+          free(gl);
+          /* half a percent of the canvas */
+          if (differ <= GL_W * GL_H / 200) continue;
+          fprintf(stderr, "%d pixels differ from software with: %s\n",
+                  differ, code);
+          failed++;
+       }
+   ck_assert_int_eq(failed, 0);
+}
+EFL_END_TEST
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -888,5 +924,6 @@ void evas_test_filters(TCase *tc)
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
         tcase_add_test(tc, evas_filter_gl_inverse_color);
         tcase_add_test(tc, evas_filter_gl_alpha_writes);
+        tcase_add_test(tc, evas_filter_gl_blur_width);
      }
 }

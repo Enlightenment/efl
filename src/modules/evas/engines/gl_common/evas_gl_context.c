@@ -3826,7 +3826,8 @@ evas_gl_common_filter_blur_push(Evas_Engine_GL_Context *gc,
    _filter_data_alloc(gc, pn, 0);
 
    // Synchronous upload of Nx2 RGBA texture
-   if (!EINA_DBL_EQ(prog->filter->blur_radius, radius))
+   /* the same radius may come with other weights, which their sum tells */
+   if (!EINA_DBL_EQ(prog->filter->blur_radius, radius) || update_uniforms)
      {
         prog->filter->blur_radius = radius;
 

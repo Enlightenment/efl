@@ -3,14 +3,23 @@
 // sqrt(2 * M_PI)
 #define SQRT_2_PI 2.506628274631
 
+/* The software engine is the reference: a raised cosine up to 2px, then
+ * stacked box blurs. Their width, as a fraction of the radius asked for,
+ * goes down from about 1/2.55 at small radii to 1/3 at large ones, and the
+ * gaussian here follows it. radius is the one of this pass, which runs on
+ * buffers downscaled by the given factor. */
 static inline double
-_radius_to_sigma(double radius)
+_radius_to_sigma(double radius, int downscale)
 {
-   // In theory, sqrt(radius / 3.0) but that means the outer pixel at radius
-   // pixels away from the center have ~0.001 weight.
+   const double requested = radius * downscale;
+   double divisor = 3.0;
 
-   // This is an experimental value - to be adjusted!
-   return /*sqrt*/ (radius / 3.0);
+   /* the software kernel of 1px hardly blurs at all */
+   if (requested >= 2.0)
+     divisor = CLAMP(2.55 + ((requested - 12.0) * (3.0 - 2.55) / (32.0 - 12.0)),
+                     2.55, 3.0);
+
+   return radius / divisor;
 }
 
 static inline double
@@ -20,7 +29,7 @@ _gaussian_val(double a EINA_UNUSED, double b, double x)
 }
 
 static void
-_gaussian_calc(double *values, int max_index, double radius)
+_gaussian_calc(double *values, int max_index, double sigma)
 {
    // Gaussian: f(x) = a * exp(-(x^2 / b))
    // sigma is such that variance v = sigma^2
@@ -29,10 +38,9 @@ _gaussian_calc(double *values, int max_index, double radius)
    // b = 2 * sigma^2
    // The constant a is not required since we always calculate the dividor
 
-   double a, b, sigma;
+   double a, b;
    int k;
 
-   sigma = _radius_to_sigma(radius);
    a = 1.0 / (sigma * SQRT_2_PI);
    b = 2.0 * sigma * sigma;
 
@@ -44,7 +52,8 @@ _gaussian_calc(double *values, int max_index, double radius)
 }
 
 static int
-_gaussian_interpolate(double **weights, double **offsets, double radius)
+_gaussian_interpolate(double **weights, double **offsets, double radius,
+                      int downscale)
 {
    int k, count, max_index;
    double *w, *o;
@@ -54,7 +63,7 @@ _gaussian_interpolate(double **weights, double **offsets, double radius)
    if (max_index & 0x1) max_index++;
    values = alloca((max_index + 1) * sizeof(*values));
    values[0] = 0.0;
-    _gaussian_calc(values, max_index, radius);
+   _gaussian_calc(values, max_index, _radius_to_sigma(radius, downscale));
 
    count = (max_index / 2) + 1;
    *offsets = o = calloc(1, count * sizeof(*o));
@@ -187,7 +196,8 @@ _gl_filter_blur(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    else
      gc->dc->render_op = _gfx_to_evas_render_op(cmd->draw.rop);
 
-   count = _gaussian_interpolate(&weights, &offsets, radius);
+   count = _gaussian_interpolate(&weights, &offsets, radius,
+                                 MAX(cmd->blur.downscale, 1));
 
    _output_scale_get(cmd->ctx, cmd, &scale_x, &scale_y);
    d_ob = cmd->ctx->obscured.effective;

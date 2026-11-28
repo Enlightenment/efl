@@ -840,6 +840,7 @@ evas_filter_command_blur_add_gl(Evas_Filter_Context *ctx,
         if (!cmd) goto fail;
         cmd->blur.type = type;
         cmd->blur.dx = dx;
+        cmd->blur.downscale = (dx_in != in) ? down_x : 1;
         cmd->blur.count = count;
         cmd->draw.alphaonly = alphaonly;
      }
@@ -851,6 +852,7 @@ evas_filter_command_blur_add_gl(Evas_Filter_Context *ctx,
         if (!cmd) goto fail;
         cmd->blur.type = type;
         cmd->blur.dy = dy;
+        cmd->blur.downscale = (dx_in != in) ? down_y : 1;
         cmd->blur.count = count;
         cmd->draw.alphaonly = alphaonly;
      }
