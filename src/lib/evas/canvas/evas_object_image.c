@@ -376,7 +376,10 @@ _evas_image_orientation_set(Eo *eo_obj, Evas_Image_Data *o, Evas_Image_Orient or
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    int iw, ih;
 
-   if (o->cur->orient == orient) return;
+   if ((o->cur->orient == orient) &&
+       ((!o->engine_data) ||
+        (ENFN->image_orient_get(ENC, o->engine_data) == orient)))
+     return;
 
    if ((o->preload & EVAS_IMAGE_PRELOADING) && (o->engine_data))
      {
