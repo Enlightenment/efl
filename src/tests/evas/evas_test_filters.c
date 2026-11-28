@@ -1090,10 +1090,12 @@ EFL_START_TEST(evas_filter_gl_blur_offset)
 EFL_END_TEST
 
 void evas_test_filter_values(TCase *tc);
+void evas_test_filter_textblock(TCase *tc);
 
 void evas_test_filters(TCase *tc)
 {
    evas_test_filter_values(tc);
+   evas_test_filter_textblock(tc);
 
    tcase_add_test(tc, evas_filter_parser);
    tcase_add_test(tc, evas_filter_text_padding_test);

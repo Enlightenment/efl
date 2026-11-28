@@ -14935,28 +14935,31 @@ evas_object_textblock_render(Evas_Object *eo_obj EINA_UNUSED,
      } \
    do {} while(0)
 
-#define COLOR_SET(col)                                                  \
-   nr = obj->cur->cache.clip.r * ti->parent.format->color.col.r;        \
-   ng = obj->cur->cache.clip.g * ti->parent.format->color.col.g;        \
-   nb = obj->cur->cache.clip.b * ti->parent.format->color.col.b;        \
-   na = obj->cur->cache.clip.a * ti->parent.format->color.col.a;        \
-   if (na != ca || nb != cb || ng != cg || nr != cr)                    \
-     {                                                                  \
-        ENFN->context_color_set(engine, context,                        \
-                                nr / 255, ng / 255, nb / 255, na / 255); \
-        cr = nr; cg = ng; cb = nb; ca = na;                             \
-     }
+/* "context" is the one of the screen, or the one drawing the input of a
+ * filter. The input takes the colors of the text alone, those of the object
+ * apply to the result of the filter. The cache of the color last set is only
+ * that of the screen. */
+#define COLOR_SET(col) COLOR_SET_AMUL(col, 255)
 
 #define COLOR_SET_AMUL(col, amul)                                       \
-   nr = obj->cur->cache.clip.r * ti->parent.format->color.col.r * (amul); \
-   ng = obj->cur->cache.clip.g * ti->parent.format->color.col.g * (amul); \
-   nb = obj->cur->cache.clip.b * ti->parent.format->color.col.b * (amul); \
-   na = obj->cur->cache.clip.a * ti->parent.format->color.col.a * (amul); \
-   if (na != ca || nb != cb || ng != cg || nr != cr)                    \
+   if (context != context_save)                                         \
+     ENFN->context_color_set(engine, context,                           \
+                             ti->parent.format->color.col.r * (amul) / 255, \
+                             ti->parent.format->color.col.g * (amul) / 255, \
+                             ti->parent.format->color.col.b * (amul) / 255, \
+                             ti->parent.format->color.col.a * (amul) / 255); \
+   else                                                                 \
      {                                                                  \
-        ENFN->context_color_set(engine, context,                        \
-                                nr / 65025, ng / 65025, nb / 65025, na / 65025); \
-        cr = nr; cg = ng; cb = nb; ca = na;                             \
+        nr = obj->cur->cache.clip.r * ti->parent.format->color.col.r * (amul); \
+        ng = obj->cur->cache.clip.g * ti->parent.format->color.col.g * (amul); \
+        nb = obj->cur->cache.clip.b * ti->parent.format->color.col.b * (amul); \
+        na = obj->cur->cache.clip.a * ti->parent.format->color.col.a * (amul); \
+        if (na != ca || nb != cb || ng != cg || nr != cr)               \
+          {                                                             \
+             ENFN->context_color_set(engine, context,                   \
+                                     nr / 65025, ng / 65025, nb / 65025, na / 65025); \
+             cr = nr; cg = ng; cb = nb; ca = na;                        \
+          }                                                             \
      }
 
 #define DRAW_TEXT_FILTER(gf, ox, oy) do {                               \
