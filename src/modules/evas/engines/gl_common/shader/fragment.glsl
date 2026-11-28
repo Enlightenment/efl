@@ -156,7 +156,9 @@ vec4 fetch_pixel(float ox, float oy)
    vec4 c;
 
 #ifdef SHD_FILTER_DISPLACE
-   vec2 dxy = (texture2D(tex_filter, tex_c).rg - vec2(0.5, 0.5)) * displace_vector;
+   /* as documented and as software: (value - 128) * intensity / 128 */
+   vec2 dxy = (texture2D(tex_filter, tex_c).rg - vec2(128.0 / 255.0)) *
+              (255.0 / 128.0) * displace_vector;
    float fa = texture2D(tex_filter, tex_c).a;
    coord = clamp(tex_c + dxy, displace_min, displace_max);
 #endif
@@ -259,11 +261,12 @@ vec4 fetch_pixel(float ox, float oy)
 #endif
 
 #if defined(SHD_FILTER_CURVE)
+   /* the table is uploaded as BGRA words read as RGBA: red is in blue */
    float old_alpha = max(c.a, 0.00001);
    float new_alpha = texture2D(tex_filter, vec2(old_alpha, 0.0)).a;
-   c = vec4(texture2D(tex_filter, vec2(c.r / old_alpha, 0.0)).r * new_alpha,
+   c = vec4(texture2D(tex_filter, vec2(c.r / old_alpha, 0.0)).b * new_alpha,
             texture2D(tex_filter, vec2(c.g / old_alpha, 0.0)).g * new_alpha,
-            texture2D(tex_filter, vec2(c.b / old_alpha, 0.0)).b * new_alpha,
+            texture2D(tex_filter, vec2(c.b / old_alpha, 0.0)).r * new_alpha,
             new_alpha);
 #endif
 
