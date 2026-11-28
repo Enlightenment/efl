@@ -294,6 +294,40 @@ _evas_render_smallest_static_clipped_geometry_get(const Evas_Object_Protected_St
    return (Eina_Rectangle){cx, cy, cw, ch};
 }
 
+static inline Eina_Bool
+_evas_render_mask_mapped(const Evas_Object_Protected_Data *mask)
+{
+   return (mask->map && mask->map->cur.map && mask->map->cur.usemap);
+}
+
+/* Area covered by a mask surface, in canvas coordinates.
+ *
+ * A mapped mask does not cover its unmapped geometry but the bounding box of
+ * its map, which is also what its clippees are clipped to (see
+ * evas_object_clip_recalc_do()). Sizing the surface from the unmapped geometry
+ * cuts the mapped mask off and leaves the clippees drawing outside of the
+ * surface. */
+static inline Eina_Rectangle
+_evas_render_mask_geometry_get(const Evas_Object_Protected_Data *mask)
+{
+   Eina_Rectangle clip, mapped;
+
+   clip = _evas_render_smallest_static_clipped_geometry_get(mask->cur);
+   if (!_evas_render_mask_mapped(mask)) return clip;
+
+   mapped = mask->map->cur.map->normal_geometry;
+   if (mask->cur->clipper && mask->cur->has_fixed_size)
+     {
+        /* the static clippers above the mask still apply, the mask's own
+         * unmapped geometry does not */
+        Eina_Rectangle above =
+          _evas_render_smallest_static_clipped_geometry_get(mask->cur->clipper->cur);
+        RECTS_CLIP_TO_RECT(mapped.x, mapped.y, mapped.w, mapped.h,
+                           above.x, above.y, above.w, above.h);
+     }
+   return mapped;
+}
+
 static Eina_Bool
 _evas_render_had_map(Evas_Object_Protected_Data *obj)
 {
@@ -1768,7 +1802,7 @@ _evas_render_mapped_mask(Evas_Public_Data *evas, Evas_Object_Protected_Data *obj
 
    if (mask->mask->surface)
      {
-        Eina_Rectangle clip = _evas_render_smallest_static_clipped_geometry_get(mask->cur);
+        Eina_Rectangle clip = _evas_render_mask_geometry_get(mask);
         ENFN->context_clip_image_set(ENC, ctx, mask->mask->surface,
                                      clip.x + off_x,
                                      clip.y + off_y,
@@ -2444,18 +2478,13 @@ evas_render_mask_subrender(Evas_Public_Data *evas,
 
    is_image = efl_isa(mask->object, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
 
-   x = mask->cur->geometry.x;
-   y = mask->cur->geometry.y;
-   w = mask->cur->geometry.w;
-   h = mask->cur->geometry.h;
-   if (mask->cur->clipper && mask->cur->has_fixed_size)
-     {
-        Eina_Rectangle clip = _evas_render_smallest_static_clipped_geometry_get(mask->cur);
-        x = clip.x;
-        y = clip.y;
-        w = clip.w;
-        h = clip.h;
-     }
+   {
+      Eina_Rectangle clip = _evas_render_mask_geometry_get(mask);
+      x = clip.x;
+      y = clip.y;
+      w = clip.w;
+      h = clip.h;
+   }
 
    r = mask->cur->color.r;
    g = mask->cur->color.g;
@@ -2528,7 +2557,9 @@ evas_render_mask_subrender(Evas_Public_Data *evas,
           if (bl || br || bt || bb)
             border = EINA_TRUE;
 
-          if (!border && filled && !prev_mask && mask->func->engine_data_get)
+          /* The scaled image fast path can not apply a map. */
+          if (!border && filled && !prev_mask && !_evas_render_mask_mapped(mask) &&
+              mask->func->engine_data_get)
             {
                eina_evlog("+mask_scaled_update", mask->object, 0.0, NULL);
                /* Fast path (for GL) that avoids creating a map surface, render the
@@ -2586,7 +2617,7 @@ evas_render_mask_subrender(Evas_Public_Data *evas,
           ctx = ENFN->context_new(ENC);
           if (prev_mask)
             {
-               Eina_Rectangle pclip = _evas_render_smallest_static_clipped_geometry_get(prev_mask->cur);
+               Eina_Rectangle pclip = _evas_render_mask_geometry_get(prev_mask);
                ENFN->context_clip_image_set(ENC, ctx,
                                             prev_mask->mask->surface,
                                             pclip.x - x,
@@ -3098,7 +3129,7 @@ evas_render_updates_internal_loop(Evas *eo_e, Evas_Public_Data *evas,
 
                        if (mask->mask->surface)
                          {
-                            Eina_Rectangle clip = _evas_render_smallest_static_clipped_geometry_get(mask->cur);
+                            Eina_Rectangle clip = _evas_render_mask_geometry_get(mask);
                             ENFN->context_clip_image_set(ENC, context,
                                                          mask->mask->surface,
                                                          clip.x + off_x,
