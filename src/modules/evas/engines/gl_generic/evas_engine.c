@@ -3848,10 +3848,10 @@ eng_image_data_slice_add(void *engine, void *image,
       case EFL_GFX_COLORSPACE_GRY8:
         if (!bpp) bpp = 1;
         if (plane != 0) goto fail;
-        if (!im->im->image.data) goto fail;
         if (!stride) stride = w * bpp;
         if (copy)
           {
+             if (!im->im->image.data) goto fail;
              for (int y = 0; y < h; y++)
                {
                   const unsigned char *src = slice->bytes + h * stride;

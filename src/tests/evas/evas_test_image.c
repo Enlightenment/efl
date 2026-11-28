@@ -1146,6 +1146,100 @@ EFL_START_TEST(evas_object_image_buffer_copy)
 }
 EFL_END_TEST
 
+/* The GL engine has its own image_data_slice_add(), so the buffer API is
+ * checked again on a GL canvas. It needs a display: without one these tests
+ * have nothing to run on and pass, as the Evas GL tests do. */
+static void
+_buffer_pattern_fill(unsigned char *pixels, int w, int h, int stride)
+{
+   int x, y;
+
+   for (y = 0; y < h; y++)
+     {
+        unsigned int *row = (unsigned int *) (pixels + ((size_t) y * stride));
+
+        for (x = 0; x < w; x++)
+          row[x] = 0xff000000 | (unsigned int) ((y << 16) | (x << 8) | 0x11);
+     }
+}
+
+static void
+_buffer_pattern_check(Eo *o, int w, int h)
+{
+   Eina_Rw_Slice map;
+   int stride = 0;
+   int x, y;
+
+   map = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                            &EINA_RECT(0, 0, w, h),
+                            EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+   fail_if(!map.mem);
+
+   for (y = 0; y < h; y++)
+     {
+        const unsigned int *row = (const unsigned int *) (map.bytes + ((size_t) y * stride));
+
+        for (x = 0; x < w; x++)
+          {
+             unsigned int want = 0xff000000 | (unsigned int) ((y << 16) | (x << 8) | 0x11);
+
+             fail_if(row[x] != want);
+          }
+     }
+
+   efl_gfx_buffer_unmap(o, map);
+}
+
+static Ecore_Evas *
+_gl_ecore_evas_new(void)
+{
+   Ecore_Evas *ee;
+
+   ee = ecore_evas_new("opengl_x11", 0, 0, 16, 16, NULL);
+   if (!ee)
+     {
+        printf("Could not create an opengl_x11 canvas, skipping.\n");
+        return NULL;
+     }
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_manual_render(ee);
+   return ee;
+}
+
+/* A managed buffer hands its pointer over: the image is created without
+ * pixels of its own and takes the caller's. */
+EFL_START_TEST(evas_object_image_buffer_managed_gl)
+{
+   const int w = 8, h = 4;
+   unsigned char *pixels;
+   Eina_Slice slice, managed;
+   Ecore_Evas *ee;
+   Eo *o;
+
+   ee = _gl_ecore_evas_new();
+   if (ee)
+     {
+        pixels = malloc((size_t) w * h * 4);
+        fail_if(!pixels);
+        _buffer_pattern_fill(pixels, w, h, w * 4);
+
+        o = efl_add(EFL_CANVAS_IMAGE_CLASS, ecore_evas_get(ee));
+        slice = (Eina_Slice) { .len = (size_t) w * h * 4, .mem = pixels };
+        fail_if(!efl_gfx_buffer_managed_set(o, &slice, EINA_SIZE2D(w, h), 0,
+                                            EFL_GFX_COLORSPACE_ARGB8888, 0));
+
+        managed = efl_gfx_buffer_managed_get(o, 0);
+        fail_if(managed.mem != pixels);
+        _buffer_pattern_check(o, w, h);
+
+        efl_del(o);
+        free(pixels);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 #if BUILD_LOADER_JP2K
 EFL_START_TEST(evas_object_image_jp2k_loader_data)
 {
@@ -1416,6 +1510,10 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_scale_method);
    tcase_add_test(tc, evas_object_image_buffer_copy);
 #endif
+   if (getenv("DISPLAY"))
+     {
+        tcase_add_test(tc, evas_object_image_buffer_managed_gl);
+     }
    tcase_add_test(tc, evas_object_image_partially_load_orientation);
    tcase_add_test(tc, evas_object_image_cached_data_comparision);
    tcase_add_test(tc, evas_object_image_9patch);
