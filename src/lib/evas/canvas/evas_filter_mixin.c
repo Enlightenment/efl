@@ -204,6 +204,14 @@ _evas_filter_source_hash_free_cb(void *data)
    free(pb);
 }
 
+/* The color of an image modulates its pixels, so also what a filter makes of
+ * them. That of a Text is the color of its text: its filter chooses colors. */
+static inline Eina_Bool
+_evas_filter_color_modulates(const Eo *eo_obj)
+{
+   return efl_isa(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+}
+
 static inline Eina_Bool
 _evas_filter_state_set_internal(Evas_Filter_Program *pgm, Evas_Filter_Data *pd)
 {
@@ -213,7 +221,10 @@ _evas_filter_state_set_internal(Evas_Filter_Program *pgm, Evas_Filter_Data *pd)
    /* The result of the filter is faded by the alpha of the object, so its
     * color is given without it: a program using it would apply it twice.
     * Colors are premultiplied. */
-   if (state.color.a && (state.color.a < 255))
+   /* Likewise for the color of an image, applied to the result as a whole */
+   if (_evas_filter_color_modulates(pd->data->obj->object))
+     state.color.r = state.color.g = state.color.b = state.color.a = 255;
+   else if (state.color.a && (state.color.a < 255))
      {
         state.color.r = MIN(255, state.color.r * 255 / state.color.a);
         state.color.g = MIN(255, state.color.g * 255 / state.color.a);
@@ -277,7 +288,8 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                            obj->cur->cache.clip.b,
                            obj->cur->cache.clip.a);
    /* The filter works on the object at full strength: its result is then
-    * clipped, and faded by the alpha of the object, as a whole and once. */
+    * clipped, and faded by the alpha of the object, as a whole and once. An
+    * image is also modulated by its color, as without a filter. */
    {
       const int alpha = obj->cur->color.a;
       int r = 255, g = 255, b = 255, a = 255;
@@ -289,10 +301,21 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
            b = obj->cur->clipper->cur->cache.clip.b;
            a = obj->cur->clipper->cur->cache.clip.a;
         }
-      r = r * alpha / 255;
-      g = g * alpha / 255;
-      b = b * alpha / 255;
-      a = a * alpha / 255;
+      if (_evas_filter_color_modulates(eo_obj))
+        {
+           /* premultiplied, the clipper already in it */
+           r = obj->cur->cache.clip.r;
+           g = obj->cur->cache.clip.g;
+           b = obj->cur->cache.clip.b;
+           a = obj->cur->cache.clip.a;
+        }
+      else
+        {
+           r = r * alpha / 255;
+           g = g * alpha / 255;
+           b = b * alpha / 255;
+           a = a * alpha / 255;
+        }
 
       if ((r & g & b & a) != 255)
         ENFN->context_multiplier_set(engine, context, r, g, b, a);

@@ -928,7 +928,7 @@ typedef struct _Alpha_Case Alpha_Case;
 struct _Alpha_Case
 {
    const char *name;
-   Eina_Bool image;
+   int image;   /* 0 a Text, 1 a black image, 2 a white one, 3 scaled */
    int red, alpha, clip_alpha;
    const char *code;
    Probe darkest;
@@ -955,6 +955,21 @@ _alpha_check(const char *engine)
       { "translucent image", 1, 0, 64, 255, "blend { }", GREY(191) },
       { "clipped image", 1, 0, 255, 64, "blend { }", GREY(191) },
       { "translucent clipped image", 1, 0, 128, 128, "blend { }", GREY(191) },
+      /* the color of an image modulates it, filtered or not */
+      { "tinted image", 2, 128, 255, 255, "blend { }", { 0, 0, 128, 0, 0 } },
+      { "tinted image, no filter", 2, 128, 255, 255, NULL,
+        { 0, 0, 128, 0, 0 } },
+      { "tinted scaled image", 3, 128, 255, 255, "blend { }",
+        { 0, 0, 128, 0, 0 } },
+      { "tinted translucent image", 2, 64, 128, 255, "blend { }",
+        { 0, 0, 191, 127, 127 } },
+      { "tinted clipped image", 2, 128, 255, 128, "blend { }",
+        { 0, 0, 191, 127, 127 } },
+      { "tinted image blended in its color", 2, 128, 255, 255,
+        "blend { color = state.color }", { 0, 0, 128, 0, 0 } },
+      /* that of a Text is its text color, a filter picks its own */
+      { "text color left to the filter", 0, 255, 255, 255,
+        "blend { color = '#0f0' }", { 0, 0, 0, 255, 0 } },
    };
    int failed = 0;
 
@@ -994,12 +1009,16 @@ _alpha_check(const char *engine)
           }
         else
           {
+             const int w = (t->image == 3) ? W / 4 : W;
+             const int h = (t->image == 3) ? H / 4 : H;
+
              o = evas_object_image_filled_add(evas);
-             evas_object_image_size_set(o, W, H);
+             evas_object_image_size_set(o, w, h);
              pixels = evas_object_image_data_get(o, EINA_TRUE);
-             for (int k = 0; k < W * H; k++) pixels[k] = 0xff000000;
+             for (int k = 0; k < w * h; k++)
+               pixels[k] = (t->image == 1) ? 0xff000000 : 0xffffffff;
              evas_object_image_data_set(o, pixels);
-             evas_object_image_data_update_add(o, 0, 0, W, H);
+             evas_object_image_data_update_add(o, 0, 0, w, h);
              evas_object_resize(o, W, H);
           }
         evas_object_color_set(o, t->red, 0, 0, t->alpha);
