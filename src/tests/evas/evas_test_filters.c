@@ -817,6 +817,56 @@ EFL_START_TEST(evas_filter_gl_inverse_color)
 }
 EFL_END_TEST
 
+/* An alpha buffer holds coverage only: whatever is drawn in it, the color is
+ * not kept, and an RGBA source leaves its luminance or alpha. Each program
+ * ends by coloring that buffer in blue, so a color which stayed shows up. */
+#define A "a = buffer { 'alpha' } "
+#define C "c = buffer { 'rgba' } blend { dst = c, color = 'red' } "
+#define SHOW " blend { a, color = 'blue' }"
+#define TEXT A "blend { dst = a }" SHOW
+
+EFL_START_TEST(evas_filter_gl_alpha_writes)
+{
+   static const Gl_Case cases[] = {
+      { A "blend { dst = a, color = 'red' }" SHOW, NULL },
+      { A "blend { dst = a, color = 'red', fillmode = 'none' }" SHOW, NULL },
+      { A "blend { dst = a } fill { dst = a, color = 'red' }" SHOW, NULL },
+      { A "blend { dst = a } fill { dst = a, color = '#ff000080' }" SHOW, NULL },
+      { A "blur { 2, dst = a, color = 'red' }" SHOW, NULL },
+      { C A "blend { src = c, dst = a }" SHOW, NULL },
+      { C A "blend { src = c, dst = a, alphaonly = true }" SHOW, NULL },
+      { C A "blur { 2, src = c, dst = a }" SHOW, NULL },
+      /* large radii take another path in GL: downscale, blur, upscale */
+      { C A "blur { 12, src = c, dst = a }" SHOW, NULL },
+      { A "blur { 12, dst = a, color = 'red' }" SHOW, NULL },
+      { A "curve { points = '0:255-255:0', src = input, dst = a }" SHOW, NULL },
+      { A "grayscale { src = input, dst = a }" SHOW, NULL },
+      { A "inverse_color { src = input, dst = a }" SHOW, NULL },
+      { C A "grayscale { src = c, dst = a }" SHOW, NULL },
+      { C A "inverse_color { src = c, dst = a }" SHOW, NULL },
+      { "m = buffer { 'rgba' } fill { dst = m, color = '#808080' } "
+        A "displace { m, src = input, dst = a, intensity = 4 }" SHOW, NULL },
+      { C "m = buffer { 'rgba' } fill { dst = m, color = '#808080' } "
+        A "displace { m, src = c, dst = a, intensity = 4 }" SHOW, NULL },
+      /* Software unites the mask with the source instead of masking when the
+       * destination is an alpha buffer: compare with what a full mask leaves. */
+      { "m = buffer { 'alpha' } fill { dst = m, color = 'white' } "
+        A "mask { m, dst = a, color = 'red' }" SHOW, TEXT },
+      { "m = buffer { 'rgba' } fill { dst = m, color = 'red' } "
+        A "mask { m, dst = a }" SHOW, TEXT },
+      { C "m = buffer { 'alpha' } fill { dst = m, color = 'white' } "
+        A "mask { m, src = c, dst = a }" SHOW, TEXT },
+   };
+
+   _gl_cases_check(cases, EINA_C_ARRAY_LENGTH(cases));
+}
+EFL_END_TEST
+
+#undef A
+#undef C
+#undef SHOW
+#undef TEXT
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -830,5 +880,6 @@ void evas_test_filters(TCase *tc)
         tcase_add_test(tc, evas_filter_gl_text_color);
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
         tcase_add_test(tc, evas_filter_gl_inverse_color);
+        tcase_add_test(tc, evas_filter_gl_alpha_writes);
      }
 }

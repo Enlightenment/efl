@@ -10,8 +10,13 @@ _gl_filter_fill(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    int x = MAX(0, cmd->draw.clip.x);
    int y = MAX(0, cmd->draw.clip.y);
    int w, h;
+   int r = cmd->draw.R, g = cmd->draw.G, b = cmd->draw.B;
 
    DEBUG_TIME_BEGIN();
+
+   /* as software, an alpha buffer is filled with the color's alpha */
+   if (fb->alpha_only)
+     r = g = b = cmd->draw.A;
 
    if (!cmd->draw.clip_mode_lrtb)
      {
@@ -48,7 +53,7 @@ _gl_filter_fill(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    evas_common_draw_context_set_render_op(gc->dc, _gfx_to_evas_render_op(cmd->draw.rop));
 
    evas_gl_common_context_rectangle_push(gc, x, y, w, h,
-                                         cmd->draw.R, cmd->draw.G, cmd->draw.B, cmd->draw.A,
+                                         r, g, b, cmd->draw.A,
                                          NULL, 0, 0, 0, 0, EINA_FALSE, EINA_FALSE);
 
    evas_common_draw_context_free(gc->dc);

@@ -48,8 +48,9 @@ typedef enum {
    SHADER_FLAG_FILTER_GRAYSCALE  = (1 << 26),
    SHADER_FLAG_FILTER_INVERSE_COLOR  = (1 << 27),
    SHADER_FLAG_DITHER            = (1 << 28),
+   SHADER_FLAG_FILTER_LUMA       = (1 << 29),
 } Shader_Flag;
-#define SHADER_FLAG_COUNT 29
+#define SHADER_FLAG_COUNT 30
 
 static const char *_shader_flags[SHADER_FLAG_COUNT] = {
    "TEX",
@@ -81,6 +82,7 @@ static const char *_shader_flags[SHADER_FLAG_COUNT] = {
    "FILTER_GRAYSCALE",
    "FILTER_INVERSE_COLOR",
    "DITHER",
+   "LUMA",
 };
 
 static Eina_Bool compiler_released = EINA_FALSE;
@@ -1049,6 +1051,10 @@ evas_gl_common_shader_program_get(Evas_Engine_GL_Context *gc,
                                            sw, sh, w, h, smooth, tex, tex_only,
                                            mtex, mask_smooth, mask_color, mw, mh,
                                            alphaonly, psam, pnomul, pmasksam);
+   if (gc->filter_luma)
+     flags |= SHADER_FLAG_FILTER_LUMA;
+   if (gc->filter_alpha)
+     flags |= SHADER_FLAG_FILTER_ALPHA_ONLY;
    if ((type == SHD_IMAGE) && gc->dc && gc->dc->no_dither)
      flags &= ~SHADER_FLAG_DITHER;
    p = eina_hash_find(gc->shared->shaders_hash, &flags);

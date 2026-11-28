@@ -9,6 +9,19 @@
 extern int _evas_engine_GL_log_dom;
 
 typedef Eina_Bool (* GL_Filter_Apply_Func) (Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd);
+/* An alpha buffer holds coverage only, as the GRY8 one of the software
+ * engine: shaders writing to it output that value in every channel, and the
+ * color of the command does not apply. */
+static inline void
+_gl_filter_multiplier_set(RGBA_Draw_Context *dc, const Evas_Filter_Command *cmd)
+{
+   if (cmd->output->alpha_only)
+     evas_common_draw_context_set_multiplier(dc, 255, 255, 255, 255);
+   else
+     evas_common_draw_context_set_multiplier(dc, cmd->draw.R, cmd->draw.G,
+                                             cmd->draw.B, cmd->draw.A);
+}
+
 GL_Filter_Apply_Func gl_filter_blend_func_get(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd);
 GL_Filter_Apply_Func gl_filter_blur_func_get(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd);
 //GL_Filter_Apply_Func gl_filter_bump_func_get(Render_Engine_GL_Generic *reEvas_Filter_Command *cmd);

@@ -163,6 +163,8 @@ _gl_filter_blend(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    Evas_GL_Image *image, *surface;
    RGBA_Draw_Context *dc_save;
    int src_w, src_h, dst_w, dst_h, src_x, src_y, dst_x, dst_y;
+   Eina_Bool alphaonly = cmd->draw.alphaonly;
+   Eina_Bool luma = EINA_FALSE;
 
    DEBUG_TIME_BEGIN();
 
@@ -179,8 +181,17 @@ _gl_filter_blend(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
 
    dc_save = gc->dc;
    gc->dc = evas_common_draw_context_new();
-   evas_common_draw_context_set_multiplier(gc->dc, cmd->draw.R, cmd->draw.G, cmd->draw.B, cmd->draw.A);
+   _gl_filter_multiplier_set(gc->dc, cmd);
    gc->dc->render_op = _gfx_to_evas_render_op(cmd->draw.rop);
+
+   if (cmd->output->alpha_only)
+     {
+        if (cmd->input->alpha_only) alphaonly = EINA_TRUE;
+        luma = !alphaonly;
+        /* software overwrites the destination with the converted pixels */
+        if (!cmd->input->alpha_only)
+          gc->dc->render_op = EVAS_RENDER_COPY;
+     }
 
    // FIXME: Maybe need to clear buffer in case of COPY mode with an offset?
 
@@ -232,10 +243,12 @@ _gl_filter_blend(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
 
    DBG("blend %d @%p -> %d @%p", cmd->input->id, cmd->input->buffer,
        cmd->output->id, cmd->output->buffer);
+   gc->filter_luma = luma;
    _mapped_blend(gc, image, cmd->draw.fillmode,
                  src_x, src_y, src_w, src_h,
                  dst_x, dst_y, dst_w, dst_h,
-                 cmd->draw.alphaonly);
+                 alphaonly);
+   gc->filter_luma = EINA_FALSE;
 
    evas_common_draw_context_free(gc->dc);
    gc->dc = dc_save;

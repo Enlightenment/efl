@@ -179,7 +179,7 @@ _gl_filter_blur(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
 
    dc_save = gc->dc;
    gc->dc = evas_common_draw_context_new();
-   evas_common_draw_context_set_multiplier(gc->dc, cmd->draw.R, cmd->draw.G, cmd->draw.B, cmd->draw.A);
+   _gl_filter_multiplier_set(gc->dc, cmd);
 
    // FIXME: Don't render to same FBO as input! This is not supposed to work!
    if (cmd->input == cmd->output)
@@ -253,7 +253,8 @@ _gl_filter_blur(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
 
         evas_gl_common_filter_blur_push(gc, image->tex, ssx, ssy, ssw, ssh, dx, dy, dw, dh,
                                         weights, offsets, count, radius, horiz,
-                                        cmd->draw.alphaonly);
+                                        cmd->draw.alphaonly ||
+                                        cmd->output->alpha_only);
      }
 
    free(weights);

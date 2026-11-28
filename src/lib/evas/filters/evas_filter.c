@@ -868,7 +868,9 @@ evas_filter_command_blur_add_gl(Evas_Filter_Context *ctx,
         cmd->draw.scale.pad_y = pad_y;
         cmd->draw.scale.factor_x = down_x;
         cmd->draw.scale.factor_y = down_y;
-        cmd->draw.alphaonly = alphaonly;
+        /* The buffers in between have the format of the input: an alpha
+         * destination takes their alpha, as a direct blur does. */
+        cmd->draw.alphaonly = alphaonly || (out->alpha_only && !in->alpha_only);
      }
 
    cmd->draw.ox = ox;

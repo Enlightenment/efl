@@ -271,6 +271,10 @@ vec4 fetch_pixel(float ox, float oy)
    c = vec4(c.a, c.a, c.a, c.a);
 #endif
 
+#ifdef SHD_LUMA
+   c = vec4(dot(c.rgb, vec3(0.299, 0.587, 0.114)));
+#endif
+
 #ifdef SHD_FILTER_GRAYSCALE
    c.r = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
    c.g = c.r;

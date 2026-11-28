@@ -31,7 +31,15 @@ _gl_filter_grayscale(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    else
      gc->dc->render_op = _gfx_to_evas_render_op(cmd->draw.rop);
 
-   evas_gl_common_filter_grayscale_push(gc, image->tex, 0, 0, w, h);
+   if (cmd->output->alpha_only)
+     {
+        /* neither touches alpha, which is all the destination holds */
+        gc->dc->render_op = EVAS_RENDER_COPY;
+        evas_gl_common_filter_blend_push(gc, image->tex, 0, 0, w, h,
+                                         0, 0, w, h, EINA_TRUE);
+     }
+   else
+     evas_gl_common_filter_grayscale_push(gc, image->tex, 0, 0, w, h);
 
    evas_common_draw_context_free(gc->dc);
    gc->dc = dc_save;

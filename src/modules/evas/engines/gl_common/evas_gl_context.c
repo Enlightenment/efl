@@ -3527,7 +3527,8 @@ void
 evas_gl_common_filter_curve_push(Evas_Engine_GL_Context *gc,
                                  Evas_GL_Texture *tex,
                                  int x, int y, int w, int h,
-                                 const uint8_t *points, int channel)
+                                 const uint8_t *points, int channel,
+                                 Eina_Bool alphaonly)
 {
    double sx, sy, sw, sh, pw, ph;
    double ox1, oy1, ox2, oy2, ox3, oy3, ox4, oy4;
@@ -3551,7 +3552,7 @@ evas_gl_common_filter_curve_push(Evas_Engine_GL_Context *gc,
    prog = evas_gl_common_shader_program_get(gc, SHD_FILTER_CURVE, NULL, 0, r, g, b, a,
                                             w, h, w, h, smooth, tex, EINA_FALSE,
                                             NULL, EINA_FALSE, EINA_FALSE, 0, 0,
-                                            EINA_FALSE, &sam, &nomul, NULL);
+                                            alphaonly, &sam, &nomul, NULL);
    _filter_data_flush(gc, prog);
 
    pn = _evas_gl_common_context_push(SHD_FILTER_CURVE, gc, tex, NULL, prog,

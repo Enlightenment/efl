@@ -48,6 +48,9 @@ _gl_filter_displace(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    if ((cmd->displacement.flags & EVAS_FILTER_DISPLACE_LINEAR) == 0)
      nearest = EINA_TRUE;
 
+   /* an RGBA source leaves its alpha in an alpha destination */
+   gc->filter_alpha = cmd->output->alpha_only && !cmd->input->alpha_only;
+
    for (y = 0; y < h; y += map_h)
      for (x = 0; x < w; x += map_w)
        {
@@ -60,6 +63,7 @@ _gl_filter_displace(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
                                               x, y, sw, sh, dx, dy, nearest);
        }
 
+   gc->filter_alpha = EINA_FALSE;
    evas_gl_common_image_free(use_map);
    evas_common_draw_context_free(gc->dc);
    gc->dc = dc_save;

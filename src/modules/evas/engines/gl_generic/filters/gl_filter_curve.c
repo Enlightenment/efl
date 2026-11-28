@@ -31,7 +31,7 @@ _gl_filter_curve(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
 
    dc_save = gc->dc;
    gc->dc = evas_common_draw_context_new();
-   evas_common_draw_context_set_multiplier(gc->dc, cmd->draw.R, cmd->draw.G, cmd->draw.B, cmd->draw.A);
+   _gl_filter_multiplier_set(gc->dc, cmd);
    evas_common_draw_context_clip_clip(gc->dc, 0, 0, w, h);
    if (cmd->input == cmd->output)
      gc->dc->render_op = EVAS_RENDER_COPY;
@@ -41,7 +41,8 @@ _gl_filter_curve(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
    if (cmd->input->alpha_only)
      channel = 5;
 
-   evas_gl_common_filter_curve_push(gc, image->tex, 0, 0, w, h, points, channel);
+   evas_gl_common_filter_curve_push(gc, image->tex, 0, 0, w, h, points, channel,
+                                    cmd->output->alpha_only);
 
    evas_common_draw_context_free(gc->dc);
    gc->dc = dc_save;

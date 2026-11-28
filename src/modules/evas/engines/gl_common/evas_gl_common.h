@@ -417,6 +417,10 @@ struct _Evas_Engine_GL_Context
    int            font_glyph_textures_size;
    int            font_glyph_atlas_size;
    Eina_Bool      font_glyph_gc_requested    :1;
+   /* Set while filters convert RGBA to coverage, read when picking shaders:
+    * the coverage is the source's luminance or its alpha. */
+   Eina_Bool      filter_luma                :1;
+   Eina_Bool      filter_alpha               :1;
 
 #ifdef GL_GLES
    // FIXME: hack. expose egl display to gl core for egl image sec extn.
@@ -735,7 +739,7 @@ void              evas_gl_common_filter_blend_push(Evas_Engine_GL_Context *gc, E
 void              evas_gl_common_filter_displace_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex, Evas_GL_Texture *map_tex,
                                                       int x, int y, int w, int h, double dx, double dy, Eina_Bool nearest);
 void              evas_gl_common_filter_curve_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex,
-                                                   int x, int y, int w, int h, const uint8_t *points, int channel);
+                                                   int x, int y, int w, int h, const uint8_t *points, int channel, Eina_Bool alphaonly);
 void              evas_gl_common_filter_blur_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex, double sx, double sy, double sw, double sh,
                                                   double dx, double dy, double dw, double dh, const double * const values, const double * const offsets, int count, double radius,
                                                   Eina_Bool horiz, Eina_Bool alphaonly);
