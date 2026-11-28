@@ -103,6 +103,24 @@ _evas_gl_image_is_fbo(Evas_GL_Image *glim)
    return glim && glim->tex && glim->tex->pt && glim->tex->pt->fb;
 }
 
+/* A new render texture is allocated without data, so what it holds is
+ * undefined: drivers hand back the memory of textures freed earlier, often
+ * the buffers of the previous frame's filter. Filters blend into their
+ * buffers and expect them transparent, as a software buffer is. */
+static void
+_surface_clear(Evas_Engine_GL_Context *gc, Evas_GL_Image *im)
+{
+   RGBA_Draw_Context *dc_save = gc->dc;
+
+   gc->dc = evas_common_draw_context_new();
+   evas_common_draw_context_set_color(gc->dc, 0, 0, 0, 0);
+   gc->dc->render_op = EVAS_RENDER_COPY;
+   evas_gl_common_context_target_surface_set(gc, im);
+   evas_gl_common_rect_draw(gc, 0, 0, im->w, im->h);
+   evas_common_draw_context_free(gc->dc);
+   gc->dc = dc_save;
+}
+
 EOLIAN static void
 _evas_ector_gl_buffer_gl_buffer_prepare(Eo *obj, Evas_Ector_GL_Buffer_Data *pd,
                                         void *engine,
@@ -128,6 +146,7 @@ _evas_ector_gl_buffer_gl_buffer_prepare(Eo *obj, Evas_Ector_GL_Buffer_Data *pd,
    gc = gl_generic_context_find(re, 1);
    im = evas_gl_common_image_surface_new(gc, w, h, EINA_TRUE, EINA_FALSE);
    if (!im) fail("Failed to create GL surface!");
+   _surface_clear(gc, im);
 
    pd->glim = im;
    return;

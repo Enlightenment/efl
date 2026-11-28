@@ -557,6 +557,156 @@ EFL_START_TEST(evas_filter_group_forwards_test)
 }
 EFL_END_TEST
 
+/* The GL engine renders filters in its own buffers, so their content is
+ * checked on a GL canvas, read back through a snapshot. These tests need a
+ * display: without one they have nothing to run on, as the Evas GL tests. */
+#define GL_W 512
+#define GL_H 256
+
+typedef struct _Gl_Canvas Gl_Canvas;
+struct _Gl_Canvas
+{
+   Ecore_Evas *ee, *loader;
+   Evas_Object *text, *snap;
+   Eina_Tmpstr *file;
+   Eina_Bool saved;
+};
+
+static void
+_gl_snapshot_save(void *data, Evas *e EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   Gl_Canvas *c = data;
+
+   c->saved = evas_object_image_save(c->snap, c->file, NULL, NULL);
+}
+
+static Eina_Bool
+_gl_canvas_new(Gl_Canvas *c)
+{
+   Evas_Object *bg;
+   Evas *evas;
+
+   c->ee = ecore_evas_new("opengl_x11", 0, 0, GL_W, GL_H, NULL);
+   if (!c->ee)
+     {
+        printf("Could not create an opengl_x11 canvas, skipping.\n");
+        return EINA_FALSE;
+     }
+   ecore_evas_show(c->ee);
+   ecore_evas_manual_render_set(c->ee, EINA_TRUE);
+   evas = ecore_evas_get(c->ee);
+   evas_font_hinting_set(evas, EVAS_FONT_HINTING_AUTO);
+   evas_font_path_append(evas, TESTS_SRC_DIR "/fonts");
+
+   bg = evas_object_rectangle_add(evas);
+   evas_object_resize(bg, GL_W, GL_H);
+   evas_object_show(bg);
+
+   c->text = evas_object_text_add(evas);
+   evas_object_text_font_set(c->text, "DejaVuSans,UnDotum", 80);
+   evas_object_text_text_set(c->text, "Filter");
+   evas_object_show(c->text);
+
+   c->snap = evas_object_image_filled_add(evas);
+   evas_object_image_snapshot_set(c->snap, EINA_TRUE);
+   evas_object_resize(c->snap, GL_W, GL_H);
+   evas_object_show(c->snap);
+
+   evas_event_callback_add(evas, EVAS_CALLBACK_RENDER_POST, _gl_snapshot_save, c);
+   c->loader = ecore_evas_buffer_new(1, 1);
+
+   return EINA_TRUE;
+}
+
+static void
+_gl_canvas_free(Gl_Canvas *c)
+{
+   ecore_evas_free(c->loader);
+   ecore_evas_free(c->ee);
+}
+
+/* Renders the text through a filter and returns a copy of the frame. */
+static DATA32 *
+_gl_filter_render(Gl_Canvas *c, const char *code)
+{
+   Evas_Object *im;
+   DATA32 *pixels, *copy;
+   int w = 0, h = 0;
+   int fd;
+
+   /* a file per frame: a reused name could be served from the image cache */
+   fd = eina_file_mkstemp("evas_test_filter_XXXXXX.png", &c->file);
+   fail_if(fd < 0);
+   close(fd);
+
+   efl_gfx_filter_program_set(c->text, code, "evas_test_filter");
+   evas_damage_rectangle_add(ecore_evas_get(c->ee), 0, 0, GL_W, GL_H);
+   c->saved = EINA_FALSE;
+   ecore_evas_manual_render(c->ee);
+   fail_if(!c->saved);
+
+   im = evas_object_image_add(ecore_evas_get(c->loader));
+   evas_object_image_file_set(im, c->file, NULL);
+   evas_object_image_size_get(im, &w, &h);
+   fail_if((w != GL_W) || (h != GL_H));
+   pixels = evas_object_image_data_get(im, EINA_FALSE);
+   fail_if(!pixels);
+   copy = malloc(GL_W * GL_H * sizeof(DATA32));
+   fail_if(!copy);
+   memcpy(copy, pixels, GL_W * GL_H * sizeof(DATA32));
+   evas_object_image_data_set(im, pixels);
+   evas_object_del(im);
+   unlink(c->file);
+   eina_tmpstr_del(c->file);
+
+   return copy;
+}
+
+/* A filter must not see what earlier filters left in GPU memory: after an
+ * animation of its radius, a blur renders the same pixels as on a canvas
+ * which never ran a filter before. */
+static DATA32 *
+_gl_filter_animate(int from, int to)
+{
+   Gl_Canvas c;
+   DATA32 *pixels = NULL;
+   char code[64];
+
+   if (!_gl_canvas_new(&c)) return NULL;
+   evas_object_color_set(c.text, 0, 0, 0, 255);
+   for (int radius = from; radius <= to; radius++)
+     {
+        free(pixels);
+        snprintf(code, sizeof(code),
+                 "padding_set { 100 } blur { %d, color = 'black' }", radius);
+        evas_object_move(c.text, -100, -60);
+        pixels = _gl_filter_render(&c, code);
+     }
+   _gl_canvas_free(&c);
+
+   return pixels;
+}
+
+EFL_START_TEST(evas_filter_gl_buffers_start_empty)
+{
+   DATA32 *animated, *alone;
+
+   animated = _gl_filter_animate(1, 12);
+   alone = _gl_filter_animate(12, 12);
+   if (animated && alone)
+     {
+        int differ = 0;
+
+        for (int k = 0; k < GL_W * GL_H; k++)
+          if (abs((int) (animated[k] & 0xff) - (int) (alone[k] & 0xff)) > 8)
+            differ++;
+        ck_assert_int_eq(differ, 0);
+     }
+   free(animated);
+   free(alone);
+}
+EFL_END_TEST
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -565,4 +715,8 @@ void evas_test_filters(TCase *tc)
    tcase_add_test(tc, evas_filter_state_test);
    tcase_add_test(tc, evas_filter_parser_missing_lua_classes);
    tcase_add_test(tc, evas_filter_group_forwards_test);
+   if (getenv("DISPLAY"))
+     {
+        tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
+     }
 }
