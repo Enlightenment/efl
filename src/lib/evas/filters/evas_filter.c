@@ -574,6 +574,13 @@ _filter_buffer_get(Evas_Filter_Context *ctx, int bufid)
    return NULL;
 }
 
+/* A program which never reads its input gets no buffer for it */
+Eina_Bool
+evas_filter_context_input_used(Evas_Filter_Context *ctx)
+{
+   return !!_filter_buffer_get(ctx, EVAS_FILTER_BUFFER_INPUT_ID);
+}
+
 void *
 evas_filter_buffer_backing_get(Evas_Filter_Context *ctx, int bufid, Eina_Bool render)
 {
@@ -1845,6 +1852,8 @@ evas_filter_font_draw(Evas_Filter_Context *ctx,
    int R, G, B, A;
 
    fb = _filter_buffer_get(ctx, bufid);
+   /* nothing to draw for a program which does not read its input */
+   if (!fb && (bufid == EVAS_FILTER_BUFFER_INPUT_ID)) return EINA_TRUE;
    EINA_SAFETY_ON_NULL_RETURN_VAL(fb, EINA_FALSE);
 
    surface = evas_filter_buffer_backing_get(ctx, bufid, EINA_TRUE);

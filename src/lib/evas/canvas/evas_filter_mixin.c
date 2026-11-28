@@ -445,9 +445,12 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
 
    // Request rendering from the object itself (child class)
    evas_filter_program_padding_get(pd->data->chain, &pad, NULL);
-   ok = evas_filter_input_render(eo_obj, filter, engine, output, drawctx, NULL,
-                                 pad.l, pad.r, pad.t, pad.b, 0, 0, do_async);
-   if (!ok) ERR("Filter input render failed.");
+   if (evas_filter_context_input_used(filter))
+     {
+        ok = evas_filter_input_render(eo_obj, filter, engine, output, drawctx, NULL,
+                                      pad.l, pad.r, pad.t, pad.b, 0, 0, do_async);
+        if (!ok) ERR("Filter input render failed.");
+     }
 
    ENFN->context_free(engine, drawctx);
 
@@ -603,10 +606,14 @@ _efl_canvas_filter_internal_efl_gfx_filter_filter_source_set(Eo *eo_obj, Evas_Fi
      }
 
    eina_hash_add(fcow->sources, pb->name, pb);
-   evas_filter_program_source_set_all(fcow->chain, fcow->sources);
-   evas_filter_program_data_set_all(fcow->chain, fcow->data);
-   invalid = !evas_filter_program_parse(fcow->chain, fcow->code);
-   if (!invalid) evas_filter_program_padding_get(fcow->chain, NULL, &fcow->padding);
+   /* without a program yet, the source waits for one */
+   if (fcow->chain)
+     {
+        evas_filter_program_source_set_all(fcow->chain, fcow->sources);
+        evas_filter_program_data_set_all(fcow->chain, fcow->data);
+        invalid = !evas_filter_program_parse(fcow->chain, fcow->code);
+        if (!invalid) evas_filter_program_padding_get(fcow->chain, NULL, &fcow->padding);
+     }
 
    // Update object
 update:

@@ -130,6 +130,7 @@ Evas_Filter_Context     *evas_filter_context_new(Evas_Public_Data *evas, Eina_Bo
 void                    *evas_filter_context_data_get(Evas_Filter_Context *ctx);
 Eina_Bool                evas_filter_context_async_get(Evas_Filter_Context *ctx);
 Eina_Bool                    evas_filter_context_gl_get(const Evas_Filter_Context *ctx);
+Eina_Bool                    evas_filter_context_input_used(Evas_Filter_Context *ctx);
 void                     evas_filter_context_size_get(Evas_Filter_Context *ctx, int *w, int *H);
 int                      evas_filter_context_ref(Evas_Filter_Context *ctx);
 void                     evas_filter_context_unref(Evas_Filter_Context *ctx);
