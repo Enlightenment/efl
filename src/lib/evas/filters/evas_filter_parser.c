@@ -3655,6 +3655,7 @@ evas_filter_context_program_use(void *engine, void *output,
 
    // Compute and save padding info
    evas_filter_program_padding_get(pgm, &ctx->pad.final, &ctx->pad.calculated);
+   ctx->pad.set = pgm->padding_set;
 
    dc = ENFN->context_new(engine);
    ENFN->context_color_set(engine, dc, 255, 255, 255, 255);

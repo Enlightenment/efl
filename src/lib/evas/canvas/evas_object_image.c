@@ -2274,7 +2274,10 @@ _efl_canvas_image_internal_efl_canvas_filter_internal_filter_input_render(
    H = obj->cur->geometry.h;
 
    // FIXME: In GL we could use the image even if scaled
-   if (!(ENFN->image_native_get && ENFN->image_native_get(engine, o->engine_data)) &&
+   // Its own pixels can not be the input of a program which forces a padding
+   // around them. The padding a blur asks for leaves them whole, as before.
+   if (!((l || r || t || b) && evas_filter_context_padding_forced(filter)) &&
+       !(ENFN->image_native_get && ENFN->image_native_get(engine, o->engine_data)) &&
        !_image_has_border(obj, o) && _image_is_filled(obj, o) && !_image_is_scaled(obj, o) &&
        !_image_state_has_crop(o->cur))
      {

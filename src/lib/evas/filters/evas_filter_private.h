@@ -132,6 +132,7 @@ struct _Evas_Filter_Context
    struct {
       // Padding in the current input/output buffers
       Evas_Filter_Padding calculated, final;
+      Eina_Bool set; // the program forces the final one
    } pad;
 
    struct {

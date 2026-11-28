@@ -568,6 +568,12 @@ _filter_buffer_get(Evas_Filter_Context *ctx, int bufid)
    return NULL;
 }
 
+Eina_Bool
+evas_filter_context_padding_forced(const Evas_Filter_Context *ctx)
+{
+   return ctx->pad.set;
+}
+
 /* A program which never reads its input gets no buffer for it */
 Eina_Bool
 evas_filter_context_input_used(Evas_Filter_Context *ctx)
