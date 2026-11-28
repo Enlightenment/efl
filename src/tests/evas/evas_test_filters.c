@@ -662,6 +662,35 @@ _gl_filter_render(Gl_Canvas *c, const char *code)
    return copy;
 }
 
+/* The text is rendered into an alpha buffer: its own color must not reach
+ * the filter, which picks the one it blends with. */
+EFL_START_TEST(evas_filter_gl_text_color)
+{
+   Gl_Canvas c;
+
+   if (_gl_canvas_new(&c))
+     {
+        DATA32 *pixels;
+        Eina_Bool blue = EINA_FALSE;
+
+        evas_object_color_set(c.text, 0, 0, 0, 255);
+        pixels = _gl_filter_render(&c, "blend { color = '#0000ff' }");
+        for (int k = 0; k < GL_W * GL_H; k++)
+          {
+             /* GL dithers, so not exactly the color asked for */
+             const DATA32 p = pixels[k];
+
+             if (((p & 0xff) > 0xf0) && (((p >> 16) & 0xff) < 0x10) &&
+                 (((p >> 8) & 0xff) < 0x10))
+               blue = EINA_TRUE;
+          }
+        fail_if(!blue);
+        free(pixels);
+        _gl_canvas_free(&c);
+     }
+}
+EFL_END_TEST
+
 /* A filter must not see what earlier filters left in GPU memory: after an
  * animation of its radius, a blur renders the same pixels as on a canvas
  * which never ran a filter before. */
@@ -717,6 +746,7 @@ void evas_test_filters(TCase *tc)
    tcase_add_test(tc, evas_filter_group_forwards_test);
    if (getenv("DISPLAY"))
      {
+        tcase_add_test(tc, evas_filter_gl_text_color);
         tcase_add_test(tc, evas_filter_gl_buffers_start_empty);
      }
 }
