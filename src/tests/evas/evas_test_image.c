@@ -348,6 +348,101 @@ EFL_START_TEST(evas_object_image_orient)
 }
 EFL_END_TEST
 
+#define ORIENT_TL 0xffff0000
+#define ORIENT_TR 0xff00ff00
+#define ORIENT_BL 0xff0000ff
+#define ORIENT_BR 0xffffff00
+
+static unsigned int *
+_orient_quadrants_new(int w, int h)
+{
+   unsigned int *data = malloc(w * h * 4);
+   int x, y;
+
+   fail_if(!data);
+   for (y = 0; y < h; y++)
+     for (x = 0; x < w; x++)
+       {
+          if (y < (h / 2))
+            data[(y * w) + x] = (x < (w / 2)) ? ORIENT_TL : ORIENT_TR;
+          else
+            data[(y * w) + x] = (x < (w / 2)) ? ORIENT_BL : ORIENT_BR;
+       }
+   return data;
+}
+
+/* Hands the image a new buffer of w x h, as a compositor does for every
+ * frame a client draws, and returns the rendered top-left corner. */
+static unsigned int
+_orient_frame_render(Ecore_Evas *ee, Evas_Object *o, int w, int h)
+{
+   unsigned int *data = _orient_quadrants_new(w, h);
+   const unsigned int *pix;
+   unsigned int tl;
+
+   evas_object_image_size_set(o, w, h);
+   evas_object_image_data_set(o, data);
+   evas_object_image_data_update_add(o, 0, 0, w, h);
+   ecore_evas_manual_render(ee);
+   pix = ecore_evas_buffer_pixels_get(ee);
+   fail_if(!pix);
+   tl = pix[0];
+   evas_object_image_data_set(o, NULL);
+   free(data);
+   return tl;
+}
+
+EFL_START_TEST(evas_object_image_orient_data_set)
+{
+   static const struct {
+      Evas_Image_Orient orient;
+      unsigned int tl;
+   } tc[] = {
+      { EVAS_IMAGE_ORIENT_90, ORIENT_BL },
+      { EVAS_IMAGE_ORIENT_180, ORIENT_BR },
+      { EVAS_IMAGE_ORIENT_270, ORIENT_TR },
+      { EVAS_IMAGE_FLIP_HORIZONTAL, ORIENT_TR },
+      { EVAS_IMAGE_FLIP_VERTICAL, ORIENT_BL },
+      { EVAS_IMAGE_FLIP_TRANSPOSE, ORIENT_TL },
+      { EVAS_IMAGE_FLIP_TRANSVERSE, ORIENT_BR },
+   };
+   unsigned int i, tl;
+   int frame;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(tc); i++)
+     {
+        Ecore_Evas *ee = ecore_evas_buffer_new(8, 8);
+        Evas_Object *o;
+
+        fail_if(!ee);
+        ecore_evas_show(ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        o = evas_object_image_add(ecore_evas_get(ee));
+        evas_object_image_alpha_set(o, EINA_FALSE);
+        evas_object_image_filled_set(o, EINA_TRUE);
+        evas_object_resize(o, 8, 8);
+        evas_object_show(o);
+
+        for (frame = 0; frame < 2; frame++)
+          {
+             if (frame == 0)
+               {
+                  evas_object_image_size_set(o, 8, 4);
+                  evas_object_image_orient_set(o, tc[i].orient);
+               }
+             tl = _orient_frame_render(ee, o, 8, 4);
+             ck_assert_msg(tl == tc[i].tl,
+                           "orient %d, frame %d: top-left was %#x, wanted %#x",
+                           tc[i].orient, frame, tl, tc[i].tl);
+             ck_assert_int_eq(evas_object_image_orient_get(o), tc[i].orient);
+          }
+
+        evas_object_del(o);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 #ifdef BUILD_LOADER_TGV
 EFL_START_TEST(evas_object_image_tgv_loader_data)
 {
@@ -1525,6 +1620,7 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_loader);
    tcase_add_test(tc, evas_object_image_loader_orientation);
    tcase_add_test(tc, evas_object_image_orient);
+   tcase_add_test(tc, evas_object_image_orient_data_set);
 #if BUILD_LOADER_PNG
 # if BUILD_LOADER_TGV
    tcase_add_test(tc, evas_object_image_tgv_loader_data);

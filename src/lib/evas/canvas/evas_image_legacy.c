@@ -665,6 +665,8 @@ evas_object_image_data_set(Eo *eo_obj, void *data)
                     state_write->image.stride = stride;
                   EINA_COW_IMAGE_STATE_WRITE_END(o, state_write);
                }
+
+             _evas_image_orientation_set(eo_obj, o, o->cur->orient);
          }
        o->written = EINA_TRUE;
      }
