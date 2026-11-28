@@ -1073,6 +1073,21 @@ EFL_START_TEST(evas_filter_gl_color_glyphs)
 }
 EFL_END_TEST
 
+/* A blur with an offset, as of a drop shadow, lands where software puts it */
+EFL_START_TEST(evas_filter_gl_blur_offset)
+{
+   static const Gl_Case cases[] = {
+      { "blur { 2, ox = 20, oy = 12, color = 'black' }", NULL },
+      { "blur { rx = 3, ry = 0, ox = -20, color = 'black' }", NULL },
+      { "blur { rx = 0, ry = 3, oy = -12, color = 'black' }", NULL },
+      { "blur { 3, ox = 20, oy = 12, color = '#0008' }", NULL },
+      { "blur { 12, ox = 20, oy = 12, color = 'black' }", NULL },
+   };
+
+   _gl_cases_check(cases, EINA_C_ARRAY_LENGTH(cases));
+}
+EFL_END_TEST
+
 void evas_test_filters(TCase *tc)
 {
    tcase_add_test(tc, evas_filter_parser);
@@ -1090,5 +1105,6 @@ void evas_test_filters(TCase *tc)
         tcase_add_test(tc, evas_filter_gl_inverse_color);
         tcase_add_test(tc, evas_filter_gl_alpha_writes);
         tcase_add_test(tc, evas_filter_gl_blur_width);
+        tcase_add_test(tc, evas_filter_gl_blur_offset);
      }
 }

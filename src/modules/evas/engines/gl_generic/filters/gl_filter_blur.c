@@ -261,7 +261,10 @@ _gl_filter_blur(Render_Engine_GL_Generic *re, Evas_Filter_Command *cmd)
         ssw = ((double)sw * (double)(nw)) / (double)(dw);
         ssh = ((double)sh * (double)(nh)) / (double)(dh);
 
-        evas_gl_common_filter_blur_push(gc, image->tex, ssx, ssy, ssw, ssh, dx, dy, dw, dh,
+        if ((nw <= 0) || (nh <= 0)) continue;
+
+        /* the source was cut to what lands in the destination: draw there */
+        evas_gl_common_filter_blur_push(gc, image->tex, ssx, ssy, ssw, ssh, nx, ny, nw, nh,
                                         weights, offsets, count, radius, horiz,
                                         cmd->draw.alphaonly ||
                                         cmd->output->alpha_only);
