@@ -1757,7 +1757,7 @@ _evas_text_efl_canvas_filter_internal_filter_state_prepare(Eo *eo_obj, Evas_Text
 }
 
 EOLIAN static Eina_Bool
-_evas_text_efl_canvas_filter_internal_filter_input_render(Eo *eo_obj, Evas_Text_Data *o,
+_evas_text_efl_canvas_filter_internal_filter_input_render(Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o,
                                                           void *_filter, void *engine, void *output, void *drawctx, void *draw EINA_UNUSED,
                                                           int l, int r EINA_UNUSED, int t, int b EINA_UNUSED,
                                                           int x, int y,
@@ -1765,20 +1765,6 @@ _evas_text_efl_canvas_filter_internal_filter_input_render(Eo *eo_obj, Evas_Text_
 {
    Evas_Filter_Context *filter = _filter;
    Evas_Object_Text_Item *it;
-   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-
-   /* In an RGBA input, letters are white so that the colors of the filter
-    * apply to them as they do to the coverage of an alpha one. The alpha of
-    * the object is kept where drawing that coverage keeps it: on GL, while
-    * the software engine ignores it. */
-   if (_evas_object_text_color_glyphs_get(o))
-     {
-        int r_, g_, b_, a;
-
-        ENFN->context_color_get(engine, drawctx, &r_, &g_, &b_, &a);
-        if (!evas_filter_context_gl_get(filter)) a = 255;
-        ENFN->context_color_set(engine, drawctx, a, a, a, a);
-     }
 
    EINA_INLIST_FOREACH(EINA_INLIST_GET(o->items), it)
      if ((o->font) && (it->text_props.len > 0))

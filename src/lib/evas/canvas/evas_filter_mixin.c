@@ -210,6 +210,16 @@ _evas_filter_state_set_internal(Evas_Filter_Program *pgm, Evas_Filter_Data *pd)
    Efl_Canvas_Filter_State state = EFL_CANVAS_FILTER_STATE_DEFAULT;
 
    evas_filter_state_prepare(pd->data->obj->object, &state, NULL);
+   /* The result of the filter is faded by the alpha of the object, so its
+    * color is given without it: a program using it would apply it twice.
+    * Colors are premultiplied. */
+   if (state.color.a && (state.color.a < 255))
+     {
+        state.color.r = MIN(255, state.color.r * 255 / state.color.a);
+        state.color.g = MIN(255, state.color.g * 255 / state.color.a);
+        state.color.b = MIN(255, state.color.b * 255 / state.color.a);
+        state.color.a = 255;
+     }
    state.cur.name = pd->data->state.cur.name;
    state.cur.value = pd->data->state.cur.value;
    state.next.name = pd->data->state.next.name;
@@ -266,14 +276,29 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
                            obj->cur->cache.clip.g,
                            obj->cur->cache.clip.b,
                            obj->cur->cache.clip.a);
-   if (obj->cur->clipper)
-     ENFN->context_multiplier_set(engine, context,
-                                  obj->cur->clipper->cur->cache.clip.r,
-                                  obj->cur->clipper->cur->cache.clip.g,
-                                  obj->cur->clipper->cur->cache.clip.b,
-                                  obj->cur->clipper->cur->cache.clip.a);
-   else
-      ENFN->context_multiplier_unset(engine, context);
+   /* The filter works on the object at full strength: its result is then
+    * clipped, and faded by the alpha of the object, as a whole and once. */
+   {
+      const int alpha = obj->cur->color.a;
+      int r = 255, g = 255, b = 255, a = 255;
+
+      if (obj->cur->clipper)
+        {
+           r = obj->cur->clipper->cur->cache.clip.r;
+           g = obj->cur->clipper->cur->cache.clip.g;
+           b = obj->cur->clipper->cur->cache.clip.b;
+           a = obj->cur->clipper->cur->cache.clip.a;
+        }
+      r = r * alpha / 255;
+      g = g * alpha / 255;
+      b = b * alpha / 255;
+      a = a * alpha / 255;
+
+      if ((r & g & b & a) != 255)
+        ENFN->context_multiplier_set(engine, context, r, g, b, a);
+      else
+        ENFN->context_multiplier_unset(engine, context);
+   }
 
    if (obj->map->cur.usemap && obj->map->cur.map && (obj->map->cur.map->count >= 4))
      {
@@ -429,11 +454,8 @@ evas_filter_object_render(Eo *eo_obj, Evas_Object_Protected_Data *obj,
 
    // Draw Context
    drawctx = ENFN->context_new(engine);
-   ENFN->context_color_set(engine, drawctx,
-                           obj->cur->cache.clip.r,
-                           obj->cur->cache.clip.g,
-                           obj->cur->cache.clip.b,
-                           obj->cur->cache.clip.a);
+   /* glyphs leave their coverage, or their own colors, in the input */
+   ENFN->context_color_set(engine, drawctx, 255, 255, 255, 255);
 
    // Set obscured region
    evas_filter_context_obscured_region_set(filter, pd->data->obscured);

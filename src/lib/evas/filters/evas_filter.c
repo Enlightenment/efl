@@ -95,12 +95,6 @@ evas_filter_context_size_get(Evas_Filter_Context *ctx, int *w, int *h)
    if (h) *h = ctx->h;
 }
 
-Eina_Bool
-evas_filter_context_gl_get(const Evas_Filter_Context *ctx)
-{
-   return ctx->gl;
-}
-
 /* Private function to reset the filter context. Used from parser.c */
 void
 evas_filter_context_clear(Evas_Filter_Context *ctx, Eina_Bool keep_buffers)
@@ -1849,7 +1843,6 @@ evas_filter_font_draw(Evas_Filter_Context *ctx,
    Eina_Bool async_unref;
    Evas_Filter_Buffer *fb;
    void *surface = NULL;
-   int R, G, B, A;
 
    fb = _filter_buffer_get(ctx, bufid);
    /* nothing to draw for a program which does not read its input */
@@ -1859,19 +1852,10 @@ evas_filter_font_draw(Evas_Filter_Context *ctx,
    surface = evas_filter_buffer_backing_get(ctx, bufid, EINA_TRUE);
    EINA_SAFETY_ON_NULL_RETURN_VAL(surface, EINA_FALSE);
 
-   // An alpha buffer holds coverage only, the filter brings the color. The
-   // GL engine backs it with an RGBA texture though, so draw the glyphs in
-   // white or the object's color would tint every filter reading it.
-   ENFN->context_color_get(engine, draw_context, &R, &G, &B, &A);
-   if (fb->alpha_only)
-     ENFN->context_color_set(engine, draw_context, A, A, A, A);
-
    // Copied from evas_font_draw_async_check
    async_unref = ENFN->font_draw(engine, output, draw_context, surface,
                                  font, x, y, fb->w, fb->h, fb->w, fb->h,
                                  text_props, do_async);
-   if (fb->alpha_only)
-     ENFN->context_color_set(engine, draw_context, R, G, B, A);
    if (do_async && async_unref)
      {
         evas_common_font_glyphs_ref(text_props->glyphs);

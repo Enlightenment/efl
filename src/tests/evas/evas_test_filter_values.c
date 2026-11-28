@@ -732,8 +732,160 @@ EFL_START_TEST(evas_filter_gl_quiet)
 }
 EFL_END_TEST
 
+/* A translucent or clipped object is so once, filtered or not. Colors given to
+ * Evas are premultiplied. */
+typedef struct _Alpha_Case Alpha_Case;
+struct _Alpha_Case
+{
+   const char *name;
+   Eina_Bool image;
+   int red, alpha, clip_alpha;
+   const char *code;
+   Probe darkest;
+};
+
+static void
+_alpha_check(const char *engine)
+{
+#define BLACK "blend { color = 'black' }"
+#define GROWN "a = buffer { 'alpha' } grow { 2, dst = a } " \
+              "blend { a, color = 'black' }"
+#define GREY(v) { 0, 0, v, v, v }
+   static const Alpha_Case cases[] = {
+      { "opaque text", 0, 0, 255, 255, BLACK, GREY(0) },
+      { "translucent text", 0, 0, 64, 255, BLACK, GREY(191) },
+      { "clipped text", 0, 0, 255, 64, BLACK, GREY(191) },
+      { "translucent clipped text", 0, 0, 128, 128, BLACK, GREY(191) },
+      { "translucent text grown", 0, 0, 64, 255, GROWN, GREY(191) },
+      { "translucent text in its color", 0, 64, 64, 255,
+        "blend { color = state.color }", { 0, 0, 255, 191, 191 } },
+      { "opaque text in its color", 0, 255, 255, 255,
+        "blend { color = state.color }", { 0, 0, 255, 0, 0 } },
+      { "opaque image", 1, 0, 255, 255, "blend { }", GREY(0) },
+      { "translucent image", 1, 0, 64, 255, "blend { }", GREY(191) },
+      { "clipped image", 1, 0, 255, 64, "blend { }", GREY(191) },
+      { "translucent clipped image", 1, 0, 128, 128, "blend { }", GREY(191) },
+   };
+   int failed = 0;
+
+   for (unsigned n = 0; n < EINA_C_ARRAY_LENGTH(cases); n++)
+     {
+        const Alpha_Case *t = &cases[n];
+        Ecore_Evas *ee;
+        Evas_Object *bg, *clip, *o, *snap;
+        Eina_Tmpstr *file = NULL;
+        Snapshot shot;
+        Ecore_Evas *loader;
+        Evas_Object *im;
+        uint32_t *pixels, darkest = 0xffffffff;
+        int fd, best = 1000, r, g, b;
+        Evas *evas;
+
+        ee = ecore_evas_new(engine, 0, 0, W, H, NULL);
+        if (!ee) return;
+        ecore_evas_show(ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        evas = ecore_evas_get(ee);
+
+        bg = evas_object_rectangle_add(evas);
+        evas_object_resize(bg, W, H);
+        evas_object_show(bg);
+        clip = evas_object_rectangle_add(evas);
+        evas_object_color_set(clip, t->clip_alpha, t->clip_alpha,
+                              t->clip_alpha, t->clip_alpha);
+        evas_object_resize(clip, W, H);
+        evas_object_show(clip);
+
+        if (!t->image)
+          {
+             o = evas_object_text_add(evas);
+             evas_object_text_font_set(o, "DejaVuSans:style=Bold", 48);
+             evas_object_text_text_set(o, "MMM");
+          }
+        else
+          {
+             o = evas_object_image_filled_add(evas);
+             evas_object_image_size_set(o, W, H);
+             pixels = evas_object_image_data_get(o, EINA_TRUE);
+             for (int k = 0; k < W * H; k++) pixels[k] = 0xff000000;
+             evas_object_image_data_set(o, pixels);
+             evas_object_image_data_update_add(o, 0, 0, W, H);
+             evas_object_resize(o, W, H);
+          }
+        evas_object_color_set(o, t->red, 0, 0, t->alpha);
+        evas_object_clip_set(o, clip);
+        efl_gfx_filter_program_set(o, t->code, "alpha");
+        evas_object_show(o);
+
+        snap = evas_object_image_filled_add(evas);
+        evas_object_image_snapshot_set(snap, EINA_TRUE);
+        evas_object_resize(snap, W, H);
+        evas_object_show(snap);
+
+        fd = eina_file_mkstemp("evas_test_filter_XXXXXX.png", &file);
+        fail_if(fd < 0);
+        close(fd);
+        shot.snap = snap;
+        shot.file = file;
+        evas_event_callback_add(evas, EVAS_CALLBACK_RENDER_POST,
+                                _snapshot_save, &shot);
+        ecore_evas_manual_render(ee);
+
+        loader = ecore_evas_buffer_new(1, 1);
+        im = evas_object_image_add(ecore_evas_get(loader));
+        evas_object_image_file_set(im, file, NULL);
+        pixels = evas_object_image_data_get(im, EINA_FALSE);
+        fail_if(!pixels);
+        for (int k = 0; k < W * H; k++)
+          {
+             const int sum = ((pixels[k] >> 16) & 0xff) +
+               ((pixels[k] >> 8) & 0xff) + (pixels[k] & 0xff);
+
+             if (sum < best)
+               {
+                  best = sum;
+                  darkest = pixels[k];
+               }
+          }
+        evas_object_image_data_set(im, pixels);
+        ecore_evas_free(loader);
+        unlink(file);
+        eina_tmpstr_del(file);
+        ecore_evas_free(ee);
+
+        r = (darkest >> 16) & 0xff;
+        g = (darkest >> 8) & 0xff;
+        b = darkest & 0xff;
+        if ((abs(r - t->darkest.r) <= 8) && (abs(g - t->darkest.g) <= 8) &&
+            (abs(b - t->darkest.b) <= 8))
+          continue;
+        fprintf(stderr, "VALUE %s: %s: got %d,%d,%d expected %d,%d,%d\n",
+                engine, t->name, r, g, b,
+                t->darkest.r, t->darkest.g, t->darkest.b);
+        failed++;
+     }
+   ck_assert_int_eq(failed, 0);
+#undef BLACK
+#undef GROWN
+#undef GREY
+}
+
+EFL_START_TEST(evas_filter_alpha)
+{
+   _alpha_check("buffer");
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_filter_gl_alpha)
+{
+   _alpha_check("opengl_x11");
+}
+EFL_END_TEST
+
 void evas_test_filter_values(TCase *tc)
 {
+   tcase_add_test(tc, evas_filter_alpha);
+   if (getenv("DISPLAY")) tcase_add_test(tc, evas_filter_gl_alpha);
    tcase_add_test(tc, evas_filter_quiet);
    if (getenv("DISPLAY")) tcase_add_test(tc, evas_filter_gl_quiet);
 
