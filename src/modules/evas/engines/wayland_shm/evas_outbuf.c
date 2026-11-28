@@ -29,6 +29,16 @@ _evas_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info)
                                           ob->priv.destination_alpha);
    if (!ob->surface) goto surf_err;
 
+   /* The surface starts out 0x0 and _evas_outbuf_reconfigure() bails out
+    * early when the size does not change, so a window that is never resized
+    * after creation would only ever ask for 0x0 buffers. */
+   if ((ob->rotation == 90) || (ob->rotation == 270))
+     ecore_wl2_surface_reconfigure(ob->surface, h, w, 0,
+                                   ob->priv.destination_alpha);
+   else
+     ecore_wl2_surface_reconfigure(ob->surface, w, h, 0,
+                                   ob->priv.destination_alpha);
+
    eina_array_step_set(&ob->priv.onebuf_regions, sizeof(Eina_Array), 8);
 
    return ob;
