@@ -88,6 +88,25 @@ varying vec2 displace_max;
 uniform sampler2D tex_filter;
 #endif
 
+#ifdef SHD_FILTER_BUMP
+uniform sampler2D tex_filter;
+uniform vec2 bump_src_size, bump_src_off, bump_size;
+uniform vec2 bump_map_size, bump_map_off, bump_map_pool, bump_tiled, bump_scale;
+uniform vec3 bump_light, bump_half;
+uniform vec4 bump_color, bump_black, bump_white;
+uniform vec4 bump_params; // depth, diffuse scale, specular, specular when flat
+uniform float bump_rgba_source;
+
+/* height at a pixel of the surface: a tiled map repeats, else its edge does */
+float bump_height(vec2 p)
+{
+   vec2 q = mix(clamp(clamp(p, vec2(0.5), bump_size - 0.5) * bump_scale,
+                      vec2(0.5), bump_map_size - 0.5),
+                mod(p, bump_map_size), bump_tiled);
+   return texture2D(tex_filter, (q + bump_map_off) / bump_map_pool).a;
+}
+#endif
+
 #ifdef SHD_FILTER_BLUR
 uniform sampler2D tex_filter;
 uniform int blur_count;
@@ -268,6 +287,44 @@ vec4 fetch_pixel(float ox, float oy)
             texture2D(tex_filter, vec2(c.g / old_alpha, 0.0)).g * new_alpha,
             texture2D(tex_filter, vec2(c.b / old_alpha, 0.0)).r * new_alpha,
             new_alpha);
+#endif
+
+#ifdef SHD_FILTER_BUMP
+   {
+      /* this pixel of the surface; texture rows go down, as the screen */
+      vec2 p = tex_c * bump_src_size - bump_src_off;
+      float h00 = bump_height(p + vec2(-1.0, -1.0));
+      float h10 = bump_height(p + vec2( 0.0, -1.0));
+      float h20 = bump_height(p + vec2( 1.0, -1.0));
+      float h01 = bump_height(p + vec2(-1.0,  0.0));
+      float h21 = bump_height(p + vec2( 1.0,  0.0));
+      float h02 = bump_height(p + vec2(-1.0,  1.0));
+      float h12 = bump_height(p + vec2( 0.0,  1.0));
+      float h22 = bump_height(p + vec2( 1.0,  1.0));
+      vec3 n = normalize(vec3(((h00 + h01 + h02) - (h20 + h21 + h22)) *
+                              bump_params.x / 6.0,
+                              ((h02 + h12 + h22) - (h00 + h10 + h20)) *
+                              bump_params.x / 6.0,
+                              1.0));
+      float ndl = dot(n, bump_light);
+      vec4 surface = bump_color;
+      vec4 lit;
+
+      if (bump_rgba_source > 0.5)
+        surface.rgb *= c.rgb / max(c.a, 0.00001);
+      lit = clamp(bump_black + (surface - bump_black) * max(ndl, 0.0) *
+                  bump_params.y, 0.0, 1.0);
+      lit.rgb = min(lit.rgb, vec3(lit.a));
+      if ((bump_params.z > 0.0) && (ndl > 0.0))
+        {
+           float s = pow(clamp(dot(n, bump_half), 0.00001, 1.0), bump_params.z);
+
+           if (bump_params.w > 0.0)
+             s = max(0.0, s - bump_params.w) / (1.0 - bump_params.w);
+           lit += (bump_white - lit) * s;
+        }
+      c = lit * c.a;
+   }
 #endif
 
 #ifdef SHD_ALPHA_ONLY

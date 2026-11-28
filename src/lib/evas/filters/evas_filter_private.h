@@ -3,6 +3,7 @@
 
 #include "evas_filter.h"
 #include "evas_private.h"
+#include <math.h>
 
 /* logging variables */
 extern int _evas_filter_log_dom;
@@ -209,10 +210,10 @@ struct _Evas_Filter_Command
 
       struct
       {
-         float xyangle; // in degrees: 0-360 (modulo)
-         float zangle;  // degrees: 0-90 (defaults to 0)
-         float specular_factor; // range TBD: 0-...
-         float elevation;
+         float azimuth; // degrees, counter clockwise, 0 is the right
+         float elevation; // degrees above the surface, 0-90
+         float depth; // height of a fully covered pixel of the map, in pixels
+         float specular_factor; // exponent of the highlight, 0 for none
          DATA32 dark;
          DATA32 color;
          DATA32 white;
@@ -318,6 +319,67 @@ _buffer_map_all(Ector_Buffer *buf, unsigned int *len, Ector_Buffer_Access_Flag m
    ector_buffer_size_get(buf, &w, &h);
    ret = ector_buffer_map(buf, len, mode, 0, 0, w, h, cspace, stride);
    return ret;
+}
+
+/* The lighting of the bump command, as its documentation describes it, from
+ * the parameters of a command: shared by the engines so that they agree.
+ * Axes are x to the right, y up and z towards the viewer. Colors are
+ * premultiplied, from 0 to 1. */
+typedef struct _Evas_Filter_Bump_Light Evas_Filter_Bump_Light;
+struct _Evas_Filter_Bump_Light
+{
+   float light[3];  // towards the light
+   float half[3];   // half way between the light and the viewer
+   float depth;
+   float diffuse_scale;  // 1 / sin(elevation) when compensating, else 1
+   float specular;       // exponent, 0 for no highlight
+   float specular_flat;  // the highlight of a flat surface, removed if > 0
+   float color[4], black[4], white[4];  // red, green, blue, alpha
+};
+
+static inline void
+_evas_filter_bump_color(float *out, DATA32 color)
+{
+   out[0] = R_VAL(&color) / 255.f;
+   out[1] = G_VAL(&color) / 255.f;
+   out[2] = B_VAL(&color) / 255.f;
+   out[3] = A_VAL(&color) / 255.f;
+}
+
+static inline void
+evas_filter_bump_light_get(const Evas_Filter_Command *cmd,
+                           Evas_Filter_Bump_Light *l)
+{
+   const float azimuth = cmd->bump.azimuth * (float) M_PI / 180.f;
+   const float elevation = CLAMP(cmd->bump.elevation, 0.f, 90.f) *
+                           (float) M_PI / 180.f;
+   float norm;
+
+   l->light[0] = cosf(elevation) * cosf(azimuth);
+   l->light[1] = cosf(elevation) * sinf(azimuth);
+   l->light[2] = sinf(elevation);
+
+   /* the viewer is far away along z */
+   l->half[0] = l->light[0];
+   l->half[1] = l->light[1];
+   l->half[2] = l->light[2] + 1.f;
+   norm = sqrtf((l->half[0] * l->half[0]) + (l->half[1] * l->half[1]) +
+                (l->half[2] * l->half[2]));
+   for (int k = 0; k < 3; k++)
+     l->half[k] /= norm;
+
+   l->depth = MAX(0.f, cmd->bump.depth);
+   /* a light grazing the surface can not be compensated for */
+   l->diffuse_scale = cmd->bump.compensate ?
+     1.f / MAX(l->light[2], 1.f / 255.f) : 1.f;
+   l->specular = MAX(0.f, cmd->bump.specular_factor);
+   l->specular_flat = 0.f;
+   if (cmd->bump.compensate && (l->specular > 0.f))
+     l->specular_flat = MIN(powf(l->half[2], l->specular), 254.f / 255.f);
+
+   _evas_filter_bump_color(l->color, cmd->bump.color);
+   _evas_filter_bump_color(l->black, cmd->bump.dark);
+   _evas_filter_bump_color(l->white, cmd->bump.white);
 }
 
 #endif // EVAS_FILTER_PRIVATE_H

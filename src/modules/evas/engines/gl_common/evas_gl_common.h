@@ -119,6 +119,10 @@ struct _Evas_GL_Filter
       Eina_Bool known_locations;
    } uniform;
    struct {
+      GLint loc[14];
+      Eina_Bool known_locations;
+   } bump;
+   struct {
       GLuint tex_ids[1];
    } texture;
    double blur_radius;
@@ -278,7 +282,8 @@ enum _Shader_Type {
    SHD_FILTER_BLUR_X,
    SHD_FILTER_BLUR_Y,
    SHD_FILTER_GRAYSCALE,
-   SHD_FILTER_INVERSE_COLOR
+   SHD_FILTER_INVERSE_COLOR,
+   SHD_FILTER_BUMP
 };
 
 #define ARRAY_BUFFER_USE 500
@@ -749,6 +754,19 @@ void              evas_gl_common_filter_blur_push(Evas_Engine_GL_Context *gc, Ev
                                                   Eina_Bool horiz, Eina_Bool alphaonly);
 void              evas_gl_common_filter_grayscale_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex, int x, int y, int w, int h);
 void              evas_gl_common_filter_inverse_color_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex, int x, int y, int w, int h);
+
+/* the uniforms of the bump shader, see the documentation of the command */
+typedef struct _Evas_GL_Bump Evas_GL_Bump;
+struct _Evas_GL_Bump
+{
+   float light[3], half[3];
+   float color[4], black[4], white[4];
+   float depth, diffuse_scale, specular, specular_flat;
+   /* how the height map covers the surface: per axis, tiled or else scaled */
+   float tiled[2], scale[2];
+   Eina_Bool rgba_source;
+};
+void              evas_gl_common_filter_bump_push(Evas_Engine_GL_Context *gc, Evas_GL_Texture *tex, Evas_GL_Texture *map_tex, int w, int h, int map_w, int map_h, const Evas_GL_Bump *bump);
 
 int               evas_gl_common_shader_program_init(Evas_GL_Shared *shared);
 void              evas_gl_common_shader_program_shutdown(Evas_GL_Shared *shared);

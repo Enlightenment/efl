@@ -1153,30 +1153,54 @@ _blur_instruction_prepare(Evas_Filter_Program *pgm, Evas_Filter_Instruction *ins
 
   @subsection sec_commands_bump Bump
 
-  Apply a light effect (ambient light, specular reflection and shadows) based on a bump map.
-
-  This can be used to give a relief effect on the object.
+  Light a surface whose relief is given by a bump map, to emboss or bevel it.
 
   @verbatim
   bump ({ map, azimuth = 135.0, elevation = 45.0, depth = 8.0, specular = 0.0,
-          color = 'white', compensate = false, src = input, dst = output,
+          color = 'white', compensate = true, src = input, dst = output,
           black = 'black', white = 'white', fillmode = 'repeat' })
   @endverbatim
 
-  @param map        An alpha buffer treated like a Z map for the light effect (bump map). Must be specified.
-  @param azimuth    The angle between the light vector and the X axis in the XY plane (Z = 0). 135.0 means 45 degrees from the top-left. Counter-clockwise notation.
-  @param elevation  The angle between the light vector and the Z axis. 45.0 means 45 degrees to the screen's plane. Ranges from 0 to 90 only.
-  @param depth      The depth of the object in an arbitrary unit. More depth means the shadows will be stronger. Default is 8.0.
-  @param specular   An arbitrary unit for the specular light effect. Default is 0.0, but a common value would be 40.0.
-  @param color      The main color of the object if src is an alpha buffer. This represents the light's normal color. See @ref evasfilters_color "colors".
-  @param compensate If set to true, compensate for whitening or darkening on flat surfaces. Default is false but it is recommended if specular light is wanted.
-  @param src        Source buffer. This should be an alpha buffer.
-  @param dst        Destination buffer. This should be an RGBA buffer (although alpha is supported). Must be of the same size as @a src.
-  @param black      The shadows' color. Usually this will be black (@c #000).
-  @param white      The specular light's color. Usually this will be white (@c \#FFF).
-  @param fillmode   This specifies how to handle @a map when its dimensions don't match those of @a src and @a dst. Default is to @c repeat. See @ref evasfilter_fillmode "fillmodes".
+  @param map        The height map: its alpha channel, from 0 (the base) to 255 (@a depth pixels high). Must be specified.
+  @param azimuth    The direction of the light in the plane of the screen, in degrees, counter clockwise from the right: 0 is from the right, 90 from the top, 180 from the left. The default, 135, is from the top left.
+  @param elevation  The angle of the light above the plane of the screen, in degrees: 0 grazes the surface, 90 shines straight at it. Clamped to this range.
+  @param depth      The height, in pixels, of a fully covered pixel of @a map. 0 is flat.
+  @param specular   The exponent of the specular highlight: the larger, the smaller the highlight. 0, the default, for none.
+  @param color      The color of the surface when @a src is an alpha buffer. An RGBA @a src gives its own colors, which @a color multiplies.
+  @param compensate If true, the default, a flat surface shows exactly its color, and has no highlight. If false the light is applied as is, which darkens a flat surface to sin(@a elevation) of its color.
+  @param src        The surface: an alpha buffer giving its coverage, or an RGBA buffer giving its colors and coverage.
+  @param dst        Destination buffer, the surface is drawn over its content. Must be of the same size as @a src. An alpha buffer gets the luminance of the result.
+  @param black      The color of the surface out of the light.
+  @param white      The color of the highlight.
+  @param fillmode   How to map a @a map of another size than @a src: @c repeat, the default, or @c stretch, per axis. See @ref evasfilter_fillmode "fillmodes".
 
-  @note As of 2014/02/11, the ALPHA to RGBA support is of much better quality than ALPHA only, but @b very slow. RGBA sources are not supported yet.
+  <h3>Lighting</h3>
+
+  With x to the right, y up, z towards the viewer, h the height map from 0 to 1,
+  and its slopes measured on the 3x3 pixels around each one:
+
+  @verbatim
+  N = normalize(-depth * dh/dx, -depth * dh/dy, 1)        the surface normal
+  L = (cos(elevation) * cos(azimuth),
+       cos(elevation) * sin(azimuth),
+       sin(elevation))                                    towards the light
+
+  k = max(0, N . L)                                       Lambert's law
+  if compensate: k = k / sin(elevation)                   a flat surface: 1
+
+  rgb = clamp(black + (surface - black) * k)
+
+  if specular > 0 and N . L > 0:                          Blinn-Phong
+     H = normalize(L + (0, 0, 1))
+     s = max(0, N . H) ^ specular
+     if compensate: s = max(0, s - s0) / (1 - s0)         s0 = s of a flat surface
+     rgb = rgb + (white - rgb) * s
+
+  result = rgb, within the coverage of src, drawn over dst
+  @endverbatim
+
+  The light comes from far away, as does the viewer, so every pixel is lit from
+  the same direction.
 
   Here is a full example of a very simple bevel effect:
   @verbinclude filter_bump.lua
@@ -1202,7 +1226,7 @@ _bump_instruction_prepare(Evas_Filter_Program *pgm, Evas_Filter_Instruction *ins
    _instruction_param_seq_add(instr, "depth", VT_REAL, 8.0);
    _instruction_param_seq_add(instr, "specular", VT_REAL, 0.0);
    _instruction_param_name_add(instr, "color", VT_COLOR, 0xFFFFFFFF);
-   _instruction_param_name_add(instr, "compensate", VT_BOOL, EINA_FALSE);
+   _instruction_param_name_add(instr, "compensate", VT_BOOL, EINA_TRUE);
    _instruction_param_name_add(instr, "src", VT_BUFFER, _buffer_get(pgm, "input"));
    _instruction_param_name_add(instr, "dst", VT_BUFFER, _buffer_get(pgm, "output"));
    _instruction_param_name_add(instr, "black", VT_COLOR, 0xFF000000);
@@ -3237,7 +3261,7 @@ _instr2cmd_bump(Evas_Filter_Context *ctx,
    elevation = _instruction_param_getd(instr, "elevation", NULL);
    depth = _instruction_param_getd(instr, "depth", NULL);
    specular = _instruction_param_getd(instr, "specular", NULL);
-   compensate = _instruction_param_geti(instr, "compensate", NULL);
+   compensate = _instruction_param_getb(instr, "compensate", NULL);
    fillmode = _fill_mode_get(instr);
    if (compensate) flags |= EVAS_FILTER_BUMP_COMPENSATE;
 

@@ -1,409 +1,211 @@
-/* Simple bump map algorithms for the software engine */
+/* Lighting of a bump map by the software engine, see the documentation of the
+ * bump command for the formula. */
 
 #include "evas_engine_filter.h"
 #include <math.h>
 
-#ifdef CLAMP
-# undef CLAMP
-#endif
-#define CLAMP(a,b,c) MIN(MAX((b),(a)),(c))
+#define SPECULAR_STEPS 1024
 
-#define DEFAULT_ZANGLE 45.f
-
-static Eina_Bool _bump_map_cpu_alpha_alpha(Evas_Filter_Command *cmd);
-static Eina_Bool _bump_map_cpu_alpha_rgba(Evas_Filter_Command *cmd);
+static Eina_Bool _bump_map_cpu(Evas_Filter_Command *cmd);
 
 Software_Filter_Func
 eng_filter_bump_func_get(Evas_Filter_Command *cmd)
 {
-   int w, h;
-
    EINA_SAFETY_ON_NULL_RETURN_VAL(cmd, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(cmd->input, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(cmd->mask, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(cmd->output, NULL);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->input != cmd->output, NULL);
+   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->output->w == cmd->input->w, NULL);
+   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->output->h == cmd->input->h, NULL);
+   EINA_SAFETY_ON_FALSE_RETURN_VAL((cmd->mask->w > 0) && (cmd->mask->h > 0), NULL);
 
-   w = cmd->input->w;
-   h = cmd->input->h;
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->output->w == w, NULL);
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->output->h == h, NULL);
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->mask->w == w, NULL);
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(cmd->mask->h == h, NULL);
+   return _bump_map_cpu;
+}
 
-   // FIXME: Bump map support is not implemented for RGBA input!
-
-   if (cmd->output->alpha_only)
-     return _bump_map_cpu_alpha_alpha;
+/* positions read around "pos": the edge is repeated, a map smaller than the
+ * surface is tiled */
+static inline void
+_neighbors(int pos, int size, Eina_Bool tiled, int *before, int *at, int *after)
+{
+   if (tiled)
+     {
+        *at = pos % size;
+        *before = (*at + size - 1) % size;
+        *after = (*at + 1) % size;
+     }
    else
-     return _bump_map_cpu_alpha_rgba;
+     {
+        *at = pos;
+        *before = (pos > 0) ? pos - 1 : 0;
+        *after = (pos < (size - 1)) ? pos + 1 : pos;
+     }
 }
 
-static void
-_phong_alpha_generate(uint8_t *phong, uint8_t dark, uint8_t color, uint8_t white,
-                      float sf)
+static inline uint8_t
+_byte(float v)
 {
-   int x, y;
+   return (uint8_t) ((v * 255.f) + 0.5f);
+}
 
-   // FIXME: Flat surfaces should be of color COLOR when compensate is set
-   // FIXME: Include white in the computation for specular light
-   (void) white;
-   (void) sf;
+static Eina_Bool
+_bump_map_cpu(Evas_Filter_Command *cmd)
+{
+   unsigned int src_len = 0, src_stride, map_len = 0, map_stride, dst_len = 0, dst_stride;
+   uint8_t *src_map = NULL, *map_map = NULL, *dst_map = NULL;
+   float specular[SPECULAR_STEPS + 1];
+   Evas_Filter_Buffer *map_fb;
+   Evas_Filter_Bump_Light l;
+   Eina_Bool ret = EINA_FALSE, tiled_x, tiled_y;
+   int x, y, w, h, mw, mh;
 
-   /*
-   float3 lightDir = light.position - pos3D; //3D position in space of the surface
-   float distance = length( lightDir );
-   lightDir = lightDir / distance; // = normalize( lightDir );
-   distance = distance * distance; //This line may be optimised using Inverse square root
+   w = cmd->input->w;
+   h = cmd->input->h;
+   mw = cmd->mask->w;
+   mh = cmd->mask->h;
 
-   //Intensity of the diffuse light. Saturate to keep within the 0-1 range.
-   float NdotL = dot( normal, lightDir );
-   float intensity = saturate( NdotL );
+   if (((mw != w) || (mh != h)) &&
+       (cmd->draw.fillmode & EVAS_FILTER_FILL_MODE_STRETCH_XY))
+     {
+        EINA_SAFETY_ON_NULL_RETURN_VAL(cmd->ctx->buffer_scaled_get, EINA_FALSE);
 
-   // Calculate the diffuse light factoring in light color, power and the attenuation
-   OUT.Diffuse = intensity * light.diffuseColor * light.diffusePower / distance;
+        if (cmd->draw.fillmode & EVAS_FILTER_FILL_MODE_STRETCH_X) mw = w;
+        if (cmd->draw.fillmode & EVAS_FILTER_FILL_MODE_STRETCH_Y) mh = h;
 
-   //Calculate the half vector between the light vector and the view vector.
-   //This is faster than calculating the actual reflective vector.
-   float3 H = normalize( lightDir + viewDir );
+        BUFFERS_LOCK();
+        map_fb = cmd->ctx->buffer_scaled_get(cmd->ctx, cmd->mask, mw, mh);
+        BUFFERS_UNLOCK();
 
-   //Intensity of the specular light
-   float NdotH = dot( normal, H );
-   intensity = pow( saturate( NdotH ), specularHardness );
+        EINA_SAFETY_ON_NULL_RETURN_VAL(map_fb, EINA_FALSE);
+        map_fb->locked = EINA_FALSE;
+     }
+   else map_fb = cmd->mask;
+   tiled_x = (mw != w);
+   tiled_y = (mh != h);
 
-   //Sum up the specular light factoring
-   OUT.Specular = intensity * light.specularColor * light.specularPower / distance;
-   */
-
-   for (y = 0; y < 256; y++)
-     for (x = 0; x < 256; x++)
+   evas_filter_bump_light_get(cmd, &l);
+   if (l.specular > 0.f)
+     for (x = 0; x <= SPECULAR_STEPS; x++)
        {
-          float dx = (127.5 - x);
-          float dy = (127.5 - y);
-          float dist = sqrt(dx*dx + dy*dy) * 2.;
-          int diff = dark + MAX(255 - dist, 0) * (color - dark) / 255;
-          int spec = 0; // TODO
-          phong[x + (y << 8)] = MIN(MAX(diff + spec, 0), 255);
+          float s = powf((float) x / SPECULAR_STEPS, l.specular);
+
+          if (l.specular_flat > 0.f)
+            s = MAX(0.f, s - l.specular_flat) / (1.f - l.specular_flat);
+          specular[x] = s;
        }
-}
 
-static Eina_Bool
-_bump_map_cpu_alpha_alpha(Evas_Filter_Command *cmd)
-{
-   uint8_t *src_map, *map_map, *dst_map;
-   uint8_t *src, *map, *dst, *map_y1, *map_y2;
-   uint8_t dark, color, white;
-   uint8_t *phong = NULL;
-   Eina_Bool ret = EINA_FALSE;
-   int x, y, w, h, lx, ly;
-   unsigned int ss, ms, ds, slen, dlen, mlen;
-   float xyangle, zangle, sf, lxy;
-
-   w = cmd->input->w;
-   h = cmd->input->h;
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(w > 2 && h > 2, EINA_FALSE);
-
-   src_map = src = _buffer_map_all(cmd->input->buffer, &slen, E_READ, E_ALPHA, &ss);
-   map_map = map = _buffer_map_all(cmd->mask->buffer, &mlen, E_READ, E_ALPHA, &ms);
-   dst_map = dst = _buffer_map_all(cmd->output->buffer, &dlen, E_WRITE, E_ALPHA, &ds);
-   EINA_SAFETY_ON_FALSE_GOTO(src && dst && map, end);
-
-   xyangle = cmd->bump.xyangle;
-   zangle = cmd->bump.zangle;
-   sf = cmd->bump.specular_factor;
-
-   dark = cmd->bump.dark >> 24;
-   white = cmd->bump.white >> 24;
-   color = cmd->bump.color >> 24;
-
-   // Convenience for alpha output only
-   if ((!dark && !white && !color) ||
-       (dark == 0xff && white == 0xff && color == 0xff))
-     {
-        INF("Bump colors are all 0 or 255. Using low byte instead of alpha.");
-        dark = cmd->bump.dark & 0xff;
-        white = cmd->bump.white & 0xff;
-        color = cmd->bump.color & 0xff;
-     }
-
-   // Compute appropriate lx, ly
-   if (fabsf(zangle) >= 90.f)
-     {
-        WRN("Z angle was defined as %.0f, out of range. Defaults to %.0f.",
-            zangle, DEFAULT_ZANGLE);
-        zangle = DEFAULT_ZANGLE;
-     }
-
-   lxy = sin(fabs(zangle * M_PI / 180.));
-   lx = (int) (40.f * (lxy + 1.0) * cos(xyangle * M_PI / 180.));
-   ly = (int) (40.f * (lxy + 1.0) * sin(xyangle * M_PI / 180.));
-   XDBG("Using light vector (%d,%d)", lx, ly);
-
-   // Generate light table
-   phong = malloc(256 * 256 * sizeof(*phong));
-   EINA_SAFETY_ON_NULL_GOTO(phong, end);
-   _phong_alpha_generate(phong, dark, color, white, sf);
+   src_map = _buffer_map_all(cmd->input->buffer, &src_len, E_READ,
+                             cmd->input->alpha_only ? E_ALPHA : E_ARGB,
+                             &src_stride);
+   map_map = _buffer_map_all(map_fb->buffer, &map_len, E_READ, E_ALPHA,
+                             &map_stride);
+   dst_map = _buffer_map_all(cmd->output->buffer, &dst_len, E_WRITE,
+                             cmd->output->alpha_only ? E_ALPHA : E_ARGB,
+                             &dst_stride);
+   EINA_SAFETY_ON_FALSE_GOTO(src_map && map_map && dst_map, end);
 
    for (y = 0; y < h; y++)
      {
-        int gx, gy, vx, vy;
+        const uint8_t *src = src_map + (y * src_stride);
+        uint8_t *dst = dst_map + (y * dst_stride);
+        const uint8_t *above, *row, *below;
+        int up, at, down;
 
-        if (!y)
+        _neighbors(y, mh, tiled_y, &up, &at, &down);
+        above = map_map + (up * map_stride);
+        row = map_map + (at * map_stride);
+        below = map_map + (down * map_stride);
+
+        for (x = 0; x < w; x++)
           {
-             map_y1 = map;
-             map_y2 = map + w;
-          }
-        else if (y == (h - 1))
-          {
-             map_y1 = map - w;
-             map_y2 = map;
-          }
-        else
-          {
-             map_y1 = map - w;
-             map_y2 = map + w;
-          }
+             float base[3], base_a, coverage, nx, ny, inv, ndl, k, out[4];
+             int left, mid, right;
+             const uint32_t *s32 = NULL;
 
-        // x = 0
-        gx = (map[1] - map[0]) / 2;
-        gy = (*map_y2 - *map_y1) / 2;
-        vx = gx + lx + 127;
-        vy = (-gy) + ly + 127;
-
-        //printf("dx,dy: %d,%d, lx,ly: %d,%d, vx,vy: %d,%d\n", gx, gy, lx, ly, vx, vy);
-
-        if ((vx & 0xFF00) || (vy & 0xFF00))
-          *dst = *src * dark;
-        else
-          *dst = (*src * phong[(vy << 8) + vx]) >> 8;
-
-        dst++, src++, map_y1++, map_y2++;
-        for (x = 1; x < (w - 1); x++, map++, map_y1++, map_y2++, src++, dst++)
-          {
-             // note: map is one pixel left of (x,y)
-
-             if (!*src)
+             if (cmd->input->alpha_only)
                {
-                  *dst = 0;
-                  continue;
+                  coverage = src[x] / 255.f;
+                  if (!src[x]) continue;
+               }
+             else
+               {
+                  s32 = ((const uint32_t *) src) + x;
+                  if (!A_VAL(s32)) continue;
+                  coverage = A_VAL(s32) / 255.f;
                }
 
-             // compute gradient (gx, gy). this gives us the normal vector
-             gx = (map[2] - map[0]) / 2;
-             gy = (*map_y2 - *map_y1) / 2;
+             /* the color of the surface, with its own alpha */
+             base_a = l.color[3];
+             base[0] = l.color[0];
+             base[1] = l.color[1];
+             base[2] = l.color[2];
+             if (s32)
+               {
+                  const float a = 1.f / A_VAL(s32);
 
-             // compute halfway vector between light and gradient vectors
-             vx = gx + lx + 127;
-             vy = (-gy) + ly + 127;
+                  base[0] *= R_VAL(s32) * a;
+                  base[1] *= G_VAL(s32) * a;
+                  base[2] *= B_VAL(s32) * a;
+               }
 
-             // take light from the phong table
-             if ((vx & 0xFF00) || (vy & 0xFF00))
-               *dst = *src * dark;
+             /* slopes over the 3x3 pixels around, y going up */
+             _neighbors(x, mw, tiled_x, &left, &mid, &right);
+             nx = (float) ((above[left] + row[left] + below[left]) -
+                           (above[right] + row[right] + below[right]));
+             ny = (float) ((below[left] + below[mid] + below[right]) -
+                           (above[left] + above[mid] + above[right]));
+             nx *= l.depth / (6.f * 255.f);
+             ny *= l.depth / (6.f * 255.f);
+             inv = 1.f / sqrtf((nx * nx) + (ny * ny) + 1.f);
+             ndl = ((nx * l.light[0]) + (ny * l.light[1]) + l.light[2]) * inv;
+             k = MAX(0.f, ndl) * l.diffuse_scale;
+
+             out[3] = CLAMP(l.black[3] + ((base_a - l.black[3]) * k), 0.f, 1.f);
+             for (int c = 0; c < 3; c++)
+               out[c] = CLAMP(l.black[c] + ((base[c] - l.black[c]) * k),
+                              0.f, out[3]);
+
+             if ((l.specular > 0.f) && (ndl > 0.f))
+               {
+                  const float ndh = ((nx * l.half[0]) + (ny * l.half[1]) +
+                                     l.half[2]) * inv;
+                  const float spec =
+                    specular[(int) ((CLAMP(ndh, 0.f, 1.f) * SPECULAR_STEPS) + 0.5f)];
+
+                  for (int c = 0; c < 3; c++)
+                    out[c] += (l.white[c] - out[c]) * spec;
+                  out[3] += (l.white[3] - out[3]) * spec;
+               }
+
+             for (int c = 0; c < 4; c++)
+               out[c] *= coverage;
+
+             /* over the destination */
+             if (cmd->output->alpha_only)
+               {
+                  const float luma = (0.299f * out[0]) + (0.587f * out[1]) +
+                                     (0.114f * out[2]);
+
+                  dst[x] = _byte(MIN(1.f, luma + ((dst[x] / 255.f) * (1.f - luma))));
+               }
              else
-               *dst = (*src * phong[(vy << 8) + vx]) >> 8;
+               {
+                  uint32_t *d = ((uint32_t *) dst) + x;
+                  const float keep = (1.f - out[3]) / 255.f;
+
+                  *d = ARGB_JOIN(_byte(MIN(1.f, out[3] + (A_VAL(d) * keep))),
+                                 _byte(MIN(1.f, out[0] + (R_VAL(d) * keep))),
+                                 _byte(MIN(1.f, out[1] + (G_VAL(d) * keep))),
+                                 _byte(MIN(1.f, out[2] + (B_VAL(d) * keep))));
+               }
           }
-
-        // x = (w - 1)
-        gx = (map[1] - map[0]) / 2;
-        gy = (*map_y2 - *map_y1) / 2;
-        vx = gx + lx + 127;
-        vy = (-gy) + ly + 127;
-
-        if ((vx & 0xFF00) || (vy & 0xFF00))
-          *dst = *src * dark;
-        else
-          *dst = (*src * phong[(vy << 8) + vx]) >> 8;
-
-        map += 2;
-        dst++;
-        src++;
      }
 
    ret = EINA_TRUE;
 
 end:
-   ector_buffer_unmap(cmd->input->buffer, src_map, slen);
-   ector_buffer_unmap(cmd->mask->buffer, map_map, mlen);
-   ector_buffer_unmap(cmd->output->buffer, dst_map, dlen);
-   free(phong);
-   return ret;
-}
-
-static Eina_Bool
-_bump_map_cpu_alpha_rgba(Evas_Filter_Command *cmd)
-{
-   uint8_t *src_map, *map_map;
-   uint8_t *src, *map, *map_y1, *map_y2;
-   uint32_t *dst, *dst_map;
-   uint32_t dark, color, white, col;
-   Eina_Bool compensate, ret = EINA_FALSE;
-   int x, y, w, h, lx, ly, lz, gz, NL, diffusion, gzlz, gz2;
-   unsigned int ss, ms, ds, slen, dlen, mlen;
-   double xyangle, zangle, sf, lxy, elevation;
-
-   w = cmd->input->w;
-   h = cmd->input->h;
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(w > 2 && h > 2, EINA_FALSE);
-
-   src_map = src = _buffer_map_all(cmd->input->buffer, &slen, E_READ, E_ALPHA, &ss);
-   map_map = map = _buffer_map_all(cmd->mask->buffer, &mlen, E_READ, E_ALPHA, &ms);
-   dst_map = dst = (uint32_t *) _buffer_map_all(cmd->output->buffer, &dlen, E_WRITE, E_ARGB, &ds);
-   EINA_SAFETY_ON_FALSE_GOTO(src && dst && map, end);
-
-   xyangle = cmd->bump.xyangle;
-   zangle = cmd->bump.zangle;
-   sf = cmd->bump.specular_factor;
-   compensate = cmd->bump.compensate;
-   elevation = cmd->bump.elevation;
-
-   dark = cmd->bump.dark;
-   white = cmd->bump.white;
-   color = cmd->bump.color;
-
-   // Compute appropriate lx, ly
-   if (fabs(zangle) >= 90.)
-     {
-        WRN("Z angle was defined as %.0f, out of range. Defaults to %.0f.",
-            zangle, DEFAULT_ZANGLE);
-        zangle = DEFAULT_ZANGLE;
-     }
-
-   lxy = 255. * cos(zangle * M_PI / 180.);
-   lx = (int) (lxy * cos(xyangle * M_PI / 180.));
-   ly = (int) (lxy * sin(xyangle * M_PI / 180.));
-   lz = (int) (255. * sin(zangle));
-   INF("Using light vector (%d,%d,%d)", lx, ly, lz);
-
-   if (elevation <= 0)
-     {
-        WRN("Invalid elevation value of %.0f, using 10 instead.", elevation);
-        elevation = 10.0;
-     }
-
-   gz = (6*255) / elevation;
-   gzlz = gz * lz;
-   gz2 = gz * gz;
-
-   // Generate light table
-   // FIXME: phong LUT not used (we need two)
-   //phong = malloc(256 * 256 * sizeof(*phong));
-   //EINA_SAFETY_ON_NULL_RETURN_VAL(phong, EINA_FALSE);
-   //_phong_rgba_generate(phong, 1.5, sf, 20, dark, color, white);
-
-   // FIXME: x=0 and x=w-1 are NOT implemented.
-
-   for (y = 0; y < h; y++)
-     {
-        int gx, gy;
-
-        if (!y)
-          {
-             map_y1 = map;
-             map_y2 = map + w;
-          }
-        else if (y == (h - 1))
-          {
-             map_y1 = map - w;
-             map_y2 = map;
-          }
-        else
-          {
-             map_y1 = map - w;
-             map_y2 = map + w;
-          }
-
-        for (x = 0; x < w; x++, dst++, src++, map++, map_y1++, map_y2++)
-          {
-             if (!*src) continue;
-
-             /* Color intensity is defined as:
-              * I = Kd*N.L*Cd + Ks*N.H*Cs
-              * Where Ks and Kd are 1 in this implementation
-              * And Cs is white, Cd is color
-              */
-
-             /* Compute N.L
-              * N = (gx,gy,gz)
-              * L = (lx,ly,lz)   |L| = 255
-              */
-
-             if (EINA_LIKELY(x && (x < (w - 1))))
-               {
-                  gx = map[-1] + map_y1[-1] + map_y2[-1] - map[1] - map_y1[1] - map_y2[1];
-                  gy = map_y2[-1] + map_y2[0] + map_y2[1] - map_y1[-1] - map_y1[0] - map_y1[1];
-               }
-             else if (!x)
-               {
-                  gx = map[0] + map_y1[0] + map_y2[0] - map[1] - map_y1[1] - map_y2[1];
-                  gy = map_y2[0] + map_y2[1] + map_y2[1] - map_y1[0] - map_y1[1] - map_y1[1];
-               }
-             else
-               {
-                  gx = map[-1] + map_y1[-1] + map_y2[-1] - map[0] - map_y1[0] - map_y2[0];
-                  gy = map_y2[-1] + map_y2[0] + map_y2[0] - map_y1[-1] - map_y1[0] - map_y1[0];
-               }
-
-             NL = gx*lx + gy*ly + gzlz;
-
-             if (0 && NL < 0)
-               {
-                  // TODO: Check this
-                  diffusion = lz;
-               }
-             else
-               {
-                  int g2 = gx*gx + gy*gy + gz2;
-                  diffusion = NL / sqrt(MAX(g2, 1));
-                  //diffusion += MAX(0, lz - diffusion);
-               }
-
-             if (compensate)
-               diffusion = diffusion * 255 / lz;
-
-             diffusion = CLAMP(1, diffusion + 1, 256);
-             col = INTERP_256(diffusion, color, dark);
-
-             if (sf > 0)
-               {
-                  /* Compute N.H
-                   * H = (L+V) / |L+V|
-                   * V = (0,0,255)
-                   * L = (lx,ly,lz)   |L| = 255
-                   */
-
-                  // FIXME: All these doubles :)
-
-                  int shine;
-                  const double hnorm = sqrt(lx*lx + ly*ly + (lz+255)*(lz+255));
-                  const double hx = (double) lx / hnorm;
-                  const double hy = (double) ly / hnorm;
-                  const double hz = (double) (lz+255) / hnorm;
-                  double NHx = hx*gx / 255.0;
-                  double NHy = hy*gy / 255.0;
-                  double nz = sqrt(255.0*255.0 - gx*gx - gy*gy);
-                  double NHz = (hz*nz) / 255.0;
-                  double NH = NHx + NHy + NHz;
-                  double specular = NH > 0 ? pow(NH, sf) : 0;
-
-                  if (compensate)
-                    {
-                       const double basespecular = pow(hz, sf);
-                       shine = (specular - basespecular) * 255.0 / (1.0 - basespecular);
-                    }
-                  else shine = specular * 255.0;
-
-                  col = INTERP_256(CLAMP(1, shine + 1, 256), white, col);
-               }
-
-             *dst = INTERP_256(*src + 1, col, *dst);
-          }
-   }
-
-   ret = EINA_TRUE;
-
-end:
-   ector_buffer_unmap(cmd->input->buffer, src_map, slen);
-   ector_buffer_unmap(cmd->mask->buffer, map_map, mlen);
-   ector_buffer_unmap(cmd->output->buffer, dst_map, dlen);
+   if (src_map) ector_buffer_unmap(cmd->input->buffer, src_map, src_len);
+   if (map_map) ector_buffer_unmap(map_fb->buffer, map_map, map_len);
+   if (dst_map) ector_buffer_unmap(cmd->output->buffer, dst_map, dst_len);
    return ret;
 }

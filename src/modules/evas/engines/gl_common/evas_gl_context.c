@@ -3986,6 +3986,122 @@ evas_gl_common_filter_grayscale_push(Evas_Engine_GL_Context *gc,
 }
 
 void
+evas_gl_common_filter_bump_push(Evas_Engine_GL_Context *gc,
+                                Evas_GL_Texture *tex, Evas_GL_Texture *map_tex,
+                                int w, int h, int map_w, int map_h,
+                                const Evas_GL_Bump *bump)
+{
+   static const char *names[14] = {
+      "bump_src_size", "bump_src_off", "bump_size", "bump_map_size",
+      "bump_map_off", "bump_map_pool", "bump_tiled", "bump_scale",
+      "bump_light", "bump_half", "bump_color", "bump_black", "bump_white",
+      "bump_params"
+   };
+   GLfloat tx1, ty1, tx2, ty2;
+   int nomul = 0, pn;
+   Evas_GL_Program *prog;
+   Eina_Bool blend = EINA_TRUE;
+   Eina_Bool smooth = EINA_FALSE;
+   Shader_Type type = SHD_FILTER_BUMP;
+   GLint *loc, rgba_loc;
+   double pw, ph;
+
+   if (gc->dc->render_op == EVAS_RENDER_COPY)
+     blend = EINA_FALSE;
+
+   prog = evas_gl_common_shader_program_get(gc, type, NULL, 0, 255, 255, 255, 255,
+                                            w, h, w, h, smooth, tex, EINA_FALSE,
+                                            NULL, EINA_FALSE, EINA_FALSE, 0, 0,
+                                            EINA_FALSE, NULL, &nomul, NULL);
+   EINA_SAFETY_ON_NULL_RETURN(prog);
+   /* draws pending with this program use its current uniforms */
+   _filter_data_flush(gc, prog);
+   _filter_data_prepare(gc, prog, 0);
+
+   loc = prog->filter->bump.loc;
+   if (!prog->filter->bump.known_locations)
+     {
+        prog->filter->bump.known_locations = EINA_TRUE;
+        for (int k = 0; k < 14; k++)
+          loc[k] = glGetUniformLocation(prog->prog, names[k]);
+     }
+   rgba_loc = glGetUniformLocation(prog->prog, "bump_rgba_source");
+
+   glUseProgram(prog->prog);
+   glUniform2f(loc[0], tex->pt->w, tex->pt->h);
+   glUniform2f(loc[1], tex->x, tex->y);
+   glUniform2f(loc[2], w, h);
+   glUniform2f(loc[3], map_w, map_h);
+   glUniform2f(loc[4], map_tex->x, map_tex->y);
+   glUniform2f(loc[5], map_tex->pt->w, map_tex->pt->h);
+   glUniform2f(loc[6], bump->tiled[0], bump->tiled[1]);
+   glUniform2f(loc[7], bump->scale[0], bump->scale[1]);
+   glUniform3fv(loc[8], 1, bump->light);
+   glUniform3fv(loc[9], 1, bump->half);
+   glUniform4fv(loc[10], 1, bump->color);
+   glUniform4fv(loc[11], 1, bump->black);
+   glUniform4fv(loc[12], 1, bump->white);
+   glUniform4f(loc[13], bump->depth, bump->diffuse_scale, bump->specular,
+               bump->specular_flat);
+   glUniform1f(rgba_loc, bump->rgba_source ? 1.0 : 0.0);
+   /* the next draw binds its program again */
+   gc->state.current.prog = NULL;
+
+   pn = _evas_gl_common_context_push(type, gc, tex, NULL, prog,
+                                     0, 0, w, h, blend, smooth,
+                                     0, 0, 0, 0, 0, EINA_FALSE);
+
+   if (gc->pipe[pn].array.num == 0)
+     {
+        gc->pipe[pn].region.type = type;
+        gc->pipe[pn].shader.prog = prog;
+        gc->pipe[pn].shader.cur_tex = tex->pt->texture;
+        gc->pipe[pn].shader.cur_texm = 0;
+        gc->pipe[pn].shader.tex_target = GL_TEXTURE_2D;
+        gc->pipe[pn].shader.smooth = smooth;
+        gc->pipe[pn].shader.mask_smooth = 0;
+        gc->pipe[pn].shader.blend = blend;
+        gc->pipe[pn].shader.render_op = gc->dc->render_op;
+        gc->pipe[pn].shader.clip = 0;
+        gc->pipe[pn].shader.cx = 0;
+        gc->pipe[pn].shader.cy = 0;
+        gc->pipe[pn].shader.cw = 0;
+        gc->pipe[pn].shader.ch = 0;
+        gc->pipe[pn].array.line = 0;
+        gc->pipe[pn].array.use_vertex = 1;
+        gc->pipe[pn].array.use_color = !nomul;
+        gc->pipe[pn].array.use_texuv = 1;
+        gc->pipe[pn].array.use_texuv2 = 0;
+        gc->pipe[pn].array.use_texuv3 = 0;
+        gc->pipe[pn].array.use_texsam = 0;
+        gc->pipe[pn].array.use_mask = 0;
+        gc->pipe[pn].array.use_masksam = 0;
+     }
+
+   pipe_region_expand(gc, pn, 0, 0, w, h);
+   PIPE_GROW(gc, pn, 6);
+   _filter_data_alloc(gc, pn, 0);
+
+   gc->pipe[pn].shader.filter.map_tex = map_tex->pt->texture;
+   /* a scaled map is interpolated */
+   gc->pipe[pn].shader.filter.map_nearest =
+     (bump->scale[0] == 1.0) && (bump->scale[1] == 1.0);
+   gc->pipe[pn].shader.filter.map_delete = EINA_FALSE;
+
+   pw = tex->pt->w;
+   ph = tex->pt->h;
+   tx1 = tex->x / pw;
+   ty1 = tex->y / ph;
+   tx2 = (tex->x + w) / pw;
+   ty2 = (tex->y + h) / ph;
+
+   PUSH_6_VERTICES(pn, 0, 0, w, h);
+   PUSH_6_QUAD(pn, tx1, ty1, tx2, ty1, tx2, ty2, tx1, ty2);
+   if (!nomul)
+     PUSH_6_COLORS(pn, 255, 255, 255, 255);
+}
+
+void
 evas_gl_common_filter_inverse_color_push(Evas_Engine_GL_Context *gc,
                                          Evas_GL_Texture *tex,
                                          int x, int y, int w, int h)

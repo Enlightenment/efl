@@ -1563,16 +1563,16 @@ evas_filter_command_mask_add(Evas_Filter_Context *ctx, void *draw_context,
 
 Evas_Filter_Command *
 evas_filter_command_bump_map_add(Evas_Filter_Context *ctx,
-                                 void *draw_context EINA_UNUSED,
+                                 void *draw_context,
                                  int inbuf, int bumpbuf, int outbuf,
-                                 float xyangle, float zangle, float elevation,
-                                 float sf,
+                                 float azimuth, float elevation, float depth,
+                                 float specular_factor,
                                  DATA32 black, DATA32 color, DATA32 white,
                                  Evas_Filter_Bump_Flags flags,
                                  Evas_Filter_Fill_Mode fillmode)
 {
    Evas_Filter_Command *cmd;
-   Evas_Filter_Buffer *in, *out, *map;
+   Evas_Filter_Buffer *in, *out, *map, *to;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(ctx, NULL);
 
@@ -1583,29 +1583,34 @@ evas_filter_command_bump_map_add(Evas_Filter_Context *ctx,
    EINA_SAFETY_ON_NULL_RETURN_VAL(out, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(map, NULL);
 
-   if (!map->alpha_only)
-     DBG("Bump map is not an Alpha buffer, implicit conversion may be slow");
+   /* the source and the map are read around the pixel being lit */
+   to = out;
+   if ((in == out) || (map == out))
+     {
+        to = evas_filter_temporary_buffer_get(ctx, in->w, in->h,
+                                              out->alpha_only, 1);
+        EINA_SAFETY_ON_NULL_RETURN_VAL(to, NULL);
+     }
 
-   // FIXME: Boo!
-   if (!in->alpha_only)
-     WRN("RGBA bump map support is not implemented! This will trigger conversion.");
-
-   // FIXME: Must ensure in != out
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(in != out, NULL);
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(map != out, NULL);
-
-   cmd = _command_new(ctx, EVAS_FILTER_MODE_BUMP, in, map, out);
+   cmd = _command_new(ctx, EVAS_FILTER_MODE_BUMP, in, map, to);
    if (!cmd) return NULL;
 
    DRAW_FILL_SET(fillmode);
-   cmd->bump.xyangle = xyangle;
-   cmd->bump.zangle = zangle;
-   cmd->bump.specular_factor = sf;
+   cmd->bump.azimuth = azimuth;
+   cmd->bump.elevation = elevation;
+   cmd->bump.depth = depth;
+   cmd->bump.specular_factor = specular_factor;
    cmd->bump.dark = black;
    cmd->bump.color = color;
    cmd->bump.white = white;
-   cmd->bump.elevation = elevation;
    cmd->bump.compensate = !!(flags & EVAS_FILTER_BUMP_COMPENSATE);
+
+   if ((to != out) && !_command_copy_back(ctx, draw_context, to, out))
+     {
+        _command_del(ctx, cmd);
+        cmd = NULL;
+     }
+   _filter_buffer_unlock_all(ctx);
 
    return cmd;
 }

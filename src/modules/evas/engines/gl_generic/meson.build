@@ -11,6 +11,7 @@ engine_src = files([
   join_paths('filters','gl_engine_filter.h'),
   join_paths('filters','gl_filter_blend.c'),
   join_paths('filters','gl_filter_blur.c'),
+  join_paths('filters','gl_filter_bump.c'),
   join_paths('filters','gl_filter_curve.c'),
   join_paths('filters','gl_filter_displace.c'),
   join_paths('filters','gl_filter_fill.c'),

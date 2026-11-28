@@ -495,12 +495,133 @@ static const Value_Case _color_cases[] = {
         RGB(64, 32, 0, 255, 255)),
 };
 
-/* The light on a flat map is the same everywhere, and takes the color. */
+/* bump lights a height map, the alpha of "map" from 0 to 1, as documented:
+ *   normal  N = normalize(-depth * dh/dx, -depth * dh/dy, 1), y up
+ *   light   L = (cos(el) cos(az), cos(el) sin(az), sin(el))
+ *   k       max(0, N.L), divided by sin(el) when compensate
+ *   color   black + (color - black) * k, then towards white by the specular
+ *
+ * The source "h" is a ramp rising to the right, 2/255 a pixel, and "v" one
+ * rising downwards, 4/255 a pixel: with depths of 127.5 and 63.75 both make a
+ * 45 degree slope. */
+#define FLAT "m = buffer { 'alpha' } fill { dst = m, color = 'black' } "
+#define HRAMP "m = buffer { src = 'h' } "
+#define VRAMP "m = buffer { src = 'v' } "
+#define FULL "fill { dst = a, color = 'black' } "
+#define LIT(Args) "bump { map = m, src = a, dst = c, " Args " }" SHOW_C
+#define GREY "color = '#808080', "
+#define HSLOPE "depth = 127.5, "
+#define VSLOPE "depth = 63.75, "
+#define MID(r, g, b) RGB(64, 32, r, g, b)
+
 static const Value_Case _bump_cases[] = {
-   CASE("bump leaves nothing where its source is empty",
-        "fill { dst = b, color = 'black' } "
-        "bump { map = b, src = a, dst = c, color = 'red' }" SHOW_C,
-        WHITE(32, 32), WHITE(96, 32)),
+   /* a flat map shows the color, with the default compensation */
+   CASE("bump of a flat map is its color", FLAT FULL LIT("color = 'red'"),
+        RED(64, 32), RED(0, 0), RED(127, 63)),
+   CASE("bump of a flat map without compensation",
+        FLAT FULL LIT("color = 'red', compensate = false"),
+        MID(180, 0, 0)),
+   CASE("bump lit from straight above",
+        FLAT FULL LIT("color = 'red', compensate = false, elevation = 90"),
+        MID(255, 0, 0)),
+   CASE("bump specular leaves a flat map alone when compensated",
+        FLAT FULL LIT("color = 'red', specular = 40"),
+        MID(255, 0, 0)),
+   CASE("bump specular of a flat map without compensation",
+        FLAT FULL LIT("color = 'red', compensate = false, specular = 2"),
+        MID(244, 218, 218)),
+   CASE("bump with no depth is flat",
+        HRAMP FULL LIT("color = 'red', depth = 0, azimuth = 0"),
+        MID(255, 0, 0)),
+
+   /* azimuth turns counter clockwise from the right, 90 being the top */
+   CASE("bump of a slope facing the light",
+        HRAMP FULL LIT(GREY HSLOPE "azimuth = 180"),
+        MID(181, 181, 181)),
+   CASE("bump of a slope facing the light without compensation",
+        HRAMP FULL LIT(GREY HSLOPE "azimuth = 180, compensate = false"),
+        MID(128, 128, 128)),
+   CASE("bump of a slope facing away",
+        HRAMP FULL LIT(GREY HSLOPE "azimuth = 0"),
+        MID(0, 0, 0)),
+   CASE("bump shadows take the black color",
+        HRAMP FULL LIT("color = 'red', black = 'blue', " HSLOPE "azimuth = 0"),
+        MID(0, 0, 255)),
+   CASE("bump of a slope lit from above it",
+        HRAMP FULL LIT(GREY HSLOPE "azimuth = 90"),
+        MID(91, 91, 91)),
+   CASE("bump light from the top left by default",
+        HRAMP FULL LIT(GREY HSLOPE "elevation = 45"),
+        MID(155, 155, 155)),
+   CASE("bump light from the top right",
+        HRAMP FULL LIT(GREY HSLOPE "azimuth = 45"),
+        MID(27, 27, 27)),
+   CASE("bump of a slope facing up, lit from the top",
+        VRAMP FULL LIT(GREY VSLOPE "azimuth = 90"),
+        MID(181, 181, 181)),
+   CASE("bump of a slope facing up, lit from the bottom",
+        VRAMP FULL LIT(GREY VSLOPE "azimuth = 270"),
+        MID(0, 0, 0)),
+   CASE("bump of a slope facing up, lit from the top left",
+        VRAMP FULL LIT(GREY VSLOPE "azimuth = 135"),
+        MID(155, 155, 155)),
+   CASE("bump of a slope facing up, lit from the bottom left",
+        VRAMP FULL LIT(GREY VSLOPE "azimuth = 225"),
+        MID(27, 27, 27)),
+
+   /* the specular highlight is where the slope mirrors the light */
+   CASE("bump highlight takes the white color",
+        HRAMP FULL LIT("color = 'red', white = '#0f0', specular = 8, " HSLOPE
+                       "azimuth = 180, elevation = 0, compensate = false"),
+        MID(0, 255, 0)),
+   CASE("bump has no highlight on a slope facing away",
+        HRAMP FULL LIT("color = 'red', specular = 1, " HSLOPE "azimuth = 0"),
+        MID(0, 0, 0)),
+
+   /* an RGBA source gives the color which is lit */
+   CASE("bump of an rgba source keeps its colors",
+        FLAT "fill { dst = d, color = '#0f0' } "
+        "bump { map = m, src = d, dst = c }" SHOW_C,
+        MID(0, 255, 0)),
+   CASE("bump of an rgba source is tinted by color",
+        FLAT "fill { dst = d, color = '#0f0' } "
+        "bump { map = m, src = d, dst = c, color = '#808080' }" SHOW_C,
+        MID(0, 128, 0)),
+   CASE("bump of an rgba source on a slope",
+        HRAMP "fill { dst = d, color = '#808080' } "
+        "bump { map = m, src = d, dst = c, " HSLOPE "azimuth = 180, "
+        "compensate = false }" SHOW_C,
+        MID(128, 128, 128)),
+   CASE("bump of a translucent rgba source",
+        FLAT "fill { dst = d, color = '#00ff0080' } "
+        "bump { map = m, src = d, dst = c }" SHOW_C,
+        MID(127, 255, 127)),
+
+   /* the source's coverage cuts the result, drawn over the destination */
+   CASE("bump cuts to an alpha source",
+        FLAT "fill { dst = a, color = 'black', " SQUARE " } " LIT("color = 'red'"),
+        RED(48, 32), WHITE(16, 32), WHITE(80, 32)),
+   CASE("bump with a translucent alpha source",
+        FLAT "fill { dst = a, color = '#00000080' } " LIT("color = 'red'"),
+        MID(255, 127, 127)),
+   CASE("bump draws over its destination",
+        FLAT "fill { dst = c, color = 'blue' } "
+        "fill { dst = a, color = '#00000080' } " LIT("color = 'red'"),
+        MID(128, 0, 127)),
+   CASE("bump into an alpha buffer leaves its luminance",
+        FLAT FULL "bump { map = m, src = a, dst = b, color = '#808080' }"
+        SHOW_B,
+        COV(64, 32, 128)),
+   CASE("bump in place",
+        FLAT "fill { dst = c, color = '#0f0' } "
+        "bump { map = m, src = c, dst = c }" SHOW_C,
+        MID(0, 255, 0)),
+   CASE("bump repeats a smaller map",
+        "m = buffer { src = 's' } " FULL LIT("color = 'red'"),
+        RED(64, 32), RED(3, 3), RED(127, 63)),
+   CASE("bump stretches a smaller map",
+        "m = buffer { src = 's' } " FULL LIT("color = 'red', fillmode = 'stretch'"),
+        RED(64, 32), RED(3, 3), RED(127, 63)),
 };
 
 typedef struct _Snapshot Snapshot;
@@ -522,11 +643,37 @@ _snapshot_save(void *data, Evas *e, void *event_info EINA_UNUSED)
 /* the color of the pixels of the filtered image */
 static uint32_t _input = 0;
 
+/* an image of the size of the buffers, its alpha growing by dx per pixel to
+ * the right or by dy per pixel downwards */
+static Evas_Object *
+_ramp_add(Evas *evas, int dx, int dy)
+{
+   Evas_Object *o;
+   uint32_t *pixels;
+
+   o = evas_object_image_filled_add(evas);
+   evas_object_image_size_set(o, W, H);
+   evas_object_image_alpha_set(o, EINA_TRUE);
+   pixels = evas_object_image_data_get(o, EINA_TRUE);
+   for (int y = 0; y < H; y++)
+     for (int x = 0; x < W; x++)
+       pixels[(y * evas_object_image_stride_get(o) / 4) + x] =
+         (uint32_t) ((x * dx) + (y * dy)) << 24;
+   evas_object_image_data_set(o, pixels);
+   evas_object_image_data_update_add(o, 0, 0, W, H);
+   evas_object_resize(o, W, H);
+   /* rendered for the filter, not on the canvas */
+   evas_object_move(o, -2 * W, -2 * H);
+   evas_object_show(o);
+
+   return o;
+}
+
 static Eina_Bool
 _render(const char *engine, const char *code, uint32_t *out)
 {
    Ecore_Evas *ee;
-   Evas_Object *bg, *source, *o, *snap;
+   Evas_Object *bg, *source, *o, *snap, *ramps[2];
    Evas *evas;
    uint32_t *pixels;
    int x, y;
@@ -556,6 +703,9 @@ _render(const char *engine, const char *code, uint32_t *out)
    evas_object_move(source, -100, -100);
    evas_object_show(source);
 
+   ramps[0] = _ramp_add(evas, 2, 0);
+   ramps[1] = _ramp_add(evas, 0, 4);
+
    o = evas_object_image_filled_add(evas);
    evas_object_image_size_set(o, W, H);
    evas_object_image_alpha_set(o, EINA_TRUE);
@@ -570,6 +720,10 @@ _render(const char *engine, const char *code, uint32_t *out)
    efl_gfx_filter_program_set(o, code, "evas_test_filter_values");
    if (strstr(code, "src = 's'"))
      efl_gfx_filter_source_set(o, "s", source);
+   if (strstr(code, "src = 'h'"))
+     efl_gfx_filter_source_set(o, "h", ramps[0]);
+   if (strstr(code, "src = 'v'"))
+     efl_gfx_filter_source_set(o, "v", ramps[1]);
    evas_object_show(o);
 
    snap = evas_object_image_filled_add(evas);

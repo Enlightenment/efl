@@ -49,8 +49,9 @@ typedef enum {
    SHADER_FLAG_FILTER_INVERSE_COLOR  = (1 << 27),
    SHADER_FLAG_DITHER            = (1 << 28),
    SHADER_FLAG_FILTER_LUMA       = (1 << 29),
+   SHADER_FLAG_FILTER_BUMP       = (1 << 30),
 } Shader_Flag;
-#define SHADER_FLAG_COUNT 30
+#define SHADER_FLAG_COUNT 31
 
 static const char *_shader_flags[SHADER_FLAG_COUNT] = {
    "TEX",
@@ -83,6 +84,7 @@ static const char *_shader_flags[SHADER_FLAG_COUNT] = {
    "FILTER_INVERSE_COLOR",
    "DITHER",
    "LUMA",
+   "FILTER_BUMP",
 };
 
 static Eina_Bool compiler_released = EINA_FALSE;
@@ -890,6 +892,9 @@ evas_gl_common_shader_flags_get(Evas_GL_Shared *shared, Shader_Type type,
       case SHD_FILTER_GRAYSCALE:
         flags |= SHADER_FLAG_FILTER_GRAYSCALE;
         break;
+      case SHD_FILTER_BUMP:
+        flags |= SHADER_FLAG_FILTER_BUMP;
+        break;
       case SHD_FILTER_INVERSE_COLOR:
         flags |= SHADER_FLAG_FILTER_INVERSE_COLOR;
         break;
@@ -1004,7 +1009,8 @@ evas_gl_common_shader_textures_bind(Evas_GL_Program *p, Eina_Bool prog_recover)
      }
    if ((p->flags & SHADER_FLAG_FILTER_DISPLACE) ||
        (p->flags & SHADER_FLAG_FILTER_CURVE) ||
-       (p->flags & SHADER_FLAG_FILTER_BLUR))
+       (p->flags & SHADER_FLAG_FILTER_BLUR) ||
+       (p->flags & SHADER_FLAG_FILTER_BUMP))
      {
         textures[6].enabled = 1;
         hastex = 1;
