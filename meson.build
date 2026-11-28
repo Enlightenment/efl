@@ -599,6 +599,9 @@ if get_option('build-tests')
 
   test_env = environment()
   test_env.set('EFL_RUN_IN_TREE', '1')
+  # filter programs load their color class from the sources in-tree
+  test_env.set('EFL_EVAS_FILTER_LUA_PREFIX',
+               join_paths(meson.source_root(), 'src', 'lib', 'evas'))
 
   if get_option('b_sanitize') == 'address'
     test_env.set('ASAN_OPTIONS', 'detect_leaks=0:detect_odr_violation=0')
