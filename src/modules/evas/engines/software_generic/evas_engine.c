@@ -2556,6 +2556,17 @@ _map_image_smooth_draw(RGBA_Image *src, RGBA_Image *dst, RGBA_Draw_Context *dc, 
    return EINA_TRUE;
 }
 
+/* Only the first point of a map carries its perspective, and the rasterizer
+ * is handed one face of four points at a time. */
+static inline void
+_map_face_perspective_set(RGBA_Map *m, int offset)
+{
+   m->pts[offset].px = m->pts[0].px;
+   m->pts[offset].py = m->pts[0].py;
+   m->pts[offset].z0 = m->pts[0].z0;
+   m->pts[offset].foc = m->pts[0].foc;
+}
+
 static void
 _draw_thread_map_draw(void *data)
 {
@@ -2628,6 +2639,7 @@ _draw_thread_map_draw(void *data)
           }
         else
           {
+             _map_face_perspective_set(m, offset);
              evas_common_map_rgba_draw
                (im, map->surface,
                 map->clip.x, map->clip.y, map->clip.w, map->clip.h,
@@ -2756,6 +2768,7 @@ evas_software_image_map_draw(void *engine EINA_UNUSED, void *data, void *context
      }
    else
      {
+        _map_face_perspective_set(m, offset);
 #ifdef BUILD_PIPE_RENDER
         if ((cpunum > 1))
 	  {

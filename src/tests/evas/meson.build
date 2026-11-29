@@ -81,6 +81,20 @@ test('evas-scale-sample-mask', evas_scale_sample_mask,
   timeout : master_timeout
 )
 
+# The map tests again with the vector span loops of a CPU without AVX2, and
+# without any.
+foreach cpu_tier : [['evas-map-no-avx2', 'avx2'], ['evas-map-scalar', 'avx2,sse3']]
+  map_tier_env = environment()
+  map_tier_env.set('EFL_RUN_IN_TREE', '1')
+  map_tier_env.set('CK_RUN_CASE', 'Map')
+  map_tier_env.set('EINA_CPU_DISABLE', cpu_tier[1])
+
+  test(cpu_tier[0], evas_suite,
+    env : map_tier_env,
+    timeout : master_timeout
+  )
+endforeach
+
 # Renders maps once per CPU tier and requires identical pixels from each.
 if host_machine.system() != 'windows'
   evas_map_simd = executable('evas_map_simd',

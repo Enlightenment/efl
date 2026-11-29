@@ -14,7 +14,11 @@ typedef enum
 } Evas_Map_Span_Shade;
 
 /* One horizontal span. u, v and their bounds are 16.16 source coordinates,
- * cv is the 16.16 position between the colors c1 and c2. */
+ * cv is the 16.16 position between the colors c1 and c2.
+ *
+ * A face seen at an angle has no constant step through the source. uq, vq
+ * and q, the 16.16 coordinates over depth and 1 over depth, do: they are
+ * given for the first pixel, with their step to the next one. */
 typedef struct _Evas_Map_Span_Run
 {
    const DATA32 *texels;
@@ -22,6 +26,7 @@ typedef struct _Evas_Map_Span_Run
    int u_end, v_end;
    int u, v, ud, vd;
    int cv, cd;
+   float uq, vq, q, duq, dvq, dq;
    DATA32 c1, c2;
 } Evas_Map_Span_Run;
 
@@ -29,8 +34,14 @@ typedef struct _Evas_Map_Span_Run
  * leaving the rest to the caller. */
 typedef int (*Evas_Map_Span_Func)(DATA32 *d, int w, const Evas_Map_Span_Run *run);
 
-/* Indexed by [smooth][shade]. */
-extern const Evas_Map_Span_Func evas_common_map_span_sse3[2][EVAS_MAP_SPAN_SHADE_LAST];
-extern const Evas_Map_Span_Func evas_common_map_span_avx2[2][EVAS_MAP_SPAN_SHADE_LAST];
+/* Indexed by [smooth][shade]: flat spans, then perspective ones. */
+typedef struct _Evas_Map_Span_Funcs
+{
+   Evas_Map_Span_Func flat[2][EVAS_MAP_SPAN_SHADE_LAST];
+   Evas_Map_Span_Func persp[2][EVAS_MAP_SPAN_SHADE_LAST];
+} Evas_Map_Span_Funcs;
+
+extern const Evas_Map_Span_Funcs evas_common_map_span_sse3;
+extern const Evas_Map_Span_Funcs evas_common_map_span_avx2;
 
 #endif

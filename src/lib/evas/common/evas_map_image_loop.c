@@ -83,14 +83,14 @@
         run.cv = cv;
         run.cd = cd;
 #   ifdef COLSAME
-        done = span_funcs[(c1 == 0xffffffff) ?
+        done = span_funcs->flat[SPAN_SMOOTH][(c1 == 0xffffffff) ?
                           EVAS_MAP_SPAN_PLAIN : EVAS_MAP_SPAN_COLOR](d, ww, &run);
 #   else
-        done = span_funcs[EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
+        done = span_funcs->flat[SPAN_SMOOTH][EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
         cv += done * cd;
 #   endif
 #  else
-        done = span_funcs[EVAS_MAP_SPAN_PLAIN](d, ww, &run);
+        done = span_funcs->flat[SPAN_SMOOTH][EVAS_MAP_SPAN_PLAIN](d, ww, &run);
 #  endif
         d += done;
         ww -= done;
@@ -347,14 +347,14 @@
         run.cv = cv;
         run.cd = cd;
 #   ifdef COLSAME
-        done = span_funcs[(c1 == 0xffffffff) ?
+        done = span_funcs->flat[SPAN_SMOOTH][(c1 == 0xffffffff) ?
                           EVAS_MAP_SPAN_PLAIN : EVAS_MAP_SPAN_COLOR](d, ww, &run);
 #   else
-        done = span_funcs[EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
+        done = span_funcs->flat[SPAN_SMOOTH][EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
         cv += done * cd;
 #   endif
 #  else
-        done = span_funcs[EVAS_MAP_SPAN_PLAIN](d, ww, &run);
+        done = span_funcs->flat[SPAN_SMOOTH][EVAS_MAP_SPAN_PLAIN](d, ww, &run);
 #  endif
         d += done;
         ww -= done;

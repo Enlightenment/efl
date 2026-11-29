@@ -51,9 +51,23 @@ _map_weights8(__m256i weight, __m256i *lo, __m256i *hi)
    *hi = _mm256_unpackhi_epi32(weight, weight);
 }
 
+/* The same arithmetic as _map_persp4, so both tiers draw the same pixels */
+static EFL_ALWAYS_INLINE void
+_map_persp8(const Evas_Map_Span_Run *run, __m256 at, __m256i *u, __m256i *v)
+{
+   __m256 q = _mm256_add_ps(_mm256_set1_ps(run->q), _mm256_mul_ps(at, _mm256_set1_ps(run->dq)));
+   __m256 iq = _mm256_rcp_ps(q);
+
+   iq = _mm256_mul_ps(iq, _mm256_sub_ps(_mm256_set1_ps(2.0f), _mm256_mul_ps(q, iq)));
+   *u = _mm256_cvttps_epi32(_mm256_mul_ps(_mm256_add_ps(_mm256_set1_ps(run->uq),
+                                                        _mm256_mul_ps(at, _mm256_set1_ps(run->duq))), iq));
+   *v = _mm256_cvttps_epi32(_mm256_mul_ps(_mm256_add_ps(_mm256_set1_ps(run->vq),
+                                                        _mm256_mul_ps(at, _mm256_set1_ps(run->dvq))), iq));
+}
+
 static EFL_ALWAYS_INLINE int
 _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
-           const Eina_Bool smooth, const Evas_Map_Span_Shade shade)
+           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
 {
    const __m256i zero = _mm256_setzero_si256();
    const __m256i lane = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
@@ -68,10 +82,16 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
    __m256i u, v, cv = zero, c1 = zero, c2 = zero;
    int done;
 
-   u = _mm256_add_epi32(_mm256_set1_epi32(run->u),
-                        _mm256_mullo_epi32(_mm256_set1_epi32(run->ud), lane));
-   v = _mm256_add_epi32(_mm256_set1_epi32(run->v),
-                        _mm256_mullo_epi32(_mm256_set1_epi32(run->vd), lane));
+   __m256 at = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
+
+   u = v = zero;
+   if (!persp)
+     {
+        u = _mm256_add_epi32(_mm256_set1_epi32(run->u),
+                             _mm256_mullo_epi32(_mm256_set1_epi32(run->ud), lane));
+        v = _mm256_add_epi32(_mm256_set1_epi32(run->v),
+                             _mm256_mullo_epi32(_mm256_set1_epi32(run->vd), lane));
+     }
    if (shade != EVAS_MAP_SPAN_PLAIN)
      c1 = _mm256_unpacklo_epi8(_mm256_set1_epi32(run->c1), zero);
    if (shade == EVAS_MAP_SPAN_GRADIENT)
@@ -84,6 +104,14 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
    for (done = 0; (done + 8) <= w; done += 8)
      {
         __m256i lo, hi, pixels;
+
+        if (persp)
+          {
+             _map_persp8(run, at, &u, &v);
+             u = _map_clamp8(u, u_max);
+             v = _map_clamp8(v, v_max);
+             at = _mm256_add_ps(at, _mm256_set1_ps(8));
+          }
 
         if (smooth)
           {
@@ -118,10 +146,10 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
           }
         else
           {
-             __m256i at = _mm256_add_epi32(_mm256_mullo_epi32(_mm256_srai_epi32(v, 16), stride),
-                                           _mm256_srai_epi32(u, 16));
+             __m256i offset = _mm256_add_epi32(_mm256_mullo_epi32(_mm256_srai_epi32(v, 16), stride),
+                                               _mm256_srai_epi32(u, 16));
 
-             pixels = _map_fetch8(run->texels, at);
+             pixels = _map_fetch8(run->texels, offset);
              lo = _mm256_unpacklo_epi8(pixels, zero);
              hi = _mm256_unpackhi_epi8(pixels, zero);
           }
@@ -142,43 +170,50 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
           }
 
         _mm256_storeu_si256((__m256i *)(d + done), _mm256_packus_epi16(lo, hi));
-        u = _mm256_add_epi32(u, du);
-        v = _mm256_add_epi32(v, dv);
+        if (!persp)
+          {
+             u = _mm256_add_epi32(u, du);
+             v = _mm256_add_epi32(v, dv);
+          }
      }
    return done;
 }
 
 static EFL_ALWAYS_INLINE int
 _map_span8_and_4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
-                 const Eina_Bool smooth, const Evas_Map_Span_Shade shade)
+                 const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
 {
-   Evas_Map_Span_Run rest;
-   int done = _map_span8(d, w, run, smooth, shade);
+   int done = _map_span8(d, w, run, smooth, shade, persp);
 
-   if ((w - done) < 4) return done;
-   rest = *run;
-   rest.u += done * rest.ud;
-   rest.v += done * rest.vd;
-   if (shade == EVAS_MAP_SPAN_GRADIENT) rest.cv += done * rest.cd;
-   return done + _map_span4(d + done, w - done, &rest, smooth, shade);
+   return done + _map_span4(d + done, done, w - done, run, smooth, shade, persp);
 }
 
-#define SPAN_FUNC(name, smooth, shade) \
+#define SPAN_FUNC(name, smooth, shade, persp) \
 static int \
 name(DATA32 *d, int w, const Evas_Map_Span_Run *run) \
 { \
-   return _map_span8_and_4(d, w, run, smooth, shade); \
+   return _map_span8_and_4(d, w, run, smooth, shade, persp); \
 }
 
-SPAN_FUNC(_span_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN)
-SPAN_FUNC(_span_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR)
-SPAN_FUNC(_span_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT)
-SPAN_FUNC(_span_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN)
-SPAN_FUNC(_span_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR)
-SPAN_FUNC(_span_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT)
+#define SPAN_FUNCS(prefix, persp) \
+   SPAN_FUNC(prefix##_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN, persp) \
+   SPAN_FUNC(prefix##_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR, persp) \
+   SPAN_FUNC(prefix##_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT, persp) \
+   SPAN_FUNC(prefix##_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, persp) \
+   SPAN_FUNC(prefix##_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, persp) \
+   SPAN_FUNC(prefix##_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, persp)
 
-const Evas_Map_Span_Func evas_common_map_span_avx2[2][EVAS_MAP_SPAN_SHADE_LAST] =
+SPAN_FUNCS(_flat, EINA_FALSE)
+SPAN_FUNCS(_persp, EINA_TRUE)
+
+#define SPAN_TABLE(prefix) \
+   { \
+      { prefix##_nearest, prefix##_nearest_color, prefix##_nearest_gradient }, \
+      { prefix##_smooth, prefix##_smooth_color, prefix##_smooth_gradient } \
+   }
+
+const Evas_Map_Span_Funcs evas_common_map_span_avx2 =
 {
-   { _span_nearest, _span_nearest_color, _span_nearest_gradient },
-   { _span_smooth, _span_smooth_color, _span_smooth_gradient }
+   SPAN_TABLE(_flat),
+   SPAN_TABLE(_persp)
 };

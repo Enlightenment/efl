@@ -64,9 +64,27 @@ _map_weights4(__m128i weight, __m128i *lo, __m128i *hi)
    *hi = _mm_unpackhi_epi32(weight, weight);
 }
 
+/* Source coordinates of four perspective pixels: num / q for each, where
+ * the approximate reciprocal is refined once. Callers clamp the result. */
+static EFL_ALWAYS_INLINE void
+_map_persp4(const Evas_Map_Span_Run *run, __m128 at, __m128i *u, __m128i *v)
+{
+   __m128 q = _mm_add_ps(_mm_set1_ps(run->q), _mm_mul_ps(at, _mm_set1_ps(run->dq)));
+   __m128 iq = _mm_rcp_ps(q);
+
+   iq = _mm_mul_ps(iq, _mm_sub_ps(_mm_set1_ps(2.0f), _mm_mul_ps(q, iq)));
+   *u = _mm_cvttps_epi32(_mm_mul_ps(_mm_add_ps(_mm_set1_ps(run->uq),
+                                               _mm_mul_ps(at, _mm_set1_ps(run->duq))), iq));
+   *v = _mm_cvttps_epi32(_mm_mul_ps(_mm_add_ps(_mm_set1_ps(run->vq),
+                                               _mm_mul_ps(at, _mm_set1_ps(run->dvq))), iq));
+}
+
+/* Draws the pixels of the run from first on; d points at the first of them.
+ * Perspective positions are worked out from the pixel's number in the run,
+ * not accumulated, so they do not depend on who drew the pixels before. */
 static EFL_ALWAYS_INLINE int
-_map_span4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
-           const Eina_Bool smooth, const Evas_Map_Span_Shade shade)
+_map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
+           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
 {
    const __m128i zero = _mm_setzero_si128();
    const __m128i stride = _mm_set1_epi32(run->stride);
@@ -80,22 +98,35 @@ _map_span4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
    __m128i u, v, cv = zero, c1 = zero, c2 = zero;
    int done;
 
-   u = _mm_add_epi32(_mm_set1_epi32(run->u),
-                     _map_mullo4(_mm_set1_epi32(run->ud), _mm_setr_epi32(0, 1, 2, 3)));
-   v = _mm_add_epi32(_mm_set1_epi32(run->v),
-                     _map_mullo4(_mm_set1_epi32(run->vd), _mm_setr_epi32(0, 1, 2, 3)));
+   __m128 at = _mm_add_ps(_mm_set1_ps(first), _mm_setr_ps(0, 1, 2, 3));
+   const __m128i lane = _mm_add_epi32(_mm_set1_epi32(first), _mm_setr_epi32(0, 1, 2, 3));
+
+   u = v = zero;
+   if (!persp)
+     {
+        u = _mm_add_epi32(_mm_set1_epi32(run->u), _map_mullo4(_mm_set1_epi32(run->ud), lane));
+        v = _mm_add_epi32(_mm_set1_epi32(run->v), _map_mullo4(_mm_set1_epi32(run->vd), lane));
+     }
    if (shade != EVAS_MAP_SPAN_PLAIN)
      c1 = _mm_unpacklo_epi8(_mm_set1_epi32(run->c1), zero);
    if (shade == EVAS_MAP_SPAN_GRADIENT)
      {
         c2 = _mm_unpacklo_epi8(_mm_set1_epi32(run->c2), zero);
         cv = _mm_add_epi32(_mm_set1_epi32(run->cv),
-                           _map_mullo4(_mm_set1_epi32(run->cd), _mm_setr_epi32(0, 1, 2, 3)));
+                           _map_mullo4(_mm_set1_epi32(run->cd), lane));
      }
 
    for (done = 0; (done + 4) <= w; done += 4)
      {
         __m128i lo, hi, pixels;
+
+        if (persp)
+          {
+             _map_persp4(run, at, &u, &v);
+             u = _map_clamp4(u, u_max);
+             v = _map_clamp4(v, v_max);
+             at = _mm_add_ps(at, _mm_set1_ps(4));
+          }
 
         if (smooth)
           {
@@ -130,10 +161,10 @@ _map_span4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
           }
         else
           {
-             __m128i at = _mm_add_epi32(_map_mullo4(_mm_srai_epi32(v, 16), stride),
-                                        _mm_srai_epi32(u, 16));
+             __m128i offset = _mm_add_epi32(_map_mullo4(_mm_srai_epi32(v, 16), stride),
+                                            _mm_srai_epi32(u, 16));
 
-             pixels = _map_fetch4(run->texels, at);
+             pixels = _map_fetch4(run->texels, offset);
              lo = _mm_unpacklo_epi8(pixels, zero);
              hi = _mm_unpackhi_epi8(pixels, zero);
           }
@@ -154,8 +185,11 @@ _map_span4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
           }
 
         _mm_storeu_si128((__m128i *)(d + done), _mm_packus_epi16(lo, hi));
-        u = _mm_add_epi32(u, du);
-        v = _mm_add_epi32(v, dv);
+        if (!persp)
+          {
+             u = _mm_add_epi32(u, du);
+             v = _mm_add_epi32(v, dv);
+          }
      }
    return done;
 }

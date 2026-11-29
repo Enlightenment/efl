@@ -121,8 +121,180 @@ EFL_START_TEST(evas_object_map_rect)
 }
 EFL_END_TEST
 
+#define PERSP_TEX 256
+#define PERSP_FOC 100
+
+/* A face seen at an angle: its left edge in the screen plane, its right edge
+ * further away. Both edges are vertical, so the source column depends only on
+ * the screen x and the source row only on the place between the slanted top
+ * and bottom edges. */
+typedef struct
+{
+   int left, right;        /* screen x of the two edges */
+   int top, bottom;        /* screen y of the left edge */
+   int far_top, far_bottom;
+   int far;                /* how many times further the right edge is */
+} Persp_Face;
+
+static void
+_persp_face_set(Evas_Map *map, int first, const Persp_Face *face)
+{
+   const int cy = 150;
+   const int z = (face->far - 1) * PERSP_FOC;
+   const int x[4] = { face->left, face->right * face->far,
+                      face->right * face->far, face->left };
+   const int y[4] = { face->top, cy + ((face->far_top - cy) * face->far),
+                      cy + ((face->far_bottom - cy) * face->far), face->bottom };
+   const int u[4] = { 0, PERSP_TEX, PERSP_TEX, 0 };
+   const int v[4] = { 0, 0, PERSP_TEX, PERSP_TEX };
+   int i;
+
+   for (i = 0; i < 4; i++)
+     {
+        evas_map_point_coord_set(map, first + i, x[i], y[i],
+                                 ((i == 1) || (i == 2)) ? z : 0);
+        evas_map_point_image_uv_set(map, first + i, u[i], v[i]);
+        evas_map_point_color_set(map, first + i, 255, 255, 255, 255);
+     }
+}
+
+/* The source column a true projection shows at screen position x */
+static double
+_persp_column(const Persp_Face *face, double x)
+{
+   const double q_far = 1.0 / face->far;
+   const double t = (x - face->left) / (face->right - face->left);
+
+   return ((t * q_far) / (1.0 + (t * (q_far - 1.0)))) * PERSP_TEX;
+}
+
+/* Every pixel well inside the face must show a source column found within
+ * that pixel under a true projection, give or take a quarter of a pixel
+ * and the rounding of the texel coordinates. Rows ending on a slanted edge
+ * are left out: span ends there are only placed to the whole pixel. */
+static void
+_persp_face_check(const unsigned int *pixels, int stride, const Persp_Face *face)
+{
+   int x, y, checked = 0, wrong = 0;
+   int worst = 0, worst_x = 0, worst_y = 0;
+
+   for (x = face->left + 3; x < face->right - 3; x++)
+     {
+        const double t = (x + 0.5 - face->left) / (face->right - face->left);
+        const double first = _persp_column(face, x);
+        const double last = _persp_column(face, x + 1);
+        const double slack = 2 + ((last - first) / 4);
+        const double top = face->top + (t * (face->far_top - face->top));
+        const double bottom = face->bottom + (t * (face->far_bottom - face->bottom));
+        const double dv = PERSP_TEX / (bottom - top);
+
+        for (y = ((face->top > face->far_top) ? face->top : face->far_top) + 3;
+             y < ((face->bottom < face->far_bottom) ? face->bottom : face->far_bottom) - 3;
+             y += 3)
+          {
+             const unsigned int pixel = pixels[(y * stride) + x];
+             const double v = ((y + 0.5 - top) / (bottom - top)) * PERSP_TEX;
+             const int column = (pixel >> 16) & 0xff;
+             const int off_u = abs(column - (int)((first + last) / 2));
+             const int off_v = abs((int)((pixel >> 8) & 0xff) - (int)v);
+
+             checked++;
+             if ((column < (first - slack)) || (column > (last + slack)) || (off_v > (3 + dv)))
+               wrong++;
+             if (off_u > worst)
+               {
+                  worst = off_u;
+                  worst_x = x;
+                  worst_y = y;
+               }
+          }
+     }
+   ck_assert_int_gt(checked, 2000);
+   ck_assert_msg(!wrong, "%d of %d pixels show the wrong texel, worst %d columns off at %d,%d",
+                 wrong, checked, worst, worst_x, worst_y);
+}
+
+static void
+_persp_check(const Persp_Face *faces, int count, Eina_Bool smooth)
+{
+   Ecore_Evas *ee;
+   Evas *e;
+   Evas_Object *img;
+   Evas_Map *map;
+   unsigned int *source;
+   const unsigned int *pixels;
+   int i, x, y;
+
+   ee = ecore_evas_buffer_new(500, 300);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   img = evas_object_image_filled_add(e);
+   evas_object_image_size_set(img, PERSP_TEX, PERSP_TEX);
+   source = evas_object_image_data_get(img, EINA_TRUE);
+   for (y = 0; y < PERSP_TEX; y++)
+     for (x = 0; x < PERSP_TEX; x++)
+       source[(y * PERSP_TEX) + x] = 0xff000000 | (x << 16) | (y << 8);
+   evas_object_image_data_set(img, source);
+   evas_object_image_data_update_add(img, 0, 0, PERSP_TEX, PERSP_TEX);
+   evas_object_resize(img, PERSP_TEX, PERSP_TEX);
+   evas_object_show(img);
+
+   map = evas_map_new(4 * count);
+   for (i = 0; i < count; i++)
+     _persp_face_set(map, 4 * i, &faces[i]);
+   evas_map_util_3d_perspective(map, 0, 150, 0, PERSP_FOC);
+   evas_map_smooth_set(map, smooth);
+   evas_object_map_set(img, map);
+   evas_object_map_enable_set(img, EINA_TRUE);
+   ecore_evas_manual_render(ee);
+
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   for (i = 0; i < count; i++)
+     _persp_face_check(pixels, 500, &faces[i]);
+
+   evas_map_free(map);
+   ecore_evas_free(ee);
+}
+
+/* right edge twice as far */
+static const Persp_Face _persp_slight = { 10, 210, 10, 290, 80, 220, 2 };
+/* right edge eight times as far: the texture is squeezed hard there */
+static const Persp_Face _persp_steep = { 10, 210, 10, 290, 130, 170, 8 };
+
+EFL_START_TEST(evas_object_map_perspective_texture)
+{
+   _persp_check(&_persp_slight, 1, EINA_FALSE);
+   _persp_check(&_persp_slight, 1, EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_map_perspective_steep)
+{
+   _persp_check(&_persp_steep, 1, EINA_FALSE);
+   _persp_check(&_persp_steep, 1, EINA_TRUE);
+}
+EFL_END_TEST
+
+/* Maps of more than four points draw one face for every four of them, and
+ * all of them share the map's perspective. */
+EFL_START_TEST(evas_object_map_perspective_many_faces)
+{
+   const Persp_Face faces[2] =
+   {
+      { 10, 210, 10, 290, 80, 220, 2 },
+      { 250, 450, 10, 290, 80, 220, 2 },
+   };
+
+   _persp_check(faces, 2, EINA_FALSE);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
    tcase_add_test(tc, evas_object_map_rect);
+   tcase_add_test(tc, evas_object_map_perspective_texture);
+   tcase_add_test(tc, evas_object_map_perspective_steep);
+   tcase_add_test(tc, evas_object_map_perspective_many_faces);
 }

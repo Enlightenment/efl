@@ -17,14 +17,21 @@
 
 #define FPFPI1 (1 << (FP + FPI))
 
+#ifndef EFL_ALWAYS_INLINE
+# define EFL_ALWAYS_INLINE inline __attribute__((always_inline))
+#endif
+
 typedef struct _Line Line;
 typedef struct _Span Span;
 
 struct _Span
 {
    int x[2];
-   FPc o1, o2, z1, z2;
+   FPc o1, o2;
    FPc  u[2], v[2];
+   /* on a face seen at an angle: u and v over depth, and 1 over depth, at
+    * both ends. These change linearly on screen where u and v do not. */
+   float uq[2], vq[2], q[2];
    DATA32 col[2];
 };
 
@@ -36,16 +43,16 @@ struct _Line
 };
 
 /* NULL where the scalar loops have to draw everything themselves. */
-static const Evas_Map_Span_Func *
-_map_span_funcs_get(int smooth EINA_UNUSED)
+static const Evas_Map_Span_Funcs *
+_map_span_funcs_get(void)
 {
 #ifdef BUILD_AVX2
    if (evas_common_cpu_has_feature(CPU_FEATURE_AVX2))
-     return evas_common_map_span_avx2[!!smooth];
+     return &evas_common_map_span_avx2;
 #endif
 #ifdef BUILD_SSE3
    if (evas_common_cpu_has_feature(CPU_FEATURE_SSE3))
-     return evas_common_map_span_sse3[!!smooth];
+     return &evas_common_map_span_sse3;
 #endif
    return NULL;
 }
@@ -76,33 +83,203 @@ _interp_col(int x1, int x2, int p, DATA32 col1, DATA32 col2)
 }
 
 static inline void
-_interpolated_clip_span(Span *s, int c1, int c2, Eina_Bool interp_col)
+_interp_persp(Span *s, int end, int x)
+{
+   int len = s->x[1] - s->x[0];
+   float f = (float)(x - s->x[0]) / (len ? len : 1);
+
+   s->uq[end] = s->uq[0] + (f * (s->uq[1] - s->uq[0]));
+   s->vq[end] = s->vq[0] + (f * (s->vq[1] - s->vq[0]));
+   s->q[end] = s->q[0] + (f * (s->q[1] - s->q[0]));
+}
+
+static inline void
+_interpolated_clip_span(Span *s, int c1, int c2, Eina_Bool interp_col,
+                        Eina_Bool persp)
 {
    if (s->x[0] < c1)
      {
+        if (persp) _interp_persp(s, 0, c1);
         s->u[0] = _interp(s->x[0], s->x[1], c1, s->u[0], s->u[1]);
         s->v[0] = _interp(s->x[0], s->x[1], c1, s->v[0], s->v[1]);
         if (interp_col)
           s->col[0] = _interp_col(s->x[0], s->x[1], c1, s->col[0], s->col[1]);
         s->x[0] = c1;
         s->o1 = c1 << FP;
-        // FIXME: do s->z1
      }
    if (s->x[1] > c2)
      {
+        if (persp) _interp_persp(s, 1, c2);
         s->u[1] = _interp(s->x[0], s->x[1], c2, s->u[0], s->u[1]);
         s->v[1] = _interp(s->x[0], s->x[1], c2, s->v[0], s->v[1]);
         if (interp_col)
           s->col[1] = _interp_col(s->x[0], s->x[1], c2, s->col[0], s->col[1]);
         s->x[1] = c2;
         s->o2 = c2 << FP;
-        // FIXME: do s->z2
      }
 }
 
-// 12.63 % of time - this can improve
+/* A face needs its texture divided by depth when evas_map_util_3d_perspective()
+ * put its corners at different distances. Fills q with 1 over depth, scaled
+ * so the nearest corner is 1. */
+static Eina_Bool
+_map_persp_get(const RGBA_Map_Point *p, float *q)
+{
+   int foc = p[0].foc >> FP, z0 = p[0].z0 >> FP;
+   float depth[4], near_depth, far_depth;
+   int i;
+
+   if (foc <= 0) return EINA_FALSE;
+   for (i = 0; i < 4; i++)
+     {
+        depth[i] = (p[i].fz - z0) + foc;
+        if (depth[i] <= 0) return EINA_FALSE;
+     }
+   near_depth = far_depth = depth[0];
+   for (i = 1; i < 4; i++)
+     {
+        if (depth[i] < near_depth) near_depth = depth[i];
+        if (depth[i] > far_depth) far_depth = depth[i];
+     }
+   /* face on: dividing would only change the rounding */
+   if ((far_depth - near_depth) <= (near_depth / 1024)) return EINA_FALSE;
+   for (i = 0; i < 4; i++)
+     q[i] = near_depth / depth[i];
+   return EINA_TRUE;
+}
+
+/* Walks a perspective span. The vector loops divide for every pixel; what
+ * they leave, or the whole span without them, is walked in pieces short
+ * enough to be drawn affine. */
+typedef struct _Persp_Walk
+{
+   float uq, vq, q, duq, dvq, dq; /* at xa, and per pixel */
+   float xa, len;
+   int x, end, step, shift;
+   FPc u, v;                      /* exact source position at x */
+   FPc u_end, v_end;
+} Persp_Walk;
+
+static inline void
+_map_persp_at(const Persp_Walk *pw, int x, FPc *u, FPc *v)
+{
+   float t = x - pw->xa, iq, fu, fv, q;
+
+   if (t < -1) t = -1;
+   else if (t > (pw->len + 1)) t = pw->len + 1;
+   q = pw->q + (t * pw->dq);
+   iq = (q > 1e-6f) ? (1 / q) : 1e6f;
+   fu = (pw->uq + (t * pw->duq)) * iq * FPI1;
+   fv = (pw->vq + (t * pw->dvq)) * iq * FPI1;
+   *u = (fu <= 0) ? 0 : ((fu >= pw->u_end) ? pw->u_end : (FPc)fu);
+   *v = (fv <= 0) ? 0 : ((fv >= pw->v_end) ? pw->v_end : (FPc)fv);
+}
+
 static void
-_calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy EINA_UNUSED, int cw, int ch EINA_UNUSED)
+_map_persp_start(Persp_Walk *pw, const Span *span, int smooth, FPc u_end, FPc v_end)
+{
+   float xb, len, q_min, bend;
+
+   /* the same pixel positions the affine set up interpolates between */
+   pw->xa = smooth ? ((float)span->o1 / FP1) : span->x[0];
+   xb = smooth ? ((float)span->o2 / FP1) : span->x[1];
+   len = xb - pw->xa;
+
+   pw->len = len;
+   pw->uq = span->uq[0];
+   pw->vq = span->vq[0];
+   pw->q = span->q[0];
+   pw->duq = (span->uq[1] - span->uq[0]) / len;
+   pw->dvq = (span->vq[1] - span->vq[0]) / len;
+   pw->dq = (span->q[1] - span->q[0]) / len;
+   pw->x = span->x[0];
+   pw->end = span->x[1];
+   pw->u_end = u_end;
+   pw->v_end = v_end;
+
+   /* A straight piece of n pixels is off by about n * n * bend / 4 pixels:
+    * keep that under a quarter of a pixel. */
+   q_min = (span->q[0] < span->q[1]) ? span->q[0] : span->q[1];
+   bend = (q_min > 0) ? (fabsf(pw->dq) / q_min) : 1;
+   pw->step = 16;
+   pw->shift = 4;
+   while ((pw->step > 1) && ((pw->step * pw->step * bend) > 1))
+     {
+        pw->step >>= 1;
+        pw->shift--;
+     }
+
+   _map_persp_at(pw, pw->x, &pw->u, &pw->v);
+}
+
+/* d / n rounded towards zero, without dividing for a whole piece */
+static inline FPc
+_map_persp_step(const Persp_Walk *pw, FPc d, int n)
+{
+   if (n == pw->step) return (d + ((d >> 31) & (n - 1))) >> pw->shift;
+   return d / n;
+}
+
+/* Points a vector run at the walk's position. */
+static inline void
+_map_persp_run(const Persp_Walk *pw, Evas_Map_Span_Run *run)
+{
+   float t = pw->x - pw->xa;
+
+   run->uq = (pw->uq + (t * pw->duq)) * FPI1;
+   run->vq = (pw->vq + (t * pw->dvq)) * FPI1;
+   run->q = pw->q + (t * pw->dq);
+   run->duq = pw->duq * FPI1;
+   run->dvq = pw->dvq * FPI1;
+   run->dq = pw->dq;
+}
+
+/* n pixels have been drawn */
+static inline void
+_map_persp_skip(Persp_Walk *pw, int n)
+{
+   pw->x += n;
+   _map_persp_at(pw, pw->x, &pw->u, &pw->v);
+}
+
+/* Sets u, v and their steps for the next piece the way the affine set up
+ * does for a whole span, and returns its length. */
+static inline int
+_map_persp_next(Persp_Walk *pw, FPc *u, FPc *v, FPc *ud, FPc *vd)
+{
+   FPc u_next, v_next;
+   int n;
+
+   /* pieces end on multiples of the step in canvas coordinates, so a partial
+    * redraw cuts them at the same places as a full one */
+   n = ((pw->x + pw->step) & ~(pw->step - 1)) - pw->x;
+   if (n > (pw->end - pw->x)) n = pw->end - pw->x;
+   _map_persp_at(pw, pw->x + n, &u_next, &v_next);
+
+   *u = pw->u;
+   *ud = _map_persp_step(pw, u_next - pw->u, n);
+   if (*ud < 0) *u += *ud;
+   if (*u < 0) *u = 0;
+   else if (*u >= pw->u_end) *u = pw->u_end - 1;
+
+   *v = pw->v;
+   *vd = _map_persp_step(pw, v_next - pw->v, n);
+   if (*vd < 0) *v += *vd;
+   if (*v < 0) *v = 0;
+   else if (*v >= pw->v_end) *v = pw->v_end - 1;
+
+   pw->u = u_next;
+   pw->v = v_next;
+   pw->x += n;
+   return n;
+}
+
+// 12.63 % of time - this can improve
+/* Inlined once with persp false and once with it true, so that flat faces
+ * do not pay for the perspective terms. q is only read when persp is set. */
+static EFL_ALWAYS_INLINE void
+_calc_spans_fill(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cw,
+                 const float *q, const Eina_Bool persp)
 {
    int i, y, yp;
    int py[4];
@@ -111,6 +288,7 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
    DATA32 col[4];
    Eina_Bool interp_col = EINA_FALSE;
    Eina_Bool swapped;
+   float edge_uq[4], edge_vq[4], edge_q[4];
 
    for (i = 0; i < 4; i++) py[i] = (p[i].y >> FP);
 
@@ -138,11 +316,23 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
                   spans[yp].span[i].u[0] = p[leftp].u;
                   spans[yp].span[i].v[0] = p[leftp].v;
                   spans[yp].span[i].col[0] = p[leftp].col;
+                  if (persp)
+                    {
+                       spans[yp].span[i].uq[0] = p[leftp].u * q[leftp];
+                       spans[yp].span[i].vq[0] = p[leftp].v * q[leftp];
+                       spans[yp].span[i].q[0] = q[leftp];
+                    }
                   spans[yp].span[i].x[1] = p[rightp].x >> FP;
                   spans[yp].span[i].o2 = p[rightp].x;
                   spans[yp].span[i].u[1] = p[rightp].u;
                   spans[yp].span[i].v[1] = p[rightp].v;
                   spans[yp].span[i].col[1] = p[rightp].col;
+                  if (persp)
+                    {
+                       spans[yp].span[i].uq[1] = p[rightp].u * q[rightp];
+                       spans[yp].span[i].vq[1] = p[rightp].v * q[rightp];
+                       spans[yp].span[i].q[1] = q[rightp];
+                    }
                   //Outside of the clipper
                   if ((spans[yp].span[i].x[0] > (cx + cw)) ||
                       (spans[yp].span[i].x[1] < cx))
@@ -150,7 +340,7 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
                   else
                     {
                        _interpolated_clip_span(&(spans[yp].span[i]), cx,
-                                              (cx + cw), interp_col);
+                                              (cx + cw), interp_col, persp);
                        i++;
                        spans[yp].span[i].x[0] = -1;
                     }
@@ -204,52 +394,6 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
 
              x = p[e1].x + temp; // intersected x point
 
-/*
-             // FIXME: 3d accuracy here
-             // XXX t needs adjusting. above its a linear interp point
-             // only.
-             //
-             // // FIXME: do in fixed pt. reduce divides
-             evas_common_cpu_end_opt();
-             //
-             int foc = 512, z0 = 0, px = 320, py = 240; // FIXME: need from map points
-             //
-             float focf, hf;
-             float z1, z2, y1, y2, dz, dy, zt, dydz, yt;
-
-             focf = foc;
-             hf = h;
-
-             // adjust for fixed point and focal length and z0 for map
-             z1 = (p[e1].z >> FP) - z0 + foc;
-             z2 = (p[e2].z >> FP) - z0 + foc;
-             // deltas
-             dz = z1 - z2;
-
-             if (dz != 0)
-               {
-                  int pt;
-
-                  // adjust for perspective point (being 0 0)
-                  y1 = (p[e1].y >> FP) - py;
-                  y2 = (p[e2].y >> FP) - py;
-
-                  // correct for x &y not being in world coords - screen coords
-                  y1 = (y1 * z1) / focf;
-                  y2 = (y2 * z2) / focf;
-
-                  // deltas
-                  dy = y1 - y2;
-
-                  yt = y - py;
-                  dydz = dy / dz;
-
-                  zt = (y2 - (dydz * z2)) / ((yt / focf) - dydz);
-
-                  pt = t;
-                  t = ((z1 - zt) * hf) / dz;
-               }
- */
              //compute texture u coordinate
              u = p[e2].u - p[e1].u;
              u = p[e1].u + ((u * t) / edge_h);
@@ -262,7 +406,17 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              t256 = (t << 8) / edge_h; // maybe * 255?
              col[i] = INTERP_256(t256, p[e2].col, p[e1].col);
 
-             // FIXME: store z persp
+             if (persp)
+               {
+                  float f = (float)t / edge_h;
+                  float uq1 = p[e1].u * q[e1], vq1 = p[e1].v * q[e1];
+
+                  if (f < 0) f = 0;
+                  else if (f > 1) f = 1;
+                  edge_uq[i] = uq1 + (f * ((p[e2].u * q[e2]) - uq1));
+                  edge_vq[i] = vq1 + (f * ((p[e2].v * q[e2]) - vq1));
+                  edge_q[i] = q[e1] + (f * (q[e2] - q[e1]));
+             }
              uv[i][0] = u;
              uv[i][1] = v;
              edge[i][2] = x >> FP;
@@ -298,12 +452,24 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              spans[yp].span[i].u[0] = uv[order[0]][0];
              spans[yp].span[i].v[0] = uv[order[0]][1];
              spans[yp].span[i].col[0] = col[order[0]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[0] = edge_uq[order[0]];
+                  spans[yp].span[i].vq[0] = edge_vq[order[0]];
+                  spans[yp].span[i].q[0] = edge_q[order[0]];
+               }
 
              spans[yp].span[i].x[1] = edge[order[1]][2];
              spans[yp].span[i].o2 = edge[order[1]][3];
              spans[yp].span[i].u[1] = uv[order[1]][0];
              spans[yp].span[i].v[1] = uv[order[1]][1];
              spans[yp].span[i].col[1] = col[order[1]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[1] = edge_uq[order[1]];
+                  spans[yp].span[i].vq[1] = edge_vq[order[1]];
+                  spans[yp].span[i].q[1] = edge_q[order[1]];
+               }
 
              //Outside of the clipper
              if ((spans[yp].span[i].x[0] > (cx + cw)) ||
@@ -312,7 +478,7 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              else
                {
                   _interpolated_clip_span(&(spans[yp].span[i]), cx, (cx + cw),
-                                          interp_col);
+                                          interp_col, persp);
                   i++;
                   spans[yp].span[i].x[0] = -1;
                }
@@ -324,11 +490,23 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              spans[yp].span[i].u[0] = uv[order[0]][0];
              spans[yp].span[i].v[0] = uv[order[0]][1];
              spans[yp].span[i].col[0] = col[order[0]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[0] = edge_uq[order[0]];
+                  spans[yp].span[i].vq[0] = edge_vq[order[0]];
+                  spans[yp].span[i].q[0] = edge_q[order[0]];
+               }
 
              spans[yp].span[i].x[1] = edge[order[1]][2];
              spans[yp].span[i].u[1] = uv[order[1]][0];
              spans[yp].span[i].v[1] = uv[order[1]][1];
              spans[yp].span[i].col[1] = col[order[1]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[1] = edge_uq[order[1]];
+                  spans[yp].span[i].vq[1] = edge_vq[order[1]];
+                  spans[yp].span[i].q[1] = edge_q[order[1]];
+               }
 
              //Outside of the clipper
              if ((spans[yp].span[i].x[0] > (cx + cw)) ||
@@ -337,7 +515,7 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              else
                {
                   _interpolated_clip_span(&(spans[yp].span[i]), cx, (cx + cw),
-                                          interp_col);
+                                          interp_col, persp);
                   i++;
                }
 
@@ -345,11 +523,23 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
              spans[yp].span[i].u[0] = uv[order[2]][0];
              spans[yp].span[i].v[0] = uv[order[2]][1];
              spans[yp].span[i].col[0] = col[order[2]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[0] = edge_uq[order[2]];
+                  spans[yp].span[i].vq[0] = edge_vq[order[2]];
+                  spans[yp].span[i].q[0] = edge_q[order[2]];
+               }
 
              spans[yp].span[i].x[1] = edge[order[3]][2];
              spans[yp].span[i].u[1] = uv[order[3]][0];
              spans[yp].span[i].v[1] = uv[order[3]][1];
              spans[yp].span[i].col[1] = col[order[3]];
+             if (persp)
+               {
+                  spans[yp].span[i].uq[1] = edge_uq[order[3]];
+                  spans[yp].span[i].vq[1] = edge_vq[order[3]];
+                  spans[yp].span[i].q[1] = edge_q[order[3]];
+               }
 
              //Outside of the clipper
              if ((spans[yp].span[i].x[0] > (cx + cw)) ||
@@ -361,7 +551,7 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
 
                   if (i > 0) l = spans[yp].span[i - 1].x[1];
                   _interpolated_clip_span(&(spans[yp].span[i]), l, (cx + cw),
-                                          interp_col);
+                                          interp_col, persp);
                }
           }
         //The polygon shape seems not be completed definitely.
@@ -370,12 +560,26 @@ _calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy
      }
 }
 
+static Eina_Bool
+_calc_spans(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, int cy EINA_UNUSED, int cw, int ch EINA_UNUSED)
+{
+   float q[4];
+
+   if (_map_persp_get(p, q))
+     {
+        _calc_spans_fill(p, spans, ystart, yend, cx, cw, q, EINA_TRUE);
+        return EINA_TRUE;
+     }
+   _calc_spans_fill(p, spans, ystart, yend, cx, cw, NULL, EINA_FALSE);
+   return EINA_FALSE;
+}
+
 /* FIXME: Account for 10% during pipe rendering, should be improved
  * Could be computing the interpolation once somehow.
  */
 static void
 _clip_spans(Line *spans, int ystart, int yend,
-            int cx, int cw, Eina_Bool interp_col)
+            int cx, int cw, Eina_Bool interp_col, Eina_Bool persp)
 {
    int y, yp;
 
@@ -391,7 +595,7 @@ _clip_spans(Line *spans, int ystart, int yend,
              else
                {
                   _interpolated_clip_span(&(spans[yp].span[0]), cx, (cx + cw),
-                                          interp_col);
+                                          interp_col, persp);
 
                   if ((spans[yp].span[1].x[0] >= (cx + cw)) ||
                       (spans[yp].span[1].x[1] < cx))
@@ -402,7 +606,7 @@ _clip_spans(Line *spans, int ystart, int yend,
                     {
                        _interpolated_clip_span(&(spans[yp].span[1]),
                                                spans[yp].span[0].x[1],
-                                               cx + cw, interp_col);
+                                               cx + cw, interp_col, persp);
                     }
                }
           }
@@ -422,6 +626,7 @@ struct _RGBA_Map_Spans
    int havecol;
    Eina_Bool havea;
    Eina_Bool direct;
+   Eina_Bool persp;
 };
 
 struct _RGBA_Map_Cutout
@@ -561,7 +766,7 @@ _evas_common_map_rgba_span(RGBA_Map_Spans *span,
    if (!span->spans) return;
 
    // calculate the spans list
-   _calc_spans(p, span->spans, span->ystart, span->yend, cx, cy, cw, ch);
+   span->persp = _calc_spans(p, span->spans, span->ystart, span->yend, cx, cy, cw, ch);
 
    // if operation is solid, bypass buf and draw func and draw direct to dst
    if ((!src->cache_entry.flags.alpha) && (!dst->cache_entry.flags.alpha) &&

@@ -17,8 +17,10 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
    Eina_Bool havea = EINA_FALSE;
    Eina_Bool sa, ssa, da;
    Eina_Bool saa;  //Source alpha overriding with anti-alias flag.
-   const Evas_Map_Span_Func *span_funcs;
+   const Evas_Map_Span_Funcs *span_funcs;
    Evas_Map_Span_Run run;
+   Persp_Walk walk;
+   Eina_Bool persp;
    int havecol = 4;
 
    cx = clip_x;
@@ -62,7 +64,7 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
    sw = src->cache_entry.w;
    swp = sw << (FP + FPI);
    shp = src->cache_entry.h << (FP + FPI);
-   span_funcs = _map_span_funcs_get(smooth);
+   span_funcs = _map_span_funcs_get();
    run.texels = sp;
    run.stride = sw;
    run.u_end = swp;
@@ -89,7 +91,7 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
    memset(spans, 0, (yend - ystart + 3) * sizeof(Line));
 
    // calculate the spans list
-   _calc_spans(p, spans, ystart, yend, cx, cy, cw, ch);
+   persp = _calc_spans(p, spans, ystart, yend, cx, cy, cw, ch);
 
    // walk through spans and render
 
@@ -127,15 +129,36 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
           }
         if (sa) src->cache_entry.flags.alpha = EINA_TRUE;
      }
-   if (havecol == 0)
+   /* compiled apart so that flat faces do not pay for perspective */
+   if (persp)
      {
+#define MAP_PERSP 1
+        if (havecol == 0)
+          {
 #undef COLMUL
 #include "evas_map_image_core.c"
+          }
+        else
+          {
+#define COLMUL 1
+#include "evas_map_image_core.c"
+          }
+#undef MAP_PERSP
      }
    else
      {
+#define MAP_PERSP 0
+        if (havecol == 0)
+          {
+#undef COLMUL
+#include "evas_map_image_core.c"
+          }
+        else
+          {
 #define COLMUL 1
 #include "evas_map_image_core.c"
+          }
+#undef MAP_PERSP
      }
 }
 
@@ -155,8 +178,10 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    int i;
    Eina_Bool sa, ssa, da;
    Eina_Bool saa;  //Source alpha overriding with anti-alias flag.
-   const Evas_Map_Span_Func *span_funcs;
+   const Evas_Map_Span_Funcs *span_funcs;
    Evas_Map_Span_Run run;
+   Persp_Walk walk;
+   Eina_Bool persp;
 
    RGBA_Image *mask_ie = dc->clip.mask;
    int mask_x = dc->clip.mask_x;
@@ -179,13 +204,14 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    sw = src->cache_entry.w;
    swp = sw << (FP + FPI);
    shp = src->cache_entry.h << (FP + FPI);
-   span_funcs = _map_span_funcs_get(smooth);
+   span_funcs = _map_span_funcs_get();
    run.texels = sp;
    run.stride = sw;
    run.u_end = swp;
    run.v_end = shp;
    havecol = ms->havecol;
    direct = ms->direct;
+   persp = ms->persp;
 
    sa = src->cache_entry.flags.alpha;
    ssa = src->cache_entry.flags.alpha_sparse;
@@ -195,7 +221,7 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    spans = alloca((yend - ystart + 3) * sizeof(Line));
    memcpy(spans, &ms->spans[ystart - ms->ystart],
           (yend - ystart + 3) * sizeof(Line));
-   _clip_spans(spans, ystart, yend, cx, cw, EINA_TRUE);
+   _clip_spans(spans, ystart, yend, cx, cw, EINA_TRUE, persp);
 
    // if operation is solid, bypass buf and draw func and draw direct to dst
    if (!direct)
@@ -221,14 +247,35 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
         if (sa) src->cache_entry.flags.alpha = EINA_TRUE;
      }
 
-   if (havecol == 0)
+   /* compiled apart so that flat faces do not pay for perspective */
+   if (persp)
      {
+#define MAP_PERSP 1
+        if (havecol == 0)
+          {
 #undef COLMUL
 #include "evas_map_image_core.c"
+          }
+        else
+          {
+#define COLMUL 1
+#include "evas_map_image_core.c"
+          }
+#undef MAP_PERSP
      }
    else
      {
+#define MAP_PERSP 0
+        if (havecol == 0)
+          {
+#undef COLMUL
+#include "evas_map_image_core.c"
+          }
+        else
+          {
 #define COLMUL 1
 #include "evas_map_image_core.c"
+          }
+#undef MAP_PERSP
      }
 }

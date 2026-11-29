@@ -1,6 +1,9 @@
-/* The software map rasterizer picks its span loops from the CPU features,
- * and every choice has to produce the same pixels. Evas reads the features
- * once per process, so each tier renders in its own child with
+/* The software map rasterizer picks its span loops from the CPU features.
+ * On flat faces every choice has to produce the same pixels. On faces seen
+ * at an angle the vector loops divide for every pixel and the plain ones do
+ * not, so only the vector tiers have to agree with each other; how close
+ * each tier gets is checked by the Map tests of evas_suite. Evas reads the
+ * features once per process, so each tier renders in its own child with
  * EINA_CPU_DISABLE set before evas_init().
  *
  * Objects are drawn with the copy render op: the blend span functions are
@@ -66,7 +69,10 @@ static const Shade shades[] =
 };
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define SCENES (COUNT(shapes) * COUNT(shades) * 2 * 2)
+/* by shape, shade, nearest or smooth, opaque or alpha, flat or at an angle */
+#define SCENES (COUNT(shapes) * COUNT(shades) * 2 * 2 * 2)
+/* the flat scenes come first */
+#define FLAT_SCENES (SCENES / 2)
 #define SCENE_PIXELS (CANVAS_W * CANVAS_H)
 #define BYTES (SCENES * SCENE_PIXELS * sizeof(unsigned int))
 
@@ -101,7 +107,7 @@ _render(unsigned int *out)
    Evas_Map *map;
    unsigned int src[SRC_W * SRC_H];
    size_t shape, shade;
-   int alpha, smooth, i;
+   int angled, alpha, smooth, i;
 
    if (!ecore_evas_init()) _exit(2);
    ee = ecore_evas_buffer_new(CANVAS_W, CANVAS_H);
@@ -126,34 +132,39 @@ _render(unsigned int *out)
      }
 
    map = evas_map_new(4);
-   for (alpha = 0; alpha < 2; alpha++)
-     for (smooth = 0; smooth < 2; smooth++)
-       for (shade = 0; shade < COUNT(shades); shade++)
-         for (shape = 0; shape < COUNT(shapes); shape++)
-           {
-              const int u[4] = { 0, SRC_W, SRC_W, 0 };
-              const int v[4] = { 0, 0, SRC_H, SRC_H };
+   /* flat first: perspective, once given to a map, stays on it */
+   for (angled = 0; angled < 2; angled++)
+     for (alpha = 0; alpha < 2; alpha++)
+       for (smooth = 0; smooth < 2; smooth++)
+         for (shade = 0; shade < COUNT(shades); shade++)
+           for (shape = 0; shape < COUNT(shapes); shape++)
+             {
+                const int u[4] = { 0, SRC_W, SRC_W, 0 };
+                const int v[4] = { 0, 0, SRC_H, SRC_H };
 
-              for (i = 0; i < 4; i++)
-                {
-                   const unsigned char *c = shades[shade].col[i];
+                for (i = 0; i < 4; i++)
+                  {
+                     const unsigned char *c = shades[shade].col[i];
+                     int z = (angled && ((i == 1) || (i == 2))) ? 250 : 0;
 
-                   evas_map_point_coord_set(map, i, shapes[shape].x[i],
-                                            shapes[shape].y[i], 0);
-                   evas_map_point_image_uv_set(map, i, u[i], v[i]);
-                   evas_map_point_color_set(map, i, c[0], c[1], c[2], c[3]);
-                }
-              evas_map_smooth_set(map, smooth);
-              evas_object_map_set(img[alpha], map);
-              evas_object_map_enable_set(img[alpha], EINA_TRUE);
-              evas_object_show(img[alpha]);
-              evas_damage_rectangle_add(e, 0, 0, CANVAS_W, CANVAS_H);
-              ecore_evas_manual_render(ee);
-              memcpy(out, ecore_evas_buffer_pixels_get(ee),
-                     SCENE_PIXELS * sizeof(unsigned int));
-              out += SCENE_PIXELS;
-              evas_object_hide(img[alpha]);
-           }
+                     evas_map_point_coord_set(map, i, shapes[shape].x[i],
+                                              shapes[shape].y[i], z);
+                     evas_map_point_image_uv_set(map, i, u[i], v[i]);
+                     evas_map_point_color_set(map, i, c[0], c[1], c[2], c[3]);
+                  }
+                if (angled)
+                  evas_map_util_3d_perspective(map, CANVAS_W / 2, CANVAS_H / 2, 0, 100);
+                evas_map_smooth_set(map, smooth);
+                evas_object_map_set(img[alpha], map);
+                evas_object_map_enable_set(img[alpha], EINA_TRUE);
+                evas_object_show(img[alpha]);
+                evas_damage_rectangle_add(e, 0, 0, CANVAS_W, CANVAS_H);
+                ecore_evas_manual_render(ee);
+                memcpy(out, ecore_evas_buffer_pixels_get(ee),
+                       SCENE_PIXELS * sizeof(unsigned int));
+                out += SCENE_PIXELS;
+                evas_object_hide(img[alpha]);
+             }
    evas_map_free(map);
    ecore_evas_free(ee);
    ecore_evas_shutdown();
@@ -187,18 +198,20 @@ _tier_render(const char *disable)
 }
 
 static int
-_tier_compare(const char *tier, const unsigned int *got, const unsigned int *ref)
+_tier_compare(const char *tier, const unsigned int *got, const unsigned int *ref,
+              size_t from, size_t to)
 {
    size_t i, bad = 0;
 
-   for (i = 0; i < SCENES; i++)
+   for (i = from; i < to; i++)
      {
         const unsigned int *g = got + (i * SCENE_PIXELS);
         const unsigned int *r = ref + (i * SCENE_PIXELS);
         size_t shape = i % COUNT(shapes);
         size_t shade = (i / COUNT(shapes)) % COUNT(shades);
         size_t smooth = (i / (COUNT(shapes) * COUNT(shades))) % 2;
-        size_t alpha = i / (COUNT(shapes) * COUNT(shades) * 2);
+        size_t alpha = (i / (COUNT(shapes) * COUNT(shades) * 2)) % 2;
+        size_t angled = i / (COUNT(shapes) * COUNT(shades) * 4);
         int p, count = 0, first = -1;
 
         for (p = 0; p < SCENE_PIXELS; p++)
@@ -209,13 +222,13 @@ _tier_compare(const char *tier, const unsigned int *got, const unsigned int *ref
             }
         if (!count) continue;
         if (bad++ < 8)
-          fprintf(stderr, "%s: %s %s %s %s: %d pixels differ, first at %d,%d "
+          fprintf(stderr, "%s: %s %s %s %s %s: %d pixels differ, first at %d,%d "
                   "got %08x want %08x\n", tier, shapes[shape].name,
                   shades[shade].name, smooth ? "smooth" : "nearest",
-                  alpha ? "alpha" : "opaque", count, first % CANVAS_W,
+                  alpha ? "alpha" : "opaque", angled ? "angled" : "flat", count, first % CANVAS_W,
                   first / CANVAS_W, g[first], r[first]);
      }
-   if (bad) fprintf(stderr, "%s: %zu of %zu scenes differ\n", tier, bad, (size_t)SCENES);
+   if (bad) fprintf(stderr, "%s: %zu of %zu scenes differ\n", tier, bad, to - from);
    return !!bad;
 }
 
@@ -243,8 +256,9 @@ main(void)
         return 1;
      }
 
-   failed = _tier_compare("without avx2", mid, ref);
-   failed |= _tier_compare("native", full, ref);
+   failed = _tier_compare("without avx2", mid, ref, 0, FLAT_SCENES);
+   failed |= _tier_compare("native", full, ref, 0, FLAT_SCENES);
+   failed |= _tier_compare("native against without avx2", full, mid, FLAT_SCENES, SCENES);
    printf("%zu scenes, %zu drawn pixels, reference hash %016llx\n",
           (size_t)SCENES, drawn, hash);
    return failed;
