@@ -54,13 +54,30 @@ thread_fn_skip(void *arg, Eina_Thread t EINA_UNUSED)
    return NULL;
 }
 
+typedef struct
+{
+   Eina_Lock lock;
+   Eina_Condition cond;
+   Eina_Bool waiting_to_be_cancelled;
+   Eina_Bool cancellable_set;
+} Cancel_Sync;
+
 static void *
 thread_fn_cancel(void *arg, Eina_Thread t EINA_UNUSED)
 {
-   Eina_Condition *cond = arg;
+   Cancel_Sync *sync = arg;
 
-   ck_assert(eina_thread_cancellable_set(EINA_TRUE, NULL));
-   ck_assert(eina_condition_signal(cond));
+   ck_assert(eina_lock_take(&sync->lock) == EINA_LOCK_SUCCEED);
+   sync->waiting_to_be_cancelled = EINA_TRUE;
+   ck_assert(eina_condition_signal(&sync->cond));
+   ck_assert(eina_lock_release(&sync->lock) == EINA_LOCK_SUCCEED);
+
+   /* No check assertion from here on. Even one that passes writes to the
+    * stream check reports through, and a thread cancelled in that write
+    * leaves the stream locked for good: the next assertion never returns.
+    * Threads start with cancellation disabled, and a request made before
+    * this enables it waits for the next cancellation point. */
+   sync->cancellable_set = eina_thread_cancellable_set(EINA_TRUE, NULL);
 
    for (size_t i = 0; i < 100; ++i)
      {
@@ -98,20 +115,26 @@ EFL_END_TEST
 EFL_START_TEST(eina_thread_test_cancel)
 {
    Eina_Thread t;
-   Eina_Lock mutex;
-   Eina_Condition cond;
+   Cancel_Sync sync = { .waiting_to_be_cancelled = EINA_FALSE };
 
-   ck_assert(eina_lock_new(&mutex));
-   ck_assert(eina_condition_new(&cond, &mutex));
+   ck_assert(eina_lock_new(&sync.lock));
+   ck_assert(eina_condition_new(&sync.cond, &sync.lock));
 
-   ck_assert(eina_thread_create(&t, EINA_THREAD_NORMAL, -1, thread_fn_cancel, &cond));
-   ck_assert(eina_lock_take(&mutex));
-   ck_assert(eina_condition_wait(&cond));
+   /* held until the wait, so the signal cannot come before it */
+   ck_assert(eina_lock_take(&sync.lock) == EINA_LOCK_SUCCEED);
+   ck_assert(eina_thread_create(&t, EINA_THREAD_NORMAL, -1, thread_fn_cancel, &sync));
+   while (!sync.waiting_to_be_cancelled)
+     {
+        ck_assert(eina_condition_wait(&sync.cond));
+     }
+   ck_assert(eina_lock_release(&sync.lock) == EINA_LOCK_SUCCEED);
+
    ck_assert(eina_thread_cancel(t));
    ck_assert_ptr_eq(eina_thread_join(t), EINA_THREAD_JOIN_CANCELED);
+   ck_assert(sync.cancellable_set);
 
-   eina_condition_free(&cond);
-   eina_lock_free(&mutex);
+   eina_condition_free(&sync.cond);
+   eina_lock_free(&sync.lock);
 }
 EFL_END_TEST
 
