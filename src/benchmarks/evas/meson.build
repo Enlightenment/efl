@@ -4,6 +4,7 @@ evas_bench_src = files(
   'evas_bench_loader.c',
   'evas_bench_saver.c',
   'evas_bench_textgrid.c',
+  'evas_bench_map.c',
 )
 
 evas_bench = executable('evas_bench',
