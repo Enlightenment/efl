@@ -199,6 +199,8 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    if (ms->yend >= (cy + ch)) yend = (cy + ch) - 1;
    else yend = ms->yend;
 
+   if ((!ms->spans) || (yend < ystart)) return;
+
    // get some source image information
    sp = src->image.data;
    sw = src->cache_entry.w;
@@ -218,9 +220,9 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    da = dst->cache_entry.flags.alpha;
 
    // allocate some s to hold out span list
-   spans = alloca((yend - ystart + 3) * sizeof(Line));
+   spans = alloca((yend - ystart + 1) * sizeof(Line));
    memcpy(spans, &ms->spans[ystart - ms->ystart],
-          (yend - ystart + 3) * sizeof(Line));
+          (yend - ystart + 1) * sizeof(Line));
    _clip_spans(spans, ystart, yend, cx, cw, EINA_TRUE, persp);
 
    // if operation is solid, bypass buf and draw func and draw direct to dst
