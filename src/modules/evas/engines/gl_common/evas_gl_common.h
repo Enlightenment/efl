@@ -244,8 +244,7 @@ struct _Evas_GL_Shared
    int rot;
    int mflip;
    // persp map
-   int foc, z0, px, py;
-   int ax, ay;
+   int foc;
    int offx, offy;
    GLfloat proj[16];
    Eina_Bool needs_shaders_flush : 1;
@@ -328,7 +327,7 @@ struct _Evas_Engine_GL_Context
    int                references;
    int                w, h;
    int                rot;
-   int                foc, z0, px, py;
+   int                foc;
    RGBA_Draw_Context *dc;
 
    unsigned long long frame_cnt;

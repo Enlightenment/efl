@@ -508,8 +508,8 @@ matrix_ortho(GLfloat *m,
 
    rotf = (((rot / 90) & 0x3) * M_PI) / 2.0;
 
-   tx = -0.5 * (1.0 - orth);
-   ty = -0.5 * (1.0 - orth);
+   tx = 0.0;
+   ty = 0.0;
 
    if (rot == 90)
      {
@@ -745,98 +745,21 @@ _evas_gl_common_viewport_set(Evas_Engine_GL_Context *gc)
    gc->shared->rot = rot;
    gc->shared->mflip = m;
    gc->shared->foc = foc;
-   gc->shared->z0 = gc->z0;
-   gc->shared->px = gc->px;
-   gc->shared->py = gc->py;
    gc->change.size = 0;
    gc->shared->offx = offx;
    gc->shared->offy = offy;
 
-   if (foc == 0)
-     {
-        if ((rot == 0) || (rot == 180))
-           glViewport(offx, offy, w, h);
-        else
-           glViewport(offx, offy, h, w);
-        // std matrix
-        if (m == 1)
-           matrix_ortho(gc->shared->proj,
-                        0, w, 0, h,
-                        -1000000.0, 1000000.0,
-                        rot, w, h,
-                        1, 1.0);
-        // v flipped matrix for render-to-texture
-        else
-           matrix_ortho(gc->shared->proj,
-                        0, w, h, 0,
-                        -1000000.0, 1000000.0,
-                        rot, w, h,
-                        1, 1.0);
-     }
+   if ((rot == 0) || (rot == 180))
+     glViewport(offx, offy, w, h);
    else
-     {
-        int px, py, vx, vy, vw = 0, vh = 0, ax = 0, ay = 0, ppx = 0, ppy = 0;
-
-        px = gc->shared->px;
-        py = gc->shared->py;
-
-        if      ((rot == 0  ) || (rot == 90 )) ppx = px;
-        else if ((rot == 180) || (rot == 270)) ppx = w - px;
-        if      ((rot == 0  ) || (rot == 270)) ppy = py;
-        else if ((rot == 90 ) || (rot == 180)) ppy = h - py;
-
-        vx = ((w / 2) - ppx);
-        if (vx >= 0)
-          {
-             vw = w + (2 * vx);
-             if      ((rot == 0  ) || (rot == 90 )) ax = 2 * vx;
-             else if ((rot == 180) || (rot == 270)) ax = 0;
-          }
-        else
-          {
-             vw = w - (2 * vx);
-             if      ((rot == 0  ) || (rot == 90 )) ax = 0;
-             else if ((rot == 180) || (rot == 270)) ax = ppx - px;
-             vx = 0;
-          }
-
-        vy = ((h / 2) - ppy);
-        if (vy < 0)
-          {
-             vh = h - (2 * vy);
-             if      (rot == 0) ay = 0;
-             else if ((rot == 90 ) || (rot == 180) || (rot == 270)) ay = ppy - py;
-             vy = -vy;
-          }
-        else
-          {
-             vh = h + (2 * vy);
-             if      ((rot == 0  ) || (rot == 270)) ay = 2 * vy;
-             else if ((rot == 90 ) || (rot == 180)) ay = 0;
-             vy = 0;
-          }
-
-        if (m == -1) ay = vy * 2;
-
-        if ((rot == 0) || (rot == 180))
-           glViewport(offx + (-2 * vx), offy + (-2 * vy), vw, vh);
-        else
-           glViewport(offx + (-2 * vy), offy + (-2 * vx), vh, vw);
-        if (m == 1)
-           matrix_ortho(gc->shared->proj,
-                        0, vw, 0, vh,
-                        -1000000.0, 1000000.0,
-                        rot, vw, vh,
-                        foc, 0.0);
-        else
-           matrix_ortho(gc->shared->proj,
-                        0, vw, vh, 0,
-                        -1000000.0, 1000000.0,
-                        rot, vw, vh,
-                        foc, 0.0);
-        gc->shared->ax = ax;
-        gc->shared->ay = ay;
-     }
+     glViewport(offx, offy, h, w);
+   /* With a focal length the matrix divides by depth, around the middle of
+    * the viewport. The v flipped one is for render-to-texture. */
+   matrix_ortho(gc->shared->proj,
+                0, w, (m == 1) ? 0 : h, (m == 1) ? h : 0,
+                -1000000.0, 1000000.0,
+                rot, w, h,
+                foc ? foc : 1, foc ? 0.0 : 1.0);
 
    // FIXME: Is this heavy work?
    it = eina_hash_iterator_data_new(gc->shared->shaders_hash);
@@ -3092,6 +3015,24 @@ evas_gl_common_context_rgb_a_pair_push(Evas_Engine_GL_Context *gc,
      PUSH_6_COLORS(pn, r, g, b, a);
 }
 
+/* A face needs the depth divide when its corners are at different depths,
+ * all in front of the eye. With one behind it, the corners were not all
+ * projected and the face is drawn where they are, as the software engine
+ * does. */
+static Eina_Bool
+_map_face_is_flat(const RGBA_Map_Point *p)
+{
+   int foc = p[0].foc >> FP, z0 = p[0].z0 >> FP;
+   int i;
+
+   if (foc <= 0) return EINA_TRUE;
+   if ((p[0].z == p[1].z) && (p[1].z == p[2].z) && (p[2].z == p[3].z))
+     return EINA_TRUE;
+   for (i = 0; i < 4; i++)
+     if ((p[i].fz - z0 + foc) <= 0) return EINA_TRUE;
+   return EINA_FALSE;
+}
+
 void
 evas_gl_common_context_image_map_push(Evas_Engine_GL_Context *gc,
                                       Evas_GL_Texture *tex,
@@ -3133,11 +3074,7 @@ evas_gl_common_context_image_map_push(Evas_Engine_GL_Context *gc,
        (A_VAL(&(p[2].col)) < 0xff) || (A_VAL(&(p[3].col)) < 0xff))
      blend = EINA_TRUE;
 
-   if (((p[0].z == p[1].z) && (p[1].z == p[2].z) && (p[2].z == p[3].z)) ||
-       (p[0].foc <= 0))
-     {
-        flat = EINA_TRUE;
-     }
+   flat = _map_face_is_flat(p);
 
    if (!clip) cx = cy = cw = ch = 0;
 
@@ -3211,9 +3148,6 @@ evas_gl_common_context_image_map_push(Evas_Engine_GL_Context *gc,
      {
         shader_array_flush(gc);
         gc->foc = p[0].foc >> FP;
-        gc->z0 = p[0].z0 >> FP;
-        gc->px = p[0].px >> FP;
-        gc->py = p[0].py >> FP;
         gc->change.size = 1;
         _evas_gl_common_viewport_set(gc);
      }
@@ -3312,11 +3246,20 @@ evas_gl_common_context_image_map_push(Evas_Engine_GL_Context *gc,
           }
         else
           {
+             /* The matrix divides by depth around the middle of the target,
+              * and fx, fy are where the corner already is on screen: hand it
+              * the point that the divide brings there. Any center gives the
+              * same outline, and the texture only follows the depths. */
+             const RGBA_Map_Point *at = &p[points[i]];
+             float foc = p[0].foc >> FP, z0 = p[0].z0 >> FP;
+             float depth = at->fz + (foc - z0);
+             float spread = depth / foc;
+             float mid_x = gc->shared->w / 2.0f, mid_y = gc->shared->h / 2.0f;
+
              PUSH_VERTEX(pn,
-                         (p[points[i]].fx) + gc->shared->ax,
-                         (p[points[i]].fy) + gc->shared->ay,
-                         (p[points[i]].fz)
-                         + (gc->shared->foc - gc->shared->z0));
+                         mid_x + ((at->fx - mid_x) * spread),
+                         mid_y + ((at->fy - mid_y) * spread),
+                         depth);
           }
         PUSH_TEXUV(pn,
                    tx[points[i]],
@@ -3353,9 +3296,6 @@ evas_gl_common_context_image_map_push(Evas_Engine_GL_Context *gc,
      {
         shader_array_flush(gc);
         gc->foc = 0;
-        gc->z0 = 0;
-        gc->px = 0;
-        gc->py = 0;
         gc->change.size = 1;
         _evas_gl_common_viewport_set(gc);
      }

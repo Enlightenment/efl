@@ -1202,6 +1202,9 @@ evas_gl_common_image_map_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *im,
 
    while (npoints >= 4)
      {
+        /* only the first point of a map carries its perspective */
+        p[offset].z0 = p[0].z0;
+        p[offset].foc = p[0].foc;
         evas_gl_common_context_image_map_push(gc, im->tex, npoints, &p[offset],
                                               c, cx, cy, cw, ch,
                                               mtex, mx, my, mw, mh, mask_smooth, mask_color,
