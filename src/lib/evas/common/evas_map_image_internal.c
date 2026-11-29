@@ -17,6 +17,8 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
    Eina_Bool havea = EINA_FALSE;
    Eina_Bool sa, ssa, da;
    Eina_Bool saa;  //Source alpha overriding with anti-alias flag.
+   const Evas_Map_Span_Func *span_funcs;
+   Evas_Map_Span_Run run;
    int havecol = 4;
 
    cx = clip_x;
@@ -60,6 +62,11 @@ FUNC_NAME(RGBA_Image *src, RGBA_Image *dst,
    sw = src->cache_entry.w;
    swp = sw << (FP + FPI);
    shp = src->cache_entry.h << (FP + FPI);
+   span_funcs = _map_span_funcs_get(smooth);
+   run.texels = sp;
+   run.stride = sw;
+   run.u_end = swp;
+   run.v_end = shp;
 
    sa = src->cache_entry.flags.alpha;
    ssa = src->cache_entry.flags.alpha_sparse;
@@ -148,6 +155,8 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    int i;
    Eina_Bool sa, ssa, da;
    Eina_Bool saa;  //Source alpha overriding with anti-alias flag.
+   const Evas_Map_Span_Func *span_funcs;
+   Evas_Map_Span_Run run;
 
    RGBA_Image *mask_ie = dc->clip.mask;
    int mask_x = dc->clip.mask_x;
@@ -170,6 +179,11 @@ FUNC_NAME_DO(RGBA_Image *src, RGBA_Image *dst,
    sw = src->cache_entry.w;
    swp = sw << (FP + FPI);
    shp = src->cache_entry.h << (FP + FPI);
+   span_funcs = _map_span_funcs_get(smooth);
+   run.texels = sp;
+   run.stride = sw;
+   run.u_end = swp;
+   run.v_end = shp;
    havecol = ms->havecol;
    direct = ms->direct;
 

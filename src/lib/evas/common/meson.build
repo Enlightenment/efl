@@ -45,6 +45,8 @@ evas_src += files([
   'evas_font_ot.c',
   'evas_map_image.c',
   'evas_map_image.h',
+  'evas_map_image_span.h',
+  'evas_map_image_span_x86.h',
   'evas_blend.h',
   'evas_blend_private.h',
   'evas_convert_color.h',
@@ -84,14 +86,16 @@ evas_src += files([
 
 if cpu_sse3 == true
   evas_src_opt +=  files([
-    'evas_op_blend/op_blend_master_sse3.c'
+    'evas_op_blend/op_blend_master_sse3.c',
+    'evas_map_image_span_sse3.c'
   ])
 endif
 
 if cpu_avx2 == true
   evas_src_opt_avx2 += files([
     'evas_op_blend/op_blend_master_avx2.c',
-    'evas_op_copy/op_copy_master_avx2.c'
+    'evas_op_copy/op_copy_master_avx2.c',
+    'evas_map_image_span_avx2.c'
   ])
 endif
 

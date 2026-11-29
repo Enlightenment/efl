@@ -68,6 +68,37 @@
 #  endif //COLBLACK
 # endif //SCALE_USING_NEON
 
+# ifndef COLBLACK
+   if (span_funcs)
+     {
+        int done;
+
+        run.u = u;
+        run.v = v;
+        run.ud = ud;
+        run.vd = vd;
+#  ifdef COLMUL
+        run.c1 = c1;
+        run.c2 = c2;
+        run.cv = cv;
+        run.cd = cd;
+#   ifdef COLSAME
+        done = span_funcs[(c1 == 0xffffffff) ?
+                          EVAS_MAP_SPAN_PLAIN : EVAS_MAP_SPAN_COLOR](d, ww, &run);
+#   else
+        done = span_funcs[EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
+        cv += done * cd;
+#   endif
+#  else
+        done = span_funcs[EVAS_MAP_SPAN_PLAIN](d, ww, &run);
+#  endif
+        d += done;
+        ww -= done;
+        u += done * ud;
+        v += done * vd;
+     }
+# endif
+
    while (ww > 0)
      {
 # ifdef COLBLACK
@@ -300,6 +331,37 @@
 #   endif //COLMUL
 #  endif //COLBLACK
 # endif //SCALE_USING_NEON
+
+# ifndef COLBLACK
+   if (span_funcs)
+     {
+        int done;
+
+        run.u = u;
+        run.v = v;
+        run.ud = ud;
+        run.vd = vd;
+#  ifdef COLMUL
+        run.c1 = c1;
+        run.c2 = c2;
+        run.cv = cv;
+        run.cd = cd;
+#   ifdef COLSAME
+        done = span_funcs[(c1 == 0xffffffff) ?
+                          EVAS_MAP_SPAN_PLAIN : EVAS_MAP_SPAN_COLOR](d, ww, &run);
+#   else
+        done = span_funcs[EVAS_MAP_SPAN_GRADIENT](d, ww, &run);
+        cv += done * cd;
+#   endif
+#  else
+        done = span_funcs[EVAS_MAP_SPAN_PLAIN](d, ww, &run);
+#  endif
+        d += done;
+        ww -= done;
+        u += done * ud;
+        v += done * vd;
+     }
+# endif
 
    while (ww > 0)
      {

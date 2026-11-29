@@ -81,6 +81,19 @@ test('evas-scale-sample-mask', evas_scale_sample_mask,
   timeout : master_timeout
 )
 
+# Renders maps once per CPU tier and requires identical pixels from each.
+if host_machine.system() != 'windows'
+  evas_map_simd = executable('evas_map_simd',
+    ['evas_test_map_simd.c'],
+    dependencies: [evas, ecore_evas]
+  )
+
+  test('evas-map-simd', evas_map_simd,
+    env : test_env,
+    timeout : master_timeout
+  )
+endif
+
 # Compares every C/NEON pair in the evas span and point op tables. It includes
 # the op translation units directly rather than linking them, because the copy
 # tables are static; that keeps the library itself untouched. Skips (exit 77)

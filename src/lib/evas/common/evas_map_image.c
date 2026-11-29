@@ -1,6 +1,7 @@
 #include "evas_common_private.h"
 #include "evas_private.h"
 #include "evas_blend_private.h"
+#include "evas_map_image_span.h"
 #ifdef BUILD_NEON
 #include <arm_neon.h>
 #endif
@@ -33,6 +34,21 @@ struct _Line
    int aa_cov[2];
    int aa_len[2];
 };
+
+/* NULL where the scalar loops have to draw everything themselves. */
+static const Evas_Map_Span_Func *
+_map_span_funcs_get(int smooth EINA_UNUSED)
+{
+#ifdef BUILD_AVX2
+   if (evas_common_cpu_has_feature(CPU_FEATURE_AVX2))
+     return evas_common_map_span_avx2[!!smooth];
+#endif
+#ifdef BUILD_SSE3
+   if (evas_common_cpu_has_feature(CPU_FEATURE_SSE3))
+     return evas_common_map_span_sse3[!!smooth];
+#endif
+   return NULL;
+}
 
 static inline FPc
 _interp(int x1, int x2, int p, FPc u1, FPc u2)
