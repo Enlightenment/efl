@@ -64,10 +64,11 @@ _map_weights4(__m128i weight, __m128i *lo, __m128i *hi)
    *hi = _mm_unpackhi_epi32(weight, weight);
 }
 
-/* Source coordinates of four perspective pixels: num / q for each, where
- * the approximate reciprocal is refined once. Callers clamp the result. */
+/* Source and color positions of four perspective pixels: num / q for each,
+ * where the approximate reciprocal is refined once. Callers clamp them. */
 static EFL_ALWAYS_INLINE void
-_map_persp4(const Evas_Map_Span_Run *run, __m128 at, __m128i *u, __m128i *v)
+_map_persp4(const Evas_Map_Span_Run *run, __m128 at, __m128i *u, __m128i *v,
+            __m128i *cv)
 {
    __m128 q = _mm_add_ps(_mm_set1_ps(run->q), _mm_mul_ps(at, _mm_set1_ps(run->dq)));
    __m128 iq = _mm_rcp_ps(q);
@@ -77,6 +78,8 @@ _map_persp4(const Evas_Map_Span_Run *run, __m128 at, __m128i *u, __m128i *v)
                                                _mm_mul_ps(at, _mm_set1_ps(run->duq))), iq));
    *v = _mm_cvttps_epi32(_mm_mul_ps(_mm_add_ps(_mm_set1_ps(run->vq),
                                                _mm_mul_ps(at, _mm_set1_ps(run->dvq))), iq));
+   *cv = _mm_cvttps_epi32(_mm_mul_ps(_mm_add_ps(_mm_set1_ps(run->cq),
+                                                _mm_mul_ps(at, _mm_set1_ps(run->dcq))), iq));
 }
 
 /* Draws the pixels of the run from first on; d points at the first of them.
@@ -95,6 +98,7 @@ _map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
    const __m128i v_max = _mm_set1_epi32(run->v_end - 1);
    const __m128i texel = _mm_set1_epi32(1 << 16);
    const __m128i byte = _mm_set1_epi32(0xff);
+   const __m128i cv_max = _mm_set1_epi32(255 << 16);
    __m128i u, v, cv = zero, c1 = zero, c2 = zero;
    int done;
 
@@ -122,7 +126,10 @@ _map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
 
         if (persp)
           {
-             _map_persp4(run, at, &u, &v);
+             __m128i place;
+
+             _map_persp4(run, at, &u, &v, &place);
+             if (shade == EVAS_MAP_SPAN_GRADIENT) cv = _map_clamp4(place, cv_max);
              u = _map_clamp4(u, u_max);
              v = _map_clamp4(v, v_max);
              at = _mm_add_ps(at, _mm_set1_ps(4));
@@ -181,7 +188,7 @@ _map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
              _map_weights4(_mm_srai_epi32(cv, 16), &rc_lo, &rc_hi);
              lo = _map_mul4(_map_interp4(rc_lo, c2, c1), lo);
              hi = _map_mul4(_map_interp4(rc_hi, c2, c1), hi);
-             cv = _mm_add_epi32(cv, dc);
+             if (!persp) cv = _mm_add_epi32(cv, dc);
           }
 
         _mm_storeu_si128((__m128i *)(d + done), _mm_packus_epi16(lo, hi));

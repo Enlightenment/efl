@@ -53,7 +53,8 @@ _map_weights8(__m256i weight, __m256i *lo, __m256i *hi)
 
 /* The same arithmetic as _map_persp4, so both tiers draw the same pixels */
 static EFL_ALWAYS_INLINE void
-_map_persp8(const Evas_Map_Span_Run *run, __m256 at, __m256i *u, __m256i *v)
+_map_persp8(const Evas_Map_Span_Run *run, __m256 at, __m256i *u, __m256i *v,
+            __m256i *cv)
 {
    __m256 q = _mm256_add_ps(_mm256_set1_ps(run->q), _mm256_mul_ps(at, _mm256_set1_ps(run->dq)));
    __m256 iq = _mm256_rcp_ps(q);
@@ -63,6 +64,8 @@ _map_persp8(const Evas_Map_Span_Run *run, __m256 at, __m256i *u, __m256i *v)
                                                         _mm256_mul_ps(at, _mm256_set1_ps(run->duq))), iq));
    *v = _mm256_cvttps_epi32(_mm256_mul_ps(_mm256_add_ps(_mm256_set1_ps(run->vq),
                                                         _mm256_mul_ps(at, _mm256_set1_ps(run->dvq))), iq));
+   *cv = _mm256_cvttps_epi32(_mm256_mul_ps(_mm256_add_ps(_mm256_set1_ps(run->cq),
+                                                         _mm256_mul_ps(at, _mm256_set1_ps(run->dcq))), iq));
 }
 
 static EFL_ALWAYS_INLINE int
@@ -79,6 +82,7 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
    const __m256i v_max = _mm256_set1_epi32(run->v_end - 1);
    const __m256i texel = _mm256_set1_epi32(1 << 16);
    const __m256i byte = _mm256_set1_epi32(0xff);
+   const __m256i cv_max = _mm256_set1_epi32(255 << 16);
    __m256i u, v, cv = zero, c1 = zero, c2 = zero;
    int done;
 
@@ -107,7 +111,10 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
 
         if (persp)
           {
-             _map_persp8(run, at, &u, &v);
+             __m256i place;
+
+             _map_persp8(run, at, &u, &v, &place);
+             if (shade == EVAS_MAP_SPAN_GRADIENT) cv = _map_clamp8(place, cv_max);
              u = _map_clamp8(u, u_max);
              v = _map_clamp8(v, v_max);
              at = _mm256_add_ps(at, _mm256_set1_ps(8));
@@ -166,7 +173,7 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
              _map_weights8(_mm256_srai_epi32(cv, 16), &rc_lo, &rc_hi);
              lo = _map_mul8(_map_interp8(rc_lo, c2, c1), lo);
              hi = _map_mul8(_map_interp8(rc_hi, c2, c1), hi);
-             cv = _mm256_add_epi32(cv, dc);
+             if (!persp) cv = _mm256_add_epi32(cv, dc);
           }
 
         _mm256_storeu_si256((__m256i *)(d + done), _mm256_packus_epi16(lo, hi));

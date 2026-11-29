@@ -118,6 +118,9 @@
                     {
                        if (walk.x >= walk.end) break;
                        ww = _map_persp_next(&walk, &u, &v, &ud, &vd);
+#ifdef COLMUL
+                       _map_persp_color(&walk, ww, &cv, &cd);
+#endif //COLMUL
                     }
 #ifdef COLMUL
                   if (c1 == c2)
@@ -281,6 +284,9 @@
                     {
                        if (walk.x >= walk.end) break;
                        ww = _map_persp_next(&walk, &u, &v, &ud, &vd);
+#ifdef COLMUL
+                       _map_persp_color(&walk, ww, &cv, &cd);
+#endif //COLMUL
                     }
 #ifdef COLMUL
                   if (c1 == c2)

@@ -308,6 +308,86 @@ EFL_START_TEST(evas_object_map_perspective_anti_alias)
 }
 EFL_END_TEST
 
+/* Vertex colors follow the face like the texture does: shade a white image
+ * from black on the near edge to white on the far one, and every pixel shows
+ * where along the face its color was taken. */
+static void
+_persp_shade_check(const Persp_Face *face, Eina_Bool smooth, Eina_Bool anti_alias)
+{
+   Ecore_Evas *ee;
+   Evas_Object *img;
+   Evas_Map *map;
+   unsigned int *source;
+   const unsigned int *pixels;
+   int i, x, y, checked = 0, wrong = 0, worst = 0;
+
+   ee = ecore_evas_buffer_new(500, 300);
+   ecore_evas_show(ee);
+   img = evas_object_image_filled_add(ecore_evas_get(ee));
+   evas_object_image_size_set(img, PERSP_TEX, PERSP_TEX);
+   source = evas_object_image_data_get(img, EINA_TRUE);
+   memset(source, 0xff, PERSP_TEX * PERSP_TEX * sizeof(*source));
+   evas_object_image_data_set(img, source);
+   evas_object_image_data_update_add(img, 0, 0, PERSP_TEX, PERSP_TEX);
+   evas_object_resize(img, PERSP_TEX, PERSP_TEX);
+   evas_object_show(img);
+
+   map = evas_map_new(4);
+   _persp_face_set(map, 0, face);
+   for (i = 0; i < 4; i++)
+     {
+        int c = ((i == 1) || (i == 2)) ? 255 : 0;
+
+        evas_map_point_color_set(map, i, c, c, c, 255);
+     }
+   evas_map_util_3d_perspective(map, 0, 150, 0, PERSP_FOC);
+   evas_map_smooth_set(map, smooth);
+   evas_object_anti_alias_set(img, anti_alias);
+   evas_object_map_set(img, map);
+   evas_object_map_enable_set(img, EINA_TRUE);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+
+   for (x = face->left + 3; x < face->right - 3; x++)
+     {
+        const double first = _persp_column(face, x);
+        const double last = _persp_column(face, x + 1);
+        const double slack = 4 + ((last - first) / 4);
+
+        for (y = face->far_top + 3; y < face->far_bottom - 3; y++)
+          {
+             const int shade = (pixels[(y * 500) + x] >> 16) & 0xff;
+             const int off = abs(shade - (int)((first + last) / 2));
+
+             checked++;
+             if ((shade < (first - slack)) || (shade > (last + slack))) wrong++;
+             if (off > worst) worst = off;
+          }
+     }
+   ck_assert_int_gt(checked, 2500);
+   ck_assert_msg(!wrong, "%s%s: %d of %d pixels show the wrong shade, worst %d off",
+                 smooth ? "smooth" : "nearest", anti_alias ? " anti-aliased" : "",
+                 wrong, checked, worst);
+
+   evas_map_free(map);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_object_map_perspective_colors)
+{
+   _persp_shade_check(&_persp_slight, EINA_FALSE, EINA_FALSE);
+   _persp_shade_check(&_persp_slight, EINA_TRUE, EINA_FALSE);
+   _persp_shade_check(&_persp_steep, EINA_FALSE, EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_map_perspective_colors_anti_alias)
+{
+   _persp_shade_check(&_persp_slight, EINA_TRUE, EINA_TRUE);
+   _persp_shade_check(&_persp_steep, EINA_TRUE, EINA_TRUE);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -316,4 +396,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_perspective_steep);
    tcase_add_test(tc, evas_object_map_perspective_many_faces);
    tcase_add_test(tc, evas_object_map_perspective_anti_alias);
+   tcase_add_test(tc, evas_object_map_perspective_colors);
+   tcase_add_test(tc, evas_object_map_perspective_colors_anti_alias);
 }

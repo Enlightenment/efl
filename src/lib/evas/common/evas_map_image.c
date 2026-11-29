@@ -82,12 +82,28 @@ _interp_col(int x1, int x2, int p, DATA32 col1, DATA32 col2)
    return INTERP_256(p, col2, col1);
 }
 
+/* Where a color between those of the ends is taken, f of the way across the
+ * screen: further along the face than f where the far end is nearer. */
+static inline float
+_persp_color_place(float f, float q_from, float q_to)
+{
+   float q = q_from + (f * (q_to - q_from));
+
+   return (q > 0) ? ((f * q_to) / q) : f;
+}
+
 static inline void
-_interp_persp(Span *s, int end, int x)
+_interp_persp(Span *s, int end, int x, Eina_Bool interp_col)
 {
    int len = s->x[1] - s->x[0];
    float f = (float)(x - s->x[0]) / (len ? len : 1);
 
+   if (interp_col)
+     {
+        int place = 256 * _persp_color_place(f, s->q[0], s->q[1]);
+
+        s->col[end] = INTERP_256(place, s->col[1], s->col[0]);
+     }
    s->uq[end] = s->uq[0] + (f * (s->uq[1] - s->uq[0]));
    s->vq[end] = s->vq[0] + (f * (s->vq[1] - s->vq[0]));
    s->q[end] = s->q[0] + (f * (s->q[1] - s->q[0]));
@@ -99,20 +115,20 @@ _interpolated_clip_span(Span *s, int c1, int c2, Eina_Bool interp_col,
 {
    if (s->x[0] < c1)
      {
-        if (persp) _interp_persp(s, 0, c1);
+        if (persp) _interp_persp(s, 0, c1, interp_col);
         s->u[0] = _interp(s->x[0], s->x[1], c1, s->u[0], s->u[1]);
         s->v[0] = _interp(s->x[0], s->x[1], c1, s->v[0], s->v[1]);
-        if (interp_col)
+        if (interp_col && !persp)
           s->col[0] = _interp_col(s->x[0], s->x[1], c1, s->col[0], s->col[1]);
         s->x[0] = c1;
         s->o1 = c1 << FP;
      }
    if (s->x[1] > c2)
      {
-        if (persp) _interp_persp(s, 1, c2);
+        if (persp) _interp_persp(s, 1, c2, interp_col);
         s->u[1] = _interp(s->x[0], s->x[1], c2, s->u[0], s->u[1]);
         s->v[1] = _interp(s->x[0], s->x[1], c2, s->v[0], s->v[1]);
-        if (interp_col)
+        if (interp_col && !persp)
           s->col[1] = _interp_col(s->x[0], s->x[1], c2, s->col[0], s->col[1]);
         s->x[1] = c2;
         s->o2 = c2 << FP;
@@ -155,7 +171,9 @@ typedef struct _Persp_Walk
 {
    float uq, vq, q, duq, dvq, dq; /* at xa, and per pixel */
    float xa, len;
-   int x, end, step, shift;
+   /* 16.16 place between the colors of the ends, over depth, per pixel */
+   float cq;
+   int x0, x, end, step, shift;
    FPc u, v;                      /* exact source position at x */
    FPc u_end, v_end;
 } Persp_Walk;
@@ -192,7 +210,7 @@ _map_persp_start(Persp_Walk *pw, const Span *span, int smooth, FPc u_end, FPc v_
    pw->duq = (span->uq[1] - span->uq[0]) / len;
    pw->dvq = (span->vq[1] - span->vq[0]) / len;
    pw->dq = (span->q[1] - span->q[0]) / len;
-   pw->x = span->x[0];
+   pw->x0 = pw->x = span->x[0];
    pw->end = span->x[1];
    pw->u_end = u_end;
    pw->v_end = v_end;
@@ -209,7 +227,26 @@ _map_persp_start(Persp_Walk *pw, const Span *span, int smooth, FPc u_end, FPc v_
         pw->shift--;
      }
 
+   pw->cq = ((pw->q + ((pw->end - pw->xa) * pw->dq)) * (255 << 16)) / (pw->end - pw->x0);
+
    _map_persp_at(pw, pw->x, &pw->u, &pw->v);
+}
+
+static inline FPc
+_map_persp_color_at(const Persp_Walk *pw, int x)
+{
+   float q = pw->q + ((x - pw->xa) * pw->dq);
+   float place = ((x - pw->x0) * pw->cq) / ((q > 1e-6f) ? q : 1e-6f);
+
+   return (place <= 0) ? 0 : ((place >= (255 << 16)) ? (255 << 16) : (FPc)place);
+}
+
+/* The color place of the n pixel piece just taken, and its step */
+static inline void
+_map_persp_color(const Persp_Walk *pw, int n, FPc *cv, FPc *cd)
+{
+   *cv = _map_persp_color_at(pw, pw->x - n);
+   *cd = (_map_persp_color_at(pw, pw->x) - *cv) / n;
 }
 
 /* d / n rounded towards zero, without dividing for a whole piece */
@@ -232,6 +269,8 @@ _map_persp_run(const Persp_Walk *pw, Evas_Map_Span_Run *run)
    run->duq = pw->duq * FPI1;
    run->dvq = pw->dvq * FPI1;
    run->dq = pw->dq;
+   run->cq = (pw->x - pw->x0) * pw->cq;
+   run->dcq = pw->cq;
 }
 
 /* n pixels have been drawn */
@@ -416,6 +455,8 @@ _calc_spans_fill(RGBA_Map_Point *p, Line *spans, int ystart, int yend, int cx, i
                   edge_uq[i] = uq1 + (f * ((p[e2].u * q[e2]) - uq1));
                   edge_vq[i] = vq1 + (f * ((p[e2].v * q[e2]) - vq1));
                   edge_q[i] = q[e1] + (f * (q[e2] - q[e1]));
+                t256 = 256 * _persp_color_place(f, q[e1], q[e2]);
+                col[i] = INTERP_256(t256, p[e2].col, p[e1].col);
              }
              uv[i][0] = u;
              uv[i][1] = v;

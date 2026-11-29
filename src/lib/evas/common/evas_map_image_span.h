@@ -16,9 +16,10 @@ typedef enum
 /* One horizontal span. u, v and their bounds are 16.16 source coordinates,
  * cv is the 16.16 position between the colors c1 and c2.
  *
- * A face seen at an angle has no constant step through the source. uq, vq
- * and q, the 16.16 coordinates over depth and 1 over depth, do: they are
- * given for the first pixel, with their step to the next one. */
+ * A face seen at an angle has no constant step through the source or between
+ * the colors. uq, vq, cq and q, the 16.16 positions over depth and 1 over
+ * depth, do: they are given for the first pixel, with their step to the
+ * next one, and used in place of u, v and cv. */
 typedef struct _Evas_Map_Span_Run
 {
    const DATA32 *texels;
@@ -26,7 +27,7 @@ typedef struct _Evas_Map_Span_Run
    int u_end, v_end;
    int u, v, ud, vd;
    int cv, cd;
-   float uq, vq, q, duq, dvq, dq;
+   float uq, vq, cq, q, duq, dvq, dcq, dq;
    DATA32 c1, c2;
 } Evas_Map_Span_Run;
 

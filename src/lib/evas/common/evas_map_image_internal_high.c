@@ -361,7 +361,7 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
    int sh = src->cache_entry.h;
    int dw = dst->cache_entry.w;
    int x1, x2, x, y, uu, vv, ar, ab, iru, irv, px, ay;
-   float dx, u, v, iptr, q = 1, su, sv;
+   float dx, u, v, iptr, q = 1, z = 1, su, sv;
    float _dqdx = dqdx, _dqdya = dqdya, _qa = qa;
    float _dcdx[4], _dcdya[4], _ca[4];
    float c[4] = {0, 0, 0, 0};
@@ -428,8 +428,7 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
              sv = v;
              if (persp)
                {
-                  float z = (q > 1e-6f) ? (1 / q) : 1e6f;
-
+                  z = (q > 1e-6f) ? (1 / q) : 1e6f;
                   su = (u > 0) ? (u * z) : 0;
                   sv = (v > 0) ? (v * z) : 0;
                   q += _dqdx;
@@ -481,7 +480,22 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
              //Vertex Color Blending
              else
                {
-                  DATA32 tmp = (((int) c[0]) << 24) | (((int) c[1]) << 16) | (((int) c[2]) << 8) | ((int) c[3]);
+                  DATA32 tmp;
+
+                  if (persp)
+                    {
+                       int channel[4];
+
+                       for (int i = 0; i < 4; i++)
+                         {
+                            float at = c[i] * z;
+
+                            channel[i] = (at <= 0) ? 0 : ((at >= 255) ? 255 : (int)(at + 0.5f));
+                         }
+                       tmp = ((DATA32)channel[0] << 24) | (channel[1] << 16) | (channel[2] << 8) | channel[3];
+                    }
+                  else
+                    tmp = (((int) c[0]) << 24) | (((int) c[1]) << 16) | (((int) c[2]) << 8) | ((int) c[3]);
                   *(buf++) = MUL4_SYM(tmp, px);
                   c[0] += _dcdx[0];
                   c[1] += _dcdx[1];
@@ -579,7 +593,8 @@ _map_triangle_draw(RGBA_Image *src, RGBA_Image *dst,
    float dxdy[3] = {0, 0, 0};
    float dudy, dvdy, dqdy, dcdy[4];
    float tmp;
-   int mc[3][4];     //3 vertex, 4 color channels.
+   /* 3 vertex, 4 color channels, over depth like u and v at an angle */
+   float mc[3][4];
    DATA32 tmpc;
    Eina_Bool side;
    Eina_Bool upper = EINA_FALSE;
@@ -646,6 +661,11 @@ _map_triangle_draw(RGBA_Image *src, RGBA_Image *dst,
              mc[i][1] = (c[i] & 0x00ff0000) >> 16;
              mc[i][2] = (c[i] & 0x0000ff00) >> 8;
              mc[i][3] = (c[i] & 0x000000ff);
+             if (persp)
+               {
+                  for (int j = 0; j < 4; ++j)
+                    mc[i][j] *= q[i];
+               }
           }
         for (int i = 0; i < 4; ++i)
           {
