@@ -10,23 +10,26 @@
 
 #include "evas_map_image_span_x86.h"
 
-#define SPAN_FUNC(name, smooth, shade, persp) \
+#define SPAN_FUNC(name, smooth, shade, persp, outside) \
 static int \
 name(DATA32 *d, int w, const Evas_Map_Span_Run *run) \
 { \
-   return _map_span4(d, 0, w, run, smooth, shade, persp); \
+   return _map_span4(d, 0, w, run, smooth, shade, persp, outside); \
 }
 
 #define SPAN_FUNCS(prefix, persp) \
-   SPAN_FUNC(prefix##_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN, persp) \
-   SPAN_FUNC(prefix##_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR, persp) \
-   SPAN_FUNC(prefix##_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT, persp) \
-   SPAN_FUNC(prefix##_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, persp) \
-   SPAN_FUNC(prefix##_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, persp) \
-   SPAN_FUNC(prefix##_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, persp)
+   SPAN_FUNC(prefix##_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, persp, EINA_FALSE)
 
 SPAN_FUNCS(_flat, EINA_FALSE)
 SPAN_FUNCS(_persp, EINA_TRUE)
+SPAN_FUNC(_outside, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, EINA_FALSE, EINA_TRUE)
+SPAN_FUNC(_outside_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, EINA_FALSE, EINA_TRUE)
+SPAN_FUNC(_outside_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, EINA_FALSE, EINA_TRUE)
 
 #define SPAN_TABLE(prefix) \
    { \
@@ -37,5 +40,6 @@ SPAN_FUNCS(_persp, EINA_TRUE)
 const Evas_Map_Span_Funcs evas_common_map_span_sse3 =
 {
    SPAN_TABLE(_flat),
-   SPAN_TABLE(_persp)
+   SPAN_TABLE(_persp),
+   { _outside, _outside_color, _outside_gradient }
 };

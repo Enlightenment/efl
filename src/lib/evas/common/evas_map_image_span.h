@@ -35,11 +35,17 @@ typedef struct _Evas_Map_Span_Run
  * leaving the rest to the caller. */
 typedef int (*Evas_Map_Span_Func)(DATA32 *d, int w, const Evas_Map_Span_Run *run);
 
-/* Indexed by [smooth][shade]: flat spans, then perspective ones. */
+/* Indexed by [smooth][shade]: flat spans, then perspective ones.
+ *
+ * Flat spans of the scanline loops never start before the source. Those of
+ * the anti-aliased triangles may, by a hair at their edges, and take their
+ * blending weights from the limited position: inexact, by shade only, for
+ * smooth ones. */
 typedef struct _Evas_Map_Span_Funcs
 {
    Evas_Map_Span_Func flat[2][EVAS_MAP_SPAN_SHADE_LAST];
    Evas_Map_Span_Func persp[2][EVAS_MAP_SPAN_SHADE_LAST];
+   Evas_Map_Span_Func outside[EVAS_MAP_SPAN_SHADE_LAST];
 } Evas_Map_Span_Funcs;
 
 extern const Evas_Map_Span_Funcs evas_common_map_span_sse3;

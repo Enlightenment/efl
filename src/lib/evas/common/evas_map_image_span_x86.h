@@ -87,7 +87,8 @@ _map_persp4(const Evas_Map_Span_Run *run, __m128 at, __m128i *u, __m128i *v,
  * not accumulated, so they do not depend on who drew the pixels before. */
 static EFL_ALWAYS_INLINE int
 _map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
-           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
+           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp,
+           const Eina_Bool outside)
 {
    const __m128i zero = _mm_setzero_si128();
    const __m128i stride = _mm_set1_epi32(run->stride);
@@ -153,8 +154,8 @@ _map_span4(DATA32 *d, int first, int w, const Evas_Map_Span_Run *run,
              bl = _map_fetch4(run->texels, _mm_add_epi32(row2, x1));
              br = _map_fetch4(run->texels, _mm_add_epi32(row2, x2));
 
-             _map_weights4(_mm_and_si128(_mm_srli_epi32(u, 8), byte), &ru_lo, &ru_hi);
-             _map_weights4(_mm_and_si128(_mm_srli_epi32(v, 8), byte), &rv_lo, &rv_hi);
+             _map_weights4(_mm_and_si128(_mm_srli_epi32(outside ? u1 : u, 8), byte), &ru_lo, &ru_hi);
+             _map_weights4(_mm_and_si128(_mm_srli_epi32(outside ? v1 : v, 8), byte), &rv_lo, &rv_hi);
              lo = _map_interp4(rv_lo,
                                _map_interp4(ru_lo, _mm_unpacklo_epi8(br, zero),
                                             _mm_unpacklo_epi8(bl, zero)),

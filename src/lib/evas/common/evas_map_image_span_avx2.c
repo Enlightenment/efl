@@ -70,7 +70,8 @@ _map_persp8(const Evas_Map_Span_Run *run, __m256 at, __m256i *u, __m256i *v,
 
 static EFL_ALWAYS_INLINE int
 _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
-           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
+           const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp,
+           const Eina_Bool outside)
 {
    const __m256i zero = _mm256_setzero_si256();
    const __m256i lane = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
@@ -138,8 +139,8 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
              bl = _map_fetch8(run->texels, _mm256_add_epi32(row2, x1));
              br = _map_fetch8(run->texels, _mm256_add_epi32(row2, x2));
 
-             _map_weights8(_mm256_and_si256(_mm256_srli_epi32(u, 8), byte), &ru_lo, &ru_hi);
-             _map_weights8(_mm256_and_si256(_mm256_srli_epi32(v, 8), byte), &rv_lo, &rv_hi);
+             _map_weights8(_mm256_and_si256(_mm256_srli_epi32(outside ? u1 : u, 8), byte), &ru_lo, &ru_hi);
+             _map_weights8(_mm256_and_si256(_mm256_srli_epi32(outside ? v1 : v, 8), byte), &rv_lo, &rv_hi);
              lo = _map_interp8(rv_lo,
                                _map_interp8(ru_lo, _mm256_unpacklo_epi8(br, zero),
                                             _mm256_unpacklo_epi8(bl, zero)),
@@ -188,30 +189,34 @@ _map_span8(DATA32 *d, int w, const Evas_Map_Span_Run *run,
 
 static EFL_ALWAYS_INLINE int
 _map_span8_and_4(DATA32 *d, int w, const Evas_Map_Span_Run *run,
-                 const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp)
+                 const Eina_Bool smooth, const Evas_Map_Span_Shade shade, const Eina_Bool persp,
+                 const Eina_Bool outside)
 {
-   int done = _map_span8(d, w, run, smooth, shade, persp);
+   int done = _map_span8(d, w, run, smooth, shade, persp, outside);
 
-   return done + _map_span4(d + done, done, w - done, run, smooth, shade, persp);
+   return done + _map_span4(d + done, done, w - done, run, smooth, shade, persp, outside);
 }
 
-#define SPAN_FUNC(name, smooth, shade, persp) \
+#define SPAN_FUNC(name, smooth, shade, persp, outside) \
 static int \
 name(DATA32 *d, int w, const Evas_Map_Span_Run *run) \
 { \
-   return _map_span8_and_4(d, w, run, smooth, shade, persp); \
+   return _map_span8_and_4(d, w, run, smooth, shade, persp, outside); \
 }
 
 #define SPAN_FUNCS(prefix, persp) \
-   SPAN_FUNC(prefix##_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN, persp) \
-   SPAN_FUNC(prefix##_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR, persp) \
-   SPAN_FUNC(prefix##_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT, persp) \
-   SPAN_FUNC(prefix##_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, persp) \
-   SPAN_FUNC(prefix##_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, persp) \
-   SPAN_FUNC(prefix##_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, persp)
+   SPAN_FUNC(prefix##_nearest, EINA_FALSE, EVAS_MAP_SPAN_PLAIN, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_nearest_color, EINA_FALSE, EVAS_MAP_SPAN_COLOR, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_nearest_gradient, EINA_FALSE, EVAS_MAP_SPAN_GRADIENT, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, persp, EINA_FALSE) \
+   SPAN_FUNC(prefix##_smooth_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, persp, EINA_FALSE)
 
 SPAN_FUNCS(_flat, EINA_FALSE)
 SPAN_FUNCS(_persp, EINA_TRUE)
+SPAN_FUNC(_outside, EINA_TRUE, EVAS_MAP_SPAN_PLAIN, EINA_FALSE, EINA_TRUE)
+SPAN_FUNC(_outside_color, EINA_TRUE, EVAS_MAP_SPAN_COLOR, EINA_FALSE, EINA_TRUE)
+SPAN_FUNC(_outside_gradient, EINA_TRUE, EVAS_MAP_SPAN_GRADIENT, EINA_FALSE, EINA_TRUE)
 
 #define SPAN_TABLE(prefix) \
    { \
@@ -222,5 +227,6 @@ SPAN_FUNCS(_persp, EINA_TRUE)
 const Evas_Map_Span_Funcs evas_common_map_span_avx2 =
 {
    SPAN_TABLE(_flat),
-   SPAN_TABLE(_persp)
+   SPAN_TABLE(_persp),
+   { _outside, _outside_color, _outside_gradient }
 };

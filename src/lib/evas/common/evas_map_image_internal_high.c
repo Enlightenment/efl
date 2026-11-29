@@ -349,6 +349,97 @@ _map_triangle_channel(float value)
    return (value <= 0) ? 0 : ((value >= 255) ? 255 : (DATA32)value);
 }
 
+static inline DATA32
+_map_triangle_color(const float *c, const float *dcdx, float n, float z)
+{
+   return (_map_triangle_channel(((c[0] + (n * dcdx[0])) * z) + 0.5f) << 24) |
+          (_map_triangle_channel(((c[1] + (n * dcdx[1])) * z) + 0.5f) << 16) |
+          (_map_triangle_channel(((c[2] + (n * dcdx[2])) * z) + 0.5f) << 8) |
+          _map_triangle_channel(((c[3] + (n * dcdx[3])) * z) + 0.5f);
+}
+
+/* Draws len pixels of a scanline with the vector span loops. u, v, c and q
+ * are those of the first pixel, over depth at an angle, followed by their
+ * steps to the next one. */
+static inline void
+_map_triangle_span(DATA32 *d, int len, const Evas_Map_Span_Funcs *funcs,
+                   Evas_Map_Span_Run *run,
+                   float u, float v, float q, float dudx, float dvdx, float dqdx,
+                   const float *c, const float *dcdx,
+                   Eina_Bool col_blend, const Eina_Bool persp)
+{
+   Evas_Map_Span_Shade shade = EVAS_MAP_SPAN_PLAIN;
+   Evas_Map_Span_Func func;
+   /* colors go from those of the first pixel to those of the last one: one
+    * step further they may leave their range */
+   const int last = len - 1;
+   const int span = last ? last : 1;
+   float q_last = persp ? (q + (last * dqdx)) : 1;
+   int done;
+
+   if (col_blend)
+     {
+        float z = 1, z_last = 1;
+
+        if (persp)
+          {
+             z = (q > 1e-6f) ? (1 / q) : 1e6f;
+             z_last = (q_last > 1e-6f) ? (1 / q_last) : 1e6f;
+          }
+        run->c1 = _map_triangle_color(c, dcdx, 0, z);
+        run->c2 = _map_triangle_color(c, dcdx, last, z_last);
+        if (run->c1 != run->c2) shade = EVAS_MAP_SPAN_GRADIENT;
+        else if (run->c1 != 0xffffffff) shade = EVAS_MAP_SPAN_COLOR;
+     }
+
+   if (persp)
+     {
+        run->uq = u * 65536;
+        run->vq = v * 65536;
+        run->q = q;
+        run->duq = dudx * 65536;
+        run->dvq = dvdx * 65536;
+        run->dq = dqdx;
+        run->cq = 0;
+        run->dcq = (q_last * (255 << 16)) / span;
+        func = funcs->persp[1][shade];
+     }
+   else
+     {
+        run->u = u * 65536;
+        run->v = v * 65536;
+        run->ud = dudx * 65536;
+        run->vd = dvdx * 65536;
+        run->cv = 0;
+        run->cd = (255 << 16) / span;
+        func = funcs->outside[shade];
+     }
+
+   done = func(d, len, run);
+   if (done < len)
+     {
+        /* the last few through the same loop, so that a scanline is not
+         * rounded in two different ways */
+        DATA32 tail[4];
+
+        if (persp)
+          {
+             run->uq += done * run->duq;
+             run->vq += done * run->dvq;
+             run->cq += done * run->dcq;
+             run->q += done * run->dq;
+          }
+        else
+          {
+             run->u += done * run->ud;
+             run->v += done * run->vd;
+             run->cv += done * run->cd;
+          }
+        func(tail, 4, run);
+        memcpy(d + done, tail, (len - done) * sizeof(DATA32));
+     }
+}
+
 /* Inlined once with persp false and once with it true, so that flat faces
  * do not pay for the division. */
 static EFL_ALWAYS_INLINE void
@@ -375,11 +466,18 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
    float c[4] = {0, 0, 0, 0};
    DATA32 *buf, *tmp;
    DATA8 *mbuf;
+   const Evas_Map_Span_Funcs *span_funcs = _map_span_funcs_get();
+   Evas_Map_Span_Run run;
 
    //Range exception handling
    if (ystart >= (cy + ch)) return;
    if (ystart < cy) ystart = cy;
    if (yend > (cy + ch)) yend = (cy + ch);
+
+   run.texels = sbuf;
+   run.stride = sw;
+   run.u_end = sw << 16;
+   run.v_end = sh << 16;
 
    if (col_blend)
      for (int i = 0; i < 4; i++)
@@ -428,6 +526,13 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
         else buf = dbuf + ((y * dw) + x1);
 
         x = x1;
+
+        if (span_funcs)
+          {
+             _map_triangle_span(buf, x2 - x1, span_funcs, &run, u, v, q,
+                                _dudx, _dvdx, _dqdx, c, _dcdx, col_blend, persp);
+             x = x2;
+          }
 
         //Draw horizontal line
         while (x++ < x2)
