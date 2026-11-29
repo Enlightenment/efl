@@ -341,6 +341,14 @@ _map_aa_apply(AASpans *aa_spans, DATA32 *dst, int dw)
 #endif
 
 /************************** TEXTURE MAPPING CODE ******************************/
+/* One vertex color channel: the edges extrapolate a hair past the corners,
+ * and past its range a channel would run into its neighbours. */
+static inline DATA32
+_map_triangle_channel(float value)
+{
+   return (value <= 0) ? 0 : ((value >= 255) ? 255 : (DATA32)value);
+}
+
 /* Inlined once with persp false and once with it true, so that flat faces
  * do not pay for the division. */
 static EFL_ALWAYS_INLINE void
@@ -493,7 +501,8 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
                        tmp = ((DATA32)channel[0] << 24) | (channel[1] << 16) | (channel[2] << 8) | channel[3];
                     }
                   else
-                    tmp = (((int) c[0]) << 24) | (((int) c[1]) << 16) | (((int) c[2]) << 8) | ((int) c[3]);
+                    tmp = (_map_triangle_channel(c[0]) << 24) | (_map_triangle_channel(c[1]) << 16) |
+                      (_map_triangle_channel(c[2]) << 8) | _map_triangle_channel(c[3]);
                   *(buf++) = MUL4_SYM(tmp, px);
                   c[0] += _dcdx[0];
                   c[1] += _dcdx[1];
