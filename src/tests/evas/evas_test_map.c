@@ -644,6 +644,9 @@ static const Map_Scene _map_scenes[] =
    { "off center", { 30, 230, 230, 30 }, { 20, 20, 140, 140 }, { 0, 150, 150, 0 }, 4, 0, 200, 180, 110 },
    { "eye low and right", { 150, 350, 350, 150 }, { 50, 50, 250, 250 }, { 0 }, 4, 40, 300,
      340, 230 },
+   /* only the first four points of a map say whether it is a rectangle */
+   { "rectangle then face", { 20, 120, 120, 20, 200, 400, 400, 200 },
+     { 20, 20, 120, 120, 60, 60, 260, 260 }, { 0, 0, 0, 0, 0, 200, 200, 0 }, 8, 0, 300, 180, 110 },
    { "inside a mapped parent", { 150, 350, 350, 150 }, { 50, 50, 250, 250 }, { 0 }, 4, 40, 300,
      180, 110, EINA_TRUE },
    /* not an upright rectangle, which would be drawn as a plain image */
