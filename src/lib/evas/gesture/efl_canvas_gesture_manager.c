@@ -148,9 +148,10 @@ _efl_canvas_gesture_manager_efl_object_constructor(Eo *obj, Efl_Canvas_Gesture_M
    pd->m_object_gestures = NULL;
    pd->m_gestures_to_delete = eina_array_new(1);;
 
-   /* this needs to always be present */
+   /* only Elementary provides a config: plain Evas users have none */
    config = efl_provider_find(efl_main_loop_get(), EFL_CONFIG_INTERFACE);
-   efl_event_callback_add(config, EFL_CONFIG_EVENT_CONFIG_CHANGED, _gesture_manager_config_changed, pd);
+   if (config)
+     efl_event_callback_add(config, EFL_CONFIG_EVENT_CONFIG_CHANGED, _gesture_manager_config_changed, pd);
 
    //Register all types of recognizers at very first time.
    efl_gesture_manager_recognizer_register(obj, efl_add(EFL_CANVAS_GESTURE_RECOGNIZER_TAP_CLASS, obj));
@@ -162,7 +163,7 @@ _efl_canvas_gesture_manager_efl_object_constructor(Eo *obj, Efl_Canvas_Gesture_M
    efl_gesture_manager_recognizer_register(obj, efl_add(EFL_CANVAS_GESTURE_RECOGNIZER_ROTATE_CLASS, obj));
    efl_gesture_manager_recognizer_register(obj, efl_add(EFL_CANVAS_GESTURE_RECOGNIZER_ZOOM_CLASS, obj));
    /* realistically this will never fail, but the whole gesture layer breaks if this is 0 */
-   if (!getenv("EFL_RUN_IN_TREE"))
+   if (config && !getenv("EFL_RUN_IN_TREE"))
      finger_size = efl_config_int_get(config, "glayer_tap_finger_size");
    if (finger_size < 1) finger_size = 10;
    _update_finger_sizes(pd, finger_size);
