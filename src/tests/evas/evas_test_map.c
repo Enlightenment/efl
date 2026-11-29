@@ -190,7 +190,7 @@ _persp_face_check(const unsigned int *pixels, int stride, const Persp_Face *face
 
         for (y = ((face->top > face->far_top) ? face->top : face->far_top) + 3;
              y < ((face->bottom < face->far_bottom) ? face->bottom : face->far_bottom) - 3;
-             y += 3)
+             y++)
           {
              const unsigned int pixel = pixels[(y * stride) + x];
              const double v = ((y + 0.5 - top) / (bottom - top)) * PERSP_TEX;
@@ -209,13 +209,14 @@ _persp_face_check(const unsigned int *pixels, int stride, const Persp_Face *face
                }
           }
      }
-   ck_assert_int_gt(checked, 2000);
+   ck_assert_int_gt(checked, 2500);
    ck_assert_msg(!wrong, "%d of %d pixels show the wrong texel, worst %d columns off at %d,%d",
                  wrong, checked, worst, worst_x, worst_y);
 }
 
 static void
-_persp_check(const Persp_Face *faces, int count, Eina_Bool smooth)
+_persp_check(const Persp_Face *faces, int count, Eina_Bool smooth,
+             Eina_Bool anti_alias)
 {
    Ecore_Evas *ee;
    Evas *e;
@@ -245,6 +246,7 @@ _persp_check(const Persp_Face *faces, int count, Eina_Bool smooth)
      _persp_face_set(map, 4 * i, &faces[i]);
    evas_map_util_3d_perspective(map, 0, 150, 0, PERSP_FOC);
    evas_map_smooth_set(map, smooth);
+   evas_object_anti_alias_set(img, anti_alias);
    evas_object_map_set(img, map);
    evas_object_map_enable_set(img, EINA_TRUE);
    ecore_evas_manual_render(ee);
@@ -259,20 +261,21 @@ _persp_check(const Persp_Face *faces, int count, Eina_Bool smooth)
 
 /* right edge twice as far */
 static const Persp_Face _persp_slight = { 10, 210, 10, 290, 80, 220, 2 };
-/* right edge eight times as far: the texture is squeezed hard there */
-static const Persp_Face _persp_steep = { 10, 210, 10, 290, 130, 170, 8 };
+/* right edge fourteen times as far, so a fourteenth as high: the texture is
+ * squeezed hard there */
+static const Persp_Face _persp_steep = { 10, 210, 10, 290, 140, 160, 14 };
 
 EFL_START_TEST(evas_object_map_perspective_texture)
 {
-   _persp_check(&_persp_slight, 1, EINA_FALSE);
-   _persp_check(&_persp_slight, 1, EINA_TRUE);
+   _persp_check(&_persp_slight, 1, EINA_FALSE, EINA_FALSE);
+   _persp_check(&_persp_slight, 1, EINA_TRUE, EINA_FALSE);
 }
 EFL_END_TEST
 
 EFL_START_TEST(evas_object_map_perspective_steep)
 {
-   _persp_check(&_persp_steep, 1, EINA_FALSE);
-   _persp_check(&_persp_steep, 1, EINA_TRUE);
+   _persp_check(&_persp_steep, 1, EINA_FALSE, EINA_FALSE);
+   _persp_check(&_persp_steep, 1, EINA_TRUE, EINA_FALSE);
 }
 EFL_END_TEST
 
@@ -286,7 +289,22 @@ EFL_START_TEST(evas_object_map_perspective_many_faces)
       { 250, 450, 10, 290, 80, 220, 2 },
    };
 
-   _persp_check(faces, 2, EINA_FALSE);
+   _persp_check(faces, 2, EINA_FALSE, EINA_FALSE);
+}
+EFL_END_TEST
+
+/* Smooth maps of anti-aliased objects are drawn by another rasterizer */
+EFL_START_TEST(evas_object_map_perspective_anti_alias)
+{
+   const Persp_Face faces[2] =
+   {
+      { 10, 210, 10, 290, 80, 220, 2 },
+      { 250, 450, 10, 290, 80, 220, 2 },
+   };
+
+   _persp_check(&_persp_slight, 1, EINA_TRUE, EINA_TRUE);
+   _persp_check(&_persp_steep, 1, EINA_TRUE, EINA_TRUE);
+   _persp_check(faces, 2, EINA_TRUE, EINA_TRUE);
 }
 EFL_END_TEST
 
@@ -297,4 +315,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_perspective_texture);
    tcase_add_test(tc, evas_object_map_perspective_steep);
    tcase_add_test(tc, evas_object_map_perspective_many_faces);
+   tcase_add_test(tc, evas_object_map_perspective_anti_alias);
 }
