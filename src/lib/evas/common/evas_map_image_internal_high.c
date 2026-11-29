@@ -424,21 +424,19 @@ _map_triangle_scanlines(RGBA_Image *src, RGBA_Image *dst,
         //Draw horizontal line
         while (x++ < x2)
           {
-             su = u;
-             sv = v;
+             /* the edges put pixels a hair before the source: the fraction
+              * of a negative position would blend beyond the first texel */
+             su = (u > 0) ? u : 0;
+             sv = (v > 0) ? v : 0;
              if (persp)
                {
                   z = (q > 1e-6f) ? (1 / q) : 1e6f;
-                  su = (u > 0) ? (u * z) : 0;
-                  sv = (v > 0) ? (v * z) : 0;
+                  su *= z;
+                  sv *= z;
                   q += _dqdx;
                }
              uu = (int) su;
              vv = (int) sv;
-             // FIXME: sometimes u and v are < 0 - don'tc crash
-             if (uu < 0) uu = 0;
-             if (vv < 0) vv = 0;
-
              //Range exception handling
              //OPTIMIZE ME, handle in advance?
              if (uu >= sw) uu = sw - 1;

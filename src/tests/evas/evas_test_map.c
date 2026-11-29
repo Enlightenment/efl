@@ -388,6 +388,78 @@ EFL_START_TEST(evas_object_map_perspective_colors_anti_alias)
 }
 EFL_END_TEST
 
+/* Blending between texels must stay between them. The edges of a turned map
+ * put pixels a hair before the source, where the anti-aliased rasterizer
+ * extrapolated away from the first row or column. */
+EFL_START_TEST(evas_object_map_anti_alias_edges)
+{
+   const int sw = 37, sh = 23;
+   Ecore_Evas *ee;
+   Evas_Object *bg, *img;
+   Evas_Map *map;
+   unsigned int *source;
+   const unsigned int *pixels;
+   int x, y, i, j, along, wrong = 0, low = 255, high = 0;
+
+   ee = ecore_evas_buffer_new(160, 120);
+   ecore_evas_show(ee);
+   bg = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_resize(bg, 160, 120);
+   evas_object_show(bg);
+   img = evas_object_image_filled_add(ecore_evas_get(ee));
+   evas_object_image_size_set(img, sw, sh);
+   evas_object_resize(img, sw, sh);
+   evas_object_anti_alias_set(img, EINA_TRUE);
+   evas_object_show(img);
+   map = evas_map_new(4);
+
+   /* stripes of two grays, across then down: a checker would average the
+    * overshoot of one row with that of the next */
+   for (along = 0; along < 2; along++)
+     {
+        source = evas_object_image_data_get(img, EINA_TRUE);
+        for (y = 0; y < sh; y++)
+          for (x = 0; x < sw; x++)
+            source[(y * sw) + x] = ((along ? y : x) & 1) ? 0xffa0a0a0 : 0xff606060;
+        evas_object_image_data_set(img, source);
+        evas_object_image_data_update_add(img, 0, 0, sw, sh);
+
+        for (i = 0; i < 100; i++)
+          {
+             const int w = 20 + ((i * 37) % 90), h = 15 + ((i * 23) % 80);
+
+             evas_map_util_points_populate_from_geometry
+               (map, 10 + ((i * 13) % 50), 5 + ((i * 7) % 30), w, h, 0);
+             for (j = 0; j < 4; j++)
+               evas_map_point_image_uv_set(map, j, ((j == 1) || (j == 2)) ? sw : 0,
+                                           (j >= 2) ? sh : 0);
+             evas_map_util_rotate(map, 3.7 * (i + 1), 80, 60);
+             evas_map_smooth_set(map, EINA_TRUE);
+             evas_object_map_set(img, map);
+             evas_object_map_enable_set(img, EINA_TRUE);
+             evas_damage_rectangle_add(ecore_evas_get(ee), 0, 0, 160, 120);
+             ecore_evas_manual_render(ee);
+             pixels = ecore_evas_buffer_pixels_get(ee);
+             for (j = 0; j < (160 * 120); j++)
+               {
+                  int gray = pixels[j] & 0xff;
+
+                  /* the white around the map */
+                  if (pixels[j] == 0xffffffff) continue;
+                  if (gray < low) low = gray;
+                  if (gray > high) high = gray;
+                  if ((gray < 0x5f) || (gray > 0xa1)) wrong++;
+               }
+          }
+     }
+   ck_assert_msg(!wrong, "%d pixels outside the source grays, from %d to %d",
+                 wrong, low, high);
+
+   evas_map_free(map);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -398,4 +470,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_perspective_anti_alias);
    tcase_add_test(tc, evas_object_map_perspective_colors);
    tcase_add_test(tc, evas_object_map_perspective_colors_anti_alias);
+   tcase_add_test(tc, evas_object_map_anti_alias_edges);
 }
