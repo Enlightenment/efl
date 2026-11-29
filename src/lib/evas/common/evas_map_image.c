@@ -1176,8 +1176,8 @@ evas_common_map_rgba_do(const Eina_Rectangle *clip,
 
    spans = m->engine_data;
    rects = spans->rects;
-   if (rects->active == 0 &&
-       spans->count == 1)
+   /* without a clip or cutouts, prepare keeps no rectangles */
+   if ((!rects) || ((rects->active == 0) && (spans->count == 1)))
      {
         evas_common_draw_context_set_clip(dc, clip->x, clip->y, clip->w, clip->h);
 #ifdef BUILD_MMX

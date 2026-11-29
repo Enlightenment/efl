@@ -23,14 +23,16 @@ typedef struct
    int src_w, src_h;
    int u, v;          /* bottom right source corner, may be outside */
    int dst_w, dst_h;
+   Eina_Bool clip;
 } Test_Case;
 
 static const Test_Case cases[] =
 {
    /* a v between the width and the height is inside a tall image */
-   { "top half of a tall image", 8, 32, 8, 16, 8, 16 },
+   { "top half of a tall image", 8, 32, 8, 16, 8, 16, EINA_TRUE },
    /* and one between the height and the width is outside a wide one */
-   { "v past the bottom of a wide image", 32, 8, 16, 12, 16, 8 },
+   { "v past the bottom of a wide image", 32, 8, 16, 12, 16, 8, EINA_TRUE },
+   { "no clip on the draw context", 16, 16, 16, 16, 16, 16, EINA_FALSE },
 };
 
 /* different for every source pixel */
@@ -76,7 +78,7 @@ _run(const Test_Case *tc)
      for (x = 0; x < tc->src_w; x++)
        src->image.data[(y * tc->src_w) + x] = _src_pixel(x, y);
 
-   evas_common_draw_context_set_clip(dc, 0, 0, DST, DST);
+   if (tc->clip) evas_common_draw_context_set_clip(dc, 0, 0, DST, DST);
 
    m->count = 4;
    for (i = 0; i < 4; i++)
