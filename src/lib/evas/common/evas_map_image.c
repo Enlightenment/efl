@@ -704,7 +704,7 @@ _evas_common_map_rgba_span(RGBA_Map_Spans *span,
                            RGBA_Map_Point *p,
                            int cx, int cy, int cw, int ch)
 {
-   int ytop, ybottom, sw;
+   int ytop, ybottom, sw, sh;
    unsigned int i;
 
    span->havecol = 4;
@@ -743,17 +743,18 @@ _evas_common_map_rgba_span(RGBA_Map_Spans *span,
 
    // get some source image information
    sw = src->cache_entry.w;
+   sh = src->cache_entry.h;
 
    // limit u,v coords of points to be within the source image
    for (i = 0; i < 4; i++)
      {
         if (p[i].u < 0) p[i].u = 0;
         else if (p[i].u > (int)(sw << FP))
-          p[i].u = src->cache_entry.w << FP;
+          p[i].u = sw << FP;
 
         if (p[i].v < 0) p[i].v = 0;
-        else if (p[i].v > (int)(sw << FP))
-          p[i].v = src->cache_entry.h << FP;
+        else if (p[i].v > (int)(sh << FP))
+          p[i].v = sh << FP;
      }
 
    // allocate some spans to hold out span list

@@ -108,6 +108,19 @@ if host_machine.system() != 'windows'
   )
 endif
 
+# Draws a map through the prepare and draw halves of the software rasterizer;
+# needs the internal image and map structures.
+evas_map_prepare = executable('evas_map_prepare',
+  ['evas_test_map_prepare.c'],
+  dependencies: [evas_bin, evas, evas_ext_none_static_deps, eet], #internal headers, as above
+  c_args : ['-DEVAS_BUILD']
+)
+
+test('evas-map-prepare', evas_map_prepare,
+  env : test_env,
+  timeout : master_timeout
+)
+
 # Compares every C/NEON pair in the evas span and point op tables. It includes
 # the op translation units directly rather than linking them, because the copy
 # tables are static; that keeps the library itself untouched. Skips (exit 77)
