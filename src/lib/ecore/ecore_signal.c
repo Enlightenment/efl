@@ -295,9 +295,10 @@ _ecore_signal_pipe_shutdown(void)
      {
         for (unsigned int i = 0; i < NUM_PIPES; i++)
           {
+             /* the handler takes the fd out of epoll, so it goes first */
+             efl_del(sig_pipe_handler[i]);
              close(sig_pipe[i][0]);
              close(sig_pipe[i][1]);
-             efl_del(sig_pipe_handler[i]);
           }
      }
    memset(sig_pipe, -1, sizeof(sig_pipe));
