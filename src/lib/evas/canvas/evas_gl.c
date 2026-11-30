@@ -358,15 +358,22 @@ evas_gl_native_context_get(void *context)
    return ctx->data;
 }
 
+/* Despite the name, Evas GL wants an output here: what it gets is handed to
+ * the engine's display_get() and the other EVGL_Interface functions, which
+ * all take one. */
 static void *
 evas_gl_engine_data_get(void *evgl)
 {
    Evas_GL *evasgl = evgl;
+   Efl_Canvas_Output *output;
+   Eina_List *l;
 
    if (!evasgl) return NULL;
    if (!evasgl->evas) return NULL;
 
-   return _evas_engine_context(evasgl->evas);
+   EINA_LIST_FOREACH(evasgl->evas->outputs, l, output)
+     if (output->output) return output->output;
+   return NULL;
 }
 
 EVAS_API Evas_GL_Context *

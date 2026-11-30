@@ -478,6 +478,47 @@ _test_evasgl_formats(const char *engine)
    END_EVASGL_TEST();
 }
 
+static void
+_test_evasgl_dmabuf_formats(const char *engine)
+{
+   /* the formats a display imports do not depend on what is current */
+
+   START_EVASGL_TEST(engine, NULL);
+   Evas_GL_Context *ctx;
+   Evas_GL_Surface *sfc;
+   Evas_GL_Config *cfg;
+   Evas_GL_API *gl;
+   Evas_GL *evgl;
+   int formats[256], count = 0, again;
+
+   fail_if(!(evgl = evas_gl_new(evas)));
+   fail_if(!(cfg = evas_gl_config_new()));
+   fail_if(!(sfc = evas_gl_surface_create(evgl, cfg, 1, 1)));
+   fail_if(!(ctx = evas_gl_context_create(evgl, NULL)));
+   fail_if(!evas_gl_make_current(evgl, sfc, ctx));
+   fail_if(!(gl = evas_gl_context_api_get(evgl, ctx)));
+
+   if (!gl->evasglQueryDmaBufFormats ||
+       !gl->evasglQueryDmaBufFormats(evgl, 256, formats, &count) || !count)
+     {
+        printf("No dmabuf import on this display. Skipping.\n");
+        goto end;
+     }
+
+   fail_if(!evas_gl_make_current(evgl, NULL, NULL));
+   again = 0;
+   fail_if(!gl->evasglQueryDmaBufFormats(evgl, 256, formats, &again));
+   fail_if(again != count);
+
+end:
+   fail_if(!evas_gl_make_current(evgl, NULL, NULL));
+   evas_gl_context_destroy(evgl, ctx);
+   evas_gl_surface_destroy(evgl, sfc);
+   evas_gl_config_free(cfg);
+   evas_gl_free(evgl);
+   END_EVASGL_TEST();
+}
+
 #define TEST_ADD_OPT(name, opt) \
    EFL_START_TEST(evas ## name ## _opengl_x11) \
    { name("opengl_x11"); } \
@@ -495,6 +536,7 @@ TEST_ADD(_test_evasgl_glreadpixels)
 TEST_ADD(_test_evasgl_fbo)
 TEST_ADD(_test_evasgl_formats)
 TEST_ADD(_test_evasgl_pbuffer)
+TEST_ADD(_test_evasgl_dmabuf_formats)
 
 /* APIs still to test:
  *
@@ -522,6 +564,7 @@ void evas_test_evasgl(TCase *tc)
         TEST_ADD(_test_evasgl_fbo);
         TEST_ADD(_test_evasgl_pbuffer);
         TEST_ADD(_test_evasgl_formats);
+        TEST_ADD(_test_evasgl_dmabuf_formats);
      }
 
 #undef TEST_ADD
@@ -535,4 +578,5 @@ void evas_test_evasgl(TCase *tc)
    TEST_ADD(_test_evasgl_fbo);
    TEST_ADD(_test_evasgl_pbuffer);
    TEST_ADD(_test_evasgl_formats);
+   TEST_ADD(_test_evasgl_dmabuf_formats);
 }
