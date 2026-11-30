@@ -6,6 +6,23 @@
 #ifdef GL_GLES
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+
+/* EGL headers older than EGL_EXT_device_base know nothing about EGLDevice,
+ * and the DRM node strings are younger still. Declare what we need so that
+ * evasglQueryDrmDevice() builds against any vintage of eglext.h; whether the
+ * driver actually implements it is decided at run time. */
+# ifndef EGL_EXT_device_base
+typedef void *EGLDeviceEXT;
+# endif
+# ifndef EGL_DEVICE_EXT
+#  define EGL_DEVICE_EXT 0x322C
+# endif
+# ifndef EGL_DRM_DEVICE_FILE_EXT
+#  define EGL_DRM_DEVICE_FILE_EXT 0x3233
+# endif
+# ifndef EGL_DRM_RENDER_NODE_FILE_EXT
+#  define EGL_DRM_RENDER_NODE_FILE_EXT 0x3377
+# endif
 #else
 # ifdef BUILD_ENGINE_GL_COCOA
 #  include <OpenGL/gl.h>

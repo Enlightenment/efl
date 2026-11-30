@@ -5118,8 +5118,9 @@ typedef unsigned long long EvasGLTime;
  * Version 5: [version 4] + GLES3.1
  * Version 6: [version 5] + GLES3.2
  * Version 7: [version 7] + query formats + modifiers
+ * Version 8: [version 7] + query the DRM device
  */
-#define EVAS_GL_API_VERSION 7
+#define EVAS_GL_API_VERSION 8
 
 /**
  * @brief The Evas GL API
@@ -6125,6 +6126,41 @@ EvasGLImage *img = glapi->evasglCreateImageForContext
     * @brief RDirect map to eglQueryDmaBufModifiersEXT
     */
    Eina_Bool    (*evasglQueryDmaBufModifiers) (Evas_GL *evas_gl, int format, int max_modifiers, uint64_t *modifiers, Eina_Bool *external_only, int *num_modifiers);
+   /** @} */
+
+   /**
+    * @name Evas GL DRM device functions
+    *
+    * Evas_GL_API version 8 or higher.
+    *
+    * @since 1.30
+    * @{ */
+   /**
+    * @anchor evasglQueryDrmDevice
+    * @brief Get the DRM device this Evas_GL renders on.
+    *
+    * @param[in]  evas_gl  The Evas_GL object.
+    * @param[out] device   The dev_t of the DRM node, widened to a fixed size.
+    *
+    * @return @c EINA_TRUE and a device on success, @c EINA_FALSE otherwise.
+    *
+    * A Wayland compositor needs this to fill in the main_device of a
+    * zwp_linux_dmabuf_v1 feedback object, so that a client allocates its
+    * buffers on the GPU the compositor will import them on.
+    *
+    * There is no fallback and no default. @c EINA_FALSE is returned whenever
+    * the device cannot be determined - no EGL, a driver without
+    * EGL_EXT_device_query, or software rendering - and @p device is left
+    * untouched. A caller that gets @c EINA_FALSE must not substitute a guess:
+    * naming the wrong device sends a client to the wrong GPU, which is a
+    * worse outcome than naming none.
+    *
+    * Use major()/minor() to resolve the value back to a /dev/dri node. It may
+    * name either the render node or the primary node.
+    *
+    * No context needs to be current, and the answer is the same whichever is.
+    */
+   Eina_Bool    (*evasglQueryDrmDevice) (Evas_GL *evas_gl, uint64_t *device);
    /** @} */
 };
 

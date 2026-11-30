@@ -8,6 +8,11 @@
 # include <dlfcn.h>
 #endif
 
+#ifdef GL_GLES
+# include <sys/types.h>
+# include <sys/stat.h>
+#endif
+
 #define EVGL_FUNC_BEGIN() if (UNLIKELY(_need_context_restore)) _context_restore()
 
 // list of egl extensions
@@ -435,6 +440,99 @@ _evgl_evasglQueryDmaBufModifiers(Evas_GL *evas_gl,
    return EXT_FUNC_EGL(eglQueryDmaBufModifiersEXT)(dpy, format, max_modifiers, modifiers, external_only, num_modifiers);
 }
 
+/* Is name one of the space separated tokens of list? Not strstr(): extension
+ * names are prefixes of one another, EGL_EXT_device_drm of
+ * EGL_EXT_device_drm_render_node for one. */
+static Eina_Bool
+_evgl_ext_token_find(const char *list, const char *name)
+{
+   const char *p = list;
+   size_t len = strlen(name);
+
+   while ((p = strstr(p, name)))
+     {
+        if (((p == list) || (p[-1] == ' ')) &&
+            ((p[len] == ' ') || (p[len] == '\0')))
+          return EINA_TRUE;
+        p += len;
+     }
+   return EINA_FALSE;
+}
+
+/* EGL client extensions - the ones reported by eglQueryString(EGL_NO_DISPLAY,
+ * EGL_EXTENSIONS) rather than by a display. The engines only ever hand us a
+ * display extension string, so without this an extension block naming a client
+ * extension could never match. Queried once and cached. */
+static Eina_Bool
+_evgl_egl_client_ext_supported(const char *name)
+{
+   static const char *exts = NULL;
+
+   if (!exts)
+     {
+        exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+        /* EGL_EXT_client_extensions is itself optional: without it this is an
+         * EGL_BAD_DISPLAY that must not be left latched for the next caller. */
+        if (!exts)
+          {
+             eglGetError();
+             exts = "";
+          }
+     }
+   return _evgl_ext_token_find(exts, name);
+}
+
+/* See evasglQueryDrmDevice in Evas_GL.h. The display is the one of evas_gl,
+ * not of the current engine: EGLDISPLAY_GET() follows whatever is current, and
+ * the device of a display does not depend on that. */
+static Eina_Bool
+_evgl_evasglQueryDrmDevice(Evas_GL *evas_gl, uint64_t *device)
+{
+   EGLDisplay dpy;
+   const char *exts, *path = NULL;
+   EGLDeviceEXT dev;
+   EGLAttrib attr = 0;
+   struct stat st;
+
+   if ((!evas_gl) || (!device)) return EINA_FALSE;
+   if ((!evgl_engine) || (!evgl_engine->funcs) || (!evgl_engine->funcs->display_get))
+     return EINA_FALSE;
+   dpy = (EGLDisplay)evgl_engine->funcs->display_get(_evgl_engine_data_get(evas_gl));
+   if (!dpy) return EINA_FALSE;
+   if (!EXT_FUNC_EGL(eglQueryDisplayAttribEXT) ||
+       !EXT_FUNC_EGL(eglQueryDeviceStringEXT))
+     return EINA_FALSE;
+
+   /* Which EGLDevice is behind this display... */
+   if (!EXT_FUNC_EGL(eglQueryDisplayAttribEXT)(dpy, EGL_DEVICE_EXT, &attr))
+     return EINA_FALSE;
+   dev = (EGLDeviceEXT)attr;
+   if (!dev) return EINA_FALSE;
+
+   /* ...and which DRM node is behind that. Ask the device what it can answer
+    * first: querying a string it does not implement latches an EGL error that
+    * unrelated code would then trip over. Software rendering answers neither,
+    * which is the honest EINA_FALSE below. */
+   exts = EXT_FUNC_EGL(eglQueryDeviceStringEXT)(dev, EGL_EXTENSIONS);
+   if (!exts) return EINA_FALSE;
+
+   /* The render node is the one a client wants to allocate on. The primary
+    * node is the fallback for drivers that do not expose one - the dmabuf
+    * feedback spec leaves the node type unspecified. */
+   if (_evgl_ext_token_find(exts, "EGL_EXT_device_drm_render_node"))
+     path = EXT_FUNC_EGL(eglQueryDeviceStringEXT)(dev, EGL_DRM_RENDER_NODE_FILE_EXT);
+   if (!path && _evgl_ext_token_find(exts, "EGL_EXT_device_drm"))
+     path = EXT_FUNC_EGL(eglQueryDeviceStringEXT)(dev, EGL_DRM_DEVICE_FILE_EXT);
+   if (!path) return EINA_FALSE;
+
+   if (stat(path, &st) != 0) return EINA_FALSE;
+
+   /* dev_t crosses the API as uint64_t: its width is not part of the ABI, and
+    * the consumers of this (a wl_array on the wire) want a fixed size. */
+   *device = (uint64_t)st.st_rdev;
+   return EINA_TRUE;
+}
+
 #else
 #endif
 
@@ -650,7 +748,8 @@ evgl_api_egl_ext_init(void *getproc, const char *glueexts)
      }
 
 #define _EVASGL_EXT_CHECK_SUPPORT(name) \
-   (strstr(glueexts, name) != NULL)
+   ((strstr(glueexts, name) != NULL) || \
+    _evgl_egl_client_ext_supported(name))
 
 #define _EVASGL_EXT_DISCARD_SUPPORT() \
    *ext_support = 0;
@@ -830,7 +929,8 @@ _evgl_api_gles2_ext_init(void *getproc, const char *glueexts)
      }
 
 #define _EVASGL_EXT_CHECK_SUPPORT(name) \
-   (strstr(glexts, name) != NULL || strstr(glueexts, name) != NULL)
+   (strstr(glexts, name) != NULL || strstr(glueexts, name) != NULL || \
+    _evgl_egl_client_ext_supported(name))
 
 #define _EVASGL_EXT_DISCARD_SUPPORT() \
    *ext_support = 0;
@@ -1109,7 +1209,8 @@ _evgl_api_gles1_ext_init(void *getproc, const char *glueexts)
    }
 
 #define _EVASGL_EXT_CHECK_SUPPORT(name) \
-   ((strstr(glexts, name) != NULL) || (strstr(glueexts, name) != NULL))
+   ((strstr(glexts, name) != NULL) || (strstr(glueexts, name) != NULL) || \
+    _evgl_egl_client_ext_supported(name))
 
 #define _EVASGL_EXT_DISCARD_SUPPORT() \
    *ext_support = 0;
@@ -1398,7 +1499,8 @@ _evgl_api_gles3_ext_init(void *getproc, const char *glueexts)
    }
 
 #define _EVASGL_EXT_CHECK_SUPPORT(name) \
-   ((strstr(glexts, name) != NULL) || (strstr(glueexts, name) != NULL))
+   ((strstr(glexts, name) != NULL) || (strstr(glueexts, name) != NULL) || \
+    _evgl_egl_client_ext_supported(name))
 
 #define _EVASGL_EXT_DISCARD_SUPPORT() \
    *ext_support = 0;

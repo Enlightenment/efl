@@ -1694,6 +1694,28 @@ _EVASGL_EXT_BEGIN(EGL_EXT_image_dma_buf_import_modifiers)
         _EVASGL_EXT_FUNCTION_END()
 _EVASGL_EXT_END()
 
+/* This one is a client extension: it is reported by
+ * eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS), not by the display, which is
+ * why the support scan has to consult the client extension string too. Keep it
+ * in a block of its own - folded into the dmabuf block above, a driver without
+ * it would discard support for the whole block and lose the format and
+ * modifier queries that work today. */
+_EVASGL_EXT_BEGIN(EGL_EXT_device_query)
+
+        _EVASGL_EXT_DRVNAME(EGL_EXT_device_query)
+
+        _EVASGL_EXT_FUNCTION_PRIVATE_BEGIN(EGLBoolean, eglQueryDisplayAttribEXT, (EGLDisplay dpy, EGLint attribute, EGLAttrib *value), (dpy, attribute, value))
+                _EVASGL_EXT_FUNCTION_DRVFUNC_PROCADDR("eglQueryDisplayAttribEXT")
+        _EVASGL_EXT_FUNCTION_PRIVATE_END()
+        _EVASGL_EXT_FUNCTION_PRIVATE_BEGIN(const char *, eglQueryDeviceStringEXT, (EGLDeviceEXT device, EGLint name), (device, name))
+                _EVASGL_EXT_FUNCTION_DRVFUNC_PROCADDR("eglQueryDeviceStringEXT")
+        _EVASGL_EXT_FUNCTION_PRIVATE_END()
+
+        _EVASGL_EXT_FUNCTION_BEGIN(Eina_Bool, evasglQueryDrmDevice, (Evas_GL *evas_gl, uint64_t *device), (evas_gl, device))
+                _EVASGL_EXT_FUNCTION_DRVFUNC(_evgl_evasglQueryDrmDevice)
+        _EVASGL_EXT_FUNCTION_END()
+_EVASGL_EXT_END()
+
 
 #if 0
 _EVASGL_EXT_BEGIN(EGL_SEC_map_image)

@@ -519,6 +519,70 @@ end:
    END_EVASGL_TEST();
 }
 
+static void
+_test_evasgl_drm_device(const char *engine)
+{
+   /* the DRM device is a property of the display, not of what is current */
+
+   START_EVASGL_TEST(engine, NULL);
+   Evas_GL_Context *ctx, *ctx2;
+   Evas_GL_Surface *sfc, *sfc2;
+   Evas_GL_Config *cfg;
+   Evas_GL_API *gl;
+   Evas_GL *evgl, *evgl2;
+   uint64_t device = 0, again;
+
+   fail_if(!(evgl = evas_gl_new(evas)));
+   fail_if(!(cfg = evas_gl_config_new()));
+   fail_if(!(sfc = evas_gl_surface_create(evgl, cfg, 1, 1)));
+   fail_if(!(ctx = evas_gl_context_create(evgl, NULL)));
+   fail_if(!evas_gl_make_current(evgl, sfc, ctx));
+   fail_if(!(gl = evas_gl_context_api_get(evgl, ctx)));
+
+   if (!gl->evasglQueryDrmDevice || !gl->evasglQueryDrmDevice(evgl, &device))
+     {
+        printf("No DRM device behind this display. Skipping.\n");
+        goto end;
+     }
+   fail_if(!device);
+
+   again = 0;
+   fail_if(!gl->evasglQueryDrmDevice(evgl, &again));
+   fail_if(again != device);
+
+   fail_if(!evas_gl_make_current(evgl, NULL, NULL));
+   again = 0;
+   fail_if(!gl->evasglQueryDrmDevice(evgl, &again));
+   fail_if(again != device);
+
+   /* the canvas renders with a context of its own */
+   evas_object_geometry_set(im, 0, 0, 1, 1);
+   ecore_evas_manual_render(ee);
+   again = 0;
+   fail_if(!gl->evasglQueryDrmDevice(evgl, &again));
+   fail_if(again != device);
+
+   fail_if(!(evgl2 = evas_gl_new(evas)));
+   fail_if(!(sfc2 = evas_gl_surface_create(evgl2, cfg, 1, 1)));
+   fail_if(!(ctx2 = evas_gl_context_create(evgl2, NULL)));
+   fail_if(!evas_gl_make_current(evgl2, sfc2, ctx2));
+   again = 0;
+   fail_if(!gl->evasglQueryDrmDevice(evgl, &again));
+   fail_if(again != device);
+   fail_if(!evas_gl_make_current(evgl2, NULL, NULL));
+   evas_gl_context_destroy(evgl2, ctx2);
+   evas_gl_surface_destroy(evgl2, sfc2);
+   evas_gl_free(evgl2);
+
+end:
+   fail_if(!evas_gl_make_current(evgl, NULL, NULL));
+   evas_gl_context_destroy(evgl, ctx);
+   evas_gl_surface_destroy(evgl, sfc);
+   evas_gl_config_free(cfg);
+   evas_gl_free(evgl);
+   END_EVASGL_TEST();
+}
+
 #define TEST_ADD_OPT(name, opt) \
    EFL_START_TEST(evas ## name ## _opengl_x11) \
    { name("opengl_x11"); } \
@@ -537,6 +601,7 @@ TEST_ADD(_test_evasgl_fbo)
 TEST_ADD(_test_evasgl_formats)
 TEST_ADD(_test_evasgl_pbuffer)
 TEST_ADD(_test_evasgl_dmabuf_formats)
+TEST_ADD(_test_evasgl_drm_device)
 
 /* APIs still to test:
  *
@@ -565,6 +630,7 @@ void evas_test_evasgl(TCase *tc)
         TEST_ADD(_test_evasgl_pbuffer);
         TEST_ADD(_test_evasgl_formats);
         TEST_ADD(_test_evasgl_dmabuf_formats);
+        TEST_ADD(_test_evasgl_drm_device);
      }
 
 #undef TEST_ADD
@@ -579,4 +645,5 @@ void evas_test_evasgl(TCase *tc)
    TEST_ADD(_test_evasgl_pbuffer);
    TEST_ADD(_test_evasgl_formats);
    TEST_ADD(_test_evasgl_dmabuf_formats);
+   TEST_ADD(_test_evasgl_drm_device);
 }
