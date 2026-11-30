@@ -185,22 +185,77 @@ _visuals_hash_index_get_from_info(Evas_Engine_Info_GL_X11 *info)
 
 #ifdef GL_GLES
 
+/* One EGLDisplay per X11 display, remembered until it is terminated.
+ *
+ * EGL says asking twice for the same native display hands back the same
+ * EGLDisplay, so caching changes nothing about what we return. It changes what
+ * we ask for: with libglvnd 1.7 in the way, asking again for a display that is
+ * already initialised loses the EGL_DEVICE_EXT attribute on it - the query
+ * still reports success but hands back a NULL device from then on. We ask
+ * twice as a matter of course, once from eng_best_visual_get() and once per
+ * window from eng_window_new(), which was enough to make
+ * evasglQueryDrmDevice() unable to name the GPU it renders on.
+ *
+ * The nodes are plain allocations, not an Eina_List: this module outlives
+ * eina_shutdown() and the next eina_init(), and so does this list. */
+typedef struct _X11_Egl_Display X11_Egl_Display;
+struct _X11_Egl_Display
+{
+   X11_Egl_Display *next;
+   Display         *x11_display;
+   EGLDisplay       egldisp;
+};
+
+static X11_Egl_Display *_x11_egl_displays = NULL;
+
 static EGLDisplay *
 _x11_eglGetDisplay(Display *x11_display)
 {
    EGLDisplay (*eglsym_eglGetPlatformDisplay)
          (EGLenum platform, void *native_display, const EGLAttrib *attrib_list) = NULL;
    EGLDisplay *egldisp = EGL_NO_DISPLAY;
+   X11_Egl_Display *xed;
+
+   for (xed = _x11_egl_displays; xed; xed = xed->next)
+     if (xed->x11_display == x11_display) return xed->egldisp;
 
    eglsym_eglGetPlatformDisplay = dlsym(RTLD_DEFAULT, "eglGetPlatformDisplay");
    if (eglsym_eglGetPlatformDisplay)
+     egldisp = eglsym_eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR,
+                                            (EGLNativeDisplayType) x11_display, NULL);
+   if (!egldisp)
+     egldisp = eglGetDisplay((EGLNativeDisplayType) x11_display);
+   if (!egldisp) return EGL_NO_DISPLAY;
+
+   xed = calloc(1, sizeof(*xed));
+   if (xed)
      {
-        egldisp = eglsym_eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR,
-                                               (EGLNativeDisplayType) x11_display, NULL);
-        if (egldisp) return egldisp;
+        xed->x11_display = x11_display;
+        xed->egldisp = egldisp;
+        xed->next = _x11_egl_displays;
+        _x11_egl_displays = xed;
      }
 
-   return eglGetDisplay((EGLNativeDisplayType) x11_display);
+   return egldisp;
+}
+
+/* Called before eglTerminate(): the X11 display may be closed next, and a new
+ * one opened at the same address must get an EGLDisplay of its own. */
+static void
+_x11_eglDisplayForget(EGLDisplay egldisp)
+{
+   X11_Egl_Display **pxed = &_x11_egl_displays;
+   X11_Egl_Display *xed;
+
+   while ((xed = *pxed))
+     {
+        if (xed->egldisp == egldisp)
+          {
+             *pxed = xed->next;
+             free(xed);
+          }
+        else pxed = &xed->next;
+     }
 }
 
 #endif
@@ -672,6 +727,7 @@ eng_window_free(Outbuf *gw)
         if (context) eglDestroyContext(gw->egl_disp, context);
         eina_hash_free(_evas_gl_visuals);
         _evas_gl_visuals = NULL;
+        _x11_eglDisplayForget(gw->egl_disp);
         eglTerminate(gw->egl_disp);
         eglReleaseThread();
         _tls_context_set(EGL_NO_CONTEXT);
