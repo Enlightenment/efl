@@ -19,6 +19,9 @@ static const Efl_Test_Case etc[] = {
 #endif
   { "Ecore_Timers", ecore_test_timer },
   { "Ecore_Evas", ecore_test_ecore_evas },
+#ifdef HAVE_ECORE_EVAS_GL_DRM_TEST
+  { "Ecore_Evas_Gl_Drm", ecore_test_ecore_evas_gl_drm },
+#endif
   { "Ecore_Animators", ecore_test_animator },
   { "Eina_Thread_Queue", ecore_test_ecore_thread_eina_thread_queue },
   { "Eina_Thread_Queue", ecore_test_ecore_thread_eina_thread_queue2 },

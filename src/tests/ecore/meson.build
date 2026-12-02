@@ -71,6 +71,14 @@ if get_option('x11')
   ecore_suite_deps += ecore_x
 endif
 
+# The offscreen canvas of the gl_drm engine needs the engine, and a render
+# node to be had at run time.
+if get_option('drm') and (get_option('opengl') == 'es-egl')
+  ecore_suite_src += 'ecore_test_ecore_evas_gl_drm.c'
+  ecore_suite_deps += [dependency('libdrm'), dependency('gbm')]
+  ecore_suite_drm2_args += '-DHAVE_ECORE_EVAS_GL_DRM_TEST=1'
+endif
+
 ecore_suite = executable('ecore_suite',
   ecore_suite_src,
   dependencies: [ecore_suite_deps, check],

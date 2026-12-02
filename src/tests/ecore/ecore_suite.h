@@ -14,6 +14,7 @@ void ecore_test_ecore_imf(TCase *tc);
 void ecore_test_ecore_audio(TCase *tc);
 void ecore_test_timer(TCase *tc);
 void ecore_test_ecore_evas(TCase *tc);
+void ecore_test_ecore_evas_gl_drm(TCase *tc);
 void ecore_test_animator(TCase *tc);
 void ecore_test_ecore_thread_eina_thread_queue(TCase *tc);
 void ecore_test_ecore_thread_eina_thread_queue2(TCase *tc);
