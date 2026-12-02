@@ -423,11 +423,22 @@ evas_buffer_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot EINA_UNUSED, Ou
                                     switch_data);
 }
 
+/* Only what changed is drawn from one frame to the next, so a destination
+ * the engine was just given has nothing to keep and gets drawn whole. */
+Eina_Bool
+evas_buffer_outbuf_buf_region_first_rect(Outbuf *ob)
+{
+   Eina_Bool first_frame = ob->first_frame;
+
+   ob->first_frame = 0;
+   return first_frame;
+}
+
 Render_Output_Swap_Mode
 evas_buffer_outbuf_buf_swap_mode_get(Outbuf *ob)
 {
    if (ob->func.switch_buffer) return MODE_DOUBLE;
-   return MODE_FULL;
+   return MODE_COPY;
 }
 
 int

@@ -691,16 +691,19 @@ EFL_START_TEST(evas_textgrid_test_bg_engine_image_dropped)
    Evas_Object *tg = _textgrid_new(e);
    Model model;
    unsigned int *pix;
-   int i;
+   int i, y;
 
    evas_object_textgrid_truecolor_set(tg, EINA_TRUE);
    _model_fill(model, GRID_W, GRID_H);
    _model_apply(tg, model, 0, 0, GRID_W - 1, GRID_H - 1);
    _model_snapshot_check(ee, model, GRID_W, GRID_H);
 
-   /* Wipe what the canvas shows: only a redraw can bring it back */
+   /* Wipe what the grid shows: only a redraw can bring it back. A buffer
+    * canvas keeps its pixels and redraws what is damaged, so the grid has
+    * to damage itself when its images are dropped. */
    pix = (unsigned int *)ecore_evas_buffer_pixels_get(ee);
-   for (i = 0; i < CANVAS_W * CANVAS_H; i++) pix[i] = 0x55aa55aa;
+   for (y = 0; y < ch * GRID_H; y++)
+     for (i = 0; i < cw * GRID_W; i++) pix[(y * CANVAS_W) + i] = 0x55aa55aa;
    _evas_canvas_image_data_regenerate(_evas_canvas_image_data_unset(e));
    _model_snapshot_check(ee, model, GRID_W, GRID_H);
 
