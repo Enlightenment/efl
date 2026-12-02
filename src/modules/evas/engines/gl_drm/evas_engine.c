@@ -904,29 +904,17 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *in, unsigned int w
         if ((info->info.depth != eng_get_ob(re)->depth) ||
             (info->info.destination_alpha != eng_get_ob(re)->destination_alpha))
           {
-             Outbuf *ob, *ob_old;
-             Render_Output_Swap_Mode swap_mode = MODE_AUTO;
-
-             ob_old = re->generic.software.ob;
-             re->generic.software.ob = NULL;
-             gl_wins--;
-
-             if (ob_old) evas_outbuf_free(ob_old);
+             Outbuf *ob;
+             Render_Output_Swap_Mode swap_mode;
 
              swap_mode = evas_render_engine_gl_swap_mode_get(info->info.swap_mode);
              ob = evas_outbuf_new(info, w, h, swap_mode);
-             if (!ob)
-               {
-                  free(re);
-                  return 0;
-               }
+             if (!ob) return 0;
 
              evas_outbuf_use(ob);
 
              evas_render_engine_software_generic_update(&re->generic.software,
                                                         ob, w, h);
-
-             gl_wins++;
           }
         else if ((eng_get_ob(re)->w != (int)w) ||
                  (eng_get_ob(re)->h != (int)h) ||
