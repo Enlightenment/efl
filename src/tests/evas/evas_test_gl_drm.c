@@ -116,6 +116,12 @@ _fd_count_on(const char *prefix)
    return count;
 }
 
+static int
+_render_nodes_fd_count(void)
+{
+   return _fd_count_on("/dev/dri/renderD");
+}
+
 /* The engine reports what went wrong in a frame it could not deliver, so
  * a test that expects no trouble counts what the engine logs. */
 static void
@@ -827,6 +833,37 @@ EFL_START_TEST(evas_test_gl_drm_free_with_frame_held)
 }
 EFL_END_TEST
 
+static void
+_canvas_cycle(int resizes)
+{
+   Test_Canvas *c = _canvas_new();
+   int i;
+
+   if (!c) return;
+
+   _render(c);
+   for (i = 0; i < resizes; i++)
+     {
+        _canvas_resize(c, 64 + (i * 8), 48 + (i * 6));
+        _render(c);
+        ck_assert_uint_eq(c->frame_count, (unsigned int)i + 2);
+     }
+   _canvas_free(c);
+}
+
+/* A canvas that was resized leaves nothing behind once it is freed. */
+EFL_START_TEST(evas_test_gl_drm_resize_then_free)
+{
+   int before, after;
+
+   before = _render_nodes_fd_count();
+   _canvas_cycle(8);
+   after = _render_nodes_fd_count();
+
+   ck_assert_int_eq(after, before);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_no_card_node)
 {
    Test_Canvas *c;
@@ -942,6 +979,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_slow_consumer_steady);
    tcase_add_test(tc, evas_test_gl_drm_resize);
    tcase_add_test(tc, evas_test_gl_drm_free_with_frame_held);
+   tcase_add_test(tc, evas_test_gl_drm_resize_then_free);
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);

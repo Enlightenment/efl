@@ -295,6 +295,32 @@ _evas_outbuf_legacy_egl_display_get(struct gbm_device *gbm)
 }
 
 static Eina_Bool
+_evas_outbuf_egl_surface_create(Outbuf *ob)
+{
+   if (ob->egl.surface != EGL_NO_SURFACE)
+     eglDestroySurface(ob->egl.disp, ob->egl.surface);
+   ob->egl.surface = EGL_NO_SURFACE;
+#ifdef EGL_MESA_platform_gbm
+   if (dlsym_eglCreatePlatformWindowSurfaceEXT)
+     ob->egl.surface =
+       dlsym_eglCreatePlatformWindowSurfaceEXT(ob->egl.disp, ob->egl.config,
+                                               ob->surface, NULL);
+#endif
+   if (ob->egl.surface == EGL_NO_SURFACE)
+     ob->egl.surface = eglCreateWindowSurface(ob->egl.disp, ob->egl.config,
+                                              (EGLNativeWindowType)ob->surface,
+                                              NULL);
+   if (ob->egl.surface == EGL_NO_SURFACE)
+     {
+        ERR("eglCreateWindowSurface() fail for %p. code=%#x",
+            ob->surface, eglGetError());
+        return EINA_FALSE;
+     }
+
+   return EINA_TRUE;
+}
+
+static Eina_Bool
 _evas_outbuf_egl_setup(Outbuf *ob)
 {
    const char *exts;
@@ -392,7 +418,7 @@ _evas_outbuf_egl_setup(Outbuf *ob)
      }
 
    /* cleared so the check below sees a failed search rather than a config
-    * left over from an earlier setup (this runs again on resize) */
+    * left over from an earlier setup */
    ob->egl.config = NULL;
    for (; i < ncfg; ++i)
      {
@@ -423,25 +449,7 @@ _evas_outbuf_egl_setup(Outbuf *ob)
         goto err;
      }
 
-   if (ob->egl.surface != EGL_NO_SURFACE)
-     eglDestroySurface(ob->egl.disp, ob->egl.surface);
-   ob->egl.surface = EGL_NO_SURFACE;
-#ifdef EGL_MESA_platform_gbm
-   if (dlsym_eglCreatePlatformWindowSurfaceEXT)
-     ob->egl.surface =
-       dlsym_eglCreatePlatformWindowSurfaceEXT(ob->egl.disp, ob->egl.config,
-                                               ob->surface, NULL);
-#endif
-   if (ob->egl.surface == EGL_NO_SURFACE)
-     ob->egl.surface = eglCreateWindowSurface(ob->egl.disp, ob->egl.config,
-                                              (EGLNativeWindowType)ob->surface,
-                                              NULL);
-   if (ob->egl.surface == EGL_NO_SURFACE)
-     {
-        ERR("eglCreateWindowSurface() fail for %p. code=%#x",
-            ob->surface, eglGetError());
-        goto err;
-     }
+   if (!_evas_outbuf_egl_surface_create(ob)) goto err;
 
    ob->egl.context =
      eglCreateContext(ob->egl.disp, ob->egl.config, context, ctx_attr);
@@ -708,7 +716,19 @@ evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth)
    else if ((ob->rotation == 90) || (ob->rotation == 270))
      _evas_outbuf_gbm_surface_create(ob, h, w);
 
-   _evas_outbuf_egl_setup(ob);
+   if (!_evas_outbuf_egl_surface_create(ob)) return;
+
+   if (eglMakeCurrent(ob->egl.disp, ob->egl.surface, ob->egl.surface,
+                      ob->egl.context) == EGL_FALSE)
+     {
+        ERR("eglMakeCurrent() failed!");
+        return;
+     }
+
+   evas_outbuf_use(ob);
+   glsym_evas_gl_common_context_resize(ob->gl_context,
+                                       ob->w, ob->h, ob->rotation);
+   ob->surf = EINA_TRUE;
 }
 
 Render_Output_Swap_Mode
