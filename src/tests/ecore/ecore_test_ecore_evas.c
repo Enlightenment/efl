@@ -158,10 +158,172 @@ EFL_START_TEST(ecore_test_ecore_evas_buffer_resize_async)
 }
 EFL_END_TEST
 
+/* No backend that runs headless has animator functions of its own, which
+ * the choice of the source of the animators is about: a buffer canvas that
+ * is given some stands for one, a window system canvas that supplies the
+ * source or one that ticks its own window only. */
+typedef struct
+{
+   Ecore_Evas *ee;
+   Ecore_Evas_Engine_Func func;
+} Fake_Canvas;
+
+static void
+_fake_animator_function(Ecore_Evas *ee EINA_UNUSED)
+{
+}
+
+static void
+_fake_animator_cb(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+}
+
+static void
+_fake_canvas_new(Fake_Canvas *fake, Eina_Bool local)
+{
+   fake->ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(fake->ee == NULL);
+
+   fake->func = *fake->ee->engine.func;
+   fake->func.fn_animator_register = _fake_animator_function;
+   fake->func.fn_animator_unregister = _fake_animator_function;
+   fake->ee->engine.func = &fake->func;
+   fake->ee->animator_tick_local = local;
+
+   /* Something animates on it, which is what makes freeing it look at the
+    * source again */
+   efl_event_callback_add(ecore_evas_get(fake->ee),
+                          EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK,
+                          _fake_animator_cb, NULL);
+}
+
+// The source that this made custom is given back when the last canvas that
+// has a say in it goes, whatever the ones that tick themselves only do.
+EFL_START_TEST(ecore_test_ecore_evas_tick_source_given_back)
+{
+   Fake_Canvas local, other, source;
+
+   fail_if(ecore_evas_init() == 0);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+
+   _fake_canvas_new(&local, EINA_TRUE);
+   _fake_canvas_new(&other, EINA_FALSE);
+   _fake_canvas_new(&source, EINA_FALSE);
+
+   // The canvas that goes sees to it that the source is looked for again:
+   // another canvas supplies it, and the one that ticks itself does not
+   // matter.
+   ecore_evas_free(other.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_CUSTOM);
+
+   ecore_evas_free(source.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_TIMER);
+
+   ecore_evas_free(local.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_TIMER);
+
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+// What the application chose is not given back, nor taken, by canvases that
+// tick themselves only.
+EFL_START_TEST(ecore_test_ecore_evas_tick_source_application_kept)
+{
+   Fake_Canvas local, other;
+
+   fail_if(ecore_evas_init() == 0);
+
+   _fake_canvas_new(&local, EINA_TRUE);
+   _fake_canvas_new(&other, EINA_TRUE);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_CUSTOM);
+
+   ecore_evas_free(other.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_CUSTOM);
+   ecore_evas_free(local.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_CUSTOM);
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+static unsigned int _custom_ticks_begun = 0;
+
+static void
+_custom_tick_begin(void *data EINA_UNUSED)
+{
+   _custom_ticks_begun++;
+}
+
+static Eina_Bool
+_custom_animator_cb(void *data EINA_UNUSED)
+{
+   return ECORE_CALLBACK_CANCEL;
+}
+
+// A source that the application chose, with ticks of its own, is not
+// touched by a canvas that ticks itself only going, whatever other canvas
+// is there: it has no say, so its going cannot change what is found.
+EFL_START_TEST(ecore_test_ecore_evas_tick_source_local_freed)
+{
+   Fake_Canvas local;
+   Ecore_Evas *buffer;
+   Ecore_Animator *animator;
+
+   fail_if(ecore_evas_init() == 0);
+
+   _fake_canvas_new(&local, EINA_TRUE);
+   buffer = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(buffer == NULL);
+
+   _custom_ticks_begun = 0;
+   ecore_animator_custom_source_tick_begin_callback_set(_custom_tick_begin, NULL);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_CUSTOM);
+
+   ecore_evas_free(local.ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_CUSTOM);
+
+   // Its ticks are still the application's
+   animator = ecore_animator_add(_custom_animator_cb, NULL);
+   ck_assert_uint_eq(_custom_ticks_begun, 1);
+   ecore_animator_del(animator);
+
+   ecore_evas_free(buffer);
+   ecore_animator_custom_source_tick_begin_callback_set(NULL, NULL);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+// A canvas with nothing of its own to tick with still needs the timer, over
+// what the application chose, as before.
+EFL_START_TEST(ecore_test_ecore_evas_tick_source_timer_forced)
+{
+   Ecore_Evas *ee;
+
+   fail_if(ecore_evas_init() == 0);
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_CUSTOM);
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_TIMER);
+
+   ecore_evas_free(ee);
+   ck_assert_int_eq(ecore_animator_source_get(), ECORE_ANIMATOR_SOURCE_TIMER);
+
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
 void ecore_test_ecore_evas(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_evas_associate);
    tcase_add_test(tc, ecore_test_ecore_evas_cocoa);
    tcase_add_test(tc, ecore_test_ecore_evas_fallback_selection);
    tcase_add_test(tc, ecore_test_ecore_evas_buffer_resize_async);
+   tcase_add_test(tc, ecore_test_ecore_evas_tick_source_given_back);
+   tcase_add_test(tc, ecore_test_ecore_evas_tick_source_application_kept);
+   tcase_add_test(tc, ecore_test_ecore_evas_tick_source_local_freed);
+   tcase_add_test(tc, ecore_test_ecore_evas_tick_source_timer_forced);
 }

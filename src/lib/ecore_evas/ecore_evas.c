@@ -3199,18 +3199,35 @@ _ecore_evas_custom_tick_end(void *data EINA_UNUSED)
        ecore_evas_tick_end(ee);
 }
 
+// The source of the animators was made custom by _ecore_evas_tick_source_find()
+// and not by the application, which makes it the one that gives it back
+static Eina_Bool _ecore_evas_tick_source_custom = EINA_FALSE;
+
+static void
+_ecore_evas_tick_source_timer_set(void)
+{
+   ecore_animator_custom_source_tick_begin_callback_set(NULL, NULL);
+   ecore_animator_custom_source_tick_end_callback_set(NULL, NULL);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   _ecore_evas_tick_source_custom = EINA_FALSE;
+}
+
 static void
 _ecore_evas_tick_source_find(void)
 {
    Ecore_Evas *ee;
    Eina_Bool source = EINA_FALSE;
    Eina_Bool have_x = EINA_FALSE;
+   Eina_Bool have_say = EINA_FALSE;
 
    // Check if we do have a potential tick source for legacy
    EINA_INLIST_FOREACH(ecore_evases, ee)
      {
         if (!ee->deleted)
           {
+             // One that ticks its own window only has no say in the source
+             if (!ee->animator_tick_local)
+               have_say = EINA_TRUE;
              if (_ecore_evas_is_global_tick_source(ee))
                source = EINA_TRUE;
              if (ee->driver)
@@ -3222,12 +3239,22 @@ _ecore_evas_tick_source_find(void)
           }
      }
 
+   if (!have_say)
+     {
+        // Nothing left that has a say: what this function made is given
+        // back, and what the application chose is not ours to change
+        if (_ecore_evas_tick_source_custom && !have_x)
+          _ecore_evas_tick_source_timer_set();
+        return;
+     }
+
    // If just one source require fallback, we can't be sure that
    // we are not running enlightenment and that this source might
    // actually be the true tick source of all other window. In
    // that scenario, we have to forcefully fallback.
    EINA_INLIST_FOREACH(ecore_evases, ee)
-     if (!ee->deleted && !_ecore_evas_is_global_tick_source(ee))
+     if (!ee->deleted && !ee->animator_tick_local &&
+         !_ecore_evas_is_global_tick_source(ee))
        {
           source = EINA_FALSE;
           break;
@@ -3235,12 +3262,7 @@ _ecore_evas_tick_source_find(void)
 
    if (!source)
      {
-        if (!have_x)
-          {
-             ecore_animator_custom_source_tick_begin_callback_set(NULL, NULL);
-             ecore_animator_custom_source_tick_end_callback_set(NULL, NULL);
-             ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
-          }
+        if (!have_x) _ecore_evas_tick_source_timer_set();
      }
    else
      {
@@ -3249,6 +3271,7 @@ _ecore_evas_tick_source_find(void)
         ecore_animator_custom_source_tick_begin_callback_set(_ecore_evas_custom_tick_begin, NULL);
         ecore_animator_custom_source_tick_end_callback_set(_ecore_evas_custom_tick_end, NULL);
         ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_CUSTOM);
+        _ecore_evas_tick_source_custom = EINA_TRUE;
     }
 }
 
@@ -3364,7 +3387,9 @@ _ecore_evas_register(Ecore_Evas *ee)
 
    _ecore_evas_register_animators(ee);
 
-   _ecore_evas_tick_source_find();
+   // One that ticks its own window only has no say in the source: it
+   // cannot change what is found by coming or going
+   if (!ee->animator_tick_local) _ecore_evas_tick_source_find();
    if (_ecore_evas_render_sync) ee->first_frame = EINA_TRUE;
    if (!ee->engine.func->fn_render)
      evas_event_callback_priority_add(ee->evas, EVAS_CALLBACK_RENDER_POST, EVAS_CALLBACK_PRIORITY_AFTER,
@@ -3437,7 +3462,7 @@ _ecore_evas_free(Ecore_Evas *ee)
      {
         // Backend support per window vsync
         ee->engine.func->fn_animator_unregister(ee);
-        _ecore_evas_tick_source_find();
+        if (!ee->animator_tick_local) _ecore_evas_tick_source_find();
      }
    ee->animator_count = 0;
 
