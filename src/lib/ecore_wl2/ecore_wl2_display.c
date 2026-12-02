@@ -1025,19 +1025,23 @@ EAPI void
 ecore_wl2_display_disconnect(Ecore_Wl2_Display *display)
 {
    EINA_SAFETY_ON_NULL_RETURN(display);
-   int ret;
-
-   do
+   if (display->wl.display)
      {
-        ret = wl_display_dispatch_pending(display->wl.display);
-     } while (ret > 0);
+        int ret;
+
+        do
+          {
+             ret = wl_display_dispatch_pending(display->wl.display);
+          } while (ret > 0);
+     }
 
    --display->refs;
    if (display->refs == 0)
      {
+        if (display->recovery_timer) ecore_timer_del(display->recovery_timer);
         _ecore_wl2_display_cleanup(display);
 
-        wl_display_disconnect(display->wl.display);
+        if (display->wl.display) wl_display_disconnect(display->wl.display);
 
         /* remove this client display from hash */
         eina_hash_del_by_key(_client_displays, display->name);
