@@ -1,5 +1,15 @@
 #include "evas_engine.h"
 
+#include <dlfcn.h>
+
+/* Not in the drm_fourcc.h that the EFL carries */
+#ifndef DRM_FORMAT_MOD_LINEAR
+# define DRM_FORMAT_MOD_LINEAR 0ULL
+#endif
+#ifndef DRM_FORMAT_MOD_INVALID
+# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
+#endif
+
 /* local variables */
 static Outbuf *_evas_gl_drm_window = NULL;
 static EGLContext context = EGL_NO_CONTEXT;
@@ -11,6 +21,10 @@ static PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC dlsym_eglCreatePlatformWindowSur
 #endif
 
 typedef struct _Outbuf_Frame Outbuf_Frame;
+
+/* Only in recent gbm, see _evas_outbuf_gbm_layout_symbols_resolve() */
+static uint64_t (*sym_gbm_bo_get_modifier)(struct gbm_bo *bo) = NULL;
+static int (*sym_gbm_bo_get_plane_count)(struct gbm_bo *bo) = NULL;
 
 /* What an Evas_Engine_GL_Drm_Frame really is: one per gbm_bo, kept as the
  * user data of the buffer. It is freed once the buffer is gone and the
@@ -162,6 +176,95 @@ evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info)
    if (!info->info.surface) return EINA_FALSE;
 
    return !!gbm_surface_has_free_buffers(info->info.surface);
+}
+
+/* Recent gbm answers more than the engine needs to know: resolved at run
+ * time so that an older one is no reason to refuse to draw. */
+static void
+_evas_outbuf_gbm_layout_symbols_resolve(void)
+{
+   static Eina_Bool resolved = EINA_FALSE;
+
+   if (resolved) return;
+   resolved = EINA_TRUE;
+
+   sym_gbm_bo_get_modifier = dlsym(RTLD_DEFAULT, "gbm_bo_get_modifier");
+   sym_gbm_bo_get_plane_count = dlsym(RTLD_DEFAULT, "gbm_bo_get_plane_count");
+}
+
+/* The buffers are made linear, XRGB8888, and so with one plane. gbm says
+ * so when it can, and an answer that differs is a layout this export would
+ * describe wrongly. */
+static Eina_Bool
+_evas_outbuf_frame_layout_check(struct gbm_bo *bo)
+{
+   _evas_outbuf_gbm_layout_symbols_resolve();
+
+   if (sym_gbm_bo_get_plane_count)
+     {
+        int planes = sym_gbm_bo_get_plane_count(bo);
+
+        if (planes != 1)
+          {
+             ERR("A frame has %d planes, one is expected", planes);
+             return EINA_FALSE;
+          }
+     }
+
+   if (sym_gbm_bo_get_modifier)
+     {
+        uint64_t modifier = sym_gbm_bo_get_modifier(bo);
+
+        /* gbm has no modifier to give for a surface made without any */
+        if ((modifier != DRM_FORMAT_MOD_INVALID) &&
+            (modifier != DRM_FORMAT_MOD_LINEAR))
+          {
+             ERR("A frame has the modifier %#llx, linear is expected",
+                 (unsigned long long)modifier);
+             return EINA_FALSE;
+          }
+     }
+
+   return EINA_TRUE;
+}
+
+Eina_Bool
+evas_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
+                             Evas_Engine_GL_Drm_Dmabuf *dmabuf)
+{
+   int fd, i;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(dmabuf, EINA_FALSE);
+
+   if (!frame->bo) return EINA_FALSE;
+
+   if (!_evas_outbuf_frame_layout_check(frame->bo)) return EINA_FALSE;
+
+   fd = gbm_bo_get_fd(frame->bo);
+   if (fd < 0)
+     {
+        ERR("Could not export the buffer of a frame as a dmabuf");
+        return EINA_FALSE;
+     }
+
+   /* One plane, starting at the beginning of the buffer, and the modifier
+    * the engine asked for, which is not what gbm answers for a surface
+    * made without any. */
+   memset(dmabuf, 0, sizeof(Evas_Engine_GL_Drm_Dmabuf));
+   for (i = 1; i < 4; i++)
+     {
+        dmabuf->fd[i] = -1;
+     }
+   dmabuf->modifier = DRM_FORMAT_MOD_LINEAR;
+   dmabuf->fd[0] = fd;
+   dmabuf->stride[0] = gbm_bo_get_stride(frame->bo);
+   dmabuf->format = gbm_bo_get_format(frame->bo);
+   dmabuf->w = frame->w;
+   dmabuf->h = frame->h;
+   dmabuf->plane_count = 1;
+
+   return EINA_TRUE;
 }
 
 static void

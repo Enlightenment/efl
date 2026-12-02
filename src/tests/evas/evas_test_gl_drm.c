@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifdef __linux__
@@ -35,6 +36,11 @@
 #include "../../modules/evas/engines/gl_drm/Evas_Engine_GL_Drm.h"
 
 #include "evas_suite.h"
+
+/* Not in every drm_fourcc.h */
+#ifndef DRM_FORMAT_MOD_LINEAR
+# define DRM_FORMAT_MOD_LINEAR 0ULL
+#endif
 
 #define CANVAS_W 128
 #define CANVAS_H 96
@@ -542,6 +548,88 @@ EFL_START_TEST(evas_test_gl_drm_first_frame)
 }
 EFL_END_TEST
 
+/* Only the descriptors of dmabufs: the driver opens files of its own */
+static int
+_dmabuf_fd_count(void)
+{
+   return _fd_count_on("/dmabuf:") + _fd_count_on("anon_inode:dmabuf");
+}
+
+/* The layout of a frame as a dmabuf is what the engine asked for, and each
+ * export is made of new descriptors. */
+EFL_START_TEST(evas_test_gl_drm_dmabuf)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas_Engine_GL_Drm_Dmabuf first, second;
+   struct stat first_stat, second_stat;
+   int fds;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   fds = _dmabuf_fd_count();
+
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[0], &first));
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[0], &second));
+   ck_assert_int_eq(_dmabuf_fd_count(), fds + 2);
+
+   ck_assert_uint_eq(first.plane_count, 1);
+   ck_assert_int_gt(first.fd[0], 2);
+   ck_assert_int_eq(first.fd[1], -1);
+   ck_assert_int_eq(first.fd[2], -1);
+   ck_assert_int_eq(first.fd[3], -1);
+   ck_assert_uint_eq(first.format, DRM_FORMAT_XRGB8888);
+   ck_assert(first.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_int_eq(first.w, c->w);
+   ck_assert_int_eq(first.h, c->h);
+   ck_assert_uint_ge(first.stride[0], c->w * 4);
+   ck_assert_uint_eq(first.offset[0], 0);
+
+   /* Two descriptors of one buffer */
+   ck_assert_int_ne(first.fd[0], second.fd[0]);
+   ck_assert_int_eq(fstat(first.fd[0], &first_stat), 0);
+   ck_assert_int_eq(fstat(second.fd[0], &second_stat), 0);
+   ck_assert(first_stat.st_ino == second_stat.st_ino);
+   ck_assert_uint_eq(first.stride[0], second.stride[0]);
+
+   close(first.fd[0]);
+   close(second.fd[0]);
+   ck_assert_int_eq(_dmabuf_fd_count(), fds);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The frame of a buffer that is gone has nothing to export. */
+EFL_START_TEST(evas_test_gl_drm_dmabuf_gone)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 2);
+   ck_assert_ptr_null(c->held[0]->bo);
+
+   memset(&dmabuf, 0xa5, sizeof(dmabuf));
+   ck_assert(!c->info->func.frame_dmabuf_get(c->held[0], &dmabuf));
+   ck_assert_uint_eq(dmabuf.plane_count, 0xa5a5a5a5);
+
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[1], &dmabuf));
+   ck_assert_int_eq(dmabuf.w, 160);
+   ck_assert_int_eq(dmabuf.h, 120);
+   close(dmabuf.fd[0]);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_orientation)
 {
    Test_Canvas *c;
@@ -1040,6 +1128,8 @@ void
 evas_test_gl_drm(TCase *tc)
 {
    tcase_add_test(tc, evas_test_gl_drm_first_frame);
+   tcase_add_test(tc, evas_test_gl_drm_dmabuf);
+   tcase_add_test(tc, evas_test_gl_drm_dmabuf_gone);
    tcase_add_test(tc, evas_test_gl_drm_orientation);
    tcase_add_test(tc, evas_test_gl_drm_damage);
    tcase_add_test(tc, evas_test_gl_drm_one_frame_per_render);

@@ -16,13 +16,33 @@ typedef struct _Evas_Engine_Info_GL_Drm Evas_Engine_Info_GL_Drm;
  * Evas_Engine_Info_GL_Drm.func.frame_release(). */
 typedef struct _Evas_Engine_GL_Drm_Frame Evas_Engine_GL_Drm_Frame;
 
+/* How a frame is laid out as a dmabuf, filled by func.frame_dmabuf_get(). */
+typedef struct _Evas_Engine_GL_Drm_Dmabuf Evas_Engine_GL_Drm_Dmabuf;
+
+struct _Evas_Engine_GL_Drm_Dmabuf
+{
+   /* Of every plane.  The engine asked for linear buffers, and says so:
+    * DRM_FORMAT_MOD_LINEAR, not the DRM_FORMAT_MOD_INVALID of gbm, which
+    * would leave an importer to guess. */
+   uint64_t modifier;
+   /* Of the first plane_count planes, -1 for the others.  Descriptors made
+    * for this call that the caller closes. */
+   int fd[4];
+   unsigned int stride[4];
+   unsigned int offset[4];
+   /* A DRM fourcc */
+   unsigned int format;
+   int w, h;
+   unsigned int plane_count;
+};
+
 struct _Evas_Engine_GL_Drm_Frame
 {
    /* The buffer holding the frame.  Today it is always XRGB8888 and
     * linear, made with GBM_BO_USE_LINEAR, whatever gbm_bo_get_modifier()
     * says (DRM_FORMAT_MOD_INVALID): a consumer can map it or export it
-    * without a modifier.  The layout will be reported explicitly when the
-    * dmabuf export lands.  Its rows run top to bottom.  A reader must
+    * without a modifier.  func.frame_dmabuf_get() reports its layout.  Its
+    * rows run top to bottom.  A reader must
     * import the dmabuf or bracket its mapping with DMA_BUF_IOCTL_SYNC to
     * wait for the GPU.  NULL once the output that drew it has been
     * resized or freed: the buffer is gone with it. */
@@ -130,6 +150,16 @@ struct _Evas_Engine_Info_GL_Drm
          * it tells how many buffers the engine has without assuming a
          * number. */
         Eina_Bool (*frame_buffer_available)(const Evas_Engine_Info_GL_Drm *info);
+        /* Exports the buffer of a frame as a dmabuf.  Fresh descriptors
+         * come with each call, and they stay valid after the frame is
+         * released or its canvas resized; only what they hold is the
+         * frame's until it is released.  The GPU may still be drawing when
+         * this returns, and no fence is given: an importer waits by
+         * importing the dmabuf, and a reader that maps it brackets the
+         * mapping with DMA_BUF_IOCTL_SYNC.  EINA_FALSE, and dmabuf left
+         * alone, when the buffer is gone or cannot be exported. */
+        Eina_Bool (*frame_dmabuf_get)(const Evas_Engine_GL_Drm_Frame *frame,
+                                      Evas_Engine_GL_Drm_Dmabuf *dmabuf);
      } func;
 };
 
