@@ -4270,7 +4270,8 @@ eng_output_redraws_next_update_get(void *engine EINA_UNUSED, void *data, int *x,
           {
              evas_common_tilebuf_free_render_rects(re->rects);
              re->rects = NULL;
-             re->end = 1;
+             /* only a surface is followed by a call that ends the pass */
+             re->end = !!surface;
           }
         return surface;
      }
