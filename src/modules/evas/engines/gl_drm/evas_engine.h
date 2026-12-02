@@ -92,11 +92,14 @@ struct _Outbuf
    Ecore_Drm2_Device *dev;
 
    int w, h, bpp;
-   unsigned int rotation, depth, format;
+   unsigned int rotation, depth, format, modifier_count;
    int prev_age;
    Render_Output_Swap_Mode swap_mode;
 
    struct gbm_surface *surface;
+   /* What the surface is made with when the consumer chose modifiers, and
+    * NULL when the buffers are made linear with a flag */
+   uint64_t *modifiers;
 
    struct
      {
@@ -117,6 +120,11 @@ struct _Outbuf
    Eina_Bool lost_back : 1;
    Eina_Bool surf : 1;
    Eina_Bool drew : 1;
+   /* Linear was among the modifiers wanted, and is what is left to make the
+    * buffers with if the driver cannot allocate the others at a new size */
+   Eina_Bool linear_wanted : 1;
+   /* The surface made with modifiers gave no buffer, and it was said */
+   Eina_Bool lock_failed : 1;
    /* The render under way, or the last one, produced no frame for the
     * consumer: the next one has to redraw everything */
    Eina_Bool frame_lost : 1;

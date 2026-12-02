@@ -30,6 +30,8 @@
 #include <drm_fourcc.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
 
 #include <Evas.h>
 
@@ -77,6 +79,7 @@ struct _Test_Canvas
    Evas_Object *bottom_right;
    Evas_Object *mover;
    Evas_Engine_GL_Drm_Frame *held[HELD_MAX];
+   const uint64_t *modifiers;
 
    uint64_t ids[HELD_MAX];
    uint64_t freed[HELD_MAX];
@@ -93,6 +96,7 @@ struct _Test_Canvas
    unsigned int freed_count;
    unsigned int frame_count;
    unsigned int rotation;
+   unsigned int modifier_count;
    int fd;
    int w, h;
 
@@ -262,6 +266,8 @@ _info_fill(Test_Canvas *c)
    c->info->info.fd = c->fd;
    c->info->info.format = DRM_FORMAT_XRGB8888;
    c->info->info.rotation = c->rotation;
+   c->info->info.modifiers = c->modifiers;
+   c->info->info.modifier_count = c->modifier_count;
    c->info->frame.func = _frame_cb;
    c->info->frame.buffer_free = _buffer_free_cb;
    c->info->frame.data = c;
@@ -281,7 +287,7 @@ _canvas_open_on(Test_Canvas *c, int fd)
 
    c->fd = fd;
    c->evas = evas_new();
-   _canvas_size_set(c, CANVAS_W, CANVAS_H);
+   _canvas_size_set(c, c->w ? c->w : CANVAS_W, c->h ? c->h : CANVAS_H);
    evas_output_method_set(c->evas, method);
    c->info = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(c->evas);
    if (!c->info)
@@ -306,7 +312,7 @@ _canvas_open_on(Test_Canvas *c, int fd)
 
 /* Walks the render nodes until the engine accepts one. */
 static Test_Canvas *
-_canvas_new(void)
+_canvas_new_with(const uint64_t *modifiers, unsigned int modifier_count)
 {
    Test_Canvas *c;
    drmDevicePtr devices[16];
@@ -314,6 +320,8 @@ _canvas_new(void)
 
    c = calloc(1, sizeof(Test_Canvas));
    ck_assert_ptr_nonnull(c);
+   c->modifiers = modifiers;
+   c->modifier_count = modifier_count;
    /* The tests expect the partial updates the driver offers */
    unsetenv("EVAS_GL_PARTIAL_DISABLE");
    unsetenv("EVAS_GL_SWAP_MODE");
@@ -359,6 +367,12 @@ skip:
    eina_log_print_cb_set(NULL, NULL);
    free(c);
    return NULL;
+}
+
+static Test_Canvas *
+_canvas_new(void)
+{
+   return _canvas_new_with(NULL, 0);
 }
 
 static void
@@ -1245,6 +1259,664 @@ EFL_START_TEST(evas_test_gl_drm_buffer_free_replaced)
 }
 EFL_END_TEST
 
+#define MODIFIERS_MAX 32
+/* The most that drivers take for a side */
+#define MAX_SIZE 16384
+
+/* The modifiers the driver says it can draw XRGB8888 in, that are not
+ * linear. They belong to the vendor, and are found out here, never assumed. */
+static unsigned int
+_driver_modifiers_get(int fd, uint64_t *modifiers)
+{
+   struct gbm_device *gbm;
+   EGLDisplay disp;
+   PFNEGLGETPLATFORMDISPLAYEXTPROC get_display;
+   PFNEGLQUERYDMABUFMODIFIERSEXTPROC query;
+   uint64_t listed[MODIFIERS_MAX];
+   EGLBoolean external_only[MODIFIERS_MAX];
+   EGLint major, minor, listed_count = 0, i;
+   unsigned int count = 0;
+
+   gbm = gbm_create_device(fd);
+   ck_assert_ptr_nonnull(gbm);
+   get_display = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+     eglGetProcAddress("eglGetPlatformDisplayEXT");
+   query = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)
+     eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+   if ((!get_display) || (!query)) goto end;
+
+   disp = get_display(EGL_PLATFORM_GBM_MESA, gbm, NULL);
+   if ((disp == EGL_NO_DISPLAY) || (!eglInitialize(disp, &major, &minor)))
+     goto end;
+
+   if (query(disp, DRM_FORMAT_XRGB8888, MODIFIERS_MAX, listed, external_only,
+             &listed_count))
+     {
+        for (i = 0; i < listed_count; i++)
+          {
+             if ((external_only[i]) || (listed[i] == DRM_FORMAT_MOD_LINEAR))
+               continue;
+
+             modifiers[count++] = listed[i];
+          }
+     }
+   eglTerminate(disp);
+
+end:
+   gbm_device_destroy(gbm);
+   return count;
+}
+
+/* Whether the driver allocates a buffer with the modifier at that size: the
+ * test asks it itself, and does not take the word of what it tests. */
+static Eina_Bool
+_driver_allocates(int fd, uint64_t modifier, int w, int h)
+{
+   struct gbm_device *gbm = gbm_create_device(fd);
+   struct gbm_bo *bo;
+
+   ck_assert_ptr_nonnull(gbm);
+   bo = gbm_bo_create_with_modifiers2(gbm, w, h, GBM_FORMAT_XRGB8888,
+                                      &modifier, 1, GBM_BO_USE_RENDERING);
+   if (bo) gbm_bo_destroy(bo);
+   gbm_device_destroy(gbm);
+   return !!bo;
+}
+
+#ifdef HAVE_DMABUF_SYNC
+/* What a consumer that imports the frames does: the dmabuf goes into GL on
+ * another context of the node, and is read back from a framebuffer. That
+ * shows that what the layout says is what the driver can read, whatever the
+ * tiling or the compression. Returns EINA_FALSE, saying why, when this
+ * driver cannot be asked. */
+static Eina_Bool
+_reimport_pixels_get(int fd, const Evas_Engine_GL_Drm_Dmabuf *dmabuf,
+                     uint32_t *pixels)
+{
+   static const EGLint fd_attr[4] =
+     { EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE1_FD_EXT,
+       EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE3_FD_EXT };
+   static const EGLint offset_attr[4] =
+     { EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT,
+       EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT };
+   static const EGLint pitch_attr[4] =
+     { EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT,
+       EGL_DMA_BUF_PLANE2_PITCH_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT };
+   static const EGLint modifier_lo_attr[4] =
+     { EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
+       EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT };
+   static const EGLint modifier_hi_attr[4] =
+     { EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT,
+       EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT };
+   static const EGLint config_attr[] =
+     { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE };
+   static const EGLint context_attr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+   PFNEGLGETPLATFORMDISPLAYEXTPROC get_display;
+   PFNEGLCREATEIMAGEKHRPROC create_image;
+   PFNEGLDESTROYIMAGEKHRPROC destroy_image;
+   PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_target;
+   struct gbm_device *gbm;
+   EGLDisplay disp;
+   EGLContext context;
+   EGLConfig config;
+   EGLImageKHR image;
+   EGLint attr[64], major, minor, configs = 0;
+   GLuint texture, framebuffer;
+   uint8_t *rgba;
+   const char *exts;
+   Eina_Bool read = EINA_FALSE;
+   unsigned int i;
+   int n = 0, x, y;
+
+   get_display = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+     eglGetProcAddress("eglGetPlatformDisplayEXT");
+   create_image = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+   destroy_image = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+   image_target = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)
+     eglGetProcAddress("glEGLImageTargetTexture2DOES");
+   if ((!get_display) || (!create_image) || (!destroy_image) || (!image_target))
+     {
+        fprintf(stderr, "gl_drm: no EGL image functions to read the frame back\n");
+        return EINA_FALSE;
+     }
+
+   gbm = gbm_create_device(fd);
+   ck_assert_ptr_nonnull(gbm);
+   disp = get_display(EGL_PLATFORM_GBM_MESA, gbm, NULL);
+   ck_assert(disp != EGL_NO_DISPLAY);
+   ck_assert(eglInitialize(disp, &major, &minor));
+   exts = eglQueryString(disp, EGL_EXTENSIONS);
+   if ((!strstr(exts, "EGL_EXT_image_dma_buf_import")) ||
+       (!strstr(exts, "EGL_EXT_image_dma_buf_import_modifiers")) ||
+       (!strstr(exts, "EGL_KHR_surfaceless_context")))
+     {
+        fprintf(stderr, "gl_drm: this EGL cannot import dmabufs with modifiers\n");
+        goto terminate;
+     }
+
+   ck_assert(eglBindAPI(EGL_OPENGL_ES_API));
+   ck_assert(eglChooseConfig(disp, config_attr, &config, 1, &configs));
+   ck_assert_int_eq(configs, 1);
+   context = eglCreateContext(disp, config, EGL_NO_CONTEXT, context_attr);
+   ck_assert(context != EGL_NO_CONTEXT);
+   ck_assert(eglMakeCurrent(disp, EGL_NO_SURFACE, EGL_NO_SURFACE, context));
+
+   attr[n++] = EGL_WIDTH;
+   attr[n++] = dmabuf->w;
+   attr[n++] = EGL_HEIGHT;
+   attr[n++] = dmabuf->h;
+   attr[n++] = EGL_LINUX_DRM_FOURCC_EXT;
+   attr[n++] = dmabuf->format;
+   for (i = 0; i < dmabuf->plane_count; i++)
+     {
+        attr[n++] = fd_attr[i];
+        attr[n++] = dmabuf->fd[i];
+        attr[n++] = offset_attr[i];
+        attr[n++] = dmabuf->offset[i];
+        attr[n++] = pitch_attr[i];
+        attr[n++] = dmabuf->stride[i];
+        attr[n++] = modifier_lo_attr[i];
+        attr[n++] = dmabuf->modifier & 0xffffffff;
+        attr[n++] = modifier_hi_attr[i];
+        attr[n++] = dmabuf->modifier >> 32;
+     }
+   attr[n++] = EGL_NONE;
+
+   image = create_image(disp, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
+   ck_assert_msg(image != EGL_NO_IMAGE_KHR,
+                 "the driver cannot import what the frame says it is: %#x",
+                 eglGetError());
+
+   glGenTextures(1, &texture);
+   glBindTexture(GL_TEXTURE_2D, texture);
+   image_target(GL_TEXTURE_2D, image);
+   glGenFramebuffers(1, &framebuffer);
+   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                          texture, 0);
+   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+     fprintf(stderr, "gl_drm: the imported frame cannot be a framebuffer\n");
+   else
+     {
+        rgba = malloc((size_t)dmabuf->w * dmabuf->h * 4);
+        ck_assert_ptr_nonnull(rgba);
+        glReadPixels(0, 0, dmabuf->w, dmabuf->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        ck_assert_int_eq(glGetError(), GL_NO_ERROR);
+        for (y = 0; y < dmabuf->h; y++)
+          {
+             for (x = 0; x < dmabuf->w; x++)
+               {
+                  const uint8_t *p = rgba + (((size_t)y * dmabuf->w) + x) * 4;
+
+                  pixels[(y * dmabuf->w) + x] = (p[0] << 16) | (p[1] << 8) | p[2];
+               }
+          }
+        free(rgba);
+        read = EINA_TRUE;
+     }
+
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   glDeleteFramebuffers(1, &framebuffer);
+   glDeleteTextures(1, &texture);
+   destroy_image(disp, image);
+   eglMakeCurrent(disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+   eglDestroyContext(disp, context);
+
+terminate:
+   eglTerminate(disp);
+   eglReleaseThread();
+   gbm_device_destroy(gbm);
+   return read;
+}
+
+static void
+_reimport_pixels_check(Test_Canvas *c, const Evas_Engine_GL_Drm_Dmabuf *dmabuf,
+                       Eina_Bool *proven)
+{
+   uint32_t *pixels = malloc((size_t)dmabuf->w * dmabuf->h * sizeof(uint32_t));
+
+   ck_assert_ptr_nonnull(pixels);
+   if (_reimport_pixels_get(c->fd, dmabuf, pixels))
+     {
+        /* Rows run top to bottom: the red rectangle is in the first rows */
+        ck_assert_uint_eq(pixels[(16 * dmabuf->w) + 24], RED);
+        ck_assert_uint_eq(pixels[((dmabuf->h - 16) * dmabuf->w) + dmabuf->w - 24],
+                          GREEN);
+        ck_assert_uint_eq(pixels[(16 * dmabuf->w) + dmabuf->w - 24], BLUE);
+        ck_assert_uint_eq(pixels[((dmabuf->h - 16) * dmabuf->w) + 24], BLUE);
+        ck_assert_uint_eq(pixels[(48 * dmabuf->w) + 64], YELLOW);
+        *proven = EINA_TRUE;
+     }
+   free(pixels);
+}
+#endif
+
+static Eina_Bool
+_modifier_listed(const uint64_t *list, unsigned int count, uint64_t modifier)
+{
+   unsigned int i;
+
+   for (i = 0; i < count; i++)
+     {
+        if (list[i] == modifier) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+/* Every plane is described: a descriptor of a dmabuf that holds it, a
+ * stride and an offset inside it, and no descriptor for the rest. */
+static void
+_dmabuf_planes_check(const Evas_Engine_GL_Drm_Dmabuf *dmabuf)
+{
+   unsigned int i;
+
+   ck_assert_uint_ge(dmabuf->plane_count, 1);
+   ck_assert_uint_le(dmabuf->plane_count, 4);
+   ck_assert_uint_eq(dmabuf->format, DRM_FORMAT_XRGB8888);
+   for (i = 0; i < 4; i++)
+     {
+        off_t size;
+
+        if (i >= dmabuf->plane_count)
+          {
+             ck_assert_int_eq(dmabuf->fd[i], -1);
+             continue;
+          }
+
+        ck_assert_int_gt(dmabuf->fd[i], 2);
+        size = lseek(dmabuf->fd[i], 0, SEEK_END);
+        ck_assert_int_gt(size, 0);
+        ck_assert_uint_gt(dmabuf->stride[i], 0);
+        ck_assert((off_t)dmabuf->offset[i] < size);
+     }
+   ck_assert_uint_ge(dmabuf->stride[0], dmabuf->w * 4);
+   ck_assert_uint_eq(dmabuf->offset[0], 0);
+}
+
+static void
+_dmabuf_close(Evas_Engine_GL_Drm_Dmabuf *dmabuf)
+{
+   unsigned int i;
+
+   for (i = 0; i < dmabuf->plane_count; i++)
+     {
+        close(dmabuf->fd[i]);
+     }
+}
+
+/* The default is linear, as before: it is what a consumer that maps the
+ * frame needs, and what every importer takes. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_default)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[0], &dmabuf));
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   _dmabuf_planes_check(&dmabuf);
+   _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A list with nothing but linear is the default. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_linear_only)
+{
+   static const uint64_t linear[] = { DRM_FORMAT_MOD_LINEAR };
+   Test_Canvas *c = _canvas_new_with(linear, 1);
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[0], &dmabuf));
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Each modifier the driver lists is what the frame says it has, with every
+ * plane described, and the pixels are those that were drawn. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_listed)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX];
+   unsigned int count, i;
+   Eina_Bool proven = EINA_FALSE;
+   int fd;
+
+   if (!probe) return;
+
+   fd = probe->fd;
+   count = _driver_modifiers_get(fd, listed);
+   if (!count)
+     {
+        fprintf(stderr, "gl_drm: skipped, the driver offers no other modifier than linear\n");
+        _canvas_free(probe);
+        return;
+     }
+
+   for (i = 0; i < count; i++)
+     {
+        Test_Canvas other = { 0 };
+        Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+        other.modifiers = &listed[i];
+        other.modifier_count = 1;
+        ck_assert(_canvas_open_on(&other, fd));
+        other.hold = EINA_TRUE;
+        _render(&other);
+        ck_assert_uint_eq(other.held_count, 1);
+
+        ck_assert(other.info->func.frame_dmabuf_get(other.held[0], &dmabuf));
+        fprintf(stderr, "gl_drm: modifier %#llx gives %u planes\n",
+                (unsigned long long)listed[i], dmabuf.plane_count);
+        ck_assert(dmabuf.modifier == listed[i]);
+        _dmabuf_planes_check(&dmabuf);
+#ifdef HAVE_DMABUF_SYNC
+        _reimport_pixels_check(&other, &dmabuf, &proven);
+#endif
+        _dmabuf_close(&dmabuf);
+
+        evas_free(other.evas);
+        _held_release_all(&other);
+     }
+   if (!proven)
+     fprintf(stderr, "gl_drm: the content of the frames could not be read back\n");
+
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* With the whole list the driver chooses, and what it chose is in the
+ * list, and again after a resize makes another surface. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_all_listed)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX];
+   unsigned int count;
+   Test_Canvas other = { 0 };
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!probe) return;
+
+   count = _driver_modifiers_get(probe->fd, listed);
+   if (!count)
+     {
+        fprintf(stderr, "gl_drm: skipped, the driver offers no other modifier than linear\n");
+        _canvas_free(probe);
+        return;
+     }
+
+   other.modifiers = listed;
+   other.modifier_count = count;
+   ck_assert(_canvas_open_on(&other, probe->fd));
+   other.hold = EINA_TRUE;
+   _render(&other);
+   ck_assert(other.info->func.frame_dmabuf_get(other.held[0], &dmabuf));
+   ck_assert(_modifier_listed(listed, count, dmabuf.modifier));
+   _dmabuf_close(&dmabuf);
+
+   _canvas_resize(&other, 160, 120);
+   _render(&other);
+   ck_assert_uint_eq(other.held_count, 2);
+   ck_assert(other.info->func.frame_dmabuf_get(other.held[1], &dmabuf));
+   ck_assert(_modifier_listed(listed, count, dmabuf.modifier));
+   ck_assert_int_eq(dmabuf.w, 160);
+   _dmabuf_planes_check(&dmabuf);
+   _dmabuf_close(&dmabuf);
+
+   evas_free(other.evas);
+   _held_release_all(&other);
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* A list of nothing the driver draws in is a canvas that is not made, said
+ * so, and what is made already is not hurt. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_bogus)
+{
+   static const uint64_t bogus[] = { 0x00ffee0123456789ULL, 0x00ffee0123456788ULL };
+   Test_Canvas *c = _canvas_new();
+   Test_Canvas other = { 0 };
+   int nodes, dmabufs;
+
+   if (!c) return;
+
+   _render(c);
+   nodes = _render_nodes_fd_count();
+   dmabufs = _fd_count_on("/dmabuf:") + _fd_count_on("anon_inode:dmabuf");
+
+   other.modifiers = bogus;
+   other.modifier_count = 2;
+   ck_assert(!_canvas_open_on(&other, c->fd));
+   ck_assert_ptr_null(other.evas);
+   /* The engine says why */
+   ck_assert_uint_ge(c->warnings, 1);
+   c->warnings = 0;
+   ck_assert_int_eq(_render_nodes_fd_count(), nodes);
+   ck_assert_int_eq(_fd_count_on("/dmabuf:") + _fd_count_on("anon_inode:dmabuf"),
+                    dmabufs);
+
+   /* The canvas that was there goes on, and so does another that asks for
+    * what can be had */
+   _change_and_render(c);
+   ck_assert_uint_eq(c->frame_count, 2);
+   ck_assert_uint_eq(c->warnings, 0);
+
+   other.modifiers = NULL;
+   other.modifier_count = 0;
+   ck_assert(_canvas_open_on(&other, c->fd));
+   evas_free(other.evas);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The same, with no other canvas to share the driver with: nothing is left
+ * behind that a canvas that works afterwards trips on. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_bogus_first)
+{
+   static const uint64_t bogus[] = { 0x00ffee0123456789ULL };
+   Test_Canvas *c = _canvas_new();
+   Test_Canvas other = { 0 };
+   int fd, nodes;
+
+   if (!c) return;
+
+   fd = c->fd;
+   evas_free(c->evas);
+   c->evas = NULL;
+   nodes = _render_nodes_fd_count();
+
+   other.modifiers = bogus;
+   other.modifier_count = 1;
+   ck_assert(!_canvas_open_on(&other, fd));
+   c->warnings = 0;
+   ck_assert_int_eq(_render_nodes_fd_count(), nodes);
+
+   other.modifiers = NULL;
+   other.modifier_count = 0;
+   ck_assert(_canvas_open_on(&other, fd));
+   other.hold = EINA_TRUE;
+   _render(&other);
+   ck_assert_uint_eq(other.held_count, 1);
+   evas_free(other.evas);
+   _held_release_all(&other);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A list the driver cannot allocate at some size gives no frame at that
+ * size, says so once and not at each render, and works again at a size it
+ * can. With linear in the list, the frames go on, linear. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_unallocatable_size)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX], with_linear[2];
+   Test_Canvas other = { 0 };
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+   unsigned int count, i, bad = 0;
+   int size;
+   Eina_Bool found = EINA_FALSE;
+
+   if (!probe) return;
+
+   count = _driver_modifiers_get(probe->fd, listed);
+   if (!count)
+     {
+        fprintf(stderr, "gl_drm: skipped, the driver offers no other modifier than linear\n");
+        _canvas_free(probe);
+        return;
+     }
+
+   /* A modifier that cannot be had at a size where linear can: the sizes
+    * from the smallest, one allocation at a time and given back, until the
+    * first. Few drivers go as far as the sizes that cost much memory. */
+   for (size = 256; (!found) && (size <= MAX_SIZE); size *= 2)
+     {
+        if (!_driver_allocates(probe->fd, DRM_FORMAT_MOD_LINEAR, size, size))
+          break;
+
+        for (i = 0; i < count; i++)
+          {
+             if (_driver_allocates(probe->fd, listed[i], size, size)) continue;
+
+             bad = i;
+             found = EINA_TRUE;
+             break;
+          }
+     }
+   if (!found)
+     {
+        fprintf(stderr, "gl_drm: skipped, no modifier is refused at a size where linear is not\n");
+        _canvas_free(probe);
+        return;
+     }
+   size /= 2;
+
+   /* At a size it cannot allocate, a list that the driver lists is not
+    * made into a canvas, which the caller can try again, and is with
+    * linear to fall back to */
+   other.modifiers = &listed[bad];
+   other.modifier_count = 1;
+   other.w = other.h = size;
+   ck_assert(!_canvas_open_on(&other, probe->fd));
+   ck_assert_uint_ge(probe->warnings, 1);
+   probe->warnings = 0;
+   with_linear[0] = listed[bad];
+   with_linear[1] = DRM_FORMAT_MOD_LINEAR;
+   memset(&other, 0, sizeof(other));
+   other.modifiers = with_linear;
+   other.modifier_count = 2;
+   other.w = other.h = size;
+   ck_assert(_canvas_open_on(&other, probe->fd));
+   evas_free(other.evas);
+   probe->warnings = 0;
+
+   memset(&other, 0, sizeof(other));
+   other.modifiers = &listed[bad];
+   other.modifier_count = 1;
+   ck_assert(_canvas_open_on(&other, probe->fd));
+   other.hold = EINA_TRUE;
+   _render(&other);
+   ck_assert_uint_eq(other.held_count, 1);
+   _held_release_all(&other);
+   ck_assert_uint_eq(probe->warnings, 0);
+
+   _canvas_resize(&other, size, size);
+   for (i = 0; i < 3; i++)
+     {
+        _render(&other);
+        _mover_move(&other, 20 + i, 30);
+     }
+   ck_assert_uint_eq(other.frame_count, 1);
+   /* Once, whatever the number of renders */
+   ck_assert_uint_eq(probe->warnings, 1);
+   probe->warnings = 0;
+
+   _canvas_resize(&other, 160, 120);
+   _render(&other);
+   ck_assert_uint_eq(other.frame_count, 2);
+   ck_assert(other.info->func.frame_dmabuf_get(other.held[0], &dmabuf));
+   ck_assert(dmabuf.modifier == listed[bad]);
+   _dmabuf_close(&dmabuf);
+   _held_release_all(&other);
+
+   /* Linear to fall back to */
+   evas_free(other.evas);
+   memset(&other, 0, sizeof(other));
+   other.modifiers = with_linear;
+   other.modifier_count = 2;
+   ck_assert(_canvas_open_on(&other, probe->fd));
+   other.hold = EINA_TRUE;
+   _canvas_resize(&other, size, size);
+   _render(&other);
+   ck_assert_uint_eq(other.frame_count, 1);
+   ck_assert(other.info->func.frame_dmabuf_get(other.held[0], &dmabuf));
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   _dmabuf_close(&dmabuf);
+   _held_release_all(&other);
+   _canvas_resize(&other, 160, 120);
+   _render(&other);
+   ck_assert_uint_ge(other.frame_count, 1);
+   probe->warnings = 0;
+
+   evas_free(other.evas);
+   _held_release_all(&other);
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* A modifier the driver does not know next to linear is a request for
+ * linear. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_bogus_and_linear)
+{
+   static const uint64_t list[] = { 0x00ffee0123456789ULL, DRM_FORMAT_MOD_LINEAR };
+   Test_Canvas *c = _canvas_new_with(list, 2);
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert(c->info->func.frame_dmabuf_get(c->held[0], &dmabuf));
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A count with no list is a mistake, not a request. */
+EFL_START_TEST(evas_test_gl_drm_modifiers_count_without_list)
+{
+   Test_Canvas *c = _canvas_new();
+   Test_Canvas other = { 0 };
+
+   if (!c) return;
+
+   other.modifier_count = 2;
+   ck_assert(!_canvas_open_on(&other, c->fd));
+   ck_assert_uint_ge(c->warnings, 1);
+   c->warnings = 0;
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_no_card_node)
 {
    Test_Canvas *c;
@@ -1370,6 +2042,15 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_buffer_free_frames_held);
    tcase_add_test(tc, evas_test_gl_drm_buffer_free_never_delivered);
    tcase_add_test(tc, evas_test_gl_drm_buffer_free_replaced);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_default);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_linear_only);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_listed);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_all_listed);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_bogus);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_bogus_first);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_unallocatable_size);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_bogus_and_linear);
+   tcase_add_test(tc, evas_test_gl_drm_modifiers_count_without_list);
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);

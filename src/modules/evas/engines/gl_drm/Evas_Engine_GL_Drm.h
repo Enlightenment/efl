@@ -21,12 +21,14 @@ typedef struct _Evas_Engine_GL_Drm_Dmabuf Evas_Engine_GL_Drm_Dmabuf;
 
 struct _Evas_Engine_GL_Drm_Dmabuf
 {
-   /* Of every plane.  The engine asked for linear buffers, and says so:
-    * DRM_FORMAT_MOD_LINEAR, not the DRM_FORMAT_MOD_INVALID of gbm, which
-    * would leave an importer to guess. */
+   /* Of every plane: the one the driver gave the buffer, or
+    * DRM_FORMAT_MOD_LINEAR for a buffer made linear with no modifier to
+    * choose from, for which gbm answers DRM_FORMAT_MOD_INVALID and would
+    * leave an importer to guess.  Never DRM_FORMAT_MOD_INVALID. */
    uint64_t modifier;
    /* Of the first plane_count planes, -1 for the others.  Descriptors made
-    * for this call that the caller closes. */
+    * for this call that the caller closes.  The planes of a buffer are
+    * mostly one dmabuf, told apart by offset. */
    int fd[4];
    unsigned int stride[4];
    unsigned int offset[4];
@@ -38,14 +40,17 @@ struct _Evas_Engine_GL_Drm_Dmabuf
 
 struct _Evas_Engine_GL_Drm_Frame
 {
-   /* The buffer holding the frame.  Today it is always XRGB8888 and
-    * linear, made with GBM_BO_USE_LINEAR, whatever gbm_bo_get_modifier()
-    * says (DRM_FORMAT_MOD_INVALID): a consumer can map it or export it
-    * without a modifier.  func.frame_dmabuf_get() reports its layout.  Its
-    * rows run top to bottom.  A reader must
-    * import the dmabuf or bracket its mapping with DMA_BUF_IOCTL_SYNC to
-    * wait for the GPU.  NULL once the output that drew it has been
-    * resized or freed: the buffer is gone with it. */
+   /* The buffer holding the frame.  It is always XRGB8888.  With no
+    * info.modifiers it is linear, made with GBM_BO_USE_LINEAR, whatever
+    * gbm_bo_get_modifier() says (DRM_FORMAT_MOD_INVALID): a consumer can
+    * map it or export it without a modifier.  With info.modifiers it has
+    * the layout the driver chose among them, which may be tiled or
+    * compressed and which only an import by a device that knows it, or
+    * gbm_bo_map(), can read.  func.frame_dmabuf_get() reports its layout.
+    * Its rows run top to bottom.  A reader must import the dmabuf or
+    * bracket its mapping with DMA_BUF_IOCTL_SYNC to wait for the GPU.
+    * NULL once the output that drew it has been resized or freed: the
+    * buffer is gone with it. */
    struct gbm_bo *bo;
    /* Names the buffer, not the frame: the engine cycles through a few
     * buffers and the same buffer always comes back with the same id, so a
@@ -85,6 +90,32 @@ struct _Evas_Engine_Info_GL_Drm
          * format to DRM_FORMAT_XRGB8888, as for a device, and leave
          * rotation at 0: a rotated canvas needs a device. */
         int fd;
+
+        /* The DRM format modifiers the consumer can take for the frames
+         * when dev is NULL: modifier_count of them, in no order of
+         * preference.  NULL and 0, or DRM_FORMAT_MOD_LINEAR alone, make
+         * linear frames, which anything can import and which can be mapped
+         * and read row by row.
+         *
+         * The engine keeps those that the driver lists for XRGB8888 with
+         * EGL_EXT_image_dma_buf_import_modifiers and that are not external
+         * only (which says how a dmabuf is sampled, not that it can be drawn
+         * in), proves what is left by allocating a buffer of the size of the
+         * output with it, makes the buffers with it and lets the driver
+         * pick.  DRM_FORMAT_MOD_LINEAR in the list is always honoured, even
+         * by a driver that does not list it.  If none is left, or the gbm of
+         * the system cannot make a surface with modifiers, the output is not
+         * made: the consumer may try again with another list or with linear.
+         *
+         * A resize proves the list again at the new size.  If it fails the
+         * output goes on linear for good when linear was wanted, even at
+         * a size that the list could be had at again; otherwise it gets
+         * no buffer, so no frame, until the size changes, and the engine
+         * logs an error once for it.  The array is only read while the
+         * output is made, which any later evas_engine_info_set() may do
+         * again, so it must stay valid as long as the canvas lives. */
+        const uint64_t *modifiers;
+        unsigned int modifier_count;
 
         Eina_Bool destination_alpha : 1;
         Eina_Bool vsync : 1;

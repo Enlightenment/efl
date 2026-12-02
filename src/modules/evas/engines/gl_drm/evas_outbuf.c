@@ -25,6 +25,23 @@ typedef struct _Outbuf_Frame Outbuf_Frame;
 /* Only in recent gbm, see _evas_outbuf_gbm_layout_symbols_resolve() */
 static uint64_t (*sym_gbm_bo_get_modifier)(struct gbm_bo *bo) = NULL;
 static int (*sym_gbm_bo_get_plane_count)(struct gbm_bo *bo) = NULL;
+static int (*sym_gbm_bo_get_fd_for_plane)(struct gbm_bo *bo, int plane) = NULL;
+static uint32_t (*sym_gbm_bo_get_stride_for_plane)(struct gbm_bo *bo, int plane) = NULL;
+static uint32_t (*sym_gbm_bo_get_offset)(struct gbm_bo *bo, int plane) = NULL;
+static struct gbm_surface *(*sym_gbm_surface_create_with_modifiers)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count) = NULL;
+static struct gbm_surface *(*sym_gbm_surface_create_with_modifiers2)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count, uint32_t flags) = NULL;
+static struct gbm_bo *(*sym_gbm_bo_create_with_modifiers)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count) = NULL;
+static struct gbm_bo *(*sym_gbm_bo_create_with_modifiers2)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count, uint32_t flags) = NULL;
+
+static void _evas_outbuf_gbm_layout_symbols_resolve(void);
 
 /* What an Evas_Engine_GL_Drm_Frame really is: one per gbm_bo, kept as the
  * user data of the buffer. It is freed once the buffer is gone and the
@@ -37,6 +54,9 @@ struct _Outbuf_Frame
    Eina_Bool held : 1;
    /* Given to Evas_Engine_Info_GL_Drm.frame.func at least once */
    Eina_Bool delivered : 1;
+   /* Made with GBM_BO_USE_LINEAR and no modifiers, for which gbm has no
+    * modifier to tell */
+   Eina_Bool made_linear : 1;
 };
 
 static void
@@ -51,6 +71,22 @@ _evas_outbuf_gbm_surface_destroy(Outbuf *ob)
      }
 }
 
+static struct gbm_surface *
+_evas_outbuf_gbm_surface_modifiers_create(Outbuf *ob, int w, int h)
+{
+   if (sym_gbm_surface_create_with_modifiers2)
+     return sym_gbm_surface_create_with_modifiers2(ob->info->info.gbm, w, h,
+                                                   GBM_FORMAT_XRGB8888,
+                                                   ob->modifiers,
+                                                   ob->modifier_count,
+                                                   GBM_BO_USE_RENDERING);
+
+   return sym_gbm_surface_create_with_modifiers(ob->info->info.gbm, w, h,
+                                                GBM_FORMAT_XRGB8888,
+                                                ob->modifiers,
+                                                ob->modifier_count);
+}
+
 static void
 _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
 {
@@ -58,6 +94,15 @@ _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
    unsigned int flags = GBM_BO_USE_RENDERING;
 
    if (!ob) return;
+
+   if (ob->modifiers)
+     {
+        ob->lock_failed = EINA_FALSE;
+        ob->surface = _evas_outbuf_gbm_surface_modifiers_create(ob, w, h);
+        ob->info->info.surface = ob->surface;
+        if (!ob->surface) ERR("Failed to create gbm surface with modifiers");
+        return;
+     }
 
    if (ob->dev) flags |= GBM_BO_USE_SCANOUT;
    else flags |= GBM_BO_USE_LINEAR;
@@ -161,6 +206,7 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
    frame->frame.h = ob->h;
    frame->surface = ob->surface;
    frame->info = ob->info;
+   frame->made_linear = !ob->modifiers;
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 
    return frame;
@@ -190,8 +236,9 @@ evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info)
    return !!gbm_surface_has_free_buffers(info->info.surface);
 }
 
-/* Recent gbm answers more than the engine needs to know: resolved at run
- * time so that an older one is no reason to refuse to draw. */
+/* Recent gbm answers more than a linear buffer needs, and is needed for
+ * the others: resolved at run time so that an older one is no reason to
+ * refuse to draw. */
 static void
 _evas_outbuf_gbm_layout_symbols_resolve(void)
 {
@@ -202,39 +249,82 @@ _evas_outbuf_gbm_layout_symbols_resolve(void)
 
    sym_gbm_bo_get_modifier = dlsym(RTLD_DEFAULT, "gbm_bo_get_modifier");
    sym_gbm_bo_get_plane_count = dlsym(RTLD_DEFAULT, "gbm_bo_get_plane_count");
+   sym_gbm_bo_get_fd_for_plane = dlsym(RTLD_DEFAULT, "gbm_bo_get_fd_for_plane");
+   sym_gbm_bo_get_stride_for_plane = dlsym(RTLD_DEFAULT, "gbm_bo_get_stride_for_plane");
+   sym_gbm_bo_get_offset = dlsym(RTLD_DEFAULT, "gbm_bo_get_offset");
+   sym_gbm_surface_create_with_modifiers =
+     dlsym(RTLD_DEFAULT, "gbm_surface_create_with_modifiers");
+   sym_gbm_surface_create_with_modifiers2 =
+     dlsym(RTLD_DEFAULT, "gbm_surface_create_with_modifiers2");
+   sym_gbm_bo_create_with_modifiers =
+     dlsym(RTLD_DEFAULT, "gbm_bo_create_with_modifiers");
+   sym_gbm_bo_create_with_modifiers2 =
+     dlsym(RTLD_DEFAULT, "gbm_bo_create_with_modifiers2");
 }
 
-/* The buffers are made linear, XRGB8888, and so with one plane. gbm says
- * so when it can, and an answer that differs is a layout this export would
- * describe wrongly. */
+/* What the buffer of a frame is: its modifier and its number of planes, or
+ * a refusal for a layout this export would describe wrongly. */
 static Eina_Bool
-_evas_outbuf_frame_layout_check(struct gbm_bo *bo)
+_evas_outbuf_frame_layout_get(const Outbuf_Frame *frame, uint64_t *modifier,
+                              int *planes)
 {
+   struct gbm_bo *bo = frame->frame.bo;
+
    _evas_outbuf_gbm_layout_symbols_resolve();
 
-   if (sym_gbm_bo_get_plane_count)
+   if (frame->made_linear)
      {
-        int planes = sym_gbm_bo_get_plane_count(bo);
-
-        if (planes != 1)
+        /* One plane, which gbm says when it can, and the modifier the
+         * engine asked for, which is not what gbm answers for a surface
+         * made without any. */
+        if (sym_gbm_bo_get_plane_count)
           {
-             ERR("A frame has %d planes, one is expected", planes);
-             return EINA_FALSE;
+             *planes = sym_gbm_bo_get_plane_count(bo);
+             if (*planes != 1)
+               {
+                  ERR("A frame has %d planes, one is expected", *planes);
+                  return EINA_FALSE;
+               }
           }
+
+        if (sym_gbm_bo_get_modifier)
+          {
+             *modifier = sym_gbm_bo_get_modifier(bo);
+             if ((*modifier != DRM_FORMAT_MOD_INVALID) &&
+                 (*modifier != DRM_FORMAT_MOD_LINEAR))
+               {
+                  ERR("A frame has the modifier %#llx, linear is expected",
+                      (unsigned long long)*modifier);
+                  return EINA_FALSE;
+               }
+          }
+
+        *modifier = DRM_FORMAT_MOD_LINEAR;
+        *planes = 1;
+        return EINA_TRUE;
      }
 
-   if (sym_gbm_bo_get_modifier)
+   /* The surface could not have been made without these two */
+   *modifier = sym_gbm_bo_get_modifier(bo);
+   if (*modifier == DRM_FORMAT_MOD_INVALID)
      {
-        uint64_t modifier = sym_gbm_bo_get_modifier(bo);
+        ERR("The driver gave a frame no modifier");
+        return EINA_FALSE;
+     }
 
-        /* gbm has no modifier to give for a surface made without any */
-        if ((modifier != DRM_FORMAT_MOD_INVALID) &&
-            (modifier != DRM_FORMAT_MOD_LINEAR))
-          {
-             ERR("A frame has the modifier %#llx, linear is expected",
-                 (unsigned long long)modifier);
-             return EINA_FALSE;
-          }
+   *planes = sym_gbm_bo_get_plane_count(bo);
+   if ((*planes < 1) || (*planes > 4))
+     {
+        ERR("A frame has %d planes, one to four are expected", *planes);
+        return EINA_FALSE;
+     }
+
+   if ((*planes > 1) &&
+       ((!sym_gbm_bo_get_fd_for_plane) || (!sym_gbm_bo_get_stride_for_plane) ||
+        (!sym_gbm_bo_get_offset)))
+     {
+        ERR("This gbm cannot tell the planes of a frame that has %d", *planes);
+        return EINA_FALSE;
      }
 
    return EINA_TRUE;
@@ -244,39 +334,61 @@ Eina_Bool
 evas_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
                              Evas_Engine_GL_Drm_Dmabuf *dmabuf)
 {
-   int fd, i;
+   const Outbuf_Frame *outbuf_frame = (const Outbuf_Frame *)frame;
+   Evas_Engine_GL_Drm_Dmabuf layout;
+   uint64_t modifier;
+   int i, planes;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(frame, EINA_FALSE);
    EINA_SAFETY_ON_NULL_RETURN_VAL(dmabuf, EINA_FALSE);
 
    if (!frame->bo) return EINA_FALSE;
 
-   if (!_evas_outbuf_frame_layout_check(frame->bo)) return EINA_FALSE;
+   if (!_evas_outbuf_frame_layout_get(outbuf_frame, &modifier, &planes))
+     return EINA_FALSE;
 
-   fd = gbm_bo_get_fd(frame->bo);
-   if (fd < 0)
+   memset(&layout, 0, sizeof(Evas_Engine_GL_Drm_Dmabuf));
+   for (i = 0; i < 4; i++)
      {
-        ERR("Could not export the buffer of a frame as a dmabuf");
-        return EINA_FALSE;
+        layout.fd[i] = -1;
      }
+   for (i = 0; i < planes; i++)
+     {
+        if (planes == 1) layout.fd[i] = gbm_bo_get_fd(frame->bo);
+        else layout.fd[i] = sym_gbm_bo_get_fd_for_plane(frame->bo, i);
+        if (layout.fd[i] < 0)
+          {
+             ERR("Could not export plane %d of the buffer of a frame as a dmabuf", i);
+             goto fail;
+          }
 
-   /* One plane, starting at the beginning of the buffer, and the modifier
-    * the engine asked for, which is not what gbm answers for a surface
-    * made without any. */
-   memset(dmabuf, 0, sizeof(Evas_Engine_GL_Drm_Dmabuf));
-   for (i = 1; i < 4; i++)
-     {
-        dmabuf->fd[i] = -1;
+        if (planes == 1)
+          {
+             layout.stride[i] = gbm_bo_get_stride(frame->bo);
+             if (sym_gbm_bo_get_offset)
+               layout.offset[i] = sym_gbm_bo_get_offset(frame->bo, i);
+          }
+        else
+          {
+             layout.stride[i] = sym_gbm_bo_get_stride_for_plane(frame->bo, i);
+             layout.offset[i] = sym_gbm_bo_get_offset(frame->bo, i);
+          }
      }
-   dmabuf->modifier = DRM_FORMAT_MOD_LINEAR;
-   dmabuf->fd[0] = fd;
-   dmabuf->stride[0] = gbm_bo_get_stride(frame->bo);
-   dmabuf->format = gbm_bo_get_format(frame->bo);
-   dmabuf->w = frame->w;
-   dmabuf->h = frame->h;
-   dmabuf->plane_count = 1;
+   layout.modifier = modifier;
+   layout.format = gbm_bo_get_format(frame->bo);
+   layout.w = frame->w;
+   layout.h = frame->h;
+   layout.plane_count = planes;
+   *dmabuf = layout;
 
    return EINA_TRUE;
+
+fail:
+   for (i = 0; i < 4; i++)
+     {
+        if (layout.fd[i] >= 0) close(layout.fd[i]);
+     }
+   return EINA_FALSE;
 }
 
 static void
@@ -291,7 +403,15 @@ _evas_outbuf_frame_deliver(Outbuf *ob, Tilebuf_Rect *surface_damage)
    bo = gbm_surface_lock_front_buffer(ob->surface);
    if (!bo)
      {
-        WRN("Could not lock the front buffer");
+        /* A surface made with modifiers is allocated when drawn in, and
+         * one the driver cannot allocate gives no buffer, at each frame */
+        if (!ob->modifiers) WRN("Could not lock the front buffer");
+        else if (!ob->lock_failed)
+          {
+             ERR("The driver gave no buffer of %dx%d with the modifiers wanted: "
+                 "no frame comes until the size changes", ob->w, ob->h);
+             ob->lock_failed = EINA_TRUE;
+          }
         ob->frame_lost = EINA_TRUE;
         return;
      }
@@ -658,17 +778,242 @@ err:
    return EINA_FALSE;
 }
 
+/* The display that _evas_outbuf_egl_setup() will use: EGL gives the same
+ * one for the same gbm device. The surface of the output has to be made
+ * with what the driver says it draws, which is asked of the display before
+ * the setup that comes after the surface. */
+static EGLDisplay
+_evas_outbuf_egl_display_get(struct gbm_device *gbm)
+{
+   EGLDisplay disp = EGL_NO_DISPLAY;
+   EGLint maj = 0, min = 0;
+
+   _evas_outbuf_init();
+#ifdef EGL_MESA_platform_gbm
+   if (dlsym_eglGetPlatformDisplayEXT)
+     disp = dlsym_eglGetPlatformDisplayEXT(EGL_PLATFORM_GBM_MESA, gbm, NULL);
+#endif
+   if (disp == EGL_NO_DISPLAY)
+     disp = _evas_outbuf_legacy_egl_display_get(gbm);
+   if (disp == EGL_NO_DISPLAY)
+     {
+        ERR("eglGetDisplay() fail. code=%#x", eglGetError());
+        return EGL_NO_DISPLAY;
+     }
+
+   if (!eglInitialize(disp, &maj, &min))
+     {
+        ERR("eglInitialize() fail. code=%#x", eglGetError());
+        return EGL_NO_DISPLAY;
+     }
+
+   return disp;
+}
+
+/* What of wanted the display lists for XRGB8888 and that are not external
+ * only, which says how a dmabuf can be sampled and not that it can be
+ * drawn in: _evas_outbuf_modifiers_allocate() is what proves it.  Gives the
+ * number of them in kept, and 0 when the display cannot tell. */
+static unsigned int
+_evas_outbuf_modifiers_renderable(EGLDisplay disp, const uint64_t *wanted,
+                                  unsigned int wanted_count, uint64_t *kept)
+{
+   PFNEGLQUERYDMABUFMODIFIERSEXTPROC query;
+   uint64_t *listed;
+   EGLBoolean *external_only;
+   EGLint listed_count = 0, i;
+   unsigned int j, kept_count = 0;
+
+   if (!_ckext(eglQueryString(disp, EGL_EXTENSIONS),
+               "EGL_EXT_image_dma_buf_import_modifiers"))
+     return 0;
+
+   query = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)
+     eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+   if ((!query) ||
+       (!query(disp, DRM_FORMAT_XRGB8888, 0, NULL, NULL, &listed_count)) ||
+       (listed_count < 1))
+     return 0;
+
+   listed = malloc(sizeof(uint64_t) * listed_count);
+   external_only = malloc(sizeof(EGLBoolean) * listed_count);
+   if ((!listed) || (!external_only) ||
+       (!query(disp, DRM_FORMAT_XRGB8888, listed_count, listed, external_only,
+               &listed_count)))
+     {
+        free(listed);
+        free(external_only);
+        return 0;
+     }
+
+   for (i = 0; i < listed_count; i++)
+     {
+        if (external_only[i]) continue;
+
+        for (j = 0; j < wanted_count; j++)
+          {
+             if (wanted[j] != listed[i]) continue;
+
+             /* Not more than the room: a list can have a modifier twice */
+             if (kept_count < wanted_count) kept[kept_count++] = listed[i];
+             break;
+          }
+     }
+
+   free(listed);
+   free(external_only);
+   return kept_count;
+}
+
+static Eina_Bool
+_evas_outbuf_modifiers_have_linear(const Evas_Engine_Info_GL_Drm *info)
+{
+   unsigned int i;
+
+   for (i = 0; i < info->info.modifier_count; i++)
+     {
+        if (info->info.modifiers[i] == DRM_FORMAT_MOD_LINEAR) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+/* gbm makes the buffers of a surface when it first draws in it, and a list
+ * that it cannot allocate then shows as no buffer at each frame, with the
+ * surface as good as made. One allocated now, and given back, says it. */
+static Eina_Bool
+_evas_outbuf_modifiers_allocate(struct gbm_device *gbm, int w, int h,
+                                const uint64_t *modifiers, unsigned int count)
+{
+   struct gbm_bo *bo;
+
+   _evas_outbuf_gbm_layout_symbols_resolve();
+   if (sym_gbm_bo_create_with_modifiers2)
+     bo = sym_gbm_bo_create_with_modifiers2(gbm, w, h, GBM_FORMAT_XRGB8888,
+                                            modifiers, count,
+                                            GBM_BO_USE_RENDERING);
+   else if (sym_gbm_bo_create_with_modifiers)
+     bo = sym_gbm_bo_create_with_modifiers(gbm, w, h, GBM_FORMAT_XRGB8888,
+                                           modifiers, count);
+   else
+     return EINA_FALSE;
+
+   if (!bo) return EINA_FALSE;
+
+   gbm_bo_destroy(bo);
+   return EINA_TRUE;
+}
+
+/* Decides how the surface of a canvas with no device is made. On success,
+ * *resolved is NULL for buffers made linear with a flag, and otherwise the
+ * modifiers to make them with, to free. Failing leaves nothing behind.
+ *
+ * Linear is always possible, with the flag, so a list that has it and
+ * nothing the driver can use is not a failure. */
+static Eina_Bool
+_evas_outbuf_modifiers_resolve(Evas_Engine_Info_GL_Drm *info, int w, int h,
+                               uint64_t **resolved, unsigned int *resolved_count)
+{
+   const uint64_t *wanted = info->info.modifiers;
+   unsigned int wanted_count = info->info.modifier_count, kept_count = 0;
+   Eina_Bool linear_wanted;
+   EGLDisplay disp;
+   uint64_t *kept;
+
+   *resolved = NULL;
+   *resolved_count = 0;
+
+   if (!wanted_count) return EINA_TRUE;
+
+   if (!wanted)
+     {
+        ERR("%u modifiers wanted, and no list", wanted_count);
+        return EINA_FALSE;
+     }
+
+   linear_wanted = _evas_outbuf_modifiers_have_linear(info);
+   if (linear_wanted && (wanted_count == 1)) return EINA_TRUE;
+
+   _evas_outbuf_gbm_layout_symbols_resolve();
+   if (((!sym_gbm_surface_create_with_modifiers2) &&
+        (!sym_gbm_surface_create_with_modifiers)) ||
+       (!sym_gbm_bo_get_modifier) || (!sym_gbm_bo_get_plane_count))
+     {
+        WRN("This gbm cannot make surfaces with modifiers");
+        goto none;
+     }
+
+   disp = _evas_outbuf_egl_display_get(info->info.gbm);
+   if (disp == EGL_NO_DISPLAY) goto none;
+
+   kept = malloc(sizeof(uint64_t) * wanted_count);
+   if (kept)
+     kept_count = _evas_outbuf_modifiers_renderable(disp, wanted, wanted_count,
+                                                    kept);
+   if ((kept_count) &&
+       (!_evas_outbuf_modifiers_allocate(info->info.gbm, w, h, kept, kept_count)))
+     {
+        WRN("The driver lists modifiers for XRGB8888 and cannot allocate a "
+            "buffer of %dx%d with any", w, h);
+        kept_count = 0;
+     }
+   if (kept_count)
+     {
+        *resolved = kept;
+        *resolved_count = kept_count;
+        return EINA_TRUE;
+     }
+   free(kept);
+
+   /* Only the display that is not used by a canvas is left to terminate:
+    * the same one is the canvases' */
+   if (!linear_wanted)
+     {
+        if (!win_count)
+          {
+             eglTerminate(disp);
+             eglReleaseThread();
+          }
+        ERR("The driver cannot draw XRGB8888 in any of the %u modifiers wanted",
+            wanted_count);
+        return EINA_FALSE;
+     }
+
+   INF("No modifier wanted can be drawn in: linear");
+   return EINA_TRUE;
+
+none:
+   if (linear_wanted) return EINA_TRUE;
+
+   ERR("Only linear can be had here, and it is not among the %u modifiers wanted",
+       wanted_count);
+   return EINA_FALSE;
+}
+
 Outbuf *
 evas_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_Mode swap_mode)
 {
    Outbuf *ob;
+   uint64_t *modifiers = NULL;
+   unsigned int modifier_count = 0;
 
    if (!info) return NULL;
 
+   if ((!info->info.dev) &&
+       (!_evas_outbuf_modifiers_resolve(info, w, h, &modifiers, &modifier_count)))
+     return NULL;
+
    /* try to allocate space for outbuf */
-   if (!(ob = calloc(1, sizeof(Outbuf)))) return NULL;
+   if (!(ob = calloc(1, sizeof(Outbuf))))
+     {
+        free(modifiers);
+        return NULL;
+     }
 
    win_count++;
+
+   ob->modifiers = modifiers;
+   ob->modifier_count = modifier_count;
+   ob->linear_wanted = _evas_outbuf_modifiers_have_linear(info);
 
    ob->w = w;
    ob->h = h;
@@ -737,6 +1082,7 @@ evas_outbuf_free(Outbuf *ob)
         context = EGL_NO_CONTEXT;
      }
 
+   free(ob->modifiers);
    free(ob);
 }
 
@@ -840,6 +1186,21 @@ evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth)
    ob->rotation = rot;
 
    _evas_outbuf_gbm_surface_destroy(ob);
+
+   /* A list proved at one size is not at another */
+   if ((ob->modifiers) &&
+       (!_evas_outbuf_modifiers_allocate(ob->info->info.gbm, w, h,
+                                         ob->modifiers, ob->modifier_count)))
+     {
+        if (ob->linear_wanted)
+          {
+             WRN("The driver cannot allocate %dx%d with the modifiers wanted: "
+                 "linear", w, h);
+             free(ob->modifiers);
+             ob->modifiers = NULL;
+             ob->modifier_count = 0;
+          }
+     }
 
    if ((ob->rotation == 0) || (ob->rotation == 180))
      _evas_outbuf_gbm_surface_create(ob, w, h);
