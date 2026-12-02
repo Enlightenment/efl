@@ -6041,7 +6041,9 @@ module_close(Evas_Module *em EINA_UNUSED)
    eina_mempool_del(_mp_command_image);
    eina_mempool_del(_mp_command_font);
    eina_mempool_del(_mp_command_map);
+   eina_mempool_del(_mp_command_multi_font);
    eina_mempool_del(_mp_command_ector);
+   eina_mempool_del(_mp_command_ector_surface);
    if (_evas_soft_gen_log_dom >= 0)
      {
         eina_log_domain_unregister(_evas_soft_gen_log_dom);
