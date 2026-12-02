@@ -23,6 +23,7 @@ static const Evas_Benchmark_Case etc[] = {
    { "Saver", evas_bench_saver, EINA_TRUE },
    { "Textgrid", evas_bench_textgrid, EINA_TRUE },
    { "Map", evas_bench_map, EINA_TRUE },
+   { "Buffer Damage", evas_bench_buffer_damage, EINA_TRUE },
    { NULL, NULL, EINA_FALSE }
 };
 
