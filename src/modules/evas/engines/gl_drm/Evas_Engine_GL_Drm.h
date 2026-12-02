@@ -11,7 +11,7 @@ typedef struct _Evas_Engine_Info_GL_Drm Evas_Engine_Info_GL_Drm;
 
 /* A finished frame, handed to Evas_Engine_Info_GL_Drm.frame.func.
  *
- * Only these two fields may be read.  The frame belongs to the engine and
+ * Only these fields may be read.  The frame belongs to the engine and
  * is given back, exactly once, with
  * Evas_Engine_Info_GL_Drm.func.frame_release(). */
 typedef struct _Evas_Engine_GL_Drm_Frame Evas_Engine_GL_Drm_Frame;
@@ -31,6 +31,8 @@ struct _Evas_Engine_GL_Drm_Frame
     * buffers and the same buffer always comes back with the same id, so a
     * consumer can cache what it derived from it.  Never reused. */
    uint64_t id;
+   /* The size of the buffer in pixels.  Still valid when bo is NULL. */
+   int w, h;
 };
 
 struct _Evas_Engine_Info_GL_Drm

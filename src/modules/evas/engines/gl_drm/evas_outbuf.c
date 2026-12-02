@@ -129,6 +129,8 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
 
    frame->frame.bo = bo;
    frame->frame.id = ++frame_count;
+   frame->frame.w = ob->w;
+   frame->frame.h = ob->h;
    frame->surface = ob->surface;
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 

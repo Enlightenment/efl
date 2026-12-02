@@ -527,6 +527,8 @@ EFL_START_TEST(evas_test_gl_drm_first_frame)
    ck_assert_uint_ne(frame->id, 0);
    ck_assert_uint_eq(gbm_bo_get_width(frame->bo), c->w);
    ck_assert_uint_eq(gbm_bo_get_height(frame->bo), c->h);
+   ck_assert_int_eq(frame->w, c->w);
+   ck_assert_int_eq(frame->h, c->h);
    ck_assert_uint_eq(gbm_bo_get_format(frame->bo), GBM_FORMAT_XRGB8888);
    ck_assert(_damage_is_all(c));
 
@@ -801,6 +803,10 @@ EFL_START_TEST(evas_test_gl_drm_resize)
    /* The buffer of the frame held across the resize went away with the
     * surface it came from. */
    ck_assert_ptr_null(old->bo);
+   ck_assert_int_eq(old->w, CANVAS_W);
+   ck_assert_int_eq(old->h, CANVAS_H);
+   ck_assert_int_eq(c->held[1]->w, 160);
+   ck_assert_int_eq(c->held[1]->h, 120);
    _held_release_all(c);
 
    _canvas_resize(c, 64, 48);
