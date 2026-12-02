@@ -30,6 +30,7 @@
 #include "Ecore_Evas.h"
 #include "ecore_evas_private.h"
 #include "ecore_evas_x11.h"
+#include "ecore_evas_drm.h"
 #include "ecore_evas_wayland.h"
 #include "ecore_evas_cocoa.h"
 #include "ecore_evas_extn.h"
@@ -4633,6 +4634,91 @@ ecore_evas_gl_drm_new(const char *disp_name, unsigned int parent,
      }
    return ee;
 
+}
+
+EAPI Ecore_Evas *
+ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h)
+{
+   Ecore_Evas *ee;
+   Ecore_Evas *(*new)(const char *, int, int);
+   Eina_Module *m;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(render_node, NULL);
+
+   m = _ecore_evas_engine_load("drm");
+   EINA_SAFETY_ON_NULL_RETURN_VAL(m, NULL);
+
+   new = eina_module_symbol_get(m, "ecore_evas_gl_drm_offscreen_new_internal");
+   EINA_SAFETY_ON_NULL_RETURN_VAL(new, NULL);
+
+   ee = new(render_node, w, h);
+   if (!ee) return NULL;
+
+   if (!_ecore_evas_cursors_init(ee))
+     {
+        ecore_evas_free(ee);
+        return NULL;
+     }
+   return ee;
+}
+
+EAPI void
+ecore_evas_gl_drm_frame_callback_set(Ecore_Evas *ee,
+                                     Ecore_Evas_Gl_Drm_Frame_Cb func,
+                                     const void *data)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   ECORE_EVAS_CHECK(ee);
+
+   iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
+   /* The interface of an older module is a smaller structure, and the one of
+    * the canvas of a device has no function: version 2 has it. */
+   if ((!iface) || (iface->base.version < 2) || (!iface->frame_callback_set))
+     {
+        ERR("Ecore_Evas %p (engine: %s) was not made by "
+            "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
+        return;
+     }
+
+   iface->frame_callback_set(ee, func, data);
+}
+
+EAPI void
+ecore_evas_gl_drm_frame_release(Ecore_Evas_Gl_Drm_Frame *frame)
+{
+   EINA_SAFETY_ON_NULL_RETURN(frame);
+
+   frame->release(frame);
+}
+
+EAPI void
+ecore_evas_gl_drm_frame_size_get(const Ecore_Evas_Gl_Drm_Frame *frame, int *w, int *h)
+{
+   if (w) *w = 0;
+   if (h) *h = 0;
+   EINA_SAFETY_ON_NULL_RETURN(frame);
+
+   if (w) *w = frame->w;
+   if (h) *h = frame->h;
+}
+
+EAPI uint64_t
+ecore_evas_gl_drm_frame_buffer_id_get(const Ecore_Evas_Gl_Drm_Frame *frame)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, 0);
+
+   return frame->buffer_id;
+}
+
+EAPI Eina_Bool
+ecore_evas_gl_drm_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *frame,
+                                   Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(dmabuf, EINA_FALSE);
+
+   return frame->dmabuf_get(frame, dmabuf);
 }
 
 EAPI Ecore_Evas *

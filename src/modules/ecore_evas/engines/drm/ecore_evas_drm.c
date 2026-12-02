@@ -22,6 +22,10 @@
 #ifdef BUILD_ECORE_EVAS_GL_DRM
 # include <Evas_Engine_GL_Drm.h>
 # include <dlfcn.h>
+# include <errno.h>
+# include <fcntl.h>
+# include <sys/stat.h>
+# include <unistd.h>
 #endif
 
 #ifdef _WIN32
@@ -1179,4 +1183,375 @@ ecore_evas_gl_drm_new_internal(const char *device, unsigned int parent EINA_UNUS
 
    return _ecore_evas_new_internal(device, x, y, w, h, EINA_TRUE);
 }
+#endif
+
+#ifdef BUILD_ECORE_EVAS_GL_DRM
+
+typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Data Ecore_Evas_Gl_Drm_Offscreen_Data;
+typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Frame Ecore_Evas_Gl_Drm_Offscreen_Frame;
+
+struct _Ecore_Evas_Gl_Drm_Offscreen_Data
+{
+   Evas_Engine_Info_GL_Drm *info;
+   Ecore_Evas_Gl_Drm_Frame_Cb frame_func;
+   const void *frame_data;
+   /* The size of the last frame given to frame_func */
+   int frame_w, frame_h;
+   /* What the next frame holds is not relative to the last one given to the
+    * callback in use: it covers the canvas */
+   Eina_Bool damage_whole : 1;
+};
+
+/* Made for each frame the engine delivers, and freed when the consumer
+ * gives it back, whether or not the canvas is still there. */
+struct _Ecore_Evas_Gl_Drm_Offscreen_Frame
+{
+   Ecore_Evas_Gl_Drm_Frame base;
+   Evas_Engine_GL_Drm_Frame *engine_frame;
+   /* The info goes with the canvas, so the function is kept apart */
+   void (*engine_release)(Evas_Engine_GL_Drm_Frame *frame);
+   Eina_Bool (*engine_dmabuf_get)(const Evas_Engine_GL_Drm_Frame *frame,
+                                  Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+};
+
+/* The engine draws on one node per process, and tells nodes apart by
+ * descriptor: the canvases share one descriptor for the node. */
+static struct
+{
+   dev_t rdev;
+   int fd;
+   unsigned int refs;
+} _offscreen_node = { 0, -1, 0 };
+
+static int
+_offscreen_node_ref(const char *path)
+{
+   struct stat st;
+   int fd;
+
+   fd = open(path, O_RDWR | O_CLOEXEC);
+   if (fd < 0)
+     {
+        ERR("Could not open %s: %s", path, strerror(errno));
+        return -1;
+     }
+
+   if (fstat(fd, &st) < 0)
+     {
+        ERR("Could not stat %s: %s", path, strerror(errno));
+        close(fd);
+        return -1;
+     }
+
+   if ((!S_ISCHR(st.st_mode)) || (drmGetNodeTypeFromFd(fd) != DRM_NODE_RENDER))
+     {
+        ERR("%s is not a DRM render node", path);
+        close(fd);
+        return -1;
+     }
+
+   if (!_offscreen_node.refs)
+     {
+        _offscreen_node.rdev = st.st_rdev;
+        _offscreen_node.fd = fd;
+     }
+   else
+     {
+        close(fd);
+        if (st.st_rdev != _offscreen_node.rdev)
+          {
+             ERR("A canvas already draws on another node than %s", path);
+             return -1;
+          }
+     }
+
+   _offscreen_node.refs++;
+   return _offscreen_node.fd;
+}
+
+static void
+_offscreen_node_unref(void)
+{
+   if (--_offscreen_node.refs) return;
+
+   close(_offscreen_node.fd);
+   _offscreen_node.fd = -1;
+}
+
+static void
+_offscreen_frame_release(Ecore_Evas_Gl_Drm_Frame *released)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Frame *frame =
+     (Ecore_Evas_Gl_Drm_Offscreen_Frame *)released;
+
+   frame->engine_release(frame->engine_frame);
+   free(frame);
+}
+
+static Eina_Bool
+_offscreen_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *exported,
+                            Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   const Ecore_Evas_Gl_Drm_Offscreen_Frame *frame =
+     (const Ecore_Evas_Gl_Drm_Offscreen_Frame *)exported;
+   Evas_Engine_GL_Drm_Dmabuf engine_dmabuf;
+   int i;
+
+   if (!frame->engine_dmabuf_get(frame->engine_frame, &engine_dmabuf))
+     return EINA_FALSE;
+
+   dmabuf->modifier = engine_dmabuf.modifier;
+   dmabuf->format = engine_dmabuf.format;
+   dmabuf->w = engine_dmabuf.w;
+   dmabuf->h = engine_dmabuf.h;
+   dmabuf->plane_count = engine_dmabuf.plane_count;
+   for (i = 0; i < 4; i++)
+     {
+        dmabuf->fd[i] = engine_dmabuf.fd[i];
+        dmabuf->stride[i] = engine_dmabuf.stride[i];
+        dmabuf->offset[i] = engine_dmabuf.offset[i];
+     }
+
+   return EINA_TRUE;
+}
+
+static void
+_offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
+                    const Eina_Rectangle *damage, unsigned int damage_count)
+{
+   Ecore_Evas *ee = data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Frame *frame;
+   Eina_Rectangle whole;
+
+   /* Before anything can fail: fn_prepare must see the size of the surface
+    * that drew this frame. */
+   odata->frame_w = engine_frame->w;
+   odata->frame_h = engine_frame->h;
+
+   frame = malloc(sizeof(Ecore_Evas_Gl_Drm_Offscreen_Frame));
+   if (!frame)
+     {
+        ERR("Could not allocate a frame");
+        odata->info->func.frame_release(engine_frame);
+        odata->damage_whole = EINA_TRUE;
+        return;
+     }
+
+   frame->base.release = _offscreen_frame_release;
+   frame->base.dmabuf_get = _offscreen_frame_dmabuf_get;
+   frame->base.buffer_id = engine_frame->id;
+   frame->base.w = engine_frame->w;
+   frame->base.h = engine_frame->h;
+   frame->engine_frame = engine_frame;
+   frame->engine_release = odata->info->func.frame_release;
+   frame->engine_dmabuf_get = odata->info->func.frame_dmabuf_get;
+
+   if (odata->damage_whole)
+     {
+        EINA_RECTANGLE_SET(&whole, 0, 0, engine_frame->w, engine_frame->h);
+        damage = &whole;
+        damage_count = 1;
+        odata->damage_whole = EINA_FALSE;
+     }
+
+   odata->frame_func((void *)odata->frame_data, ee, &frame->base,
+                     damage, damage_count);
+}
+
+static void
+_offscreen_frame_callback_set(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb func,
+                              const void *data)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   odata->frame_func = func;
+   odata->frame_data = data;
+   odata->damage_whole = EINA_TRUE;
+   odata->info->frame.func = func ? _offscreen_frame_cb : NULL;
+   odata->info->frame.data = ee;
+}
+
+/* Renders only when the engine has a buffer to draw in, so that no render
+ * is skipped and what changed meanwhile stays to be drawn: evas keeps the
+ * damage of a render that did not start, and renders again when the main
+ * loop is idle after the consumer released a frame. */
+static Eina_Bool
+_offscreen_prepare(Ecore_Evas *ee)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   /* The engine learns of a resize with the render that follows it, and the
+    * surface it makes then has all its buffers free, whatever the consumer
+    * holds of the old one. */
+   if ((ee->w != odata->frame_w) || (ee->h != odata->frame_h)) return EINA_TRUE;
+
+   return odata->info->func.frame_buffer_available(odata->info);
+}
+
+static void
+_offscreen_free(Ecore_Evas *ee)
+{
+   free(ee->engine.data);
+   ee->engine.data = NULL;
+   _offscreen_node_unref();
+}
+
+static void
+_offscreen_show(Ecore_Evas *ee)
+{
+   if (ee->visible) return;
+
+   ee->should_be_visible = 1;
+   ee->visible = 1;
+   evas_damage_rectangle_add(ee->evas, 0, 0, ee->w, ee->h);
+   if (ee->func.fn_show) ee->func.fn_show(ee);
+}
+
+static void
+_offscreen_hide(Ecore_Evas *ee)
+{
+   if (!ee->visible) return;
+
+   ee->visible = 0;
+   ee->should_be_visible = 0;
+   if (ee->func.fn_hide) ee->func.fn_hide(ee);
+}
+
+static void
+_offscreen_rotation_set(Ecore_Evas *ee, int rotation, int resize EINA_UNUSED)
+{
+   if (ee->rotation == rotation) return;
+
+   ERR("A canvas with no DRM device cannot be rotated");
+}
+
+static void
+_offscreen_fullscreen_set(Ecore_Evas *ee EINA_UNUSED, Eina_Bool on)
+{
+   if (on) ERR("A canvas with no screen cannot be fullscreen");
+}
+
+static void
+_offscreen_screen_geometry_get(const Ecore_Evas *ee, int *x, int *y, int *w, int *h)
+{
+   if (x) *x = ee->x;
+   if (y) *y = ee->y;
+   if (w) *w = ee->w;
+   if (h) *h = ee->h;
+}
+
+static void
+_offscreen_pointer_xy_get(const Ecore_Evas *ee, Evas_Coord *x, Evas_Coord *y)
+{
+   evas_pointer_canvas_xy_get(ee->evas, x, y);
+}
+
+static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
+{
+   .fn_free = _offscreen_free,
+   .fn_move = _drm_move,
+   .fn_resize = _drm_resize,
+   .fn_move_resize = _drm_move_resize,
+   .fn_rotation_set = _offscreen_rotation_set,
+   .fn_show = _offscreen_show,
+   .fn_hide = _offscreen_hide,
+   .fn_title_set = _drm_title_set,
+   .fn_name_class_set = _drm_name_class_set,
+   .fn_size_min_set = _drm_size_min_set,
+   .fn_size_max_set = _drm_size_max_set,
+   .fn_size_base_set = _drm_size_base_set,
+   .fn_size_step_set = _drm_size_step_set,
+   .fn_fullscreen_set = _offscreen_fullscreen_set,
+   .fn_ignore_events_set = _drm_ignore_events_set,
+   .fn_aspect_set = _drm_aspect_set,
+   .fn_screen_geometry_get = _offscreen_screen_geometry_get,
+   .fn_pointer_xy_get = _offscreen_pointer_xy_get,
+   .fn_prepare = _offscreen_prepare,
+};
+
+EMODAPI Ecore_Evas *
+ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
+{
+   Ecore_Evas *ee;
+   Ecore_Evas_Interface_Drm *iface;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata;
+   Evas_Engine_Info_GL_Drm *einfo;
+   int method, fd;
+
+   method = evas_render_method_lookup("gl_drm");
+   if (!method)
+     {
+        ERR("Evas engine 'gl_drm' is unavailable");
+        return NULL;
+     }
+
+   if (w < 1) w = 1;
+   if (h < 1) h = 1;
+
+   fd = _offscreen_node_ref(render_node);
+   if (fd < 0) return NULL;
+
+   ee = calloc(1, sizeof(Ecore_Evas));
+   odata = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Data));
+   if ((!ee) || (!odata))
+     {
+        free(odata);
+        free(ee);
+        _offscreen_node_unref();
+        return NULL;
+     }
+
+   ECORE_MAGIC_SET(ee, ECORE_MAGIC_EVAS);
+
+   ee->driver = "gl_drm";
+   ee->engine.func = (Ecore_Evas_Engine_Func *)&_ecore_evas_gl_drm_offscreen_engine_func;
+   ee->engine.data = odata;
+
+   iface = _ecore_evas_drm_interface_new();
+   if (!iface) goto eng_err;
+   /* 2 has frame_callback_set */
+   iface->base.version = 2;
+   iface->frame_callback_set = _offscreen_frame_callback_set;
+   ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
+
+   ee->w = ee->req.w = w;
+   ee->h = ee->req.h = h;
+
+   ee->prop.max.w = 32767;
+   ee->prop.max.h = 32767;
+   ee->prop.layer = 4;
+
+   if (!ecore_evas_evas_new(ee, w, h))
+     {
+        ERR("Can not create a Canvas.");
+        goto eng_err;
+     }
+
+   evas_output_method_set(ee->evas, method);
+
+   einfo = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(ee->evas);
+   if (!einfo)
+     {
+        ERR("evas_engine_info_get() for engine '%s' failed", ee->driver);
+        goto eng_err;
+     }
+
+   einfo->info.fd = fd;
+   einfo->info.format = DRM_FORMAT_XRGB8888;
+   if (!evas_engine_info_set(ee->evas, (Evas_Engine_Info *)einfo))
+     {
+        ERR("evas_engine_info_set() for engine '%s' failed", ee->driver);
+        goto eng_err;
+     }
+   odata->info = einfo;
+
+   _ecore_evas_register(ee);
+   return ee;
+
+eng_err:
+   ecore_evas_free(ee);
+   return NULL;
+}
+
 #endif

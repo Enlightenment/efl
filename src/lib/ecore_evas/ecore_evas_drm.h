@@ -3,12 +3,25 @@
 
 #define EFL_INTERNAL_UNSTABLE
 # include "Evas_Internal.h"
+# include "Ecore_Evas.h"
 
 typedef struct _Ecore_Evas_Interface_Drm Ecore_Evas_Interface_Drm;
 
 struct _Ecore_Evas_Interface_Drm
 {
    Ecore_Evas_Interface base;
+   /* Only a canvas made by ecore_evas_gl_drm_offscreen_new() has it */
+   void (*frame_callback_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb func, const void *data);
+};
+
+/* What the library reads of a frame; the module that made it puts it
+ * first in what it allocates. */
+struct _Ecore_Evas_Gl_Drm_Frame
+{
+   void (*release)(Ecore_Evas_Gl_Drm_Frame *frame);
+   Eina_Bool (*dmabuf_get)(const Ecore_Evas_Gl_Drm_Frame *frame, Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
+   uint64_t buffer_id;
+   int w, h;
 };
 
 #endif
