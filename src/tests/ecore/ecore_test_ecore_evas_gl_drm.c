@@ -29,6 +29,8 @@
 #include <drm_fourcc.h>
 #include <gbm.h>
 #include <xf86drm.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 
 #include <Ecore.h>
 #include <Ecore_Evas.h>
@@ -36,12 +38,16 @@
 #include "ecore_private.h"
 #include "ecore_evas_private.h"
 #include "ecore_evas_drm.h"
+#include "../../modules/evas/engines/gl_drm/Evas_Engine_GL_Drm.h"
 
 #include "ecore_suite.h"
 
 /* Not in every drm_fourcc.h */
 #ifndef DRM_FORMAT_MOD_LINEAR
 # define DRM_FORMAT_MOD_LINEAR 0ULL
+#endif
+#ifndef DRM_FORMAT_MOD_INVALID
+# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
 #endif
 
 #define RED 0x00ff0000u
@@ -67,6 +73,7 @@ struct _Test_Canvas
    Ecore_Timer *guard;
    Ecore_Animator *animator;
    Ecore_Evas_Gl_Drm_Frame *held[HELD_MAX];
+   const uint64_t *modifiers;
 
    uint64_t ids[HELD_MAX];
    uint64_t freed[HELD_MAX];
@@ -80,6 +87,7 @@ struct _Test_Canvas
    unsigned int held_count;
    unsigned int id_count;
    unsigned int frame_count;
+   unsigned int modifier_count;
    unsigned int freed_count;
    unsigned int other_freed_count;
    unsigned int damage_count;
@@ -386,7 +394,8 @@ static Eina_Bool
 _canvas_open_on(Test_Canvas *c, const char *node)
 {
    c->quit_at = UINT_MAX;
-   c->ee = ecore_evas_gl_drm_offscreen_new(node, CANVAS_W, CANVAS_H);
+   c->ee = ecore_evas_gl_drm_offscreen_new(node, CANVAS_W, CANVAS_H,
+                                       c->modifiers, c->modifier_count);
    if (!c->ee) return EINA_FALSE;
 
    c->node = strdup(node);
@@ -398,7 +407,7 @@ _canvas_open_on(Test_Canvas *c, const char *node)
 
 /* Walks the render nodes until the engine accepts one. */
 static Test_Canvas *
-_canvas_new(void)
+_canvas_new_with(const uint64_t *modifiers, unsigned int modifier_count)
 {
    Test_Canvas *c;
    drmDevicePtr devices[16];
@@ -413,6 +422,8 @@ _canvas_new(void)
 
    c = calloc(1, sizeof(Test_Canvas));
    ck_assert_ptr_nonnull(c);
+   c->modifiers = modifiers;
+   c->modifier_count = modifier_count;
 
    count = drmGetDevices2(0, devices, 16);
    if (count <= 0)
@@ -442,6 +453,12 @@ skip:
    free(c);
    ecore_evas_shutdown();
    return NULL;
+}
+
+static Test_Canvas *
+_canvas_new(void)
+{
+   return _canvas_new_with(NULL, 0);
 }
 
 static void
@@ -907,21 +924,23 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_node_required)
    eina_log_print_cb_set(_log_count_cb, NULL);
    nulls = _dev_null_fd_count();
 
-   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(NULL, CANVAS_W, CANVAS_H));
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(NULL, CANVAS_W, CANVAS_H,
+                                                     NULL, 0));
    ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new("/nonexistent/renderD0",
-                                                     CANVAS_W, CANVAS_H));
+                                                     CANVAS_W, CANVAS_H, NULL, 0));
    ck_assert_ptr_nonnull(strstr(_last_log, "Could not open"));
 
    /* What opens and is not a render node is refused as such, whatever the
     * engine would have made of it */
    ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new("/dev/null",
-                                                     CANVAS_W, CANVAS_H));
+                                                     CANVAS_W, CANVAS_H, NULL, 0));
    ck_assert_ptr_nonnull(strstr(_last_log, "not a DRM render node"));
 
    fd = mkstemp(file);
    ck_assert_int_ge(fd, 0);
    close(fd);
-   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(file, CANVAS_W, CANVAS_H));
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(file, CANVAS_W, CANVAS_H,
+                                                     NULL, 0));
    unlink(file);
    ck_assert_ptr_nonnull(strstr(_last_log, "not a DRM render node"));
 
@@ -1254,7 +1273,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_other_node)
 
    render_fds = _render_nodes_fd_count();
    ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new("/dev/null",
-                                                     CANVAS_W, CANVAS_H));
+                                                     CANVAS_W, CANVAS_H, NULL, 0));
    ck_assert_int_eq(_render_nodes_fd_count(), render_fds);
 
    _frames_wait(c, 1);
@@ -1792,6 +1811,324 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_none_wanted)
 }
 EFL_END_TEST
 
+#define MODIFIERS_MAX 32
+
+/* A canvas made while another is there: the library is initialized once
+ * more for it, which the last _canvas_free() cannot count. */
+static void
+_canvas_nested_free(Test_Canvas *c)
+{
+   _canvas_close(c);
+   free(c);
+   ck_assert_int_gt(ecore_evas_shutdown(), 0);
+}
+
+/* The modifiers the driver says it can draw XRGB8888 in, that are not
+ * linear. They belong to the vendor, and are found out here, never assumed. */
+static unsigned int
+_driver_modifiers_get(const char *node, uint64_t *modifiers)
+{
+   struct gbm_device *gbm;
+   EGLDisplay disp;
+   PFNEGLGETPLATFORMDISPLAYEXTPROC get_display;
+   PFNEGLQUERYDMABUFMODIFIERSEXTPROC query;
+   uint64_t listed[MODIFIERS_MAX];
+   EGLBoolean external_only[MODIFIERS_MAX];
+   EGLint major, minor, listed_count = 0, i;
+   unsigned int count = 0;
+   int fd;
+
+   fd = open(node, O_RDWR | O_CLOEXEC);
+   ck_assert_int_ge(fd, 0);
+   gbm = gbm_create_device(fd);
+   ck_assert_ptr_nonnull(gbm);
+   get_display = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+     eglGetProcAddress("eglGetPlatformDisplayEXT");
+   query = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)
+     eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+   if ((!get_display) || (!query)) goto end;
+
+   disp = get_display(EGL_PLATFORM_GBM_MESA, gbm, NULL);
+   if ((disp == EGL_NO_DISPLAY) || (!eglInitialize(disp, &major, &minor)))
+     goto end;
+
+   if (query(disp, DRM_FORMAT_XRGB8888, MODIFIERS_MAX, listed, external_only,
+             &listed_count))
+     {
+        for (i = 0; i < listed_count; i++)
+          {
+             if ((external_only[i]) || (listed[i] == DRM_FORMAT_MOD_LINEAR))
+               continue;
+
+             modifiers[count++] = listed[i];
+          }
+     }
+   eglTerminate(disp);
+
+end:
+   gbm_device_destroy(gbm);
+   close(fd);
+   return count;
+}
+
+/* The canvases of the modifiers tests are made on the node the first one
+ * found, and the driver is asked about that node. */
+static unsigned int
+_driver_modifiers_of(Test_Canvas *c, uint64_t *modifiers)
+{
+   unsigned int count = _driver_modifiers_get(c->node, modifiers);
+
+   if (!count)
+     fprintf(stderr, "gl_drm offscreen: skipped, the driver offers no other modifier than linear\n");
+   return count;
+}
+
+/* Every plane is described: a descriptor of a dmabuf that holds it, a
+ * stride and an offset inside it, and no descriptor for the rest. */
+static void
+_dmabuf_planes_check(const Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   unsigned int i;
+
+   ck_assert_uint_ge(dmabuf->plane_count, 1);
+   ck_assert_uint_le(dmabuf->plane_count, 4);
+   ck_assert_uint_eq(dmabuf->format, DRM_FORMAT_XRGB8888);
+   for (i = 0; i < 4; i++)
+     {
+        off_t size;
+
+        if (i >= dmabuf->plane_count)
+          {
+             ck_assert_int_eq(dmabuf->fd[i], -1);
+             continue;
+          }
+
+        ck_assert_int_gt(dmabuf->fd[i], 2);
+        size = lseek(dmabuf->fd[i], 0, SEEK_END);
+        ck_assert_int_gt(size, 0);
+        ck_assert_uint_gt(dmabuf->stride[i], 0);
+        ck_assert((off_t)dmabuf->offset[i] < size);
+     }
+   ck_assert_uint_ge(dmabuf->stride[0], dmabuf->w * 4);
+   ck_assert_uint_eq(dmabuf->offset[0], 0);
+}
+
+static Eina_Bool
+_modifier_listed(const uint64_t *list, unsigned int count, uint64_t modifier)
+{
+   unsigned int i;
+
+   for (i = 0; i < count; i++)
+     {
+        if (list[i] == modifier) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+/* Linear is what a consumer that maps the frames gets by default, and by
+ * asking for it. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_linear)
+{
+   static const uint64_t linear[] = { DRM_FORMAT_MOD_LINEAR };
+   Test_Canvas *c = _canvas_new_with(linear, 1);
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _dmabuf_get(c, 0, &dmabuf);
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   _dmabuf_planes_check(&dmabuf);
+#ifdef HAVE_DMABUF_SYNC
+   _dmabuf_pixel_check(_mapped_pixel_cb, &dmabuf, CANVAS_W, CANVAS_H);
+#endif
+   _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A modifier the driver lists comes back as the layout of the frames, with
+ * every plane described. The pixels of such a frame are proven by the tests
+ * of the engine, which reads them back through the driver. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_listed)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX];
+   unsigned int count, i;
+
+   if (!probe) return;
+
+   count = _driver_modifiers_of(probe, listed);
+   for (i = 0; i < count; i++)
+     {
+        Test_Canvas *c = _canvas_new_with(&listed[i], 1);
+        Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+        ck_assert_ptr_nonnull(c);
+        c->hold = EINA_TRUE;
+        _frames_wait(c, 1);
+        _dmabuf_get(c, 0, &dmabuf);
+        ck_assert(dmabuf.modifier == listed[i]);
+        _dmabuf_planes_check(&dmabuf);
+        _dmabuf_close(&dmabuf);
+        _canvas_nested_free(c);
+     }
+
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* The list is the consumer's again once the call returns, and the engine
+ * reads it again when it makes its output again, as it does when the depth
+ * changes. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_copied)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX], *given;
+   unsigned int count, i;
+   Test_Canvas *c;
+   Evas_Engine_Info_GL_Drm *info;
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+   if (!probe) return;
+
+   count = _driver_modifiers_of(probe, listed);
+   if (!count)
+     {
+        _canvas_free(probe);
+        return;
+     }
+
+   given = malloc(sizeof(uint64_t) * count);
+   ck_assert_ptr_nonnull(given);
+   memcpy(given, listed, sizeof(uint64_t) * count);
+   c = _canvas_new_with(given, count);
+   ck_assert_ptr_nonnull(c);
+   /* Written through a volatile, or the compiler drops what precedes free() */
+   for (i = 0; i < count; i++)
+     {
+        ((volatile uint64_t *)given)[i] = DRM_FORMAT_MOD_INVALID;
+     }
+   free(given);
+
+   info = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(ecore_evas_get(c->ee));
+   ck_assert_ptr_nonnull(info);
+   info->info.depth = 24;
+   ck_assert(evas_engine_info_set(ecore_evas_get(c->ee), (Evas_Engine_Info *)info));
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _dmabuf_get(c, 0, &dmabuf);
+   ck_assert(_modifier_listed(listed, count, dmabuf.modifier));
+   _dmabuf_close(&dmabuf);
+
+   _canvas_nested_free(c);
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* Nothing the driver draws in: no canvas, a reason, and nothing left, with
+ * the canvas that is there not hurt. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus)
+{
+   static const uint64_t bogus[] = { 0x00ffee0123456789ULL, 0x00ffee0123456788ULL };
+   Test_Canvas *c = _canvas_new();
+   int nodes, dmabufs;
+
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   nodes = _render_nodes_fd_count();
+   dmabufs = _dmabuf_fd_count();
+
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(c->node, CANVAS_W, CANVAS_H,
+                                                     bogus, 2));
+   /* The engine says why, and the library that it gave up */
+   ck_assert_uint_eq(_warnings, 2);
+   ck_assert_ptr_nonnull(strstr(_last_log, "evas_engine_info_set()"));
+   _warnings = 0;
+   ck_assert_int_eq(_render_nodes_fd_count(), nodes);
+   ck_assert_int_eq(_dmabuf_fd_count(), dmabufs);
+
+   _mover_step(c);
+   _frames_wait(c, 1);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The same with no canvas to share the driver with, and then a canvas that
+ * is made. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_alone)
+{
+   static const uint64_t bogus[] = { 0x00ffee0123456789ULL };
+   Test_Canvas *c = _canvas_new();
+   char *node;
+   int nodes;
+
+   if (!c) return;
+
+   node = strdup(c->node);
+   _canvas_close(c);
+   nodes = _render_nodes_fd_count();
+
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(node, CANVAS_W, CANVAS_H,
+                                                     bogus, 1));
+   _warnings = 0;
+   ck_assert_int_eq(_render_nodes_fd_count(), nodes);
+
+   c->ee = ecore_evas_gl_drm_offscreen_new(node, CANVAS_W, CANVAS_H, NULL, 0);
+   ck_assert_ptr_nonnull(c->ee);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
+   _scene_build(c);
+   ecore_evas_show(c->ee);
+   c->node = node;
+   _frames_wait(c, 1);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* What is unknown next to linear is a request for linear. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_and_linear)
+{
+   static const uint64_t list[] = { 0x00ffee0123456789ULL, DRM_FORMAT_MOD_LINEAR };
+   Test_Canvas *c = _canvas_new_with(list, 2);
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _dmabuf_get(c, 0, &dmabuf);
+   ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A count and no list is a mistake of the caller. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_count_without_list)
+{
+   Test_Canvas *c = _canvas_new();
+   int nodes;
+
+   if (!c) return;
+
+   nodes = _render_nodes_fd_count();
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(c->node, CANVAS_W, CANVAS_H,
+                                                     NULL, 3));
+   ck_assert_int_eq(_render_nodes_fd_count(), nodes);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
@@ -1826,6 +2163,13 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_replaced);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_removed);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_none_wanted);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_linear);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_listed);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_copied);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_alone);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_and_linear);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_count_without_list);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_layout);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_pixels);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_import);

@@ -1767,11 +1767,17 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  *        chosen.
  * @param w The width of the canvas, in pixels, at least 1.
  * @param h The height of the canvas, in pixels, at least 1.
+ * @param modifiers The DRM format modifiers the consumer can take for the
+ *        frames, in no order of preference, or @c NULL for linear. It is
+ *        copied.
+ * @param modifier_count The number of modifiers in @p modifiers, 0 for
+ *        linear.
  * @return The new canvas, or @c NULL if it could not be made: no node
  *         given, the node cannot be opened, is not a DRM render node (a
  *         primary node, such as <tt>/dev/dri/card0</tt>, is refused) or
  *         cannot be drawn on (software GL is refused), the gl_drm engine
- *         is not available, or a canvas already draws on another node.
+ *         is not available, a canvas already draws on another node, a
+ *         count with no list, or none of the modifiers can be had.
  *
  * It is meant for a compositor with no monitor, such as a remote desktop
  * session. The canvas is hidden: show it with ecore_evas_show(), and make
@@ -1785,6 +1791,33 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * the canvas of ecore_evas_gl_drm_new().
  *
  * The frames are XRGB8888 and their rows run from the top to the bottom.
+ * Their layout is the one @c modifier of
+ * ecore_evas_gl_drm_frame_dmabuf_get() says. With no modifiers, or with
+ * @c DRM_FORMAT_MOD_LINEAR alone, they are linear, which every importer
+ * takes and which a consumer can map and read row by row. That costs
+ * rendering performance, since the GPU does not tile or compress what it
+ * draws, and is the safe default for a consumer that maps the frames with
+ * the CPU. A consumer that imports the frames into a device can say which
+ * modifiers that device takes: the canvas keeps those that the driver lists
+ * for XRGB8888 on the node and can allocate at its size, makes its buffers
+ * with them, and lets the driver choose, so the frames may have any of
+ * them, and which one is only known from the frame. The layout of such a frame may be tiled or
+ * compressed, and may have several planes. A list with
+ * @c DRM_FORMAT_MOD_LINEAR in it always gets a canvas, linear if the
+ * driver has nothing else of the list.
+ *
+ * A driver can allocate a layout at some sizes and not at others. When the
+ * canvas is resized to a size where it cannot, it makes linear buffers if
+ * linear was in the list, and goes on making them for good, whatever the
+ * size after; otherwise it gets none: no frame comes, with an error logged
+ * once, until the canvas has a size it can have.
+ *
+ * There is no call that asks which modifiers a node draws in: it needs a
+ * display on the node before any canvas exists. A consumer that wants to
+ * know tries, with the list of what its importer takes, and if this
+ * returns @c NULL for want of any, tries again with @c NULL, or another
+ * list. The canvas is not made, and nothing is left, when it is refused.
+ *
  * The canvas has no screen, pointer or rotation: ecore_evas_rotation_set()
  * and ecore_evas_fullscreen_set() log an error and do nothing, the screen
  * geometry is the canvas, the screen dpi is not reported,
@@ -1812,7 +1845,9 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * @see ecore_evas_gl_drm_frame_callbacks_set()
  * @since 1.30
  */
-EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h);
+EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
+                                                 const uint64_t *modifiers,
+                                                 unsigned int modifier_count);
 
 /**
  * @brief Sets the callbacks of the consumer of the frames of a canvas made
@@ -1935,10 +1970,14 @@ struct _Ecore_Evas_Gl_Drm_Dmabuf
  *         resized or freed, which #Ecore_Evas_Gl_Drm_Buffer_Free_Cb tells
  *         of, or if it could not be exported.
  *
- * The frames are XRGB8888 (@c DRM_FORMAT_XRGB8888) in a single plane, and
- * linear: @c modifier is @c DRM_FORMAT_MOD_LINEAR, which is what the canvas
- * asked the driver for, and not the invalid modifier gbm reports for a
- * buffer made without any. An importer can use it as it is.
+ * The frames are XRGB8888 (@c DRM_FORMAT_XRGB8888). @c modifier is the
+ * layout of the buffer, one of those given to
+ * ecore_evas_gl_drm_offscreen_new(), or @c DRM_FORMAT_MOD_LINEAR when none
+ * was given, and never the invalid modifier. Each of the @c plane_count
+ * planes has a descriptor, a stride and an offset, and an importer takes
+ * them as they are. Only a linear buffer, which has a single plane, can be
+ * mapped and read row by row, from its first descriptor: a buffer of any
+ * other layout is meant for the import into a device that knows it.
  *
  * Each call makes new descriptors, which the caller closes. They stay
  * valid after the frame is released and after the canvas is resized or

@@ -4637,13 +4637,16 @@ ecore_evas_gl_drm_new(const char *disp_name, unsigned int parent,
 }
 
 EAPI Ecore_Evas *
-ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h)
+ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
+                                const uint64_t *modifiers,
+                                unsigned int modifier_count)
 {
    Ecore_Evas *ee;
-   Ecore_Evas *(*new)(const char *, int, int);
+   Ecore_Evas *(*new)(const char *, int, int, const uint64_t *, unsigned int);
    Eina_Module *m;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(render_node, NULL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL((modifier_count > 0) && (!modifiers), NULL);
 
    m = _ecore_evas_engine_load("drm");
    EINA_SAFETY_ON_NULL_RETURN_VAL(m, NULL);
@@ -4651,7 +4654,7 @@ ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h)
    new = eina_module_symbol_get(m, "ecore_evas_gl_drm_offscreen_new_internal");
    EINA_SAFETY_ON_NULL_RETURN_VAL(new, NULL);
 
-   ee = new(render_node, w, h);
+   ee = new(render_node, w, h, modifiers, modifier_count);
    if (!ee) return NULL;
 
    if (!_ecore_evas_cursors_init(ee))

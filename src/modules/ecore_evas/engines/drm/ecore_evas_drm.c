@@ -1217,6 +1217,9 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    /* The buffers given to frame_func that buffer_free_func was not told
     * the end of yet, as uint64_t */
    Eina_Inarray *buffers_known;
+   /* The modifiers asked for, which the engine reads again whenever it
+    * makes its output again */
+   uint64_t *modifiers;
    /* The size of the last frame given to frame_func */
    int frame_w, frame_h;
    /* What the next frame holds is not relative to the last one given to the
@@ -1548,6 +1551,7 @@ _offscreen_free(Ecore_Evas *ee)
      }
    _offscreen_link_unref(odata->link);
    if (odata->buffers_known) eina_inarray_free(odata->buffers_known);
+   free(odata->modifiers);
    free(odata);
    ee->engine.data = NULL;
    _offscreen_node_unref();
@@ -1627,7 +1631,9 @@ static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
 };
 
 EMODAPI Ecore_Evas *
-ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
+ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
+                                         const uint64_t *modifiers,
+                                         unsigned int modifier_count)
 {
    Ecore_Evas *ee;
    Ecore_Evas_Interface_Drm *iface;
@@ -1659,6 +1665,20 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
         free(ee);
         _offscreen_node_unref();
         return NULL;
+     }
+
+   if (modifier_count)
+     {
+        odata->modifiers = malloc(sizeof(uint64_t) * modifier_count);
+        if (!odata->modifiers)
+          {
+             free(link);
+             free(odata);
+             free(ee);
+             _offscreen_node_unref();
+             return NULL;
+          }
+        memcpy(odata->modifiers, modifiers, sizeof(uint64_t) * modifier_count);
      }
 
    ECORE_MAGIC_SET(ee, ECORE_MAGIC_EVAS);
@@ -1705,6 +1725,8 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
 
    einfo->info.fd = fd;
    einfo->info.format = DRM_FORMAT_XRGB8888;
+   einfo->info.modifiers = odata->modifiers;
+   einfo->info.modifier_count = modifier_count;
    if (!evas_engine_info_set(ee->evas, (Evas_Engine_Info *)einfo))
      {
         ERR("evas_engine_info_set() for engine '%s' failed", ee->driver);
