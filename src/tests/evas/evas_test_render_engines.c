@@ -3,6 +3,7 @@
 #endif
 
 #include <stdio.h>
+#include <string.h>
 
 #include <Evas.h>
 #include <Evas_Engine_Buffer.h>
@@ -153,10 +154,136 @@ EFL_START_TEST(evas_render_callbacks)
 }
 EFL_END_TEST
 
+#define CANVAS_W 64
+#define CANVAS_H 64
+
+#define C_BG 0xff202020
+#define C_A  0xffff0000
+#define C_B  0xff00ff00
+
+typedef struct
+{
+   unsigned int pixels[2][CANVAS_W * CANVAS_H];
+   unsigned int *last_drawn;
+} Double_Buffer;
+
+static void *
+_switch_buffer(void *data, void *dest_buffer)
+{
+   Double_Buffer *db = data;
+
+   db->last_drawn = dest_buffer;
+   return (dest_buffer == db->pixels[0]) ? db->pixels[1] : db->pixels[0];
+}
+
+/* With a switch_buffer callback the buffer engine reports MODE_DOUBLE, so it
+ * keeps the rects of the previous frames and only a flush drops them. */
+static Evas *
+_canvas_new(unsigned int *dest, Double_Buffer *db)
+{
+   Evas_Engine_Info_Buffer *einfo;
+   Evas *e;
+   int method;
+
+   method = evas_render_method_lookup("buffer");
+   fail_if(method <= 0);
+
+   e = evas_new();
+   fail_if(!e);
+   evas_output_method_set(e, method);
+   evas_output_size_set(e, CANVAS_W, CANVAS_H);
+   evas_output_viewport_set(e, 0, 0, CANVAS_W, CANVAS_H);
+
+   einfo = (Evas_Engine_Info_Buffer *)evas_engine_info_get(e);
+   fail_if(!einfo);
+   einfo->info.depth_type = EVAS_ENGINE_BUFFER_DEPTH_ARGB32;
+   einfo->info.dest_buffer = dest;
+   einfo->info.dest_buffer_row_bytes = CANVAS_W * sizeof(int);
+   einfo->info.use_color_key = 0;
+   einfo->info.alpha_threshold = 0;
+   einfo->info.func.new_update_region = NULL;
+   einfo->info.func.free_update_region = NULL;
+   einfo->info.func.switch_buffer = db ? _switch_buffer : NULL;
+   einfo->info.switch_data = db;
+   fail_if(!evas_engine_info_set(e, (Evas_Engine_Info *)einfo));
+   return e;
+}
+
+static Evas_Object *
+_rect_add(Evas *e, int x, int y, unsigned int color)
+{
+   Evas_Object *o = evas_object_rectangle_add(e);
+
+   evas_object_color_set(o, (color >> 16) & 0xff, (color >> 8) & 0xff,
+                         color & 0xff, 0xff);
+   evas_object_move(o, x, y);
+   evas_object_resize(o, 16, 16);
+   evas_object_show(o);
+   return o;
+}
+
+static void
+_updates_free_count(Eina_List *updates, unsigned int *count)
+{
+   if (count) *count = eina_list_count(updates);
+   evas_render_updates_free(updates);
+}
+
+EFL_START_TEST(evas_norender_with_updates_keeps_damage)
+{
+   Double_Buffer *db = calloc(1, sizeof(Double_Buffer));
+   unsigned int *ref_pixels = calloc(CANVAS_W * CANVAS_H, sizeof(int));
+   Evas *e, *ref;
+   Evas_Object *bg, *a, *b, *ref_a, *ref_b;
+   unsigned int count;
+
+   fail_if(!db || !ref_pixels);
+   e = _canvas_new(db->pixels[0], db);
+   ref = _canvas_new(ref_pixels, NULL);
+
+   bg = _rect_add(e, 0, 0, C_BG);
+   evas_object_resize(bg, CANVAS_W, CANVAS_H);
+   bg = _rect_add(ref, 0, 0, C_BG);
+   evas_object_resize(bg, CANVAS_W, CANVAS_H);
+   a = _rect_add(e, 0, 0, C_BG);
+   ref_a = _rect_add(ref, 0, 0, C_BG);
+   b = _rect_add(e, 32, 32, C_BG);
+   ref_b = _rect_add(ref, 32, 32, C_BG);
+
+   _updates_free_count(evas_render_updates(e), &count);
+   fail_if(count == 0);
+
+   /* A changes and its update is only asked for, nothing is drawn. */
+   evas_object_color_set(a, 0xff, 0, 0, 0xff);
+   evas_norender_with_updates(e);
+
+   /* B changes afterwards: the next render has to see it. */
+   evas_object_color_set(b, 0, 0xff, 0, 0xff);
+   _updates_free_count(evas_render_updates(e), &count);
+   ck_assert_msg(count > 0, "the damage added after a norender was not reported");
+
+   evas_object_color_set(ref_a, 0xff, 0, 0, 0xff);
+   evas_object_color_set(ref_b, 0, 0xff, 0, 0xff);
+   _updates_free_count(evas_render_updates(ref), NULL);
+
+   fail_if(!db->last_drawn);
+   ck_assert_uint_eq(db->last_drawn[(32 * CANVAS_W) + 32], C_B);
+   ck_assert_uint_eq(db->last_drawn[(8 * CANVAS_W) + 8], C_A);
+   ck_assert_int_eq(memcmp(db->last_drawn, ref_pixels,
+                           CANVAS_W * CANVAS_H * sizeof(int)), 0);
+
+   evas_free(e);
+   evas_free(ref);
+   free(db);
+   free(ref_pixels);
+}
+EFL_END_TEST
+
 void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
    tcase_add_test(tc, evas_render_lookup);
    tcase_add_test(tc, evas_render_lookup_keeps_egl_platform);
    tcase_add_test(tc, evas_render_callbacks);
+   tcase_add_test(tc, evas_norender_with_updates_keeps_damage);
 }

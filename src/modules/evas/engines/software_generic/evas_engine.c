@@ -4155,6 +4155,17 @@ eng_output_redraws_next_update_get(void *engine EINA_UNUSED, void *data, int *x,
         return NULL;
      }
 
+   /* A pass that asked for the updates without drawing (evas_norender_with_updates())
+    * is never flushed. Its list must not hide the damage of the next pass, and
+    * what it reported was not drawn into any buffer. */
+   if (re->rects_drained)
+     {
+        evas_common_tilebuf_free_render_rects(re->rects);
+        re->rects = NULL;
+        re->rects_drained = 0;
+        re->lost_back = 1;
+     }
+
    if (!re->rects)
      {
         int mode = MODE_COPY;
@@ -4210,7 +4221,11 @@ eng_output_redraws_next_update_get(void *engine EINA_UNUSED, void *data, int *x,
         if (re->cur_rect && re->outbuf_damage_region_set)
           re->outbuf_damage_region_set(re->ob, re->rects);
      }
-   if (!re->cur_rect) return NULL;
+   if (!re->cur_rect)
+     {
+        re->rects_drained = !!re->rects;
+        return NULL;
+     }
    rect = (Tilebuf_Rect *)re->cur_rect;
    if (re->rects)
      {
@@ -4292,6 +4307,7 @@ eng_output_flush(void *engine EINA_UNUSED, void *data, Evas_Render_Mode render_m
      {
         evas_common_tilebuf_free_render_rects(re->rects);
         re->rects = NULL;
+        re->rects_drained = 0;
      }
 }
 

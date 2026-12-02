@@ -76,6 +76,9 @@ struct _Render_Output_Software_Generic
    Render_Output_Merge_Mode merge_mode;
 
    unsigned char end : 1;
+   /* set once every rect of re->rects was handed out, cleared by the flush
+    * that frees them */
+   unsigned char rects_drained : 1;
    unsigned char lost_back : 1;
    unsigned char tile_strict : 1;
 };
@@ -134,6 +137,7 @@ evas_render_engine_software_generic_init(Render_Engine_Software_Generic *engine,
    re->swap_mode = MODE_FULL;
    re->merge_mode = MERGE_FULL;
    re->end = 0;
+   re->rects_drained = 0;
    re->lost_back = 0;
    re->tile_strict = 0;
 
