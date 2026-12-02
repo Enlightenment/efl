@@ -4690,6 +4690,25 @@ ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
    return ee;
 }
 
+/* The interface of an older module is a smaller structure, or has other
+ * functions in its slots, and the one of the canvas of a device has none:
+ * version 3 has them. */
+static Ecore_Evas_Interface_Drm *
+_ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
+   if ((!iface) || (iface->base.version < 3))
+     {
+        ERR("Ecore_Evas %p (engine: %s) was not made by "
+            "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
+        return NULL;
+     }
+
+   return iface;
+}
+
 EAPI void
 ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
                                       Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
@@ -4700,18 +4719,39 @@ ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
 
    ECORE_EVAS_CHECK(ee);
 
-   iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   /* The interface of an older module is a smaller structure, or has other
-    * functions in its slots, and the one of the canvas of a device has none:
-    * version 3 has them. */
-   if ((!iface) || (iface->base.version < 3) || (!iface->frame_callbacks_set))
-     {
-        ERR("Ecore_Evas %p (engine: %s) was not made by "
-            "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
-        return;
-     }
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   if (!iface) return;
 
    iface->frame_callbacks_set(ee, frame_func, free_func, data);
+}
+
+EAPI void
+ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
+                                     Ecore_Evas_Gl_Drm_Tick_Cb begin,
+                                     Ecore_Evas_Gl_Drm_Tick_Cb end,
+                                     const void *data)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   ECORE_EVAS_CHECK(ee);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   if (!iface) return;
+
+   iface->tick_callbacks_set(ee, begin, end, data);
+}
+
+EAPI void
+ecore_evas_gl_drm_tick(Ecore_Evas *ee)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   ECORE_EVAS_CHECK(ee);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   if (!iface) return;
+
+   iface->tick(ee);
 }
 
 EAPI void

@@ -14,6 +14,9 @@ struct _Ecore_Evas_Interface_Drm
    void (*frame_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
                                Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
                                const void *data);
+   void (*tick_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
+                              Ecore_Evas_Gl_Drm_Tick_Cb end, const void *data);
+   void (*tick)(Ecore_Evas *ee);
 };
 
 /* What the library reads of a frame; the module that made it puts it

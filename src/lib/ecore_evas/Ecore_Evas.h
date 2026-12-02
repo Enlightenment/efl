@@ -1832,17 +1832,19 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * animators), so a consumer must never wait for a new frame before it
  * releases one.
  *
- * @note It has no vsync of its own: its ticks come from an Ecore_Animator
- * on the timer source. While it exists, as for any canvas without tick
- * functions such as one made by ecore_evas_buffer_new(), the process uses
- * ECORE_ANIMATOR_SOURCE_TIMER for its Ecore_Animator, even if the source
- * was set to ECORE_ANIMATOR_SOURCE_CUSTOM before, and the source is not
- * given back when the canvas is freed. A canvas of ecore_evas_drm_new() in
- * the same process then no longer drives the Ecore_Animator by its vsync,
- * though it keeps ticking its own objects. In a process that has an X11
- * canvas ecore_evas leaves the source alone.
+ * It has no vsync, and ticks only itself: what animates on the canvas, and
+ * the render that follows, go at the pace of the ticks it asks for. Left
+ * alone, it asks of a timer of its own, which fires at the frame time of
+ * ecore_animator_frametime_get() as it is when the canvas starts to ask,
+ * while the canvas has something to animate or draw. A consumer that has a
+ * pace of its own, a fixed rate or one frame once the client acknowledged
+ * the last, sets ecore_evas_gl_drm_tick_callbacks_set() and ticks the
+ * canvas with ecore_evas_gl_drm_tick(). The canvas never changes the
+ * source of the Ecore_Animator of the process, nor ticks the animators of
+ * it, whichever canvases are around.
  *
  * @see ecore_evas_gl_drm_frame_callbacks_set()
+ * @see ecore_evas_gl_drm_tick_callbacks_set()
  * @since 1.30
  */
 EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
@@ -1883,6 +1885,85 @@ EAPI void ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
                                                 Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
                                                 Ecore_Evas_Gl_Drm_Buffer_Free_Cb free_func,
                                                 const void *data);
+
+/**
+ * @brief The callback that tells a consumer that a canvas made by
+ * ecore_evas_gl_drm_offscreen_new() wants ticks, or does not any more.
+ *
+ * @param data The data given to ecore_evas_gl_drm_tick_callbacks_set().
+ * @param ee The canvas.
+ *
+ * The callbacks run on the main loop. They must not render, resize or free
+ * the canvas, and the begin one must not call ecore_evas_gl_drm_tick()
+ * before it returns. They must not call
+ * ecore_evas_gl_drm_tick_callbacks_set() either: @p end is called by it, to
+ * replace the consumer, and a call from there would end the same ticks
+ * again.
+ *
+ * @see ecore_evas_gl_drm_tick_callbacks_set()
+ * @since 1.30
+ */
+typedef void (*Ecore_Evas_Gl_Drm_Tick_Cb)(void *data, Ecore_Evas *ee);
+
+/**
+ * @brief Sets the consumer that paces a canvas made by
+ * ecore_evas_gl_drm_offscreen_new().
+ *
+ * @param ee The canvas. A canvas of another engine is logged and ignored.
+ * @param begin Called when the canvas wants ticks from now, or @c NULL.
+ * @param end Called when it wants no more, or @c NULL.
+ * @param data The data to give to both.
+ *
+ * With either of them set the canvas does not tick itself: the consumer
+ * ticks it with ecore_evas_gl_drm_tick(), at the pace it chooses, between
+ * @p begin and @p end. With both @c NULL, which is the state of a new
+ * canvas, the canvas ticks itself with a timer of its own.
+ *
+ * The canvas wants ticks from the moment something animates on it, or
+ * something changed that waits for a render, and calls @p begin then. It
+ * does not want them any more, and calls @p end, when the last thing
+ * animating on it is gone, or when a tick leaves nothing to draw: a
+ * consumer ticks, at its pace, from @p begin to @p end, and a canvas that
+ * is not changing ends them with the first tick that finds so. @p begin is
+ * called once for each @p end. A canvas that cannot draw, because the
+ * consumer holds all its buffers or because it is hidden, finds nothing to
+ * draw in a tick: it ends them, without a frame, unless an animator is
+ * still on it, and does not ask again for ticks that it would drop. It
+ * asks when the main loop next goes idle with something waiting to be
+ * drawn, such as after the consumer released a frame.
+ *
+ * When the callbacks are set again while the canvas wants ticks, the old
+ * @p end is called, then the new @p begin, as the canvas still wants
+ * ticks; so is the timer of the canvas stopped, or started, when the
+ * consumer is removed or comes. Freeing the canvas while it wants ticks
+ * calls @p end, before anything of the canvas is gone.
+ *
+ * @see ecore_evas_gl_drm_tick()
+ * @since 1.30
+ */
+EAPI void ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
+                                               Ecore_Evas_Gl_Drm_Tick_Cb begin,
+                                               Ecore_Evas_Gl_Drm_Tick_Cb end,
+                                               const void *data);
+
+/**
+ * @brief Ticks a canvas made by ecore_evas_gl_drm_offscreen_new(), which
+ * runs its animators and, if something changed, draws and gives a frame
+ * when the main loop next goes idle.
+ *
+ * @param ee The canvas. A canvas of another engine is logged and ignored.
+ *
+ * Each tick makes at most one frame. It does nothing, and animates and
+ * draws nothing, unless the consumer set ecore_evas_gl_drm_tick_callbacks_set()
+ * and the canvas wants ticks, between its @c begin and its @c end: a tick
+ * that nothing asked for would draw what the canvas keeps for a better
+ * time, such as while the consumer holds all its buffers. Call it from
+ * the main loop.
+ *
+ * @see ecore_evas_gl_drm_tick_callbacks_set()
+ * @since 1.30
+ */
+EAPI void ecore_evas_gl_drm_tick(Ecore_Evas *ee);
 
 /**
  * @brief Gives a frame back to the canvas that drew it.

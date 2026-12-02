@@ -1213,6 +1213,11 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    Evas *evas;
    Ecore_Evas_Gl_Drm_Frame_Cb frame_func;
    Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func;
+   Ecore_Evas_Gl_Drm_Tick_Cb tick_begin;
+   Ecore_Evas_Gl_Drm_Tick_Cb tick_end;
+   const void *tick_data;
+   /* Ticks the canvas when the consumer does not */
+   Ecore_Timer *tick_timer;
    const void *frame_data;
    /* The buffers given to frame_func that buffer_free_func was not told
     * the end of yet, as uint64_t */
@@ -1225,6 +1230,11 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    /* What the next frame holds is not relative to the last one given to the
     * callback in use: it covers the canvas */
    Eina_Bool damage_whole : 1;
+   /* The render was withheld for want of a buffer, and the canvas is kept
+    * from asking for ticks again until one comes, with draw_block */
+   Eina_Bool throttled : 1;
+   /* The library asked for ticks, and has not said it is done */
+   Eina_Bool ticking : 1;
 };
 
 /* Made for each frame the engine delivers, and freed when the consumer
@@ -1305,6 +1315,17 @@ _offscreen_node_unref(void)
 }
 
 static void
+_offscreen_unthrottle(Ecore_Evas *ee)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   if (!odata->throttled) return;
+
+   odata->throttled = EINA_FALSE;
+   ee->draw_block = EINA_FALSE;
+}
+
+static void
 _offscreen_link_unref(Ecore_Evas_Gl_Drm_Offscreen_Link *link)
 {
    if (--link->refs) return;
@@ -1329,6 +1350,7 @@ _offscreen_frame_release(Ecore_Evas_Gl_Drm_Frame *released)
 
    frame->engine_release(frame->engine_frame);
    free(frame);
+   if (link->ee) _offscreen_unthrottle(link->ee);
    _offscreen_link_unref(link);
 }
 
@@ -1528,7 +1550,118 @@ _offscreen_prepare(Ecore_Evas *ee)
     * holds of the old one. */
    if ((ee->w != odata->frame_w) || (ee->h != odata->frame_h)) return EINA_TRUE;
 
-   return odata->info->func.frame_buffer_available(odata->info);
+   if (odata->info->func.frame_buffer_available(odata->info)) return EINA_TRUE;
+
+   /* The change that waits is still there. Left to the library, it would ask
+    * for a tick at each wake up of the main loop, to drop it each time:
+    * nothing is asked for until the consumer gives a frame back, or the
+    * canvas is resized. */
+   odata->throttled = EINA_TRUE;
+   ee->draw_block = EINA_TRUE;
+   return EINA_FALSE;
+}
+
+static void
+_offscreen_resize(Ecore_Evas *ee, int w, int h)
+{
+   _drm_resize(ee, w, h);
+   _offscreen_unthrottle(ee);
+}
+
+static void
+_offscreen_move_resize(Ecore_Evas *ee, int x, int y, int w, int h)
+{
+   _drm_move_resize(ee, x, y, w, h);
+   _offscreen_unthrottle(ee);
+}
+
+static Eina_Bool
+_offscreen_tick_timer_cb(void *data)
+{
+   ecore_evas_animator_tick(data, NULL, ecore_loop_time_get());
+
+   return ECORE_CALLBACK_RENEW;
+}
+
+static Eina_Bool
+_offscreen_tick_consumer_driven(const Ecore_Evas_Gl_Drm_Offscreen_Data *odata)
+{
+   return (odata->tick_begin) || (odata->tick_end);
+}
+
+static void
+_offscreen_tick_start(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Offscreen_Data *odata)
+{
+   if (!_offscreen_tick_consumer_driven(odata))
+     {
+        odata->tick_timer = ecore_timer_add(ecore_animator_frametime_get(),
+                                            _offscreen_tick_timer_cb, ee);
+        return;
+     }
+
+   if (odata->tick_begin) odata->tick_begin((void *)odata->tick_data, ee);
+}
+
+static void
+_offscreen_tick_stop(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Offscreen_Data *odata)
+{
+   if (!_offscreen_tick_consumer_driven(odata))
+     {
+        if (odata->tick_timer) ecore_timer_del(odata->tick_timer);
+        odata->tick_timer = NULL;
+        return;
+     }
+
+   if (odata->tick_end) odata->tick_end((void *)odata->tick_data, ee);
+}
+
+static void
+_offscreen_animator_register(Ecore_Evas *ee)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   if (odata->ticking) return;
+
+   odata->ticking = EINA_TRUE;
+   _offscreen_tick_start(ee, odata);
+}
+
+static void
+_offscreen_animator_unregister(Ecore_Evas *ee)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   if (!odata->ticking) return;
+
+   odata->ticking = EINA_FALSE;
+   _offscreen_tick_stop(ee, odata);
+}
+
+/* The consumer that leaves is told that the canvas does not want ticks
+ * before the one that comes is told that it does. */
+static void
+_offscreen_tick_callbacks_set(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
+                              Ecore_Evas_Gl_Drm_Tick_Cb end, const void *data)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   if (odata->ticking) _offscreen_tick_stop(ee, odata);
+
+   odata->tick_begin = begin;
+   odata->tick_end = end;
+   odata->tick_data = data;
+
+   if (odata->ticking) _offscreen_tick_start(ee, odata);
+}
+
+static void
+_offscreen_tick(Ecore_Evas *ee)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   if ((!odata->ticking) || (!_offscreen_tick_consumer_driven(odata))) return;
+
+   ecore_evas_animator_tick(ee, NULL, ecore_loop_time_get());
 }
 
 static void
@@ -1611,8 +1744,8 @@ static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
 {
    .fn_free = _offscreen_free,
    .fn_move = _drm_move,
-   .fn_resize = _drm_resize,
-   .fn_move_resize = _drm_move_resize,
+   .fn_resize = _offscreen_resize,
+   .fn_move_resize = _offscreen_move_resize,
    .fn_rotation_set = _offscreen_rotation_set,
    .fn_show = _offscreen_show,
    .fn_hide = _offscreen_hide,
@@ -1628,6 +1761,8 @@ static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
    .fn_screen_geometry_get = _offscreen_screen_geometry_get,
    .fn_pointer_xy_get = _offscreen_pointer_xy_get,
    .fn_prepare = _offscreen_prepare,
+   .fn_animator_register = _offscreen_animator_register,
+   .fn_animator_unregister = _offscreen_animator_unregister,
 };
 
 EMODAPI Ecore_Evas *
@@ -1689,12 +1824,17 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
    link->ee = ee;
    link->refs = 1;
    odata->link = link;
+   /* The ticks of this canvas are its own, and not those of the animators
+    * of the process */
+   ee->animator_tick_local = 1;
 
    iface = _ecore_evas_drm_interface_new();
    if (!iface) goto eng_err;
    /* 3 has the functions of a canvas with no device */
    iface->base.version = 3;
    iface->frame_callbacks_set = _offscreen_frame_callbacks_set;
+   iface->tick_callbacks_set = _offscreen_tick_callbacks_set;
+   iface->tick = _offscreen_tick;
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
 
    ee->w = ee->req.w = w;
