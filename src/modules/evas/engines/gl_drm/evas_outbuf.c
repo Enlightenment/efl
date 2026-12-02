@@ -10,6 +10,18 @@ static PFNEGLGETPLATFORMDISPLAYEXTPROC dlsym_eglGetPlatformDisplayEXT = NULL;
 static PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC dlsym_eglCreatePlatformWindowSurfaceEXT = NULL;
 #endif
 
+typedef struct _Outbuf_Frame Outbuf_Frame;
+
+/* What an Evas_Engine_GL_Drm_Frame really is: one per gbm_bo, kept as the
+ * user data of the buffer. It is freed once the buffer is gone and the
+ * consumer gave it back, in whichever order those happen. */
+struct _Outbuf_Frame
+{
+   Evas_Engine_GL_Drm_Frame frame;
+   struct gbm_surface *surface;
+   Eina_Bool held : 1;
+};
+
 static void
 _evas_outbuf_gbm_surface_destroy(Outbuf *ob)
 {
@@ -25,9 +37,12 @@ static void
 _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
 {
    unsigned int format = GBM_FORMAT_XRGB8888;
-   unsigned int flags = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
+   unsigned int flags = GBM_BO_USE_RENDERING;
 
    if (!ob) return;
+
+   if (ob->dev) flags |= GBM_BO_USE_SCANOUT;
+   else flags |= GBM_BO_USE_LINEAR;
 
    ob->surface =
      gbm_surface_create(ob->info->info.gbm, w, h, format, flags);
@@ -92,10 +107,105 @@ _evas_outbuf_fb_get(Outbuf *ob, struct gbm_bo *bo)
 }
 
 static void
-_evas_outbuf_buffer_swap(Outbuf *ob)
+_evas_outbuf_frame_bo_destroy(struct gbm_bo *bo EINA_UNUSED, void *data)
+{
+   Outbuf_Frame *frame = data;
+
+   frame->frame.bo = NULL;
+   if (!frame->held) free(frame);
+}
+
+static Outbuf_Frame *
+_evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
+{
+   static uint64_t frame_count = 0;
+   Outbuf_Frame *frame;
+
+   frame = gbm_bo_get_user_data(bo);
+   if (frame) return frame;
+
+   frame = calloc(1, sizeof(Outbuf_Frame));
+   if (!frame) return NULL;
+
+   frame->frame.bo = bo;
+   frame->frame.id = ++frame_count;
+   frame->surface = ob->surface;
+   gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
+
+   return frame;
+}
+
+void
+evas_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *released)
+{
+   Outbuf_Frame *frame = (Outbuf_Frame *)released;
+
+   EINA_SAFETY_ON_NULL_RETURN(released);
+
+   frame->held = EINA_FALSE;
+   if (!frame->frame.bo)
+     {
+        free(frame);
+        return;
+     }
+   gbm_surface_release_buffer(frame->surface, frame->frame.bo);
+}
+
+static void
+_evas_outbuf_frame_deliver(Outbuf *ob, Tilebuf_Rect *surface_damage)
+{
+   struct gbm_bo *bo;
+   Outbuf_Frame *frame;
+   Eina_Rectangle *damage;
+   Tilebuf_Rect *r;
+   unsigned int count, i = 0;
+
+   bo = gbm_surface_lock_front_buffer(ob->surface);
+   if (!bo)
+     {
+        WRN("Could not lock the front buffer");
+        ob->frame_lost = EINA_TRUE;
+        return;
+     }
+
+   frame = _evas_outbuf_frame_get(ob, bo);
+   if (!frame)
+     {
+        gbm_surface_release_buffer(ob->surface, bo);
+        ob->frame_lost = EINA_TRUE;
+        return;
+     }
+
+   frame->held = EINA_TRUE;
+   if (!ob->info->frame.func)
+     {
+        evas_outbuf_frame_release(&frame->frame);
+        ob->frame_lost = EINA_TRUE;
+        return;
+     }
+
+   count = eina_inlist_count(EINA_INLIST_GET(surface_damage));
+   damage = alloca(sizeof(Eina_Rectangle) * count);
+   EINA_INLIST_FOREACH(EINA_INLIST_GET(surface_damage), r)
+     {
+        EINA_RECTANGLE_SET(&damage[i], r->x, r->y, r->w, r->h);
+        i++;
+     }
+
+   ob->info->frame.func(ob->info->frame.data, &frame->frame, damage, count);
+}
+
+static void
+_evas_outbuf_buffer_swap(Outbuf *ob, Tilebuf_Rect *surface_damage)
 {
    struct gbm_bo *bo;
    Ecore_Drm2_Fb *fb = NULL;
+
+   if (!ob->dev)
+     {
+        _evas_outbuf_frame_deliver(ob, surface_damage);
+        return;
+     }
 
    bo = gbm_surface_lock_front_buffer(ob->surface);
    if (!bo)
@@ -584,7 +694,8 @@ evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth)
 {
    if (depth == OUTBUF_DEPTH_INHERIT) depth = ob->depth;
 
-   while (ecore_drm2_fb_release(ob->priv.output, EINA_TRUE));
+   if (ob->dev)
+     while (ecore_drm2_fb_release(ob->priv.output, EINA_TRUE));
 
    ob->w = w;
    ob->h = h;
@@ -606,7 +717,11 @@ evas_outbuf_buffer_state_get(Outbuf *ob)
    /* check for valid output buffer */
    if (!ob) return MODE_FULL;
 
-   ecore_drm2_fb_release(ob->priv.output, EINA_FALSE);
+   if (ob->dev) ecore_drm2_fb_release(ob->priv.output, EINA_FALSE);
+   else if (ob->frame_lost)
+     /* This render is skipped: no buffer to query the age of, and a failed
+      * query would reset prev_age for nothing. */
+     return MODE_FULL;
 
    if (ob->swap_mode == MODE_AUTO && _extn_have_buffer_age)
      {
@@ -654,6 +769,8 @@ evas_outbuf_rot_get(Outbuf *ob)
 Eina_Bool
 evas_outbuf_update_region_first_rect(Outbuf *ob)
 {
+   Eina_Bool was_lost = EINA_FALSE;
+
    /* ob->gl_context->preserve_bit = GL_COLOR_BUFFER_BIT0_QCOM; */
 
    glsym_evas_gl_preload_render_lock(_evas_outbuf_make_current, ob);
@@ -661,11 +778,22 @@ evas_outbuf_update_region_first_rect(Outbuf *ob)
 
    if (!_re_wincheck(ob)) return EINA_TRUE;
 
+   if (!ob->dev)
+     {
+        was_lost = ob->frame_lost;
+        ob->frame_lost = !gbm_surface_has_free_buffers(ob->surface);
+        if (ob->frame_lost)
+          {
+             glsym_evas_gl_preload_render_unlock(_evas_outbuf_make_current, ob);
+             return EINA_TRUE;
+          }
+     }
+
    glsym_evas_gl_common_context_resize(ob->gl_context, ob->w, ob->h, ob->rotation);
    glsym_evas_gl_common_context_flush(ob->gl_context);
    glsym_evas_gl_common_context_newframe(ob->gl_context);
 
-   return EINA_FALSE;
+   return was_lost;
 }
 
 static void
@@ -709,6 +837,10 @@ _glcoords_convert(int *result, Outbuf *ob, int x, int y, int w, int h)
 void
 evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 {
+   /* No swap follows a skipped render, and a second damage region set
+    * before a swap can fail (EGL_KHR_partial_update). */
+   if (ob->frame_lost) return;
+
    if (glsym_eglSetDamageRegionKHR)
      {
         Tilebuf_Rect *tr;
@@ -729,6 +861,8 @@ evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 void *
 evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx EINA_UNUSED, int *cy EINA_UNUSED, int *cw EINA_UNUSED, int *ch EINA_UNUSED)
 {
+   if (ob->frame_lost) return NULL;
+
    if ((w == ob->w) && (h == ob->h))
      ob->gl_context->master_clip.enabled = EINA_FALSE;
    else
@@ -801,7 +935,7 @@ evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer
    /* if (ob->info->callback.post_swap) */
    /*   ob->info->callback.post_swap(ob->info->callback.data, ob->evas); */
 
-   _evas_outbuf_buffer_swap(ob);
+   _evas_outbuf_buffer_swap(ob, surface_damage);
 
 end:
    //TODO: Need render unlock after drm page flip?

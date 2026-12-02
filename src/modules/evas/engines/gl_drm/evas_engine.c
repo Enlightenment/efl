@@ -30,6 +30,9 @@ static Eina_Bool initted = EINA_FALSE;
 static int gl_wins = 0;
 static struct gbm_device *gbm_dev = NULL;
 static int gbm_dev_refs = 0;
+/* The node gbm_dev was created from when there was no device, -1 if it
+ * came from a device */
+static int gbm_dev_fd = -1;
 
 /* local function prototype types */
 typedef void *(*glsym_func_void_ptr)(void);
@@ -118,17 +121,32 @@ static const EVGL_Interface evgl_funcs =
 Eina_Bool
 eng_gbm_init(Evas_Engine_Info_GL_Drm *info)
 {
-   int fd;
+   int fd, node_fd;
    if (!info) return EINA_FALSE;
+
+   node_fd = info->info.dev ? -1 : info->info.fd;
+
+   if ((!info->info.dev) && (node_fd < 0))
+     {
+        ERR("Neither a DRM device nor a node to render on");
+        return EINA_FALSE;
+     }
 
    if (gbm_dev)
      {
+        if (gbm_dev_fd != node_fd)
+          {
+             ERR("The gbm device is already open on another node");
+             return EINA_FALSE;
+          }
         info->info.gbm = gbm_dev;
         gbm_dev_refs++;
         return EINA_TRUE;
      }
 
-   fd = ecore_drm2_device_fd_get(info->info.dev);
+   if (info->info.dev) fd = ecore_drm2_device_fd_get(info->info.dev);
+   else fd = info->info.fd;
+
    if (!(info->info.gbm = gbm_create_device(fd)))
      {
         ERR("Coult not create gbm device");
@@ -136,6 +154,7 @@ eng_gbm_init(Evas_Engine_Info_GL_Drm *info)
      }
 
    gbm_dev = info->info.gbm;
+   gbm_dev_fd = node_fd;
    gbm_dev_refs = 1;
    return EINA_TRUE;
 }
@@ -366,7 +385,7 @@ evgl_eng_native_window_create(void *data)
    struct gbm_surface *surface;
    Evas_Engine_Info_GL_Drm *info;
    unsigned int format = GBM_FORMAT_XRGB8888;
-   unsigned int flags = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
+   unsigned int flags = GBM_BO_USE_RENDERING;
 
    re = (Render_Engine *)data;
    if (!re)
@@ -381,6 +400,8 @@ evgl_eng_native_window_create(void *data)
         ERR("Invalid Evas Engine GL_DRM Info!");
         return NULL;
      }
+
+   if (eng_get_ob(re)->dev) flags |= GBM_BO_USE_SCANOUT;
 
    surface =
      gbm_surface_create(info->info.gbm,
@@ -731,6 +752,8 @@ eng_image_plane_assign(void *data, void *image, int x, int y)
    ob = eng_get_ob(re);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ob, NULL);
 
+   if (!re->dev) return NULL;
+
    img = image;
    n = img->native.data;
 
@@ -815,6 +838,8 @@ eng_output_info_setup(void *info)
    Evas_Engine_Info_GL_Drm *einfo = info;
 
    einfo->render_mode = EVAS_RENDER_MODE_BLOCKING;
+   einfo->info.fd = -1;
+   einfo->func.frame_release = evas_outbuf_frame_release;
 }
 
 static void *
@@ -824,6 +849,12 @@ eng_output_setup(void *engine, void *in, unsigned int w, unsigned int h)
    Render_Engine *re = NULL;
    Outbuf *ob;
    Render_Output_Swap_Mode swap_mode;
+
+   if ((!info->info.dev) && (info->info.rotation))
+     {
+        ERR("A canvas with no DRM device cannot be rotated");
+        return NULL;
+     }
 
    swap_mode = evas_render_engine_gl_swap_mode_get(info->info.swap_mode);
 
@@ -898,6 +929,12 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *in, unsigned int w
 {
    Evas_Engine_Info_GL_Drm *info = (Evas_Engine_Info_GL_Drm *)in;
    Render_Engine *re = data;
+
+   if ((!info->info.dev) && (info->info.rotation))
+     {
+        ERR("A canvas with no DRM device cannot be rotated");
+        return 0;
+     }
 
    if (eng_get_ob(re) && _re_wincheck(eng_get_ob(re)))
      {

@@ -38,6 +38,9 @@ static const Efl_Test_Case etc[] = {
 #ifdef HAVE_DRM_TEST
   { "DRM", evas_test_drm },
 #endif
+#ifdef HAVE_GL_DRM_TEST
+  { "GL DRM", evas_test_gl_drm },
+#endif
   { NULL, NULL }
 };
 

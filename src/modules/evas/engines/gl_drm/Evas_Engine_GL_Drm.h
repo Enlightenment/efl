@@ -5,8 +5,33 @@
 
 # include <Ecore_Drm2.h>
 # include <gbm.h>
+# include <stdint.h>
 
 typedef struct _Evas_Engine_Info_GL_Drm Evas_Engine_Info_GL_Drm;
+
+/* A finished frame, handed to Evas_Engine_Info_GL_Drm.frame.func.
+ *
+ * Only these two fields may be read.  The frame belongs to the engine and
+ * is given back, exactly once, with
+ * Evas_Engine_Info_GL_Drm.func.frame_release(). */
+typedef struct _Evas_Engine_GL_Drm_Frame Evas_Engine_GL_Drm_Frame;
+
+struct _Evas_Engine_GL_Drm_Frame
+{
+   /* The buffer holding the frame.  Today it is always XRGB8888 and
+    * linear, made with GBM_BO_USE_LINEAR, whatever gbm_bo_get_modifier()
+    * says (DRM_FORMAT_MOD_INVALID): a consumer can map it or export it
+    * without a modifier.  The layout will be reported explicitly when the
+    * dmabuf export lands.  Its rows run top to bottom.  A reader must
+    * import the dmabuf or bracket its mapping with DMA_BUF_IOCTL_SYNC to
+    * wait for the GPU.  NULL once the output that drew it has been
+    * resized or freed: the buffer is gone with it. */
+   struct gbm_bo *bo;
+   /* Names the buffer, not the frame: the engine cycles through a few
+    * buffers and the same buffer always comes back with the same id, so a
+    * consumer can cache what it derived from it.  Never reused. */
+   uint64_t id;
+};
 
 struct _Evas_Engine_Info_GL_Drm
 {
@@ -25,6 +50,15 @@ struct _Evas_Engine_Info_GL_Drm
 
         Ecore_Drm2_Output *output;
 
+        /* DRM node to render on when dev is NULL, -1 otherwise.  Use a
+         * render node: nothing here needs, or opens, a card node.  The
+         * engine does not own the descriptor and does not close it, but
+         * it must stay open while any canvas uses it, and every canvas
+         * of the process must use the same one.  With dev NULL, also set
+         * format to DRM_FORMAT_XRGB8888, as for a device, and leave
+         * rotation at 0: a rotated canvas needs a device. */
+        int fd;
+
         Eina_Bool destination_alpha : 1;
         Eina_Bool vsync : 1;
         Eina_Bool indirect : 1;
@@ -40,6 +74,48 @@ struct _Evas_Engine_Info_GL_Drm
 
    /* non-blocking or blocking mode */
    Evas_Engine_Render_Mode render_mode;
+
+   /* Frame delivery, used only when dev is NULL.  With a device the
+    * frames go to the output and func is never called.
+    *
+    * func runs on the main loop, from inside the render, after the buffer
+    * was swapped.  It must not render, resize or free the canvas.  The
+    * frame is locked: the engine does not draw into its buffer until
+    * func.frame_release() is called on it, which may be done from func or
+    * later from the main loop, and must be done exactly once, before
+    * evas_shutdown().  A frame whose buffer is not valid any more because
+    * the output was resized or freed is still released the same way.
+    * Without a func the frames are released at once and the first frame
+    * given to a func set later is a whole one.
+    *
+    * damage is what changed since the frame given to func before, in
+    * canvas coordinates (origin at the top left), and does not depend on
+    * how many buffers the engine cycles through.  It covers the whole
+    * canvas for the first frame, after a resize and after a skipped
+    * render, and may cover more than what changed.  It is only valid
+    * during the call.
+    *
+    * The engine draws a frame only when it has a free buffer.  A consumer
+    * that holds frames back long enough to hold them all makes the engine
+    * skip renders, without blocking.  Evas counts a skipped render as
+    * drawn, so its changes are not drawn again by themselves: after
+    * releasing a frame that followed a skipped render, the consumer has to
+    * add damage (evas_damage_rectangle_add()) and render to get them.  The
+    * frame that comes then is a whole one.  Holding fewer frames than the
+    * engine has buffers is not noticed. */
+   struct
+     {
+        void (*func)(void *data, Evas_Engine_GL_Drm_Frame *frame,
+                     const Eina_Rectangle *damage, unsigned int damage_count);
+        void *data;
+     } frame;
+
+   /* Filled by the engine when the info is created.  The info goes with
+    * the canvas and the frames may outlive it: keep the pointer. */
+   struct
+     {
+        void (*frame_release)(Evas_Engine_GL_Drm_Frame *frame);
+     } func;
 };
 
 #endif

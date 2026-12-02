@@ -52,6 +52,14 @@ if get_option('drm')
   evas_suite_args += '-DHAVE_DRM_TEST=1'
 endif
 
+# gl_drm drawing on a render node without a device needs the engine and its
+# private header, which pulls in gbm.
+if get_option('drm') and (get_option('opengl') == 'es-egl')
+  evas_suite_src += 'evas_test_gl_drm.c'
+  evas_suite_deps += [dependency('gbm'), dependency('libdrm')] + gl_deps
+  evas_suite_args += '-DHAVE_GL_DRM_TEST=1'
+endif
+
 evas_suite = executable('evas_suite',
   evas_suite_src,
   dependencies: evas_suite_deps, #external deps needed here since tests do include internal headers
