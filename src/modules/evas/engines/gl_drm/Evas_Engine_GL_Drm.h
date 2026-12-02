@@ -44,6 +44,9 @@ struct _Evas_Engine_Info_GL_Drm
    struct
      {
         struct gbm_device *gbm;
+        /* Filled by the engine: the surface the canvas draws on, NULL while
+         * it has none.  A resize makes another one. */
+        struct gbm_surface *surface;
 
         Ecore_Drm2_Device *dev;
         int bpp;
@@ -104,7 +107,10 @@ struct _Evas_Engine_Info_GL_Drm
     * releasing a frame that followed a skipped render, the consumer has to
     * add damage (evas_damage_rectangle_add()) and render to get them.  The
     * frame that comes then is a whole one.  Holding fewer frames than the
-    * engine has buffers is not noticed. */
+    * engine has buffers is not noticed.  A consumer that does not want a
+    * render skipped asks func.frame_buffer_available() first and renders
+    * only when it answers EINA_TRUE: nothing is lost then, and the
+    * damage stays what changed. */
    struct
      {
         void (*func)(void *data, Evas_Engine_GL_Drm_Frame *frame,
@@ -117,6 +123,13 @@ struct _Evas_Engine_Info_GL_Drm
    struct
      {
         void (*frame_release)(Evas_Engine_GL_Drm_Frame *frame);
+        /* EINA_TRUE when a render started now has a buffer to draw in,
+         * EINA_FALSE when the engine would skip it.  Only for a canvas with
+         * no device.  The answer changes when a render delivers a frame,
+         * when the consumer releases one and when the canvas is resized, and
+         * it tells how many buffers the engine has without assuming a
+         * number. */
+        Eina_Bool (*frame_buffer_available)(const Evas_Engine_Info_GL_Drm *info);
      } func;
 };
 

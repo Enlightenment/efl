@@ -840,6 +840,7 @@ eng_output_info_setup(void *info)
    einfo->render_mode = EVAS_RENDER_MODE_BLOCKING;
    einfo->info.fd = -1;
    einfo->func.frame_release = evas_outbuf_frame_release;
+   einfo->func.frame_buffer_available = evas_outbuf_frame_buffer_available;
 }
 
 static void *

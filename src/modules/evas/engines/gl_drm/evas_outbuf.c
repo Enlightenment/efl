@@ -30,6 +30,7 @@ _evas_outbuf_gbm_surface_destroy(Outbuf *ob)
      {
         gbm_surface_destroy(ob->surface);
         ob->surface = NULL;
+        ob->info->info.surface = NULL;
      }
 }
 
@@ -46,6 +47,8 @@ _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
 
    ob->surface =
      gbm_surface_create(ob->info->info.gbm, w, h, format, flags);
+
+   ob->info->info.surface = ob->surface;
 
    if (!ob->surface) ERR("Failed to create gbm surface");
 }
@@ -151,6 +154,14 @@ evas_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *released)
         return;
      }
    gbm_surface_release_buffer(frame->surface, frame->frame.bo);
+}
+
+Eina_Bool
+evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info)
+{
+   if (!info->info.surface) return EINA_FALSE;
+
+   return !!gbm_surface_has_free_buffers(info->info.surface);
 }
 
 static void

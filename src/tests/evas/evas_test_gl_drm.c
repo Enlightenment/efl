@@ -497,6 +497,12 @@ _buffers_use_up(Test_Canvas *c)
    return c->held_count;
 }
 
+static Eina_Bool
+_buffer_available(Test_Canvas *c)
+{
+   return c->info->func.frame_buffer_available(c->info);
+}
+
 static void
 _frame_release_one(Test_Canvas *c)
 {
@@ -675,10 +681,70 @@ EFL_START_TEST(evas_test_gl_drm_slow_consumer)
 
    held = _buffers_use_up(c);
    ck_assert_uint_eq(c->frame_count, held);
+   ck_assert(!_buffer_available(c));
 
    _change_and_render(c);
    _change_and_render(c);
    ck_assert_uint_eq(c->frame_count, held);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A consumer that asks before it renders has no render skipped, and what
+ * the engine says tells where its buffers end. */
+EFL_START_TEST(evas_test_gl_drm_buffer_available)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int held, before;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   ck_assert(_buffer_available(c));
+   while (_buffer_available(c))
+     {
+        ck_assert_uint_lt(c->held_count, HELD_MAX);
+        before = c->frame_count;
+        _change_and_render(c);
+        ck_assert_uint_eq(c->frame_count, before + 1);
+     }
+   held = c->held_count;
+   ck_assert_uint_ge(held, 2);
+
+   _frame_release_one(c);
+   ck_assert(_buffer_available(c));
+   _change_and_render(c);
+   ck_assert_uint_eq(c->held_count, held);
+   ck_assert(!_buffer_available(c));
+   ck_assert(_damage_covers(c, &c->mover_rect));
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Frames held across a resize do not take buffers of the new surface. The
+ * resize reaches the engine with the render that follows it. */
+EFL_START_TEST(evas_test_gl_drm_buffer_available_resize)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int held;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   while (_buffer_available(c))
+     {
+        ck_assert_uint_lt(c->held_count, HELD_MAX);
+        _change_and_render(c);
+     }
+   held = c->held_count;
+   ck_assert_uint_ge(held, 2);
+
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->frame_count, held + 1);
+   ck_assert(_buffer_available(c));
 
    _canvas_free(c);
 }
@@ -980,6 +1046,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_frame_id);
    tcase_add_test(tc, evas_test_gl_drm_no_callback);
    tcase_add_test(tc, evas_test_gl_drm_slow_consumer);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_available);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_available_resize);
    tcase_add_test(tc, evas_test_gl_drm_slow_consumer_recovers);
    tcase_add_test(tc, evas_test_gl_drm_slow_consumer_damaged);
    tcase_add_test(tc, evas_test_gl_drm_slow_consumer_steady);
