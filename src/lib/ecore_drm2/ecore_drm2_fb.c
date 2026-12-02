@@ -242,15 +242,20 @@ ecore_drm2_fb_dirty(Ecore_Drm2_Fb *fb, Eina_Rectangle *rects, unsigned int count
 
 /* perhaps output is no longer a necessary parameter for this function */
 void
-_ecore_drm2_fb_buffer_release(Ecore_Drm2_Output *output EINA_UNUSED, Ecore_Drm2_Output_State *s)
+_ecore_drm2_fb_buffer_release(Ecore_Drm2_Output *output, Ecore_Drm2_Output_State *s)
 {
    Ecore_Drm2_Fb *fb = s->fb;
 
-   if (fb->status_handler)
-     fb->status_handler(fb, ECORE_DRM2_FB_STATUS_RELEASE, fb->status_data);
+   if (fb)
+     {
+        s->fb = NULL;
+        if (fb->status_handler &&
+            (fb != output->current.fb) && (fb != output->pending.fb) &&
+            (fb != output->next.fb) && (fb != output->prep.fb))
+          fb->status_handler(fb, ECORE_DRM2_FB_STATUS_RELEASE, fb->status_data);
 
-   _ecore_drm2_fb_deref(fb);
-   s->fb = NULL;
+        _ecore_drm2_fb_deref(fb);
+     }
    if (_ecore_drm2_use_atomic)
      {
         if (s->atomic_req)
@@ -291,8 +296,13 @@ ecore_drm2_fb_flip_complete(Ecore_Drm2_Output *output)
         WRN("Flip event received with no flip pending");
         return !!output->next.fb;
      }
-   if (output->current.fb && (output->current.fb != output->pending.fb))
-     _ecore_drm2_fb_buffer_release(output, &output->current);
+   if (output->current.fb == output->pending.fb)
+     {
+        /* Both slots own a reference, but the buffer stays on scanout. */
+        _ecore_drm2_fb_deref(output->current.fb);
+        output->current.fb = NULL;
+     }
+   _ecore_drm2_fb_buffer_release(output, &output->current);
 
    output->current.fb = output->pending.fb;
    output->pending.fb = NULL;
@@ -484,7 +494,7 @@ err:
    return EINA_FALSE;
 }
 
-static int _fb_atomic_commit(Ecore_Drm2_Output *output, int tries);
+static int _fb_atomic_commit(Ecore_Drm2_Output *output, drmModeAtomicReq *req, int tries);
 static int _fb_flip(Ecore_Drm2_Output *output);
 
 static Eina_Bool
@@ -512,7 +522,8 @@ _cb_flip_timeout(void *data)
    if (!wait_for_event)
      {
         if (_ecore_drm2_use_atomic)
-          wait_for_event = (_fb_atomic_commit(output, 1) == -EBUSY);
+          wait_for_event = (_fb_atomic_commit(output, output->pending.atomic_req,
+                                             1) == -EBUSY);
         else
           _fb_flip(output);
      }
@@ -531,7 +542,7 @@ _cb_mainloop_async_timer_reset(void *data)
 
 /* Returns 0, or the negative errno of the last failed commit. */
 static int
-_fb_atomic_commit(Ecore_Drm2_Output *output, int tries)
+_fb_atomic_commit(Ecore_Drm2_Output *output, drmModeAtomicReq *req, int tries)
 {
    int res = 0;
    uint32_t flags =
@@ -540,20 +551,14 @@ _fb_atomic_commit(Ecore_Drm2_Output *output, int tries)
 
    if (!_ecore_drm2_use_atomic) return -1;
 
-   /* If we have no req yet, we're flipping to current state.
-    * rebuild the current state in the prep state */
-   if (!output->prep.atomic_req) _fb_atomic_flip_test(output);
-
-   /* Still no req is a bad situation */
-   EINA_SAFETY_ON_NULL_RETURN_VAL(output->prep.atomic_req, -1);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(req, -1);
 
    // sometimes we get a EBUSY ... so try again a few times.
    int i;
    for (i = 0; i < tries; i++)
      {
         res =
-          sym_drmModeAtomicCommit(output->fd, output->prep.atomic_req, flags,
-                                  output);
+          sym_drmModeAtomicCommit(output->fd, req, flags, output);
         if (res == 0) break;
         else ERR("DRM atomic commit failed - retry #%i", i + 1);
         usleep(100);
@@ -577,7 +582,10 @@ _fb_atomic_commit(Ecore_Drm2_Output *output, int tries)
 static int
 _fb_atomic_flip(Ecore_Drm2_Output *output)
 {
-   return _fb_atomic_commit(output, 10) ? -1 : 0;
+   /* A tick without a prepared request uses the current plane state. */
+   if (!output->prep.atomic_req) _fb_atomic_flip_test(output);
+
+   return _fb_atomic_commit(output, output->prep.atomic_req, 10) ? -1 : 0;
 }
 
 static int
@@ -655,7 +663,7 @@ _fb_flip(Ecore_Drm2_Output *output)
              if (count > 500)
                {
                   ERR("Pageflip EBUSY for %i tries - give up", count);
-                  break;
+                  return ret;
                }
              usleep(100);
           }
@@ -677,11 +685,7 @@ _fb_flip(Ecore_Drm2_Output *output)
             output->crtc_id, output->conn_id);
         return ret;
      }
-   else if (ret < 0)
-     {
-        output->next.fb = fb;
-        _ecore_drm2_fb_ref(output->next.fb);
-     }
+
 
    return 0;
 }
@@ -696,10 +700,13 @@ ecore_drm2_fb_flip(Ecore_Drm2_Fb *fb, Ecore_Drm2_Output *output)
 
    if (!output->enabled) return -1;
 
+   if (fb && (fb == output->next.fb)) fb = NULL;
    if (fb) _ecore_drm2_fb_ref(fb);
 
    if (output->pending.fb)
      {
+        /* A tick request can wait for the pending flip's event. */
+        if (!fb) return 0;
         if (output->next.fb)
           _ecore_drm2_fb_buffer_release(output, &output->next);
         output->next.fb = fb;
@@ -712,7 +719,11 @@ ecore_drm2_fb_flip(Ecore_Drm2_Fb *fb, Ecore_Drm2_Output *output)
      }
 
    /* So we can generate a tick by flipping to the current fb */
-   if (!fb) fb = output->current.fb;
+   if (!fb && output->current.fb)
+     {
+        fb = output->current.fb;
+        _ecore_drm2_fb_ref(fb);
+     }
 
    if (output->next.fb)
      _ecore_drm2_fb_buffer_release(output, &output->next);
@@ -729,8 +740,12 @@ ecore_drm2_fb_flip(Ecore_Drm2_Fb *fb, Ecore_Drm2_Output *output)
 
    if (ret)
      {
-        if (output->prep.fb != output->current.fb)
-          _ecore_drm2_fb_buffer_release(output, &output->prep);
+        if (output->prep.fb == output->current.fb)
+          {
+             _ecore_drm2_fb_deref(output->prep.fb);
+             output->prep.fb = NULL;
+          }
+        _ecore_drm2_fb_buffer_release(output, &output->prep);
         return ret;
      }
    output->pending.fb = output->prep.fb;
