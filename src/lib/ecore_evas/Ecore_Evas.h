@@ -1682,7 +1682,7 @@ EAPI Ecore_Evas     *ecore_evas_gl_drm_new(const char *device, unsigned int pare
  * ecore_evas_gl_drm_offscreen_new().
  *
  * The canvas gives it to the callback set with
- * ecore_evas_gl_drm_frame_callback_set(). It stays the consumer's, and
+ * ecore_evas_gl_drm_frame_callbacks_set(). It stays the consumer's, and
  * the canvas does not draw into its buffer, until the consumer gives it
  * back with ecore_evas_gl_drm_frame_release(), which it must do exactly
  * once. It may outlive the canvas.
@@ -1695,7 +1695,7 @@ typedef struct _Ecore_Evas_Gl_Drm_Frame Ecore_Evas_Gl_Drm_Frame;
  * @brief The callback that receives the frames of a canvas made by
  * ecore_evas_gl_drm_offscreen_new().
  *
- * @param data The data given to ecore_evas_gl_drm_frame_callback_set().
+ * @param data The data given to ecore_evas_gl_drm_frame_callbacks_set().
  * @param ee The canvas that drew the frame.
  * @param frame The frame. Give it back with
  *        ecore_evas_gl_drm_frame_release(), now or later.
@@ -1708,13 +1708,55 @@ typedef struct _Ecore_Evas_Gl_Drm_Frame Ecore_Evas_Gl_Drm_Frame;
  * The callback runs on the main loop, from inside the render. It must not
  * render, resize or free the canvas.
  *
- * @see ecore_evas_gl_drm_frame_callback_set()
+ * @see ecore_evas_gl_drm_frame_callbacks_set()
  * @since 1.30
  */
 typedef void (*Ecore_Evas_Gl_Drm_Frame_Cb)(void *data, Ecore_Evas *ee,
                                            Ecore_Evas_Gl_Drm_Frame *frame,
                                            const Eina_Rectangle *damage,
                                            unsigned int damage_count);
+
+/**
+ * @brief The callback that is told when a buffer of a canvas made by
+ * ecore_evas_gl_drm_offscreen_new() is gone.
+ *
+ * @param data The data given to ecore_evas_gl_drm_frame_callbacks_set().
+ * @param buffer_id The identifier of the buffer, as
+ *        ecore_evas_gl_drm_frame_buffer_id_get() gave it.
+ *
+ * The canvas has no @c Ecore_Evas parameter here: the identifiers are
+ * unique in the process, and while the canvas is being freed there is
+ * nothing left of it that a callback could use.
+ *
+ * It is called once for each buffer that was given to the frame callback
+ * of this consumer, when the buffer is destroyed, and never for another
+ * buffer. A buffer is destroyed when the canvas is resized, which the
+ * canvas does when it renders next, and when the canvas is freed. The
+ * buffers of a resize are all told before the first frame of the new size
+ * reaches the frame callback, and those of ecore_evas_free() before it
+ * returns, even if the canvas itself is only freed later because something
+ * still refers to it, in which case they come when it really is.
+ *
+ * The consumer may still hold a frame of the buffer then. The frame is
+ * still to be given back with ecore_evas_gl_drm_frame_release(), which
+ * may be done from this callback, and no more than before; but
+ * ecore_evas_gl_drm_frame_dmabuf_get() has nothing to export any more and
+ * fails. What the consumer exported before is its own and is not touched:
+ * the descriptors of ecore_evas_gl_drm_frame_dmabuf_get() are closed by
+ * their owner, whenever that is.
+ *
+ * It is also called, at the time, for the buffers that are still alive
+ * when the consumer is replaced or removed by another call of
+ * ecore_evas_gl_drm_frame_callbacks_set(), as the canvas cannot tell it of
+ * their end later.
+ *
+ * The callback runs on the main loop. It must not render, resize or free
+ * the canvas, and must not set the callbacks of the canvas.
+ *
+ * @see ecore_evas_gl_drm_frame_callbacks_set()
+ * @since 1.30
+ */
+typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id);
 
 /**
  * @brief Creates a canvas that draws with the GPU on a DRM render node and
@@ -1734,7 +1776,7 @@ typedef void (*Ecore_Evas_Gl_Drm_Frame_Cb)(void *data, Ecore_Evas *ee,
  * It is meant for a compositor with no monitor, such as a remote desktop
  * session. The canvas is hidden: show it with ecore_evas_show(), and make
  * the frames with the main loop. Set the callback that receives them with
- * ecore_evas_gl_drm_frame_callback_set(). Nothing is drawn while it is
+ * ecore_evas_gl_drm_frame_callbacks_set(). Nothing is drawn while it is
  * hidden or, as for any canvas, while nothing changed.
  *
  * The node is opened here and closed once the canvas is freed. A process
@@ -1753,8 +1795,9 @@ typedef void (*Ecore_Evas_Gl_Drm_Frame_Cb)(void *data, Ecore_Evas *ee,
  * the GPU driver gives buffers (four with Mesa). What changed meanwhile
  * is kept, and drawn once a frame is released, with no call of the
  * application: nothing is lost. During that time ecore_evas_render() and
- * ecore_evas_manual_render() do nothing, so a consumer must never wait
- * for a new frame before it releases one.
+ * ecore_evas_manual_render() draw nothing (the latter still runs the
+ * animators), so a consumer must never wait for a new frame before it
+ * releases one.
  *
  * @note It has no vsync of its own: its ticks come from an Ecore_Animator
  * on the timer source. While it exists, as for any canvas without tick
@@ -1766,30 +1809,45 @@ typedef void (*Ecore_Evas_Gl_Drm_Frame_Cb)(void *data, Ecore_Evas *ee,
  * though it keeps ticking its own objects. In a process that has an X11
  * canvas ecore_evas leaves the source alone.
  *
- * @see ecore_evas_gl_drm_frame_callback_set()
+ * @see ecore_evas_gl_drm_frame_callbacks_set()
  * @since 1.30
  */
 EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h);
 
 /**
- * @brief Sets the callback that receives the frames of a canvas made by
- * ecore_evas_gl_drm_offscreen_new().
+ * @brief Sets the callbacks of the consumer of the frames of a canvas made
+ * by ecore_evas_gl_drm_offscreen_new().
  *
  * @param ee The canvas. A canvas of another engine is logged and ignored.
- * @param func The callback, or @c NULL to stop receiving frames.
- * @param data The data to give to @p func.
+ * @param frame_func The callback that receives the frames, or @c NULL to
+ *        stop receiving them.
+ * @param free_func The callback that is told when a buffer is destroyed,
+ *        or @c NULL for a consumer that keeps nothing per buffer.
+ * @param data The data to give to both callbacks.
  *
- * While there is no callback, the frames are released as soon as they are
- * drawn. Whenever the callback is set, even to another one, the damage of
- * the first frame it gets covers the whole canvas, since it is relative to
- * the frame the callback got before. The frames the old callback still
- * holds stay valid and are released as usual.
+ * Both are set together because they are one consumer: the identifiers
+ * that @p free_func is told of are those that @p frame_func was
+ * given frames of, and of no other consumer. Without @p frame_func there is
+ * no consumer, and @p free_func is not called.
+ *
+ * While there is no frame callback, the frames are released as soon as they
+ * are drawn. Whenever the callbacks are set, even to the same ones, the
+ * damage of the first frame the new consumer gets covers the whole canvas,
+ * since it is relative to the frame the consumer got before. The frames
+ * the old consumer still holds stay valid and are released as usual.
+ *
+ * Every call is a new consumer, the same functions and data as before
+ * included: the old one is told, before this call returns, that each buffer
+ * it knew that is still alive is freed, as if it was destroyed: see
+ * #Ecore_Evas_Gl_Drm_Buffer_Free_Cb. The new one is told of the buffers it
+ * gets a frame of, including a buffer the old one knew.
  *
  * @since 1.30
  */
-EAPI void ecore_evas_gl_drm_frame_callback_set(Ecore_Evas *ee,
-                                               Ecore_Evas_Gl_Drm_Frame_Cb func,
-                                               const void *data);
+EAPI void ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
+                                                Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                                                Ecore_Evas_Gl_Drm_Buffer_Free_Cb free_func,
+                                                const void *data);
 
 /**
  * @brief Gives a frame back to the canvas that drew it.
@@ -1832,14 +1890,11 @@ EAPI void ecore_evas_gl_drm_frame_size_get(const Ecore_Evas_Gl_Drm_Frame *frame,
  * @return A number, never zero, that names the buffer.
  *
  * The canvas draws on a few buffers in turn (four with Mesa), and the same
- * buffer always comes back with the same identifier. A resize of the
- * canvas, and freeing it, destroy every buffer: their identifiers never
- * come back, and the buffers that follow have greater ones than any given
- * before, whatever the canvas. A consumer that keeps what it derived from
- * a buffer, such as an import, can key it on the identifier. It then
- * drops what it kept for the identifiers older than the first one it sees
- * after a size change, and needs to keep few in any case, since few
- * buffers are alive at once.
+ * buffer always comes back with the same identifier, which is never used
+ * for another buffer, whatever the canvas. A consumer that keeps what it
+ * derived from a buffer, such as an import, can key it on the identifier,
+ * and drops it when its #Ecore_Evas_Gl_Drm_Buffer_Free_Cb is called for
+ * the identifier. Few buffers are alive at once.
  *
  * @since 1.30
  */
@@ -1877,7 +1932,8 @@ struct _Ecore_Evas_Gl_Drm_Dmabuf
  * @param dmabuf Where to put how the buffer is laid out.
  * @return @c EINA_TRUE on success. @c EINA_FALSE, with @p dmabuf left
  *         alone, if the buffer of the frame is gone because the canvas was
- *         resized or freed, or if it could not be exported.
+ *         resized or freed, which #Ecore_Evas_Gl_Drm_Buffer_Free_Cb tells
+ *         of, or if it could not be exported.
  *
  * The frames are XRGB8888 (@c DRM_FORMAT_XRGB8888) in a single plane, and
  * linear: @c modifier is @c DRM_FORMAT_MOD_LINEAR, which is what the canvas

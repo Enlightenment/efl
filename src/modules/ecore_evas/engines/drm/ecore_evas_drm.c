@@ -1189,12 +1189,34 @@ ecore_evas_gl_drm_new_internal(const char *device, unsigned int parent EINA_UNUS
 
 typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Data Ecore_Evas_Gl_Drm_Offscreen_Data;
 typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Frame Ecore_Evas_Gl_Drm_Offscreen_Frame;
+typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Link Ecore_Evas_Gl_Drm_Offscreen_Link;
+
+/* What the engine has as the data of its callbacks, and what the frames
+ * know of the canvas. The engine outlives the canvas when something still
+ * holds a reference on its Evas, and a frame held by the consumer always
+ * does: both reach the canvas here, and find that it is gone when ee is
+ * NULL. The references are the canvas and each frame. */
+struct _Ecore_Evas_Gl_Drm_Offscreen_Link
+{
+   Ecore_Evas *ee;
+   void (*engine_release)(Evas_Engine_GL_Drm_Frame *frame);
+   unsigned int refs;
+   /* The Evas did not start to be deleted: its engine is there to be
+    * told that the canvas is not */
+   Eina_Bool evas_alive : 1;
+};
 
 struct _Ecore_Evas_Gl_Drm_Offscreen_Data
 {
    Evas_Engine_Info_GL_Drm *info;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link;
+   Evas *evas;
    Ecore_Evas_Gl_Drm_Frame_Cb frame_func;
+   Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func;
    const void *frame_data;
+   /* The buffers given to frame_func that buffer_free_func was not told
+    * the end of yet, as uint64_t */
+   Eina_Inarray *buffers_known;
    /* The size of the last frame given to frame_func */
    int frame_w, frame_h;
    /* What the next frame holds is not relative to the last one given to the
@@ -1207,6 +1229,7 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
 struct _Ecore_Evas_Gl_Drm_Offscreen_Frame
 {
    Ecore_Evas_Gl_Drm_Frame base;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link;
    Evas_Engine_GL_Drm_Frame *engine_frame;
    /* The info goes with the canvas, so the function is kept apart */
    void (*engine_release)(Evas_Engine_GL_Drm_Frame *frame);
@@ -1279,13 +1302,31 @@ _offscreen_node_unref(void)
 }
 
 static void
+_offscreen_link_unref(Ecore_Evas_Gl_Drm_Offscreen_Link *link)
+{
+   if (--link->refs) return;
+
+   free(link);
+}
+
+static void
+_offscreen_evas_del_cb(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link = data;
+
+   link->evas_alive = EINA_FALSE;
+}
+
+static void
 _offscreen_frame_release(Ecore_Evas_Gl_Drm_Frame *released)
 {
    Ecore_Evas_Gl_Drm_Offscreen_Frame *frame =
      (Ecore_Evas_Gl_Drm_Offscreen_Frame *)released;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link = frame->link;
 
    frame->engine_release(frame->engine_frame);
    free(frame);
+   _offscreen_link_unref(link);
 }
 
 static Eina_Bool
@@ -1296,6 +1337,9 @@ _offscreen_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *exported,
      (const Ecore_Evas_Gl_Drm_Offscreen_Frame *)exported;
    Evas_Engine_GL_Drm_Dmabuf engine_dmabuf;
    int i;
+
+   /* The buffer may be alive, if the Evas is: the canvas was freed */
+   if (!frame->link->ee) return EINA_FALSE;
 
    if (!frame->engine_dmabuf_get(frame->engine_frame, &engine_dmabuf))
      return EINA_FALSE;
@@ -1315,14 +1359,92 @@ _offscreen_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *exported,
    return EINA_TRUE;
 }
 
+static int
+_offscreen_buffer_find(const Ecore_Evas_Gl_Drm_Offscreen_Data *odata, uint64_t id)
+{
+   unsigned int i, count;
+
+   if (!odata->buffers_known) return -1;
+
+   count = eina_inarray_count(odata->buffers_known);
+   for (i = 0; i < count; i++)
+     {
+        if (*(uint64_t *)eina_inarray_nth(odata->buffers_known, i) == id)
+          return i;
+     }
+   return -1;
+}
+
+static Eina_Bool
+_offscreen_buffer_know(Ecore_Evas_Gl_Drm_Offscreen_Data *odata, uint64_t id)
+{
+   if (_offscreen_buffer_find(odata, id) >= 0) return EINA_TRUE;
+
+   if (!odata->buffers_known)
+     {
+        odata->buffers_known = eina_inarray_new(sizeof(uint64_t), 8);
+        if (!odata->buffers_known) return EINA_FALSE;
+     }
+
+   return eina_inarray_push(odata->buffers_known, &id) >= 0;
+}
+
+/* The engine tells of every buffer it gave to a frame, to whichever
+ * consumer the frames went to. Only the ones the current consumer got a
+ * frame of are told on. */
+static void
+_offscreen_buffer_free_cb(void *data, uint64_t id)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link = data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata;
+   int known;
+
+   /* The consumer was told when the canvas was freed */
+   if (!link->ee) return;
+
+   odata = link->ee->engine.data;
+   known = _offscreen_buffer_find(odata, id);
+   if (known < 0) return;
+
+   eina_inarray_remove_at(odata->buffers_known, known);
+   odata->buffer_free_func((void *)odata->frame_data, id);
+}
+
+/* The consumer that goes away is not told of the end of the buffers later:
+ * it is told now, so that it has dropped all it kept for them. */
+static void
+_offscreen_buffers_forget(Ecore_Evas_Gl_Drm_Offscreen_Data *odata)
+{
+   unsigned int count;
+
+   if (!odata->buffers_known) return;
+
+   while ((count = eina_inarray_count(odata->buffers_known)))
+     {
+        uint64_t id = *(uint64_t *)eina_inarray_nth(odata->buffers_known, count - 1);
+
+        eina_inarray_pop(odata->buffers_known);
+        odata->buffer_free_func((void *)odata->frame_data, id);
+     }
+}
+
 static void
 _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
                     const Eina_Rectangle *damage, unsigned int damage_count)
 {
-   Ecore_Evas *ee = data;
-   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link = data;
+   Ecore_Evas *ee = link->ee;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata;
    Ecore_Evas_Gl_Drm_Offscreen_Frame *frame;
    Eina_Rectangle whole;
+
+   if (!ee)
+     {
+        link->engine_release(engine_frame);
+        return;
+     }
+
+   odata = ee->engine.data;
 
    /* Before anything can fail: fn_prepare must see the size of the surface
     * that drew this frame. */
@@ -1338,6 +1460,17 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
         return;
      }
 
+   if ((odata->buffer_free_func) && (!_offscreen_buffer_know(odata, engine_frame->id)))
+     {
+        ERR("Could not keep the buffer of a frame");
+        odata->info->func.frame_release(engine_frame);
+        free(frame);
+        odata->damage_whole = EINA_TRUE;
+        return;
+     }
+
+   frame->link = link;
+   link->refs++;
    frame->base.release = _offscreen_frame_release;
    frame->base.dmabuf_get = _offscreen_frame_dmabuf_get;
    frame->base.buffer_id = engine_frame->id;
@@ -1360,16 +1493,22 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
 }
 
 static void
-_offscreen_frame_callback_set(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb func,
-                              const void *data)
+_offscreen_frame_callbacks_set(Ecore_Evas *ee,
+                               Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                               Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
+                               const void *data)
 {
    Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
 
-   odata->frame_func = func;
+   _offscreen_buffers_forget(odata);
+
+   odata->frame_func = frame_func;
+   odata->buffer_free_func = buffer_free_func;
    odata->frame_data = data;
    odata->damage_whole = EINA_TRUE;
-   odata->info->frame.func = func ? _offscreen_frame_cb : NULL;
-   odata->info->frame.data = ee;
+   odata->info->frame.func = frame_func ? _offscreen_frame_cb : NULL;
+   odata->info->frame.buffer_free = buffer_free_func ? _offscreen_buffer_free_cb : NULL;
+   odata->info->frame.data = odata->link;
 }
 
 /* Renders only when the engine has a buffer to draw in, so that no render
@@ -1392,7 +1531,24 @@ _offscreen_prepare(Ecore_Evas *ee)
 static void
 _offscreen_free(Ecore_Evas *ee)
 {
-   free(ee->engine.data);
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   /* The Evas told of the buffers it destroyed, as it was freed with the
+    * canvas; if something still holds it, the buffers are told of now. */
+   odata->link->ee = NULL;
+   _offscreen_buffers_forget(odata);
+   if (odata->link->evas_alive)
+     {
+        /* It goes on without the canvas, and nothing is there to tell */
+        efl_event_callback_del(odata->evas, EFL_EVENT_DEL,
+                               _offscreen_evas_del_cb, odata->link);
+        odata->info->frame.func = NULL;
+        odata->info->frame.buffer_free = NULL;
+        odata->info->frame.data = NULL;
+     }
+   _offscreen_link_unref(odata->link);
+   if (odata->buffers_known) eina_inarray_free(odata->buffers_known);
+   free(odata);
    ee->engine.data = NULL;
    _offscreen_node_unref();
 }
@@ -1477,6 +1633,7 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
    Ecore_Evas_Interface_Drm *iface;
    Ecore_Evas_Gl_Drm_Offscreen_Data *odata;
    Evas_Engine_Info_GL_Drm *einfo;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link;
    int method, fd;
 
    method = evas_render_method_lookup("gl_drm");
@@ -1494,8 +1651,10 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
 
    ee = calloc(1, sizeof(Ecore_Evas));
    odata = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Data));
-   if ((!ee) || (!odata))
+   link = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Link));
+   if ((!ee) || (!odata) || (!link))
      {
+        free(link);
         free(odata);
         free(ee);
         _offscreen_node_unref();
@@ -1507,12 +1666,15 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
    ee->driver = "gl_drm";
    ee->engine.func = (Ecore_Evas_Engine_Func *)&_ecore_evas_gl_drm_offscreen_engine_func;
    ee->engine.data = odata;
+   link->ee = ee;
+   link->refs = 1;
+   odata->link = link;
 
    iface = _ecore_evas_drm_interface_new();
    if (!iface) goto eng_err;
-   /* 2 has frame_callback_set */
-   iface->base.version = 2;
-   iface->frame_callback_set = _offscreen_frame_callback_set;
+   /* 3 has the functions of a canvas with no device */
+   iface->base.version = 3;
+   iface->frame_callbacks_set = _offscreen_frame_callbacks_set;
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
 
    ee->w = ee->req.w = w;
@@ -1527,6 +1689,10 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
         ERR("Can not create a Canvas.");
         goto eng_err;
      }
+
+   odata->evas = ee->evas;
+   efl_event_callback_add(ee->evas, EFL_EVENT_DEL, _offscreen_evas_del_cb, link);
+   link->evas_alive = EINA_TRUE;
 
    evas_output_method_set(ee->evas, method);
 
@@ -1545,6 +1711,7 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h)
         goto eng_err;
      }
    odata->info = einfo;
+   link->engine_release = einfo->func.frame_release;
 
    _ecore_evas_register(ee);
    return ee;

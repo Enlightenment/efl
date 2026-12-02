@@ -11,7 +11,9 @@ struct _Ecore_Evas_Interface_Drm
 {
    Ecore_Evas_Interface base;
    /* Only a canvas made by ecore_evas_gl_drm_offscreen_new() has it */
-   void (*frame_callback_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb func, const void *data);
+   void (*frame_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                               Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
+                               const void *data);
 };
 
 /* What the library reads of a frame; the module that made it puts it

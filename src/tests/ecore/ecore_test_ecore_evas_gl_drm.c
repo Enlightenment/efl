@@ -69,6 +69,10 @@ struct _Test_Canvas
    Ecore_Evas_Gl_Drm_Frame *held[HELD_MAX];
 
    uint64_t ids[HELD_MAX];
+   uint64_t freed[HELD_MAX];
+   uint64_t other_freed[HELD_MAX];
+   /* The frames given when each buffer of freed[] was announced */
+   unsigned int freed_at_frame[HELD_MAX];
 
    Eina_Rectangle damage[DAMAGE_MAX];
    Eina_Rectangle mover_rect;
@@ -76,6 +80,8 @@ struct _Test_Canvas
    unsigned int held_count;
    unsigned int id_count;
    unsigned int frame_count;
+   unsigned int freed_count;
+   unsigned int other_freed_count;
    unsigned int damage_count;
    unsigned int quit_at;
    unsigned int ticks;
@@ -84,6 +90,7 @@ struct _Test_Canvas
    int frame_w, frame_h;
 
    Eina_Bool hold : 1;
+   Eina_Bool release_in_buffer_free : 1;
    Eina_Bool ticks_change : 1;
    Eina_Bool damage_overflow : 1;
    Eina_Bool timed_out : 1;
@@ -198,6 +205,50 @@ _frame_cb(void *data, Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame *frame,
 
    c->frame_count++;
    if (c->frame_count >= c->quit_at) ecore_main_loop_quit();
+}
+
+/* The frames of the buffer that is announced are held, have no dmabuf any
+ * more, and may be released from here. */
+static void
+_buffer_free_cb(void *data, uint64_t id)
+{
+   Test_Canvas *c = data;
+   unsigned int i;
+
+   for (i = 0; i < c->id_count; i++)
+     {
+        if (c->ids[i] == id) break;
+     }
+   ck_assert_msg(i < c->id_count, "buffer %llu was never given",
+                 (unsigned long long)id);
+
+   ck_assert_uint_lt(c->freed_count, HELD_MAX);
+   c->freed_at_frame[c->freed_count] = c->frame_count;
+   c->freed[c->freed_count++] = id;
+
+   for (i = 0; i < c->held_count; i++)
+     {
+        Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+        if (ecore_evas_gl_drm_frame_buffer_id_get(c->held[i]) != id) continue;
+
+        ck_assert(!ecore_evas_gl_drm_frame_dmabuf_get(c->held[i], &dmabuf));
+        if (c->release_in_buffer_free)
+          {
+             ecore_evas_gl_drm_frame_release(c->held[i]);
+             c->held[i--] = c->held[--c->held_count];
+          }
+     }
+}
+
+/* The announcements of another consumer */
+static void
+_buffer_free_other_cb(void *data, uint64_t id)
+{
+   Test_Canvas *c = data;
+
+   ck_assert_uint_lt(c->other_freed_count, HELD_MAX);
+   c->other_freed[c->other_freed_count++] = id;
 }
 
 /* Another callback, for the tests that change it */
@@ -339,7 +390,7 @@ _canvas_open_on(Test_Canvas *c, const char *node)
    if (!c->ee) return EINA_FALSE;
 
    c->node = strdup(node);
-   ecore_evas_gl_drm_frame_callback_set(c->ee, _frame_cb, c);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
    _scene_build(c);
    ecore_evas_show(c->ee);
    return EINA_TRUE;
@@ -1298,12 +1349,12 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_callback_unset)
 
    _frames_wait(c, 1);
 
-   ecore_evas_gl_drm_frame_callback_set(c->ee, NULL, NULL);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, NULL, NULL, NULL);
    /* More frames than buffers: all of them were given back */
    _ticks_run(c, TICKS_BLOCKED);
    ck_assert_uint_eq(c->frame_count, 1);
 
-   ecore_evas_gl_drm_frame_callback_set(c->ee, _frame_cb, c);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
    _mover_step(c);
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->frame_count, 2);
@@ -1325,7 +1376,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_other_engine)
    ee = ecore_evas_buffer_new(CANVAS_W, CANVAS_H);
    fail_if(ee == NULL);
 
-   ecore_evas_gl_drm_frame_callback_set(ee, _frame_cb, NULL);
+   ecore_evas_gl_drm_frame_callbacks_set(ee, _frame_cb, NULL, NULL);
    ck_assert_uint_eq(_warnings, 1);
    ck_assert_ptr_nonnull(strstr(_last_log, "was not made by"));
 
@@ -1337,7 +1388,8 @@ EFL_END_TEST
 
 static void
 _interface_function_never_called(Ecore_Evas *ee EINA_UNUSED,
-                                 Ecore_Evas_Gl_Drm_Frame_Cb func EINA_UNUSED,
+                                 Ecore_Evas_Gl_Drm_Frame_Cb frame_func EINA_UNUSED,
+                                 Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func EINA_UNUSED,
                                  const void *data)
 {
    Eina_Bool *called = (Eina_Bool *)data;
@@ -1363,11 +1415,11 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_interface_version)
    iface = calloc(1, sizeof(Ecore_Evas_Interface_Drm));
    ck_assert_ptr_nonnull(iface);
    iface->base.name = "drm";
-   iface->base.version = 1;
-   iface->frame_callback_set = _interface_function_never_called;
+   iface->base.version = 2;
+   iface->frame_callbacks_set = _interface_function_never_called;
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
 
-   ecore_evas_gl_drm_frame_callback_set(ee, _frame_cb, &called);
+   ecore_evas_gl_drm_frame_callbacks_set(ee, _frame_cb, NULL, &called);
    ck_assert(!called);
    ck_assert_uint_eq(_warnings, 1);
 
@@ -1395,7 +1447,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_callback_replaced)
    /* A small change is a small damage, or the rest proves nothing */
    ck_assert(!_damage_is_all(c));
 
-   ecore_evas_gl_drm_frame_callback_set(c->ee, _frame_other_cb, c);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_other_cb, _buffer_free_cb, c);
    _mover_step(c);
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->other_calls, 1);
@@ -1405,7 +1457,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_callback_replaced)
    _frames_wait(c, 1);
    ck_assert(!_damage_is_all(c));
 
-   ecore_evas_gl_drm_frame_callback_set(c->ee, _frame_cb, c);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
    _mover_step(c);
    _frames_wait(c, 1);
    ck_assert(_damage_is_all(c));
@@ -1428,8 +1480,8 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_callback_unset_with_frames
    old = c->held[0];
    c->held_count = 0;
 
-   ecore_evas_gl_drm_frame_callback_set(c->ee, NULL, NULL);
-   ecore_evas_gl_drm_frame_callback_set(c->ee, _frame_other_cb, c);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, NULL, NULL, NULL);
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_other_cb, _buffer_free_cb, c);
    ecore_evas_gl_drm_frame_release(old);
 
    _mover_step(c);
@@ -1468,6 +1520,278 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_hidden_throttled)
 }
 EFL_END_TEST
 
+/* How many times an id was announced */
+static unsigned int
+_freed_times(const Test_Canvas *c, uint64_t id)
+{
+   unsigned int i, times = 0;
+
+   for (i = 0; i < c->freed_count; i++)
+     {
+        if (c->freed[i] == id) times++;
+     }
+   return times;
+}
+
+/* Frames held at the same time are in different buffers: holds some, and
+ * gives them back. */
+static void
+_buffers_cycle(Test_Canvas *c)
+{
+   unsigned int i;
+
+   c->hold = EINA_TRUE;
+   for (i = 0; i < 3; i++)
+     {
+        _mover_step(c);
+        _frames_wait(c, 1);
+     }
+   ck_assert_uint_ge(c->held_count, 3);
+   _held_release_all(c);
+   c->hold = EINA_FALSE;
+}
+
+/* Each buffer given is announced once, as the resize destroys it and before
+ * a frame of the new size comes, and the new ones are not announced. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_resize)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int i, delivered, frames;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   delivered = c->id_count;
+   frames = c->frame_count;
+   ck_assert_uint_ge(delivered, 3);
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   ecore_evas_resize(c->ee, 160, 120);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->freed_count, delivered);
+   for (i = 0; i < delivered; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+        ck_assert_uint_eq(c->freed_at_frame[i], frames);
+     }
+   ck_assert_uint_eq(c->id_count, delivered + 1);
+   ck_assert_uint_eq(_freed_times(c, c->ids[delivered]), 0);
+
+   ecore_evas_resize(c->ee, 64, 48);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->freed_count, delivered + 1);
+   ck_assert_uint_eq(_freed_times(c, c->ids[delivered]), 1);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas that is freed announces what it still has before it returns,
+ * and the callback has no use for the canvas. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_canvas_free)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int i;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   ck_assert_uint_ge(c->id_count, 3);
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->freed_count, c->id_count);
+   for (i = 0; i < c->id_count; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Frames held across the resize and the free: announced while held, with
+ * no dmabuf left, and released from the callback or later. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_frames_held)
+{
+   Test_Canvas *c = _canvas_new();
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->held_count, 2);
+
+   ecore_evas_resize(c->ee, 160, 120);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->freed_count, 2);
+   ck_assert_uint_eq(c->held_count, 3);
+   _held_release_all(c);
+
+   /* Released by the callback itself: not twice, not never */
+   c->release_in_buffer_free = EINA_TRUE;
+   _mover_step(c);
+   _frames_wait(c, 1);
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->held_count, 2);
+   ecore_evas_resize(c->ee, 64, 48);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->held_count, 1);
+
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->held_count, 0);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas is freed while the frames are held, and they are released
+ * after: the announcement has come, the frame is still valid. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_then_release)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int held;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _mover_step(c);
+   _frames_wait(c, 1);
+   held = c->held_count;
+   ck_assert_uint_eq(held, 2);
+
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->freed_count, 2);
+   ck_assert_uint_eq(c->held_count, held);
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Something else holds the Evas, which then outlives the canvas: the
+ * consumer is told of every buffer before ecore_evas_free() returns all the
+ * same, and nothing of the canvas is read when the Evas goes. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_evas_referenced)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas *evas;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->id_count, 2);
+
+   evas = ecore_evas_get(c->ee);
+   efl_ref(evas);
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->freed_count, 2);
+
+   /* The frames are the consumer's to release, whenever */
+   _held_release_all(c);
+   efl_unref(evas);
+   ck_assert_uint_eq(c->freed_count, 2);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A consumer that replaces the other is not told of what it never got, and
+ * the old one is told at once of what it knew, only once. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_replaced)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int known, i;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   known = c->id_count;
+   ck_assert_uint_ge(known, 3);
+
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_other_cb,
+                                         _buffer_free_other_cb, c);
+   ck_assert_uint_eq(c->freed_count, known);
+   for (i = 0; i < known; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+     }
+   ck_assert_uint_eq(c->other_freed_count, 0);
+
+   /* One frame is one buffer for the new consumer, and the end of the
+    * others is nobody's business */
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ecore_evas_resize(c->ee, 160, 120);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->other_freed_count, 1);
+   ck_assert_uint_eq(c->freed_count, known);
+
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->other_freed_count, 2);
+   ck_assert_uint_eq(c->freed_count, known);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* With no consumer left, what it knew is told at once, and the buffers are
+ * not announced to anybody until another one gets a frame. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_removed)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int known;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   known = c->id_count;
+
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, NULL, NULL, NULL);
+   ck_assert_uint_eq(c->freed_count, known);
+
+   ecore_evas_resize(c->ee, 160, 120);
+   _ticks_run(c, 5);
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->freed_count, known);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A consumer that keeps nothing per buffer needs no callback, and the
+ * buffers it gets are never announced. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_none_wanted)
+{
+   Test_Canvas *c = _canvas_new();
+
+   if (!c) return;
+
+   ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, NULL, c);
+   _buffers_cycle(c);
+   ecore_evas_resize(c->ee, 160, 120);
+   _frames_wait(c, 1);
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
@@ -1494,6 +1818,14 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_callback_replaced);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_callback_unset_with_frames_held);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_hidden_throttled);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_resize);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_canvas_free);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_frames_held);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_then_release);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_evas_referenced);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_replaced);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_consumer_removed);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_none_wanted);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_layout);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_pixels);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_import);

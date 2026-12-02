@@ -4663,25 +4663,27 @@ ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h)
 }
 
 EAPI void
-ecore_evas_gl_drm_frame_callback_set(Ecore_Evas *ee,
-                                     Ecore_Evas_Gl_Drm_Frame_Cb func,
-                                     const void *data)
+ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
+                                      Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                                      Ecore_Evas_Gl_Drm_Buffer_Free_Cb free_func,
+                                      const void *data)
 {
    Ecore_Evas_Interface_Drm *iface;
 
    ECORE_EVAS_CHECK(ee);
 
    iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   /* The interface of an older module is a smaller structure, and the one of
-    * the canvas of a device has no function: version 2 has it. */
-   if ((!iface) || (iface->base.version < 2) || (!iface->frame_callback_set))
+   /* The interface of an older module is a smaller structure, or has other
+    * functions in its slots, and the one of the canvas of a device has none:
+    * version 3 has them. */
+   if ((!iface) || (iface->base.version < 3) || (!iface->frame_callbacks_set))
      {
         ERR("Ecore_Evas %p (engine: %s) was not made by "
             "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
         return;
      }
 
-   iface->frame_callback_set(ee, func, data);
+   iface->frame_callbacks_set(ee, frame_func, free_func, data);
 }
 
 EAPI void
