@@ -28,4 +28,6 @@ void evas_test_premul(TCase *tc);
 void evas_test_native_orient(TCase *tc);
 #endif
 
+void evas_test_drm(TCase *tc);
+
 #endif /* _EVAS_SUITE_H */

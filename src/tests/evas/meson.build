@@ -44,6 +44,12 @@ if get_option('x11')
   evas_suite_args += '-DHAVE_NATIVE_ORIENT_TEST=1'
 endif
 
+if get_option('drm')
+  evas_suite_src += 'evas_test_drm.c'
+  evas_suite_deps += [ecore_drm2, libdrm]
+  evas_suite_args += '-DHAVE_DRM_TEST=1'
+endif
+
 evas_suite = executable('evas_suite',
   evas_suite_src,
   dependencies: evas_suite_deps, #external deps needed here since tests do include internal headers

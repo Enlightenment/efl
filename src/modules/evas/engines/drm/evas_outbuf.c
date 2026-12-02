@@ -169,6 +169,13 @@ _outbuf_buffer_swap(Outbuf *ob)
    ofb->age = 0;
 }
 
+static void
+_outbuf_buffer_swap_async(void *data, Evas_Callback_Type type EINA_UNUSED,
+                         void *event_info EINA_UNUSED)
+{
+   _outbuf_buffer_swap(data);
+}
+
 Outbuf *
 _outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h)
 {
@@ -560,7 +567,15 @@ _outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect
         i++;
      }
 
-   _outbuf_buffer_swap(ob);
+   /* Submit before the render wakeup, on the same thread as flip completion. */
+   if (render_mode == EVAS_RENDER_MODE_ASYNC_END)
+     {
+        if (!evas_async_events_put(ob, EVAS_CALLBACK_RENDER_POST, NULL,
+                                  _outbuf_buffer_swap_async))
+          ERR("Could not queue framebuffer swap");
+     }
+   else
+     _outbuf_buffer_swap(ob);
 }
 
 void

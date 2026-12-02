@@ -33,6 +33,9 @@ static const Efl_Test_Case etc[] = {
 #ifdef HAVE_NATIVE_ORIENT_TEST
   { "Native Orient", evas_test_native_orient },
 #endif
+#ifdef HAVE_DRM_TEST
+  { "DRM", evas_test_drm },
+#endif
   { NULL, NULL }
 };
 
