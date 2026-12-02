@@ -16,6 +16,7 @@ evas_suite_src = [
   'evas_test_filter_textblock.c',
   'evas_test_image.c',
   'evas_test_buffer_scale.c',
+  'evas_test_buffer_region.c',
   'evas_test_mask.c',
   'evas_test_evasgl.c',
   'evas_test_focus.c',

@@ -305,7 +305,7 @@ evas_buffer_outbuf_buf_push_updated_region(Outbuf *buf, RGBA_Image *update, int 
 		       for (yy = 0; yy < h; yy++)
 			 {
 			    src = update->image.data + (yy * update->cache_entry.w);
-			    dst = (DATA32 *)((DATA8 *)(buf->dest) + ((y + yy) * row_bytes));
+			    dst = (DATA32 *)((DATA8 *)dest + (yy * row_bytes));
 			    func(src, dst, w);
 			 }
 
