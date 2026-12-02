@@ -436,8 +436,26 @@ _evgl_evasglQueryDmaBufModifiers(Evas_GL *evas_gl,
                                  int format, int max_modifiers, uint64_t *modifiers, Eina_Bool *external_only, int *num_modifiers)
 {
    EGLDisplay dpy = EGLDISPLAY_GET(evas_gl);
+   EGLBoolean *egl_external_only = NULL;
+   EGLBoolean result;
+   int i;
+
    if (!dpy) return EINA_FALSE;
-   return EXT_FUNC_EGL(eglQueryDmaBufModifiersEXT)(dpy, format, max_modifiers, modifiers, external_only, num_modifiers);
+   /* EGLBoolean is wider than the public Eina_Bool output type. */
+   if (external_only && max_modifiers > 0)
+     {
+        egl_external_only = calloc(max_modifiers, sizeof(*egl_external_only));
+        if (!egl_external_only) return EINA_FALSE;
+     }
+
+   result = EXT_FUNC_EGL(eglQueryDmaBufModifiersEXT)(dpy, format, max_modifiers,
+                                                   modifiers, egl_external_only, num_modifiers);
+   if (result && egl_external_only)
+     for (i = 0; (i < *num_modifiers) && (i < max_modifiers); i++)
+       external_only[i] = egl_external_only[i] != EGL_FALSE;
+
+   free(egl_external_only);
+   return result != EGL_FALSE;
 }
 
 /* Is name one of the space separated tokens of list? Not strstr(): extension
