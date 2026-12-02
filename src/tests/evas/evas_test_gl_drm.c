@@ -79,6 +79,9 @@ struct _Test_Canvas
    Evas_Engine_GL_Drm_Frame *held[HELD_MAX];
 
    uint64_t ids[HELD_MAX];
+   uint64_t freed[HELD_MAX];
+   /* The frames given when each buffer of freed[] was announced */
+   unsigned int freed_at_frame[HELD_MAX];
 
    Eina_Rectangle damage[DAMAGE_MAX];
    Eina_Rectangle mover_rect;
@@ -87,12 +90,14 @@ struct _Test_Canvas
    unsigned int warnings;
    unsigned int damage_count;
    unsigned int id_count;
+   unsigned int freed_count;
    unsigned int frame_count;
    unsigned int rotation;
    int fd;
    int w, h;
 
    Eina_Bool hold : 1;
+   Eina_Bool release_in_buffer_free : 1;
    Eina_Bool owns_fd : 1;
    Eina_Bool damage_overflow : 1;
 };
@@ -173,6 +178,29 @@ _frame_cb(void *data, Evas_Engine_GL_Drm_Frame *frame,
 }
 
 static void
+_buffer_free_cb(void *data, uint64_t id)
+{
+   Test_Canvas *c = data;
+   unsigned int i;
+
+   ck_assert_uint_lt(c->freed_count, HELD_MAX);
+   c->freed_at_frame[c->freed_count] = c->frame_count;
+   c->freed[c->freed_count++] = id;
+
+   if (!c->release_in_buffer_free) return;
+
+   for (i = 0; i < c->held_count; i++)
+     {
+        if (c->held[i]->id != id) continue;
+
+        ck_assert_ptr_null(c->held[i]->bo);
+        c->release(c->held[i]);
+        c->held[i] = c->held[--c->held_count];
+        break;
+     }
+}
+
+static void
 _held_release_all(Test_Canvas *c)
 {
    while (c->held_count)
@@ -235,6 +263,7 @@ _info_fill(Test_Canvas *c)
    c->info->info.format = DRM_FORMAT_XRGB8888;
    c->info->info.rotation = c->rotation;
    c->info->frame.func = _frame_cb;
+   c->info->frame.buffer_free = _buffer_free_cb;
    c->info->frame.data = c;
 }
 
@@ -1024,6 +1053,198 @@ EFL_START_TEST(evas_test_gl_drm_resize_then_free)
 }
 EFL_END_TEST
 
+/* How many times an id was announced */
+static unsigned int
+_freed_times(const Test_Canvas *c, uint64_t id)
+{
+   unsigned int i, times = 0;
+
+   for (i = 0; i < c->freed_count; i++)
+     {
+        if (c->freed[i] == id) times++;
+     }
+   return times;
+}
+
+/* Frames held at the same time are in different buffers: holds some, and
+ * gives them back. */
+static void
+_buffers_cycle(Test_Canvas *c)
+{
+   unsigned int i;
+
+   c->hold = EINA_TRUE;
+   for (i = 0; i < 3; i++)
+     {
+        _change_and_render(c);
+     }
+   ck_assert_uint_eq(c->held_count, 3);
+   _held_release_all(c);
+   c->hold = EINA_FALSE;
+}
+
+/* Each buffer given to the consumer is announced once, as the resize
+ * destroys it and before a frame of the new size, and then never again. */
+EFL_START_TEST(evas_test_gl_drm_buffer_free_resize)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int i, delivered, frames;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   delivered = c->id_count;
+   frames = c->frame_count;
+   ck_assert_uint_ge(delivered, 2);
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->freed_count, delivered);
+   for (i = 0; i < delivered; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+        ck_assert_uint_eq(c->freed_at_frame[i], frames);
+     }
+
+   /* What comes after the resize is another buffer, not announced yet */
+   ck_assert_uint_eq(c->id_count, delivered + 1);
+   ck_assert_uint_eq(_freed_times(c, c->ids[delivered]), 0);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas that is freed announces the buffers it still has. */
+EFL_START_TEST(evas_test_gl_drm_buffer_free_canvas_free)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int i;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   ck_assert_uint_ge(c->id_count, 2);
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   evas_free(c->evas);
+   c->evas = NULL;
+   ck_assert_uint_eq(c->freed_count, c->id_count);
+   for (i = 0; i < c->id_count; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The announcement comes while the consumer still holds a frame of the
+ * buffer, which has no bo by then and which the consumer may release from
+ * the callback, or later. */
+EFL_START_TEST(evas_test_gl_drm_buffer_free_frames_held)
+{
+   Test_Canvas *c = _canvas_new();
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   _change_and_render(c);
+   ck_assert_uint_eq(c->held_count, 2);
+
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->freed_count, 2);
+   ck_assert_uint_eq(c->held_count, 3);
+   ck_assert_ptr_null(c->held[0]->bo);
+   ck_assert_ptr_null(c->held[1]->bo);
+   _held_release_all(c);
+
+   /* And released by the callback itself: not twice, not never. Valgrind
+    * sees what an assertion cannot. */
+   c->release_in_buffer_free = EINA_TRUE;
+   _change_and_render(c);
+   _change_and_render(c);
+   ck_assert_uint_eq(c->held_count, 2);
+   _canvas_resize(c, 64, 48);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   evas_free(c->evas);
+   c->evas = NULL;
+   ck_assert_uint_eq(c->held_count, 0);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A buffer drawn while no frame was wanted was never given to anyone. */
+EFL_START_TEST(evas_test_gl_drm_buffer_free_never_delivered)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int i, delivered;
+
+   if (!c) return;
+
+   /* The frames held make the next one go to another buffer, which nobody
+    * draws in after: the engine reads the function when it has a frame. */
+   c->hold = EINA_TRUE;
+   _render(c);
+   _change_and_render(c);
+   delivered = c->id_count;
+   ck_assert_uint_eq(delivered, 2);
+   c->info->frame.func = NULL;
+   _change_and_render(c);
+   ck_assert_uint_eq(c->frame_count, 2);
+   c->info->frame.func = _frame_cb;
+
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->freed_count, delivered);
+   for (i = 0; i < delivered; i++)
+     {
+        ck_assert_uint_eq(_freed_times(c, c->ids[i]), 1);
+     }
+
+   evas_free(c->evas);
+   c->evas = NULL;
+   ck_assert_uint_eq(c->freed_count, delivered + 1);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The function is the one set when the buffer dies. With none the canvas
+ * goes on, and one set later is told of the buffers that die after. */
+EFL_START_TEST(evas_test_gl_drm_buffer_free_replaced)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int delivered;
+
+   if (!c) return;
+
+   _buffers_cycle(c);
+   delivered = c->id_count;
+
+   c->info->frame.buffer_free = NULL;
+   _canvas_resize(c, 160, 120);
+   _render(c);
+   ck_assert_uint_eq(c->freed_count, 0);
+
+   c->info->frame.buffer_free = _buffer_free_cb;
+   _buffers_cycle(c);
+   ck_assert_uint_gt(c->id_count, delivered);
+   _canvas_resize(c, 64, 48);
+   _render(c);
+   /* Not the ones of the first size, whose end nobody was told of, and not
+    * the one of the last size, which is alive */
+   ck_assert_uint_eq(c->freed_count, c->id_count - delivered - 1);
+   ck_assert_uint_eq(_freed_times(c, c->ids[delivered - 1]), 0);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_no_card_node)
 {
    Test_Canvas *c;
@@ -1144,6 +1365,11 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_resize);
    tcase_add_test(tc, evas_test_gl_drm_free_with_frame_held);
    tcase_add_test(tc, evas_test_gl_drm_resize_then_free);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_free_resize);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_free_canvas_free);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_free_frames_held);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_free_never_delivered);
+   tcase_add_test(tc, evas_test_gl_drm_buffer_free_replaced);
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);

@@ -33,7 +33,10 @@ struct _Outbuf_Frame
 {
    Evas_Engine_GL_Drm_Frame frame;
    struct gbm_surface *surface;
+   Evas_Engine_Info_GL_Drm *info;
    Eina_Bool held : 1;
+   /* Given to Evas_Engine_Info_GL_Drm.frame.func at least once */
+   Eina_Bool delivered : 1;
 };
 
 static void
@@ -127,9 +130,17 @@ static void
 _evas_outbuf_frame_bo_destroy(struct gbm_bo *bo EINA_UNUSED, void *data)
 {
    Outbuf_Frame *frame = data;
+   Evas_Engine_Info_GL_Drm *info = frame->info;
+   uint64_t id = frame->frame.id;
+   Eina_Bool held = frame->held;
+   Eina_Bool delivered = frame->delivered;
 
    frame->frame.bo = NULL;
-   if (!frame->held) free(frame);
+   if (!held) free(frame);
+   /* The consumer may release a frame it holds from here: it is not ours
+    * any more */
+   if ((delivered) && (info->frame.buffer_free))
+     info->frame.buffer_free(info->frame.data, id);
 }
 
 static Outbuf_Frame *
@@ -149,6 +160,7 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
    frame->frame.w = ob->w;
    frame->frame.h = ob->h;
    frame->surface = ob->surface;
+   frame->info = ob->info;
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 
    return frame;
@@ -299,6 +311,8 @@ _evas_outbuf_frame_deliver(Outbuf *ob, Tilebuf_Rect *surface_damage)
         ob->frame_lost = EINA_TRUE;
         return;
      }
+
+   frame->delivered = EINA_TRUE;
 
    count = eina_inlist_count(EINA_INLIST_GET(surface_damage));
    damage = alloca(sizeof(Eina_Rectangle) * count);

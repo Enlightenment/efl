@@ -49,7 +49,9 @@ struct _Evas_Engine_GL_Drm_Frame
    struct gbm_bo *bo;
    /* Names the buffer, not the frame: the engine cycles through a few
     * buffers and the same buffer always comes back with the same id, so a
-    * consumer can cache what it derived from it.  Never reused. */
+    * consumer can cache what it derived from it.  Never reused.
+    * Evas_Engine_Info_GL_Drm.frame.buffer_free() says when the buffer is
+    * gone. */
    uint64_t id;
    /* The size of the buffer in pixels.  Still valid when bo is NULL. */
    int w, h;
@@ -130,11 +132,24 @@ struct _Evas_Engine_Info_GL_Drm
     * engine has buffers is not noticed.  A consumer that does not want a
     * render skipped asks func.frame_buffer_available() first and renders
     * only when it answers EINA_TRUE: nothing is lost then, and the
-    * damage stays what changed. */
+    * damage stays what changed.
+    *
+    * buffer_free runs once for each buffer that was given to func, when
+    * the buffer is destroyed: the output is resized, reconfigured or
+    * freed.  It also runs for a buffer whose frame the consumer still
+    * holds, which is still to be released; the frame has no bo then.  It
+    * never runs for a buffer that was not given to func, such as one
+    * drawn while func was NULL.  It runs on the main loop, from inside
+    * the resize or the free, before the engine draws a first frame of the
+    * new size, and the same restrictions as for func apply.  It is
+    * looked up when the buffer is destroyed, not when it was given:
+    * the consumer that changes it, or data, is told nothing of the
+    * buffers the previous one knew.  id is the one of the frame. */
    struct
      {
         void (*func)(void *data, Evas_Engine_GL_Drm_Frame *frame,
                      const Eina_Rectangle *damage, unsigned int damage_count);
+        void (*buffer_free)(void *data, uint64_t id);
         void *data;
      } frame;
 
