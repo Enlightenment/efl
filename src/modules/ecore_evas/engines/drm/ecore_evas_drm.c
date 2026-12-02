@@ -245,20 +245,25 @@ _drm_free(Ecore_Evas *ee)
 static void
 _drm_rotation_do(Ecore_Evas *ee, int rotation, int resize)
 {
-   Evas_Engine_Info_Drm *einfo;
+   Evas_Engine_Info *einfo;
    int diff;
 
-   einfo = (Evas_Engine_Info_Drm *)evas_engine_info_get(ee->evas);
+   einfo = evas_engine_info_get(ee->evas);
    if (!einfo) return;
 
    diff = ee->rotation - rotation;
    if (diff < 0) diff = -diff;
 
-   einfo->info.rotation = rotation;
+#ifdef BUILD_ECORE_EVAS_GL_DRM
+   if (!strcmp(ee->driver, "gl_drm"))
+     ((Evas_Engine_Info_GL_Drm *)einfo)->info.rotation = rotation;
+   else
+#endif
+     ((Evas_Engine_Info_Drm *)einfo)->info.rotation = rotation;
 
    if (diff != 180)
      {
-        if (!evas_engine_info_set(ee->evas, (Evas_Engine_Info *)einfo))
+        if (!evas_engine_info_set(ee->evas, einfo))
           ERR("evas_engine_info_set() for engine '%s' failed", ee->driver);
 
         if (!resize)
@@ -311,7 +316,7 @@ _drm_rotation_do(Ecore_Evas *ee, int rotation, int resize)
      }
    else
      {
-        if (!evas_engine_info_set(ee->evas, (Evas_Engine_Info *)einfo))
+        if (!evas_engine_info_set(ee->evas, einfo))
           ERR("evas_engine_info_set() for engine '%s' failed", ee->driver);
         ee->rotation = rotation;
         if (ee->func.fn_resize) ee->func.fn_resize(ee);
