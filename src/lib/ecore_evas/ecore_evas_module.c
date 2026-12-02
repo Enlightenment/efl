@@ -148,7 +148,8 @@ _ecore_evas_engine_init(void)
 
 /* avoid freeing modules ever to avoid deferred cb symbol problems */
 //   _registered_engines = eina_hash_string_small_new(EINA_FREE_CB(eina_module_free));
-   _registered_engines = eina_hash_string_small_new(NULL);
+   if (!_registered_engines)
+     _registered_engines = eina_hash_string_small_new(NULL);
 
    /* 1. libecore_evas.so/../ecore_evas/engines/ */
    paths[0] = eina_module_symbol_path_get(_ecore_evas_engine_init, "/ecore_evas/engines");
