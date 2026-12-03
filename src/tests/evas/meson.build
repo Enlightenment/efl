@@ -32,6 +32,10 @@ evas_suite_src = [
   'evas_test_premul.c',
 ]
 
+test('evas-loader-copy', evas_loader_python,
+  args : [files('evas_test_loader_copy.py'), evas_loader_copy],
+)
+
 evas_suite_deps = [evas_bin, evas, ecore_evas, dl, check, evas_ext_none_static_deps, eet]
 evas_suite_args = [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',

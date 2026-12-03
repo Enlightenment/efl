@@ -1,4 +1,6 @@
 generic_loaders = [ 'pdf', 'ps', 'raw', 'rsvg', 'xcf' ]
+evas_loader_python = import('python').find_installation()
+evas_loader_copy = files('../../../meson/evas_loader_copy.py')
 
 if get_option('gstreamer') == true
   generic_loaders += [ 'gst' ]
@@ -40,24 +42,21 @@ foreach loader : generic_loaders
     bin = join_paths(dir_lib, 'evas', 'utils', 'evas_image_loader.'+loader+bin_ext)
     evas_loader_map += [[bin, generic_support]]
 
-    # And the same links in the build tree, so that a video or a document
-    # has a picture when EFL is run uninstalled. Made now, pointing at a
-    # name that is built in a moment; a link is followed when it is used,
-    # not when it is made.
-    #
-    # Not bin_ext: that is '.' on anything without an executable suffix, and
-    # the install script strips the dot back off again. The name here has to
-    # be the one the binary actually has.
-    if generic_support.length() > 0
-      intree_name = 'evas_image_loader.'+loader
-      if sys_exe_extension != ''
-        intree_name = intree_name + '.' + sys_exe_extension
+    # The generic module looks up these extension names when run uninstalled.
+    # Copies also work on Windows without permission to create symlinks.
+    intree_names = []
+    foreach ext : generic_support
+      if ext != loader or sys_exe_extension != ''
+        intree_names += 'evas_image_loader.'+ext
       endif
-      run_command(join_paths(meson.project_source_root(), 'meson', 'evas_loader_intree.sh'),
-                  meson.current_build_dir(),
-                  intree_name,
-                  generic_support,
-                  check: true)
+    endforeach
+    if intree_names.length() > 0
+      custom_target('evas_image_loader.'+loader+'-aliases',
+        input : tmp,
+        output : intree_names,
+        command : [evas_loader_python, evas_loader_copy, '@INPUT@', '@OUTPUT@'],
+        build_by_default : true,
+      )
     endif
   else
     message('Image loader '+loader+' disabled')
