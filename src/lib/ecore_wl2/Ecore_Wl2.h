@@ -1660,6 +1660,10 @@ EAPI Eina_Bool ecore_wl2_window_resizing_get(Ecore_Wl2_Window *window);
  * Events deferred during an update will automatically fire
  * immediately after the caller calls ecore_wl2_window_commit.
  *
+ * If the compositor supports efl_input_ack_v1, the input events the
+ * application has handled by now are what the next commit that carries a
+ * buffer tells the compositor the new content reflects.
+ *
  * @param window The window whose state we want to latch
  *
  * @since 1.21

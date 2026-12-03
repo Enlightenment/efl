@@ -8,6 +8,7 @@ static const Efl_Test_Case etc[] =
    { "Window", ecore_wl2_test_window },
    { "Input", ecore_wl2_test_input },
    { "Output", ecore_wl2_test_output },
+   { "Input_Ack", ecore_wl2_test_input_ack },
 #endif
    { NULL, NULL }
 };

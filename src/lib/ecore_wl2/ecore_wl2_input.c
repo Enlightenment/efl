@@ -132,6 +132,24 @@ _ecore_wl2_seat_dev_get(Ecore_Wl2_Input *input, Ecore_Wl2_Window *window)
    return NULL;
 }
 
+/* Note the time of a wl event of the pointer, keyboard or touch as received.
+ * It is acknowledged to the compositor only later, see
+ * _ecore_wl2_display_input_batch_flush(). Called first in each callback, as
+ * an event the callback ignores is still one the application is done with. */
+static void
+_ecore_wl2_input_time_received(Ecore_Wl2_Input *input, unsigned int time)
+{
+   Ecore_Wl2_Display *display = input->display;
+
+   if (!display->wl.efl_input_ack_manager) return;
+   if ((!display->input_batch.valid) ||
+       (((int)(time - display->input_batch.time)) > 0))
+     {
+        display->input_batch.time = time;
+        display->input_batch.valid = EINA_TRUE;
+     }
+}
+
 static void
 _input_event_cb_free(void *data, void *event)
 {
@@ -740,6 +758,7 @@ _pointer_cb_motion(void *data, struct wl_pointer *pointer EINA_UNUSED, unsigned 
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
 
    input->timestamp = timestamp;
    input->pointer.sx = wl_fixed_to_double(sx);
@@ -764,6 +783,7 @@ _pointer_cb_button(void *data, struct wl_pointer *pointer EINA_UNUSED, unsigned 
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
 
    input->display->serial = serial;
    input->timestamp = timestamp;
@@ -803,6 +823,7 @@ _pointer_cb_axis(void *data, struct wl_pointer *pointer EINA_UNUSED, unsigned in
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
 
    input->timestamp = timestamp;
 
@@ -1054,6 +1075,7 @@ _keyboard_cb_key(void *data, struct wl_keyboard *keyboard EINA_UNUSED, unsigned 
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
 
    /* try to get the window which has keyboard focus */
    window = input->focus.keyboard;
@@ -1207,6 +1229,7 @@ _touch_cb_down(void *data, struct wl_touch *touch EINA_UNUSED, unsigned int seri
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
 
    /* find the window which this surface belongs to */
    window = _ecore_wl2_display_window_surface_find(input->display, surface);
@@ -1235,6 +1258,7 @@ _touch_cb_up(void *data, struct wl_touch *touch EINA_UNUSED, unsigned int serial
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
    EINA_SAFETY_ON_NULL_RETURN(input->focus.touch); //if this is happening, then we are getting up events in a invalid state
 
    input->timestamp = timestamp;
@@ -1260,6 +1284,7 @@ _touch_cb_motion(void *data, struct wl_touch *touch EINA_UNUSED, unsigned int ti
 
    input = data;
    if (!input) return;
+   _ecore_wl2_input_time_received(input, timestamp);
    if (!input->focus.touch) return;
 
    input->timestamp = timestamp;

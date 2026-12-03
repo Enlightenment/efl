@@ -7,6 +7,7 @@ wayland_client = dependency('wayland-client')
 wl_protocol_local = [
   'efl-aux-hints.xml',
   'efl-hints.xml',
+  'efl-input-ack.xml',
   'session-recovery.xml'
 ]
 

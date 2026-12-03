@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="efl_input_ack_v1">
+
+  <copyright>
+    Copyright (C) 2026 Enlightenment contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="efl_input_ack_manager_v1" version="1">
+    <description summary="tell the compositor which input a commit reflects">
+      Wayland has no way for a client to say which input it was reacting to
+      when it drew a frame. A compositor that is asked to measure how long
+      input takes to reach the screen, for a remote desktop session for
+      instance, has to guess from the commits that follow the input. This
+      interface lets a client say it instead.
+
+      The compositor uses it for that measurement only. It does not change
+      what is shown, when, or what input is sent to whom, and a client that
+      does not use it is not treated any differently.
+    </description>
+
+    <enum name="error">
+      <entry name="already_constructed" value="0"
+             summary="the surface already has an efl_input_ack_v1"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroy the manager. Objects made with it are not affected.
+      </description>
+    </request>
+
+    <request name="get_input_ack">
+      <description summary="make the object of a surface">
+        Make an efl_input_ack_v1 for the surface. A surface has at most one,
+        and a second is an already_constructed error, until the first is
+        destroyed.
+
+        The object is inert once the surface is destroyed: its requests are
+        ignored.
+      </description>
+      <arg name="id" type="new_id" interface="efl_input_ack_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="efl_input_ack_v1" version="1">
+    <description summary="the input a commit of a surface reflects">
+      A client says, with each commit of a surface, which input events the
+      content of the commit takes into account. The state is double buffered
+      like the rest of the state of the surface, and applied by the
+      wl_surface.commit that makes it current, which for a synchronized
+      sub-surface is the commit of its parent.
+
+      What to send: the time of the latest wl_pointer, wl_keyboard or
+      wl_touch event, the time argument of the event, that the client had
+      processed when it started drawing the content of the commit. An event
+      is processed once the client has acted on it, whether that changed what
+      it draws or not. A client that has been sent no input does not send
+      anything.
+
+      This is a claim and not a proof. The compositor cannot know what a
+      client drew, and does not try: a client that says nothing, or that
+      says it too early or too late, only makes the measurement worse, for
+      itself. The times are compared with the times of the events the
+      compositor sent, in milliseconds on the 32 bit clock the events use,
+      which wraps around. Events that share a millisecond cannot be told
+      apart by it, so the compositor takes a client that says that time to
+      have seen only the first of them, and credits the others once the client
+      says a later time.
+
+      When the compositor takes what a commit says into account: never
+      earlier than the first frame it draws that can contain the content of
+      the commit, and possibly later. It waits for the content to reach its
+      canvas, and a newer commit that says something replaces what an older
+      one said while it waits, so a frame may show an older commit without
+      its acknowledgement. A commit that damages nothing makes no frame, so
+      what it says is taken into account with the next frame there is, which
+      may be for another surface. A surface the compositor does not show,
+      because it is unmapped, hidden, iconified or on another desk, or
+      covered by another, has no frame that shows its content: what it says
+      is taken into account when the compositor has dealt with the content,
+      with a frame that does not show it.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the object">
+        Destroy the object. A time set and not yet committed is dropped.
+        What an earlier commit already said is not taken back, and neither
+        is what was committed in a synchronized sub-surface that its parent
+        has not committed yet.
+      </description>
+    </request>
+
+    <request name="set_time">
+      <description summary="the next commit reflects the input up to this time">
+        The next wl_surface.commit reflects every input event the client
+        received with a time up to this one, the time being that of the
+        latest it had processed when it started drawing the content of the
+        commit.
+
+        This is double buffered state: it is applied by the commit, and is
+        cleared when it has been. A commit made without a set_time before it
+        says nothing new, and does not repeat the last one. Setting it again
+        before the commit replaces it.
+      </description>
+      <arg name="time" type="uint" summary="the time of an input event, in milliseconds"/>
+    </request>
+  </interface>
+
+</protocol>

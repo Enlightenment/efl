@@ -12,9 +12,11 @@
 # include "xdg-shell-client-protocol.h"
 # include "xdg-shell-unstable-v6-client-protocol.h"
 # include "efl-aux-hints-client-protocol.h"
+# include "efl-input-ack-client-protocol.h"
 
 extern int _ecore_wl2_log_dom;
 extern Eina_Bool no_session_recovery;
+extern int _ecore_wl2_event_input_processed;
 
 # ifdef EAPI
 #  undef EAPI
@@ -92,6 +94,7 @@ struct _Ecore_Wl2_Display
         struct efl_aux_hints *efl_aux_hints;
         struct efl_hints *efl_hints;
         int compositor_version;
+        struct efl_input_ack_manager_v1 *efl_input_ack_manager;
      } wl;
 
    /* format/modifier pairs advertised by the compositor's
@@ -126,6 +129,21 @@ struct _Ecore_Wl2_Display
    Eina_Bool sync_done : 1;
    Eina_Bool shell_done : 1;
    Eina_Bool recovering : 1;
+
+   /* efl_input_ack_v1: times of wl_pointer, wl_keyboard and wl_touch events.
+    * Received ones wait in input_batch until the end of the dispatch of
+    * wl events, when a marker event is queued behind the ecore events they
+    * made. The time of the marker goes to input_processed once it is freed,
+    * which is when the application is done with those events. */
+   struct
+     {
+        unsigned int time;
+        Eina_Bool valid : 1;
+     } input_batch, input_processed;
+   /* Of the connection, bumped when it is lost, to drop markers of the
+    * previous one. The id tells a display from one that had its address. */
+   unsigned int input_generation;
+   unsigned int input_ack_id;
 };
 
 struct _Ecore_Wl2_Subsurface
@@ -275,6 +293,16 @@ struct _Ecore_Wl2_Window
    Eina_Bool deferred_minimize : 1;
 
    Eina_Bool visible : 1;
+
+   struct
+     {
+        struct efl_input_ack_v1 *obj;
+        unsigned int latched; /* input time when the last update began */
+        unsigned int sent; /* last time given to the compositor */
+        Eina_Bool latched_valid : 1;
+        Eina_Bool sent_valid : 1;
+        Eina_Bool content : 1; /* a rendered buffer waits for its commit */
+     } input_ack;
 };
 
 struct _Ecore_Wl2_Output
@@ -603,6 +631,8 @@ void _ecore_wl2_subsurf_free(Ecore_Wl2_Subsurface *subsurf);
 void _ecore_wl2_window_surface_create(Ecore_Wl2_Window *window);
 void _ecore_wl2_window_shell_surface_init(Ecore_Wl2_Window *window);
 void _ecore_wl2_window_semi_free(Ecore_Wl2_Window *window);
+void _ecore_wl2_window_input_ack_create(Ecore_Wl2_Window *window);
+void _ecore_wl2_display_input_batch_flush(Ecore_Wl2_Display *ewd);
 
 void _ecore_wl2_offer_unref(Ecore_Wl2_Offer *offer);
 Eina_Bool _ecore_wl2_display_sync_get(void);

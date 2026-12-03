@@ -28,6 +28,9 @@ _ecore_wl2_window_semi_free(Ecore_Wl2_Window *window)
    if (window->zxdg_surface) zxdg_surface_v6_destroy(window->zxdg_surface);
    window->zxdg_surface = NULL;
 
+   if (window->input_ack.obj) efl_input_ack_v1_destroy(window->input_ack.obj);
+   memset(&window->input_ack, 0, sizeof(window->input_ack));
+
    if (window->surface) wl_surface_destroy(window->surface);
    window->surface = NULL;
    window->surface_id = -1;
@@ -411,6 +414,18 @@ static const struct wl_surface_listener _surface_listener =
 };
 
 void
+_ecore_wl2_window_input_ack_create(Ecore_Wl2_Window *window)
+{
+   if ((!window->surface) || window->input_ack.obj ||
+       (!window->display->wl.efl_input_ack_manager))
+     return;
+
+   window->input_ack.obj =
+     efl_input_ack_manager_v1_get_input_ack(window->display->wl.efl_input_ack_manager,
+                                            window->surface);
+}
+
+void
 _ecore_wl2_window_surface_create(Ecore_Wl2_Window *window)
 {
    if (!window->display->wl.compositor) return;
@@ -430,6 +445,7 @@ _ecore_wl2_window_surface_create(Ecore_Wl2_Window *window)
           wl_proxy_get_id((struct wl_proxy *)window->surface);
 
         wl_surface_add_listener(window->surface, &_surface_listener, window);
+        _ecore_wl2_window_input_ack_create(window);
         if (window->display->wl.efl_aux_hints)
           {
              efl_aux_hints_get_supported_aux_hints(window->display->wl.efl_aux_hints, window->surface);
@@ -1584,6 +1600,26 @@ out:
    if (region) wl_region_destroy(region);
 }
 
+/* Tell the compositor which input the content of the commit about to be made
+ * reflects. Only a commit that carries a buffer drawn by the update that
+ * ecore_wl2_window_update_begin() latched can say so: the commits of the
+ * shell state, of a hide or of a frame callback request show no new content. */
+static void
+_ecore_wl2_window_input_ack_send(Ecore_Wl2_Window *window)
+{
+   if (!window->input_ack.content) return;
+   window->input_ack.content = EINA_FALSE;
+
+   if ((!window->input_ack.obj) || (!window->input_ack.latched_valid)) return;
+   if (window->input_ack.sent_valid &&
+       (window->input_ack.sent == window->input_ack.latched))
+     return;
+
+   efl_input_ack_v1_set_time(window->input_ack.obj, window->input_ack.latched);
+   window->input_ack.sent = window->input_ack.latched;
+   window->input_ack.sent_valid = EINA_TRUE;
+}
+
 EAPI void
 ecore_wl2_window_commit(Ecore_Wl2_Window *window, Eina_Bool flush)
 {
@@ -1645,6 +1681,7 @@ ecore_wl2_window_commit(Ecore_Wl2_Window *window, Eina_Bool flush)
                                       window->req_config.serial);
         window->set_config.serial = window->req_config.serial;
      }
+   _ecore_wl2_window_input_ack_send(window);
    if (flush)
      {
         wl_surface_commit(window->surface);
@@ -1723,6 +1760,7 @@ ecore_wl2_window_buffer_attach(Ecore_Wl2_Window *win, void *buffer, int x, int y
      win->has_buffer = EINA_FALSE;
    else
      win->has_buffer = EINA_TRUE;
+   win->input_ack.content = win->has_buffer;
 }
 
 EAPI Eina_Bool
@@ -1737,6 +1775,11 @@ EAPI void
 ecore_wl2_window_update_begin(Ecore_Wl2_Window *window)
 {
    EINA_SAFETY_ON_NULL_RETURN(window);
+
+   /* Whatever the application handles from now on is not in this update */
+   window->input_ack.latched = window->display->input_processed.time;
+   window->input_ack.latched_valid = window->display->input_processed.valid;
+
    EINA_SAFETY_ON_TRUE_RETURN(window->updating);
 
    window->updating = EINA_TRUE;

@@ -14,6 +14,7 @@ static int _ecore_wl2_init_count = 0;
 /* external variables */
 Eina_Bool no_session_recovery;
 int _ecore_wl2_log_dom = -1;
+int _ecore_wl2_event_input_processed = 0;
 
 /* public API variables */
 EAPI int ECORE_WL2_EVENT_CONNECT = 0;
@@ -207,6 +208,7 @@ ecore_wl2_init(void)
    ECORE_WL2_EVENT_WINDOW_OFFSCREEN = ecore_event_type_new();
    ECORE_WL2_EVENT_WINDOW_CREATE = ecore_event_type_new();
    ECORE_WL2_EVENT_WINDOW_DESTROY = ecore_event_type_new();
+   _ecore_wl2_event_input_processed = ecore_event_type_new();
 
    if (!no_session_recovery)
      no_session_recovery = !!getenv("EFL_NO_WAYLAND_SESSION_RECOVERY");
@@ -283,7 +285,8 @@ ecore_wl2_shutdown(void)
                           ECORE_WL2_EVENT_WINDOW_ICONIFY_STATE_CHANGE,
                           ECORE_WL2_EVENT_WINDOW_OFFSCREEN,
                           ECORE_WL2_EVENT_WINDOW_CREATE,
-                          ECORE_WL2_EVENT_WINDOW_DESTROY);
+                          ECORE_WL2_EVENT_WINDOW_DESTROY,
+                          _ecore_wl2_event_input_processed);
 
    /* shutdown Ecore_Event */
    ecore_event_shutdown();

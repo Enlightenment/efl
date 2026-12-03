@@ -9,6 +9,7 @@
 
 static Eina_Hash *_server_displays = NULL;
 static Eina_Hash *_client_displays = NULL;
+static unsigned int _display_serial = 0;
 
 static Eina_Bool _cb_connect_data(void *data, Ecore_Fd_Handler *hdl);
 static Eina_Bool _ecore_wl2_display_connect(Ecore_Wl2_Display *ewd, Eina_Bool sync);
@@ -401,6 +402,15 @@ _cb_global_add(void *data, struct wl_registry *registry, unsigned int id, const 
         EINA_INLIST_FOREACH(ewd->windows, window)
           if (window->surface) efl_aux_hints_get_supported_aux_hints(ewd->wl.efl_aux_hints, window->surface);
      }
+   else if (!strcmp(interface, "efl_input_ack_manager_v1"))
+     {
+        Ecore_Wl2_Window *window;
+
+        ewd->wl.efl_input_ack_manager =
+          wl_registry_bind(registry, id, &efl_input_ack_manager_v1_interface, 1);
+        EINA_INLIST_FOREACH(ewd->windows, window)
+          _ecore_wl2_window_input_ack_create(window);
+     }
    else if (!strcmp(interface, "wl_output"))
      _ecore_wl2_output_add(ewd, id);
    else if (!strcmp(interface, "wl_seat"))
@@ -523,6 +533,8 @@ _ecore_wl2_display_globals_cleanup(Ecore_Wl2_Display *ewd)
    _ecore_wl2_dmabuf_formats_clear(ewd);
    if (ewd->wl.efl_aux_hints) efl_aux_hints_destroy(ewd->wl.efl_aux_hints);
    if (ewd->wl.efl_hints) efl_hints_destroy(ewd->wl.efl_hints);
+   if (ewd->wl.efl_input_ack_manager)
+     efl_input_ack_manager_v1_destroy(ewd->wl.efl_input_ack_manager);
 
    if (ewd->wl.registry) wl_registry_destroy(ewd->wl.registry);
 }
@@ -547,6 +559,11 @@ _recovery_timer_add(Ecore_Wl2_Display *ewd)
    _ecore_wl2_display_globals_cleanup(ewd);
 
    memset(&ewd->wl, 0, sizeof(ewd->wl));
+   /* The compositor clock of the next connection is not that of this one,
+    * and markers queued for this one must not set the time of the next */
+   ewd->input_generation++;
+   ewd->input_batch.valid = EINA_FALSE;
+   ewd->input_processed.valid = EINA_FALSE;
    EINA_INLIST_FOREACH_SAFE(ewd->inputs, tmp, input)
      _ecore_wl2_input_del(input);
 
@@ -587,6 +604,72 @@ _begin_recovery_maybe(Ecore_Wl2_Display *ewd, int code)
      }
 }
 
+typedef struct _Ecore_Wl2_Input_Marker
+{
+   unsigned int display_id;
+   unsigned int generation;
+   unsigned int time;
+} Ecore_Wl2_Input_Marker;
+
+static Eina_Bool
+_input_marker_display_find(const Eina_Hash *hash EINA_UNUSED, const void *key EINA_UNUSED, void *data, void *fdata)
+{
+   Ecore_Wl2_Input_Marker *marker = fdata;
+   Ecore_Wl2_Display *ewd = data;
+
+   if (ewd->input_ack_id != marker->display_id) return EINA_TRUE;
+   if (ewd->input_generation == marker->generation)
+     {
+        if ((!ewd->input_processed.valid) ||
+            (((int)(marker->time - ewd->input_processed.time)) > 0))
+          {
+             ewd->input_processed.time = marker->time;
+             ewd->input_processed.valid = EINA_TRUE;
+          }
+     }
+   return EINA_FALSE;
+}
+
+/* The ecore events are dispatched in the order they were queued, and an
+ * Ecore_Event is freed right after its last handler returned. So the free of
+ * a marker means that the application is done with the events queued before
+ * it. It looks its display up, it does not keep it: the display can be gone,
+ * and nothing here may dispatch wl events from within ecore event handling.
+ *
+ * Done with means that the handlers returned. A handler that runs a main
+ * loop of its own lets the marker be freed, and a render begin, before that
+ * handler returned: what it has not finished is acknowledged all the same. */
+static void
+_input_marker_cb_free(void *data EINA_UNUSED, void *event)
+{
+   if (_client_displays)
+     eina_hash_foreach(_client_displays, _input_marker_display_find, event);
+   free(event);
+}
+
+/* To call after the wl events were dispatched from the main loop: the ecore
+ * events of the input that the batch holds are queued, so the marker comes
+ * after them. Events dispatched some other way, in a roundtrip for instance,
+ * stay in the batch up to the next call: they are acknowledged later than
+ * they could be, which is the safe side. */
+void
+_ecore_wl2_display_input_batch_flush(Ecore_Wl2_Display *ewd)
+{
+   Ecore_Wl2_Input_Marker *marker;
+
+   if (!ewd->input_batch.valid) return;
+   ewd->input_batch.valid = EINA_FALSE;
+
+   marker = malloc(sizeof(*marker));
+   if (!marker) return;
+
+   marker->display_id = ewd->input_ack_id;
+   marker->generation = ewd->input_generation;
+   marker->time = ewd->input_batch.time;
+   ecore_event_add(_ecore_wl2_event_input_processed, marker,
+                   _input_marker_cb_free, NULL);
+}
+
 static void
 _cb_connect_pre(void *data, Ecore_Fd_Handler *hdl EINA_UNUSED)
 {
@@ -595,6 +678,7 @@ _cb_connect_pre(void *data, Ecore_Fd_Handler *hdl EINA_UNUSED)
 
    while ((wl_display_prepare_read(ewd->wl.display) != 0) && (ret >= 0))
      ret = wl_display_dispatch_pending(ewd->wl.display);
+   _ecore_wl2_display_input_batch_flush(ewd);
 
    if (ret < 0) goto err;
 
@@ -627,6 +711,7 @@ _cb_connect_data(void *data, Ecore_Fd_Handler *hdl)
      wl_display_cancel_read(ewd->wl.display);
 
    wl_display_dispatch_pending(ewd->wl.display);
+   _ecore_wl2_display_input_batch_flush(ewd);
    if (ecore_main_fd_handler_active_get(hdl, ECORE_FD_WRITE))
      {
         ret = wl_display_flush(ewd->wl.display);
@@ -986,6 +1071,7 @@ ecore_wl2_display_connect(const char *name)
    else if (n)
      ewd->name = strdup(n);
 
+   ewd->input_ack_id = ++_display_serial;
    ewd->globals = eina_hash_int32_new(_cb_globals_hash_del);
 
    ewd->xkb_context = xkb_context_new(0);
