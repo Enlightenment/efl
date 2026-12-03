@@ -8,6 +8,26 @@ static EGLContext context = EGL_NO_CONTEXT;
 static struct wl_display *display = NULL;
 static int win_count = 0;
 
+/* Legacy path for stacks predating the platform extensions:
+ * eglGetDisplay() only knows its argument is a wl_display from
+ * EGL_PLATFORM. Mesa reads it once, there, and anything left set is
+ * inherited by every process this one starts. */
+static EGLDisplay
+_eng_legacy_egl_display_get(struct wl_display *wl_disp)
+{
+   char *platform_env = eina_strdup(getenv("EGL_PLATFORM"));
+   EGLDisplay disp;
+
+   setenv("EGL_PLATFORM", "wayland", 1);
+   disp = eglGetDisplay((EGLNativeDisplayType)wl_disp);
+   if (platform_env)
+     setenv("EGL_PLATFORM", platform_env, 1);
+   else
+     unsetenv("EGL_PLATFORM");
+   free(platform_env);
+   return disp;
+}
+
 Outbuf *
 eng_window_new(Evas_Engine_Info_Wayland *einfo, int w, int h, Render_Output_Swap_Mode swap_mode)
 {
@@ -64,10 +84,7 @@ eng_window_new(Evas_Engine_Info_Wayland *einfo, int w, int h, Render_Output_Swap
    else
      {
 noext:
-        /* Legacy path for stacks predating the platform extensions, where
-         * eglGetDisplay() has to be steered by the environment. */
-        setenv("EGL_PLATFORM", "wayland", 1);
-        gw->egl_disp = eglGetDisplay((EGLNativeDisplayType)wl_disp);
+        gw->egl_disp = _eng_legacy_egl_display_get(wl_disp);
      }
    if (!gw->egl_disp)
      {
