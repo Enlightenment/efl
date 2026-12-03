@@ -56,10 +56,10 @@
  *
  * @since 1.25
  */
-#ifndef _GETTIMEOFDAY_DEFINED
-# define _GETTIMEOFDAY_DEFINED
-# define gettimeofday(tv, tz) evil_gettimeofday(tv, tz)
-#endif
+/* #ifndef _GETTIMEOFDAY_DEFINED */
+/* # define _GETTIMEOFDAY_DEFINED */
+/* # define gettimeofday(tv, tz) evil_gettimeofday(tv, tz) */
+/* #endif */
 
 /*
  * evil_unistd.h
