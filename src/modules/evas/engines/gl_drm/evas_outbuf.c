@@ -164,6 +164,26 @@ _evas_outbuf_init(void)
    return EINA_TRUE;
 }
 
+/* Legacy path for stacks predating the platform extensions:
+ * eglGetDisplay() only knows its argument is a gbm_device from
+ * EGL_PLATFORM. Mesa reads it once, there, and anything left set is
+ * inherited by every process this one starts. */
+static EGLDisplay
+_evas_outbuf_legacy_egl_display_get(struct gbm_device *gbm)
+{
+   char *platform_env = eina_strdup(getenv("EGL_PLATFORM"));
+   EGLDisplay disp;
+
+   setenv("EGL_PLATFORM", "drm", 1);
+   disp = eglGetDisplay((EGLNativeDisplayType)gbm);
+   if (platform_env)
+     setenv("EGL_PLATFORM", platform_env, 1);
+   else
+     unsetenv("EGL_PLATFORM");
+   free(platform_env);
+   return disp;
+}
+
 static Eina_Bool
 _evas_outbuf_egl_setup(Outbuf *ob)
 {
@@ -219,7 +239,7 @@ _evas_outbuf_egl_setup(Outbuf *ob)
                                                    NULL);
 #endif
    if (ob->egl.disp == EGL_NO_DISPLAY)
-     ob->egl.disp = eglGetDisplay((EGLNativeDisplayType)ob->info->info.gbm);
+     ob->egl.disp = _evas_outbuf_legacy_egl_display_get(ob->info->info.gbm);
    if (ob->egl.disp == EGL_NO_DISPLAY)
      {
         ERR("eglGetDisplay() fail. code=%#x", eglGetError());

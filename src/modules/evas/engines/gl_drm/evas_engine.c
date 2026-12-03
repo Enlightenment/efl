@@ -1330,10 +1330,6 @@ module_open(Evas_Module *em)
    ORD(image_plane_assign);
    ORD(image_plane_release);
 
-   /* Mesa's EGL driver loads wayland egl by default. (called by eglGetProcaddr() )
-    * implicit env set (EGL_PLATFORM=drm) prevent that. */
-   setenv("EGL_PLATFORM", "drm", 1);
-
    symbols();
 
    /* now advertise out own api */

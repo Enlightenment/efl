@@ -32,6 +32,9 @@ static const char *built_engines[] = {
 #ifdef BUILD_ENGINE_GL_X11
   "gl_x11",
 #endif
+#ifdef BUILD_ENGINE_GL_DRM
+  "gl_drm",
+#endif
 #ifdef BUILD_ENGINE_SOFTWARE_GDI
   "software_gdi",
 #endif
@@ -75,6 +78,23 @@ EFL_START_TEST(evas_render_lookup)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-extra-args"
         fail_if(id == 0, "could not load engine: %s", *itr);
+#pragma GCC diagnostic pop
+     }
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_render_lookup_keeps_egl_platform)
+{
+   const char **itr;
+
+   unsetenv("EGL_PLATFORM");
+   for (itr = built_engines; *itr != NULL; itr++)
+     {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-extra-args"
+        fail_if(evas_render_method_lookup(*itr) == 0, "could not load engine: %s", *itr);
+        fail_if(getenv("EGL_PLATFORM") != NULL,
+                "loading engine %s set EGL_PLATFORM for the whole process", *itr);
 #pragma GCC diagnostic pop
      }
 }
@@ -137,5 +157,6 @@ void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
    tcase_add_test(tc, evas_render_lookup);
+   tcase_add_test(tc, evas_render_lookup_keeps_egl_platform);
    tcase_add_test(tc, evas_render_callbacks);
 }
