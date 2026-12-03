@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -83,6 +84,13 @@ struct _Test_Canvas
 
    Eina_Rectangle damage[DAMAGE_MAX];
    Eina_Rectangle mover_rect;
+   /* The time of the last frame, and what ecore_time_get() said as it came */
+   double frame_time;
+   double frame_received;
+   /* Before the canvas was shown */
+   double shown_after;
+   /* The loop time the animators saw at their last tick */
+   double animator_loop_time;
 
    unsigned int held_count;
    unsigned int id_count;
@@ -102,6 +110,8 @@ struct _Test_Canvas
    int frame_w, frame_h;
 
    Eina_Bool hold : 1;
+   /* The animator of the canvas changes nothing */
+   Eina_Bool animator_quiet : 1;
    Eina_Bool release_in_buffer_free : 1;
    Eina_Bool ticks_change : 1;
    Eina_Bool damage_overflow : 1;
@@ -199,6 +209,8 @@ _frame_cb(void *data, Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame *frame,
    if ((i == c->id_count) && (i < HELD_MAX)) c->ids[c->id_count++] = id;
 
    ecore_evas_gl_drm_frame_size_get(frame, &c->frame_w, &c->frame_h);
+   c->frame_time = ecore_evas_gl_drm_frame_time_get(frame);
+   c->frame_received = ecore_time_get();
    if (damage_count > DAMAGE_MAX)
      {
         c->damage_overflow = EINA_TRUE;
@@ -405,6 +417,7 @@ _canvas_open_on(Test_Canvas *c, const char *node)
    c->node = strdup(node);
    ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
    _scene_build(c);
+   c->shown_after = ecore_time_get();
    ecore_evas_show(c->ee);
    return EINA_TRUE;
 }
@@ -2195,7 +2208,8 @@ _animator_tick_cb(void *data, const Efl_Event *ev EINA_UNUSED)
    Test_Canvas *c = data;
 
    c->animator_ticks++;
-   _mover_step(c);
+   c->animator_loop_time = ecore_loop_time_get();
+   if (!c->animator_quiet) _mover_step(c);
 }
 
 /* What animates on the canvas, so that it wants ticks until it is removed */
@@ -2442,7 +2456,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_ticks)
    for (i = 0; i < 5; i++)
      {
         frames = c->frame_count;
-        ecore_evas_gl_drm_tick(c->ee);
+        ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
         _frames_wait(c, 1);
         ck_assert_uint_eq(c->frame_count, frames + 1);
         ck_assert_uint_eq(c->animator_ticks, i + 1);
@@ -2450,9 +2464,9 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_ticks)
 
    /* One frame at most for each tick, however many ticks come in a row */
    frames = c->frame_count;
-   ecore_evas_gl_drm_tick(c->ee);
-   ecore_evas_gl_drm_tick(c->ee);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _turn(c);
    ck_assert_uint_eq(c->animator_ticks, 8);
    ck_assert_uint_eq(c->frame_count, frames + 1);
@@ -2465,17 +2479,17 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_ticks)
 
    /* A tick nobody asked for does nothing, whatever waits to be drawn */
    _mover_step(c);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _turn(c);
    ck_assert_uint_eq(c->frame_count, frames);
    ck_assert_uint_eq(c->begin_calls, 2);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->frame_count, frames + 1);
 
    /* What waits to be drawn is asked for until a tick finds nothing */
    ck_assert_uint_eq(c->end_calls, 1);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _turn(c);
    ck_assert_uint_eq(c->end_calls, 2);
    ck_assert_uint_eq(c->frame_count, frames + 1);
@@ -2499,9 +2513,9 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_tick_without_consumer)
    frames = c->frame_count;
    c->animator_ticks = 0;
    /* However many, the timer gives the ticks */
-   ecore_evas_gl_drm_tick(c->ee);
-   ecore_evas_gl_drm_tick(c->ee);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    ck_assert_uint_eq(c->animator_ticks, 0);
    _animator_del(c);
    ck_assert_uint_eq(c->frame_count, frames);
@@ -2534,7 +2548,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pace_switched)
    _ticks_idle(c, 6);
    ck_assert_uint_eq(c->frame_count, frames);
 
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->frame_count, frames + 1);
 
@@ -2570,7 +2584,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_replaced)
    ck_assert_uint_eq(c->begin_calls, 2);
 
    frames = c->frame_count;
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->frame_count, frames + 1);
 
@@ -2641,7 +2655,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_throttled)
      {
         _mover_step(c);
         _turn(c);
-        ecore_evas_gl_drm_tick(c->ee);
+        ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
         _turn(c);
         if (c->end_calls) break;
      }
@@ -2662,7 +2676,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_throttled)
    for (i = 0; i < 5; i++)
      {
         _turn(c);
-        ecore_evas_gl_drm_tick(c->ee);
+        ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
      }
    ck_assert_uint_eq(c->begin_calls, begins);
    ck_assert_uint_eq(c->end_calls, begins);
@@ -2672,7 +2686,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_throttled)
    ecore_evas_gl_drm_frame_release(c->held[--c->held_count]);
    _turn(c);
    ck_assert_uint_eq(c->begin_calls, c->end_calls + 1);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _frames_wait(c, 1);
    ck_assert_uint_eq(c->frame_count, frames + 1);
    ck_assert(_damage_covers(c, &c->mover_rect));
@@ -2700,7 +2714,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_hidden)
    ck_assert_uint_eq(c->begin_calls, 1);
 
    frames = c->frame_count;
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _turn(c);
    ck_assert_uint_eq(c->frame_count, frames);
    ck_assert_uint_eq(c->end_calls, 1);
@@ -2708,7 +2722,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_hidden)
    ecore_evas_show(c->ee);
    _turn(c);
    ck_assert_uint_eq(c->begin_calls, 2);
-   ecore_evas_gl_drm_tick(c->ee);
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
    _frames_wait(c, 1);
    ck_assert(_damage_is_all(c));
 
@@ -2749,6 +2763,223 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_consumer_alone)
 }
 EFL_END_TEST
 
+/* The frame has the time of the tick the consumer gave, and the animators
+ * see it as the loop time of the process. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_frame_time_consumer)
+{
+   Test_Canvas *c = _canvas_new();
+   double first, second;
+
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   _consumer_set(c);
+   _animator_add(c);
+   _turn(c);
+
+   first = ecore_time_get();
+   ecore_evas_gl_drm_tick(c->ee, first);
+   _frames_wait(c, 1);
+   ck_assert(c->frame_time == first);
+   ck_assert(c->animator_loop_time == first);
+
+   second = ecore_time_get();
+   ck_assert(second > first);
+   ecore_evas_gl_drm_tick(c->ee, second);
+   _frames_wait(c, 1);
+   ck_assert(c->frame_time == second);
+   ck_assert(c->animator_loop_time == second);
+
+   _animator_del(c);
+   _consumer_unset(c);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A tick that is not a time of the clock, or is not yet one, is refused in
+ * the open, and is not the loop time of the process. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_tick_time_invalid)
+{
+   Test_Canvas *c = _canvas_new();
+   double bad[] = { 0.0, -1.0, NAN, INFINITY, -INFINITY, 0.0 };
+   double loop_time;
+   unsigned int frames;
+   unsigned int i;
+
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   _consumer_set(c);
+   _animator_add(c);
+   _turn(c);
+   frames = c->frame_count;
+   loop_time = ecore_loop_time_get();
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(bad); i++)
+     {
+        double t = bad[i];
+
+        /* The last one is later than the call */
+        if (i == EINA_C_ARRAY_LENGTH(bad) - 1) t = ecore_time_get() + 0.020;
+        _warnings = 0;
+        ecore_evas_gl_drm_tick(c->ee, t);
+        ck_assert_uint_eq(_warnings, 1);
+        ck_assert_ptr_nonnull(strstr(_last_log, "is not a time"));
+        ck_assert(ecore_loop_time_get() == loop_time);
+        ck_assert_uint_eq(c->animator_ticks, 0);
+     }
+   _warnings = 0;
+   _turn(c);
+   ck_assert_uint_eq(c->frame_count, frames);
+
+   /* Nothing was spoiled */
+   ecore_evas_gl_drm_tick(c->ee, ecore_time_get());
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->animator_ticks, 1);
+   ck_assert(c->frame_time == c->animator_loop_time);
+
+   _animator_del(c);
+   _consumer_unset(c);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas that ticks itself gives the frame the loop time of its timer
+ * tick, which the animators saw. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_frame_time_timer)
+{
+   Test_Canvas *c = _canvas_new();
+   double previous;
+   int i;
+
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   previous = ecore_time_get();
+   _animator_add(c);
+   for (i = 0; i < 3; i++)
+     {
+        _frames_wait(c, 1);
+        ck_assert(c->frame_time == c->animator_loop_time);
+        ck_assert(c->frame_time > previous);
+        previous = c->frame_time;
+     }
+   _animator_del(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The first frame has no tick before it. This only bounds its time: it is
+ * made between the show and its delivery, and a time read at either end
+ * cannot say more. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_frame_time_first)
+{
+   Test_Canvas *c = _canvas_new();
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   ck_assert(c->frame_time >= c->shown_after);
+   ck_assert(c->frame_time <= c->frame_received);
+   _canvas_free(c);
+
+   /* The consumer paces and has not ticked: it is the same */
+   c = _canvas_new();
+   if (!c) return;
+   _consumer_set(c);
+   _frames_wait(c, 1);
+   ck_assert(c->frame_time >= c->shown_after);
+   ck_assert(c->frame_time <= c->frame_received);
+
+   _consumer_unset(c);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A tick that finds nothing to draw gives its time to no frame: the frame
+ * that a manual render makes later is the time it was made. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_frame_time_stale_manual)
+{
+   Test_Canvas *c = _canvas_new();
+   double tick, after;
+   unsigned int frames;
+
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   c->animator_quiet = EINA_TRUE;
+   _consumer_set(c);
+   _animator_add(c);
+   _turn(c);
+
+   frames = c->frame_count;
+   tick = ecore_time_get();
+   ecore_evas_gl_drm_tick(c->ee, tick);
+   _turn(c);
+   ck_assert_uint_eq(c->frame_count, frames);
+   ck_assert_uint_eq(c->animator_ticks, 1);
+
+   after = ecore_time_get();
+   ecore_evas_manual_render_set(c->ee, EINA_TRUE);
+   _mover_step(c);
+   ecore_evas_manual_render(c->ee);
+   ck_assert_uint_eq(c->frame_count, frames + 1);
+   ck_assert(c->frame_time != tick);
+   ck_assert(c->frame_time >= after);
+   ck_assert(c->frame_time <= c->frame_received);
+
+   _animator_del(c);
+   _consumer_unset(c);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* With ECORE_EVAS_RENDER_NOSYNC a change is drawn with no tick: the tick
+ * that found nothing before it gives it nothing. The library reads the
+ * variable once and keeps it for the process, so the test is not run where
+ * the suite does not fork for each test. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_frame_time_stale_nosync)
+{
+   Test_Canvas *c;
+   double tick, after;
+   unsigned int frames;
+
+   if (eina_streq(getenv("CK_FORK"), "no")) return;
+
+   ck_assert_int_eq(setenv("ECORE_EVAS_RENDER_NOSYNC", "1", 1), 0);
+   c = _canvas_new();
+   unsetenv("ECORE_EVAS_RENDER_NOSYNC");
+   if (!c) return;
+
+   _frames_wait(c, 1);
+   c->animator_quiet = EINA_TRUE;
+   _consumer_set(c);
+   _animator_add(c);
+   _turn(c);
+
+   frames = c->frame_count;
+   tick = ecore_time_get();
+   ecore_evas_gl_drm_tick(c->ee, tick);
+   _turn(c);
+   ck_assert_uint_eq(c->animator_ticks, 1);
+   ck_assert_uint_eq(c->frame_count, frames);
+
+   after = ecore_time_get();
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->animator_ticks, 1);
+   ck_assert(c->frame_time != tick);
+   ck_assert(c->frame_time >= after);
+   ck_assert(c->frame_time <= c->frame_received);
+
+   _animator_del(c);
+   _consumer_unset(c);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 /* The canvas of another engine has no pace to set. */
 EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_tick_other_engine)
 {
@@ -2763,7 +2994,7 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_tick_other_engine)
 
    ecore_evas_gl_drm_tick_callbacks_set(ee, _tick_begin_cb, _tick_end_cb, NULL);
    ck_assert_uint_eq(_warnings, 1);
-   ecore_evas_gl_drm_tick(ee);
+   ecore_evas_gl_drm_tick(ee, ecore_time_get());
    ck_assert_uint_eq(_warnings, 2);
    ck_assert_ptr_nonnull(strstr(_last_log, "was not made by"));
 
@@ -2821,6 +3052,12 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_self_ticking_frametime);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_consumer_ticks);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_tick_without_consumer);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_frame_time_consumer);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_tick_time_invalid);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_frame_time_timer);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_frame_time_first);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_frame_time_stale_manual);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_frame_time_stale_nosync);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pace_switched);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_consumer_replaced);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_consumer_free);

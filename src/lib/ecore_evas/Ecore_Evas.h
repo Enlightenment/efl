@@ -1952,6 +1952,15 @@ EAPI void ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
  * when the main loop next goes idle.
  *
  * @param ee The canvas. A canvas of another engine is logged and ignored.
+ * @param loop_time The time of the tick, in seconds of the clock of
+ *        ecore_time_get() (@c CLOCK_MONOTONIC). It becomes the loop time of
+ *        the process, ecore_loop_time_get(), for this tick, so it must be
+ *        in that clock, must not be later than the time of the call and
+ *        must not go backwards from one call to the next: the timers and the
+ *        animators of the process read it. A value that is not a finite
+ *        positive number, or is later than the time of the call, is logged
+ *        and the tick ignored. The frame this tick leads to carries it, see
+ *        ecore_evas_gl_drm_frame_time_get().
  *
  * Each tick makes at most one frame. It does nothing, and animates and
  * draws nothing, unless the consumer set ecore_evas_gl_drm_tick_callbacks_set()
@@ -1963,7 +1972,7 @@ EAPI void ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
  * @see ecore_evas_gl_drm_tick_callbacks_set()
  * @since 1.30
  */
-EAPI void ecore_evas_gl_drm_tick(Ecore_Evas *ee);
+EAPI void ecore_evas_gl_drm_tick(Ecore_Evas *ee, double loop_time);
 
 /**
  * @brief Gives a frame back to the canvas that drew it.
@@ -2015,6 +2024,39 @@ EAPI void ecore_evas_gl_drm_frame_size_get(const Ecore_Evas_Gl_Drm_Frame *frame,
  * @since 1.30
  */
 EAPI uint64_t ecore_evas_gl_drm_frame_buffer_id_get(const Ecore_Evas_Gl_Drm_Frame *frame);
+
+/**
+ * @brief Gets the time of the tick a frame was drawn for.
+ *
+ * @param frame The frame.
+ * @return A time in seconds of the clock of ecore_time_get(), never zero
+ *         for a valid frame.
+ *
+ * It is the @c loop_time of the ecore_evas_gl_drm_tick() call that led to
+ * the render, or, when the canvas ticks itself because the consumer set no
+ * ecore_evas_gl_drm_tick_callbacks_set(), the loop time of its tick. A
+ * consumer can use it to tell how long an input waited for the tick, and
+ * how long the frame took from the tick to the callback, or as the time at
+ * which the frame is to be presented.
+ *
+ * A tick leads to the one render that the main loop tries after it, and
+ * to no other: a tick that finds nothing to draw gives its time to no
+ * frame. A frame that no tick led to carries the time at which the canvas
+ * made it, ecore_time_get() read then. That is the first frame, which the
+ * main loop draws at its first idle after the canvas is registered, with no
+ * tick, whether or not the canvas is shown; a canvas shown later draws its
+ * first visible frame on a tick. It is also every frame when the environment
+ * has @c ECORE_EVAS_RENDER_NOSYNC, and the frame of
+ * ecore_evas_manual_render(), whatever the ticks of its animators.
+ *
+ * It says when the frame was drawn for, not what it shows: a frame whose
+ * time is later than an input does not prove that the input is in it, and
+ * a tick that comes after something changed may leave it to the next frame
+ * when the canvas could not draw it yet.
+ *
+ * @since 1.30
+ */
+EAPI double ecore_evas_gl_drm_frame_time_get(const Ecore_Evas_Gl_Drm_Frame *frame);
 
 /**
  * @typedef Ecore_Evas_Gl_Drm_Dmabuf

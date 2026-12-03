@@ -16,7 +16,7 @@ struct _Ecore_Evas_Interface_Drm
                                const void *data);
    void (*tick_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
                               Ecore_Evas_Gl_Drm_Tick_Cb end, const void *data);
-   void (*tick)(Ecore_Evas *ee);
+   void (*tick)(Ecore_Evas *ee, double loop_time);
 };
 
 /* What the library reads of a frame; the module that made it puts it
@@ -26,6 +26,7 @@ struct _Ecore_Evas_Gl_Drm_Frame
    void (*release)(Ecore_Evas_Gl_Drm_Frame *frame);
    Eina_Bool (*dmabuf_get)(const Ecore_Evas_Gl_Drm_Frame *frame, Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
    uint64_t buffer_id;
+   double time;
    int w, h;
 };
 

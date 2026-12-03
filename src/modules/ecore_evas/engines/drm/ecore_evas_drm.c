@@ -1227,6 +1227,9 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    uint64_t *modifiers;
    /* The size of the last frame given to frame_func */
    int frame_w, frame_h;
+   /* The loop time of the last tick, which the render that follows it
+    * carries if tick_unframed */
+   double tick_time;
    /* What the next frame holds is not relative to the last one given to the
     * callback in use: it covers the canvas */
    Eina_Bool damage_whole : 1;
@@ -1235,6 +1238,8 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    Eina_Bool throttled : 1;
    /* The library asked for ticks, and has not said it is done */
    Eina_Bool ticking : 1;
+   /* A tick came and the render it leads to was not tried yet */
+   Eina_Bool tick_unframed : 1;
 };
 
 /* Made for each frame the engine delivers, and freed when the consumer
@@ -1499,6 +1504,12 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
    frame->base.release = _offscreen_frame_release;
    frame->base.dmabuf_get = _offscreen_frame_dmabuf_get;
    frame->base.buffer_id = engine_frame->id;
+   if (odata->tick_unframed)
+     {
+        frame->base.time = odata->tick_time;
+     }
+   else
+     frame->base.time = ecore_time_get();
    frame->base.w = engine_frame->w;
    frame->base.h = engine_frame->h;
    frame->engine_frame = engine_frame;
@@ -1575,10 +1586,20 @@ _offscreen_move_resize(Ecore_Evas *ee, int x, int y, int w, int h)
    _offscreen_unthrottle(ee);
 }
 
+static void
+_offscreen_tick_run(Ecore_Evas *ee, double loop_time)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   odata->tick_time = loop_time;
+   odata->tick_unframed = EINA_TRUE;
+   ecore_evas_animator_tick(ee, NULL, loop_time);
+}
+
 static Eina_Bool
 _offscreen_tick_timer_cb(void *data)
 {
-   ecore_evas_animator_tick(data, NULL, ecore_loop_time_get());
+   _offscreen_tick_run(data, ecore_loop_time_get());
 
    return ECORE_CALLBACK_RENEW;
 }
@@ -1655,13 +1676,24 @@ _offscreen_tick_callbacks_set(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
 }
 
 static void
-_offscreen_tick(Ecore_Evas *ee)
+_offscreen_tick(Ecore_Evas *ee, double loop_time)
 {
    Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
 
    if ((!odata->ticking) || (!_offscreen_tick_consumer_driven(odata))) return;
 
-   ecore_evas_animator_tick(ee, NULL, ecore_loop_time_get());
+   _offscreen_tick_run(ee, loop_time);
+}
+
+/* Called by the main loop after each render it tried, whether or not it
+ * drew: the tick it followed has had its render, and a later frame, such as
+ * the one of a change that no tick led to, must not carry its time. */
+static void
+_offscreen_evas_changed(Ecore_Evas *ee, Eina_Bool changed EINA_UNUSED)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   odata->tick_unframed = EINA_FALSE;
 }
 
 static void
@@ -1743,6 +1775,7 @@ _offscreen_pointer_xy_get(const Ecore_Evas *ee, Evas_Coord *x, Evas_Coord *y)
 static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
 {
    .fn_free = _offscreen_free,
+   .fn_evas_changed = _offscreen_evas_changed,
    .fn_move = _drm_move,
    .fn_resize = _offscreen_resize,
    .fn_move_resize = _offscreen_move_resize,
@@ -1830,8 +1863,8 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
 
    iface = _ecore_evas_drm_interface_new();
    if (!iface) goto eng_err;
-   /* 3 has the functions of a canvas with no device */
-   iface->base.version = 3;
+   /* 3 has the functions of a canvas with no device, 4 the time of a frame */
+   iface->base.version = 4;
    iface->frame_callbacks_set = _offscreen_frame_callbacks_set;
    iface->tick_callbacks_set = _offscreen_tick_callbacks_set;
    iface->tick = _offscreen_tick;

@@ -8,6 +8,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <sys/types.h>
 #include <errno.h>
 #include <sys/stat.h>
@@ -4699,7 +4700,7 @@ _ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee)
    Ecore_Evas_Interface_Drm *iface;
 
    iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   if ((!iface) || (iface->base.version < 3))
+   if ((!iface) || (iface->base.version < 4))
      {
         ERR("Ecore_Evas %p (engine: %s) was not made by "
             "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
@@ -4742,16 +4743,28 @@ ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
 }
 
 EAPI void
-ecore_evas_gl_drm_tick(Ecore_Evas *ee)
+ecore_evas_gl_drm_tick(Ecore_Evas *ee, double loop_time)
 {
    Ecore_Evas_Interface_Drm *iface;
 
    ECORE_EVAS_CHECK(ee);
 
+   /* ecore_loop_time_set() refuses a time later than now, with a message
+    * on stderr only, and takes a NaN or an infinity: the frame must carry
+    * the loop time that the animators see. */
+   if ((!isfinite(loop_time)) || (loop_time <= 0.0) ||
+       (loop_time > ecore_time_get()))
+     {
+        ERR("Ecore_Evas %p ticked with %f, which is not a time of the "
+            "ecore_time_get() clock that is not later than now: ignored",
+            ee, loop_time);
+        return;
+     }
+
    iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
    if (!iface) return;
 
-   iface->tick(ee);
+   iface->tick(ee, loop_time);
 }
 
 EAPI void
@@ -4779,6 +4792,14 @@ ecore_evas_gl_drm_frame_buffer_id_get(const Ecore_Evas_Gl_Drm_Frame *frame)
    EINA_SAFETY_ON_NULL_RETURN_VAL(frame, 0);
 
    return frame->buffer_id;
+}
+
+EAPI double
+ecore_evas_gl_drm_frame_time_get(const Ecore_Evas_Gl_Drm_Frame *frame)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, 0.0);
+
+   return frame->time;
 }
 
 EAPI Eina_Bool
