@@ -499,6 +499,74 @@ EFL_START_TEST(elm_win_test_default_type)
 }
 EFL_END_TEST
 
+typedef struct _Framespace
+{
+   int x, y, w, h;
+} Framespace;
+
+static Framespace
+_framespace_get(Evas_Object *win)
+{
+   Framespace fs;
+
+   force_render(win);
+   evas_output_framespace_get(evas_object_evas_get(win), &fs.x, &fs.y, &fs.w, &fs.h);
+   return fs;
+}
+
+static void
+_framespace_eq(Framespace a, Framespace b)
+{
+   ck_assert_int_eq(a.x, b.x);
+   ck_assert_int_eq(a.y, b.y);
+   ck_assert_int_eq(a.w, b.w);
+   ck_assert_int_eq(a.h, b.h);
+}
+
+/* The room a window's own frame takes around its content depends on the
+ * layout of the frame, not on the size of the window: it has to follow
+ * whatever changes that layout, and nothing else. */
+EFL_START_TEST(elm_win_test_frame_space)
+{
+   Evas_Object *win;
+   Framespace framed, bare, scaled;
+   double scale;
+
+   setenv("EFL_WIN_FRAME_MODE", "on", 1);
+   win = elm_win_add(NULL, "win", ELM_WIN_BASIC);
+   unsetenv("EFL_WIN_FRAME_MODE");
+   evas_object_resize(win, 300, 200);
+   evas_object_show(win);
+
+   framed = _framespace_get(win);
+   ck_assert_int_gt(framed.w, 0);
+   ck_assert_int_gt(framed.h, 0);
+
+   evas_object_resize(win, 640, 480);
+   _framespace_eq(_framespace_get(win), framed);
+   evas_object_resize(win, 120, 90);
+   _framespace_eq(_framespace_get(win), framed);
+
+   elm_win_borderless_set(win, EINA_TRUE);
+   bare = _framespace_get(win);
+   ck_assert_int_lt(bare.w, framed.w);
+   ck_assert_int_lt(bare.h, framed.h);
+   evas_object_resize(win, 300, 200);
+   _framespace_eq(_framespace_get(win), bare);
+   elm_win_borderless_set(win, EINA_FALSE);
+   _framespace_eq(_framespace_get(win), framed);
+
+   scale = elm_config_scale_get();
+   elm_config_scale_set(scale * 2.0);
+   evas_object_resize(win, 320, 240);
+   scaled = _framespace_get(win);
+   ck_assert_int_gt(scaled.h, framed.h);
+   elm_config_scale_set(scale);
+   evas_object_resize(win, 300, 200);
+   _framespace_eq(_framespace_get(win), framed);
+}
+EFL_END_TEST
+
 void elm_test_win(TCase *tc)
 {
    tcase_add_test(tc, elm_win_legacy_type_check);
@@ -511,6 +579,7 @@ void elm_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_multi_touch_inputs);
    tcase_add_test(tc, elm_win_test_rotation);
    tcase_add_test(tc, elm_win_test_default_type);
+   tcase_add_test(tc, elm_win_test_frame_space);
 #ifdef HAVE_ELEMENTARY_X
    tcase_add_test(tc, elm_win_autohide);
    tcase_add_test(tc, elm_win_autohide_and_policy_quit_last_window_hidden);

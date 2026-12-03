@@ -263,6 +263,10 @@ struct _Efl_Ui_Win_Data
       Eina_Bool cur_unresizable : 1;
       Eina_Bool cur_indicator : 1;
       Eina_Bool wayland : 1;
+      /* The spacers of the frame, as _elm_win_frame_spacers_measure() last
+       * found them, until the frame says its layout changed. */
+      Eina_Rect spacer_opaque, spacer_content;
+      Eina_Bool spacers_measured : 1;
    } csd;
 
    struct {
@@ -1635,36 +1639,85 @@ _elm_win_profile_update(Efl_Ui_Win_Data *sd)
    efl_event_callback_legacy_call(sd->obj, EFL_UI_WIN_EVENT_PROFILE_CHANGED, NULL);
 }
 
-static inline void
-_elm_win_frame_geometry_adjust(Efl_Ui_Win_Data *sd)
+/* Edje only sends this when something other than the size of the frame
+ * changed its layout: a state, the hints of what it swallows, a text, the
+ * scale. */
+static void
+_elm_win_frame_obj_recalc(void *data, const Efl_Event *ev EINA_UNUSED)
 {
-   int l = 0, t = 0, r = 0, b = 0;
+   Efl_Ui_Win_Data *sd = data;
 
-   if (sd->frame_obj && sd->csd.need && !sd->fullscreen)
+   sd->csd.spacers_measured = EINA_FALSE;
+}
+
+/* Where the frame puts its opaque and its content spacers, measured on a
+ * 1000x1000 frame so that the size of the window does not get in the way.
+ * Resizing the frame lays out everything it swallows, the whole content of
+ * the window, on the way there and on the way back: the result is kept
+ * until _elm_win_frame_obj_recalc() says the layout changed. */
+static void
+_elm_win_frame_spacers_measure(Efl_Ui_Win_Data *sd, Eina_Rect *opaque, Eina_Rect *content)
+{
+   Eina_Bool legacy = elm_widget_is_legacy(sd->obj);
+   int fw, fh;
+
+   /* A change the frame has not laid out yet has not been reported yet. */
+   if (evas_object_smart_need_recalculate_get(sd->frame_obj))
+     evas_object_smart_calculate(sd->frame_obj);
+   if (!sd->csd.spacers_measured)
      {
-        int fw, fh, ox, oy, ow, oh;
         evas_object_geometry_get(sd->frame_obj, NULL, NULL, &fw, &fh);
         sd->ignore_frame_resize++;
         evas_object_resize(sd->frame_obj, 1000, 1000);
-        if (elm_widget_is_legacy(sd->obj))
-          edje_object_part_geometry_get(sd->frame_obj, "elm.spacer.opaque",
-                                        &ox, &oy, &ow, &oh);
-        else
-          edje_object_part_geometry_get(sd->frame_obj, "efl.spacer.opaque",
-                                        &ox, &oy, &ow, &oh);
+        edje_object_part_geometry_get(sd->frame_obj,
+                                      legacy ? "elm.spacer.opaque" : "efl.spacer.opaque",
+                                      &sd->csd.spacer_opaque.x, &sd->csd.spacer_opaque.y,
+                                      &sd->csd.spacer_opaque.w, &sd->csd.spacer_opaque.h);
+        edje_object_part_geometry_get(sd->frame_obj,
+                                      legacy ? "elm.spacer.content" : "efl.spacer.content",
+                                      &sd->csd.spacer_content.x, &sd->csd.spacer_content.y,
+                                      &sd->csd.spacer_content.w, &sd->csd.spacer_content.h);
+        sd->csd.spacers_measured = EINA_TRUE;
         evas_object_resize(sd->frame_obj, fw, fh);
         sd->ignore_frame_resize--;
-        fw = 1000; fh = 1000;
-        l = ox;
-        t = oy;
-        r = fw - ow - l;
-        b = fh - oh - t;
+     }
+   if (opaque) *opaque = sd->csd.spacer_opaque;
+   if (content) *content = sd->csd.spacer_content;
+}
+
+/* The shadow is what the frame draws around its opaque spacer, as measured
+ * by _elm_win_frame_spacers_measure(); none without one. */
+static void
+_elm_win_frame_shadow_set(Efl_Ui_Win_Data *sd, const Eina_Rect *opaque)
+{
+   int l = 0, t = 0, r = 0, b = 0;
+
+   if (opaque)
+     {
+        l = opaque->x;
+        t = opaque->y;
+        r = 1000 - opaque->w - l;
+        b = 1000 - opaque->h - t;
         if (l < 0) l = 0;
         if (r < 0) r = 0;
         if (t < 0) t = 0;
         if (b < 0) b = 0;
      }
    ecore_evas_shadow_geometry_set(sd->ee, l, r, t, b);
+}
+
+static inline void
+_elm_win_frame_geometry_adjust(Efl_Ui_Win_Data *sd)
+{
+   Eina_Rect opaque;
+
+   if (sd->frame_obj && sd->csd.need && !sd->fullscreen)
+     {
+        _elm_win_frame_spacers_measure(sd, &opaque, NULL);
+        _elm_win_frame_shadow_set(sd, &opaque);
+     }
+   else
+     _elm_win_frame_shadow_set(sd, NULL);
 }
 
 static inline Eina_Bool
@@ -1682,26 +1735,16 @@ _elm_win_framespace_set(Efl_Ui_Win_Data *sd, int x, int y, int w, int h)
 static void
 _elm_win_frame_obj_update(Efl_Ui_Win_Data *sd, Eina_Bool force)
 {
-   int ox, oy, ow, oh;
-   int cx, cy, cw, ch;
+   Eina_Rect opaque, content;
    int w, h;
-   int l, r, t, b;
 
    if (!sd->frame_obj) return;
    if (!sd->csd.need) return;
-   _elm_win_frame_geometry_adjust(sd);
-   ecore_evas_shadow_geometry_get(sd->ee, &l, &r, &t, &b);
-   sd->ignore_frame_resize++;
-   evas_object_geometry_get(sd->frame_obj, &ox, &oy, &ow, &oh);
-   evas_object_resize(sd->frame_obj, 1000, 1000);
-   if (elm_widget_is_legacy(sd->obj))
-     edje_object_part_geometry_get(sd->frame_obj, "elm.spacer.content", &cx, &cy, &cw, &ch);
-   else
-     edje_object_part_geometry_get(sd->frame_obj, "efl.spacer.content", &cx, &cy, &cw, &ch);
-   evas_object_resize(sd->frame_obj, ow, oh);
-   sd->ignore_frame_resize--;
-   if (!_elm_win_framespace_set(sd, cx, cy, 1000 - cw, 1000 - ch) && (!force)) return;
-   _elm_win_frame_geometry_adjust(sd);
+   _elm_win_frame_spacers_measure(sd, &opaque, &content);
+   _elm_win_frame_shadow_set(sd, sd->fullscreen ? NULL : &opaque);
+   if (!_elm_win_framespace_set(sd, content.x, content.y,
+                                1000 - content.w, 1000 - content.h) && (!force))
+     return;
 
    if (!sd->first_draw) return;
 
@@ -4556,6 +4599,8 @@ _elm_win_frame_add(Efl_Ui_Win_Data *sd, const char *element, const char *style)
    if (sd->frame_obj) return;
 
    sd->frame_obj = edje_object_add(sd->evas);
+   efl_event_callback_add(sd->frame_obj, EFL_LAYOUT_EVENT_RECALC,
+                          _elm_win_frame_obj_recalc, sd);
 
    // Verify theme version. Border requires an exact theme API.
    version = elm_theme_data_get(elm_widget_theme_get(sd->obj), "version");
@@ -7116,6 +7161,9 @@ _efl_ui_win_efl_ui_widget_theme_apply(Eo *obj, Efl_Ui_Win_Data *sd)
    int_ret = efl_ui_widget_theme_apply(efl_super(obj, MY_CLASS));
    if (int_ret == EFL_UI_THEME_APPLY_ERROR_GENERIC) return int_ret;
 
+   /* A new scale or theme lays the frame out again without the frame saying
+    * so: edje_scale_set() forces the calculation and sends no recalc. */
+   sd->csd.spacers_measured = EINA_FALSE;
    sd->focus_highlight.theme_changed = EINA_TRUE;
 
    int_ret = _elm_win_theme_internal(obj, sd) & int_ret;
