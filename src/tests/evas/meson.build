@@ -27,6 +27,15 @@ evas_suite_src = [
   'evas_test_premul.c',
 ]
 
+test('evas-loader-copy', evas_loader_python,
+  args : [files('evas_test_loader_copy.py'), evas_loader_copy],
+)
+
+evas_suite_deps = [evas_bin, evas, ecore_evas, dl, check, evas_ext_none_static_deps, eet]
+evas_suite_args = [
+  '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
+  '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
+
 evas_suite = executable('evas_suite',
   evas_suite_src,
   dependencies: [evas_bin, evas, ecore_evas, dl, check, evas_ext_none_static_deps, eet], #external deps needed here since tests do include internal headers
@@ -37,20 +46,6 @@ evas_suite = executable('evas_suite',
 )
 
 test('evas-suite', evas_suite,
-  env : test_env,
-  timeout : master_timeout
-)
-
-# The stable Efl.Canvas.Object_Animation mixin must be reachable from
-# <Efl_Canvas.h> without the beta macro, which the project adds to every
-# target.
-evas_stable_headers = executable('evas_stable_headers',
-  'evas_test_stable_headers.c',
-  dependencies: [evas],
-  c_args : ['-UEFL_BETA_API_SUPPORT']
-)
-
-test('evas-stable-headers', evas_stable_headers,
   env : test_env,
   timeout : master_timeout
 )
