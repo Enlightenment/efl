@@ -3877,7 +3877,10 @@ ecore_evas_input_event_register(Ecore_Evas *ee)
 EAPI void
 ecore_evas_input_event_unregister(Ecore_Evas *ee)
 {
+   if (!ee->input_registered) return;
+
    ecore_event_window_unregister(ee->prop.window);
+   ee->input_registered = EINA_FALSE;
 }
 
 EAPI Eina_Strbuf *
@@ -5436,15 +5439,21 @@ EAPI void
 ecore_evas_done(Ecore_Evas *ee, Eina_Bool single_window)
 {
    _ecore_evas_register(ee);
-   ecore_event_window_register(ee->prop.window, ee, ee->evas,
-                               (Ecore_Event_Mouse_Move_Cb)_ecore_evas_mouse_move_process,
-                               (Ecore_Event_Multi_Move_Cb)_ecore_evas_mouse_multi_move_process,
-                               (Ecore_Event_Multi_Down_Cb)_ecore_evas_mouse_multi_down_process,
-                               (Ecore_Event_Multi_Up_Cb)_ecore_evas_mouse_multi_up_process);
-   _ecore_event_window_direct_cb_set(ee->prop.window, _ecore_evas_input_direct_cb);
+   if (!ee->input_registered)
+     {
+        ecore_event_window_register(ee->prop.window, ee, ee->evas,
+                                    (Ecore_Event_Mouse_Move_Cb)_ecore_evas_mouse_move_process,
+                                    (Ecore_Event_Multi_Move_Cb)_ecore_evas_mouse_multi_move_process,
+                                    (Ecore_Event_Multi_Down_Cb)_ecore_evas_mouse_multi_down_process,
+                                    (Ecore_Event_Multi_Up_Cb)_ecore_evas_mouse_multi_up_process);
+        _ecore_event_window_direct_cb_set(ee->prop.window, _ecore_evas_input_direct_cb);
+        ee->input_registered = EINA_TRUE;
+     }
 
    if (single_window)
      evas_event_feed_mouse_in(ee->evas, (unsigned int)((unsigned long long)(ecore_time_get() * 1000.0) & 0xffffffff), NULL);
+
+   if (ee->self_del) return;
 
    efl_event_callback_add(ee->evas, EFL_EVENT_INVALIDATE, _ecore_evas_event_del, ee);
    ee->self_del = EINA_TRUE;

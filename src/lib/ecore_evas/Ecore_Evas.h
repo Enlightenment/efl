@@ -3303,6 +3303,9 @@ EAPI Eina_Bool   ecore_evas_manual_render_get(const Ecore_Evas *ee);
  * id argument, @c window argument, and uses its @c Evas too. It is useful when
  * no @c window information is available on a given @c Ecore_Evas backend.
  *
+ * Most engines register the canvas they make. Calling this while the canvas
+ * is registered does nothing: unregister it first to register it again.
+ *
  * @see ecore_evas_input_event_unregister()
  * @since 1.1
  */
@@ -3312,6 +3315,8 @@ EAPI void        ecore_evas_input_event_register(Ecore_Evas *ee);
  * @brief Unregisters an @c Ecore_Evas receiving events through ecore_input_evas.
  *
  * @param ee The @c Ecore_Evas handle.
+ *
+ * Does nothing when the canvas is not registered.
  *
  * @see ecore_evas_input_event_register()
  * @since 1.1

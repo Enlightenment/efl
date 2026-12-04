@@ -431,6 +431,7 @@ struct _Ecore_Evas
    unsigned char animator_tick_local : 1; // ticks its own window only, never the source of the global animators
    unsigned char first_frame : 1;
    unsigned char self_del : 1;
+   unsigned char input_registered : 1; // registered with ecore_input_evas by ecore_evas_done()
    unsigned char evas_dying : 1;
    unsigned char fallback_interface : 1;
 };

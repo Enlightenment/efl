@@ -22,6 +22,7 @@ ecore_suite_deps += ecore
 ecore_suite_deps += ecore_file
 ecore_suite_deps += ecore_evas
 ecore_suite_deps += ecore_input
+ecore_suite_deps += ecore_input_evas
 ecore_suite_deps += ecore_imf
 
 test_eo_files = [

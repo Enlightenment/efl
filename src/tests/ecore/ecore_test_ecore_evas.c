@@ -4,6 +4,7 @@
 
 #include <Ecore.h>
 #include <Ecore_Evas.h>
+#include <Ecore_Input_Evas.h>
 #include <Efl_Core.h>
 
 #include "ecore_private.h"
@@ -316,6 +317,137 @@ EFL_START_TEST(ecore_test_ecore_evas_tick_source_timer_forced)
 }
 EFL_END_TEST
 
+/* A canvas finished by its engine is registered for input again by the
+ * consumers written for ecore_evas_buffer_new(). Doing it again must leave
+ * one callback on the Evas and one window entry. The extra callbacks are
+ * dropped one by one when the canvas is freed, which leaves some behind
+ * with the freed canvas as their data: they are not run when the Evas goes
+ * with the canvas, but can be when it goes first, as events are emitted
+ * from the newest callback and removed from the oldest. */
+EFL_START_TEST(ecore_test_ecore_evas_input_register_twice_callback)
+{
+   Ecore_Evas *ee;
+   Evas *evas;
+   unsigned int callbacks;
+
+   fail_if(ecore_evas_init() == 0);
+
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+   evas = ecore_evas_get(ee);
+   callbacks = efl_event_callback_count(evas, EFL_EVENT_INVALIDATE);
+
+   ecore_evas_input_event_register(ee);
+   ecore_evas_input_event_register(ee);
+   ck_assert_uint_eq(efl_event_callback_count(evas, EFL_EVENT_INVALIDATE), callbacks);
+
+   efl_ref(evas);
+   ecore_evas_free(ee);
+   ck_assert_uint_eq(efl_event_callback_count(evas, EFL_EVENT_INVALIDATE), callbacks - 1);
+   efl_unref(evas);
+
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_evas_input_register_twice_window)
+{
+   Ecore_Evas *ee;
+   Ecore_Window window;
+
+   fail_if(ecore_evas_init() == 0);
+   /* The table of windows goes with the last canvas otherwise */
+   ecore_event_evas_init();
+
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+   window = ecore_evas_window_get(ee);
+   ck_assert_ptr_eq(ecore_event_window_match(window), ee);
+
+   ecore_evas_input_event_register(ee);
+   ecore_evas_input_event_register(ee);
+   ecore_evas_free(ee);
+   ck_assert_ptr_null(ecore_event_window_match(window));
+
+   ecore_event_evas_shutdown();
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_evas_input_unregister_then_register)
+{
+   Ecore_Evas *ee;
+   Ecore_Window window;
+
+   fail_if(ecore_evas_init() == 0);
+   ecore_event_evas_init();
+
+   ee = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(ee == NULL);
+   window = ecore_evas_window_get(ee);
+
+   ecore_evas_input_event_unregister(ee);
+   ck_assert_ptr_null(ecore_event_window_match(window));
+   ecore_evas_input_event_register(ee);
+   ck_assert_ptr_eq(ecore_event_window_match(window), ee);
+
+   ecore_evas_free(ee);
+   ck_assert_ptr_null(ecore_event_window_match(window));
+
+   ecore_event_evas_shutdown();
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+/* Buffer, image and extn canvases all have the window 0, and freeing a canvas
+ * that never registered must not remove the entry of one that did. */
+static void
+_unregistered_image_free_keeps_registered(Eina_Bool image_first)
+{
+   Ecore_Evas *registered, *target;
+   Evas_Object *image = NULL;
+
+   fail_if(ecore_evas_init() == 0);
+   ecore_event_evas_init();
+
+   target = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(target == NULL);
+   ecore_evas_input_event_unregister(target);
+   if (image_first)
+     {
+        image = ecore_evas_object_image_new(target);
+        fail_if(image == NULL);
+     }
+   registered = ecore_evas_buffer_new(WINDOW_WIDTH, WINDOW_HEIGHT);
+   fail_if(registered == NULL);
+   if (!image_first)
+     {
+        image = ecore_evas_object_image_new(target);
+        fail_if(image == NULL);
+     }
+   ck_assert_ptr_eq(ecore_event_window_match(0), registered);
+
+   evas_object_del(image);
+   ck_assert_ptr_eq(ecore_event_window_match(0), registered);
+
+   ecore_evas_free(registered);
+   ecore_evas_free(target);
+   ecore_event_evas_shutdown();
+   fail_if(ecore_evas_shutdown() != 0);
+}
+
+EFL_START_TEST(ecore_test_ecore_evas_input_unregister_unregistered)
+{
+   _unregistered_image_free_keeps_registered(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_evas_input_unregister_unregistered_first)
+{
+   _unregistered_image_free_keeps_registered(EINA_TRUE);
+}
+EFL_END_TEST
+
 void ecore_test_ecore_evas(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_evas_associate);
@@ -326,4 +458,9 @@ void ecore_test_ecore_evas(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_tick_source_application_kept);
    tcase_add_test(tc, ecore_test_ecore_evas_tick_source_local_freed);
    tcase_add_test(tc, ecore_test_ecore_evas_tick_source_timer_forced);
+   tcase_add_test(tc, ecore_test_ecore_evas_input_register_twice_callback);
+   tcase_add_test(tc, ecore_test_ecore_evas_input_register_twice_window);
+   tcase_add_test(tc, ecore_test_ecore_evas_input_unregister_then_register);
+   tcase_add_test(tc, ecore_test_ecore_evas_input_unregister_unregistered);
+   tcase_add_test(tc, ecore_test_ecore_evas_input_unregister_unregistered_first);
 }
