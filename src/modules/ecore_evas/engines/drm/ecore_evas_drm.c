@@ -1230,6 +1230,8 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    /* Ticks the canvas when the consumer does not */
    Ecore_Timer *tick_timer;
    const void *frame_data;
+   /* ecore_event_evas_init() worked, and is to be undone with the canvas */
+   Eina_Bool input_events : 1;
    /* The buffers given to frame_func that buffer_free_func was not told
     * the end of yet, as uint64_t */
    Eina_Inarray *buffers_known;
@@ -1737,6 +1739,14 @@ static void
 _offscreen_free(Ecore_Evas *ee)
 {
    Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Eina_Bool input_events = odata->input_events;
+
+   /* ecore_evas_input_event_register() adds an entry for the window every time
+    * it is called, and a consumer written for ecore_evas_buffer_new() calls it
+    * again: none may outlive the canvas */
+   if (input_events)
+     while (ecore_event_window_match(ee->prop.window))
+       ecore_event_window_unregister(ee->prop.window);
 
    /* The Evas told of the buffers it destroyed, as it was freed with the
     * canvas; if something still holds it, the buffers are told of now. */
@@ -1757,6 +1767,7 @@ _offscreen_free(Ecore_Evas *ee)
    free(odata);
    ee->engine.data = NULL;
    _offscreen_node_unref();
+   if (input_events) ecore_event_evas_shutdown();
 }
 
 static void
@@ -1807,6 +1818,42 @@ static void
 _offscreen_pointer_xy_get(const Ecore_Evas *ee, Evas_Coord *x, Evas_Coord *y)
 {
    evas_pointer_canvas_xy_get(ee->evas, x, y);
+}
+
+/* The gl_drm engine leaves the input devices of a canvas to the code that
+ * owns the real input devices (elput), and a canvas with no output has
+ * none. Give it the default ones that a canvas of ecore_evas_buffer_new()
+ * has, so that events can be fed to it. Evas makes the first seat, mouse
+ * and keyboard added the defaults. */
+static Eina_Bool
+_offscreen_input_setup(Ecore_Evas *ee)
+{
+   Evas_Device *seat;
+
+   seat = evas_device_add_full(ee->evas, "default", "The default seat", NULL,
+                               NULL, EVAS_DEVICE_CLASS_SEAT,
+                               EVAS_DEVICE_SUBCLASS_NONE);
+   if (!seat) return EINA_FALSE;
+   evas_device_seat_id_set(seat, 1);
+   if (!evas_device_add_full(ee->evas, "Mouse", "The default mouse", seat, NULL,
+                             EVAS_DEVICE_CLASS_MOUSE, EVAS_DEVICE_SUBCLASS_NONE))
+     return EINA_FALSE;
+   if (!evas_device_add_full(ee->evas, "Keyboard", "The default keyboard", seat,
+                             NULL, EVAS_DEVICE_CLASS_KEYBOARD,
+                             EVAS_DEVICE_SUBCLASS_NONE))
+     return EINA_FALSE;
+
+   evas_key_modifier_add(ee->evas, "Shift");
+   evas_key_modifier_add(ee->evas, "Control");
+   evas_key_modifier_add(ee->evas, "Alt");
+   evas_key_modifier_add(ee->evas, "Meta");
+   evas_key_modifier_add(ee->evas, "Hyper");
+   evas_key_modifier_add(ee->evas, "Super");
+   evas_key_lock_add(ee->evas, "Caps_Lock");
+   evas_key_lock_add(ee->evas, "Num_Lock");
+   evas_key_lock_add(ee->evas, "Scroll_Lock");
+
+   return EINA_TRUE;
 }
 
 static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
@@ -1888,12 +1935,26 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
 
    ECORE_MAGIC_SET(ee, ECORE_MAGIC_EVAS);
 
+   /* No native window to name the canvas in its events: its own address is
+    * an identifier that no other canvas has, and that is not 0, which every
+    * canvas of ecore_evas_buffer_new() has. Set before anything can fail:
+    * freeing the canvas unregisters it. */
+   ee->prop.window = (Ecore_Window)(uintptr_t)ee;
+
    ee->driver = "gl_drm";
    ee->engine.func = (Ecore_Evas_Engine_Func *)&_ecore_evas_gl_drm_offscreen_engine_func;
    ee->engine.data = odata;
    link->ee = ee;
    link->refs = 1;
    odata->link = link;
+   /* What delivers the Ecore events to a registered window; undone with the
+    * canvas, by _offscreen_free() */
+   if (!ecore_event_evas_init())
+     {
+        ERR("Can not start the delivery of input events.");
+        goto eng_err;
+     }
+   odata->input_events = EINA_TRUE;
    /* The ticks of this canvas are its own, and not those of the animators
     * of the process */
    ee->animator_tick_local = 1;
@@ -1945,7 +2006,15 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
    odata->info = einfo;
    link->engine_release = einfo->func.frame_release;
 
-   _ecore_evas_register(ee);
+   if (!_offscreen_input_setup(ee))
+     {
+        ERR("Can not create the input devices of the canvas.");
+        goto eng_err;
+     }
+
+   /* Registered for input as ecore_evas_buffer_new() does it */
+   ecore_evas_done(ee, EINA_TRUE);
+   _ecore_evas_focus_device_set(ee, NULL, EINA_TRUE);
    return ee;
 
 eng_err:

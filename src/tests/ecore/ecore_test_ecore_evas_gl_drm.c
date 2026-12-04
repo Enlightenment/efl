@@ -1,5 +1,6 @@
 /* The offscreen canvas of the gl_drm engine: it draws on a render node and
- * gives every frame to a callback, with no display, no output and no input.
+ * gives every frame to a callback, with no display and no output, and the
+ * input devices of a canvas that has none.
  *
  * These tests need a render node the GPU driver can draw on and return
  * quietly, saying why, when there is none or when the engine refuses it
@@ -35,6 +36,8 @@
 
 #include <Ecore.h>
 #include <Ecore_Evas.h>
+#include <Ecore_Input.h>
+#include <Ecore_Input_Evas.h>
 
 #include "ecore_private.h"
 #include "ecore_evas_private.h"
@@ -3038,6 +3041,485 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_tick_other_engine)
 }
 EFL_END_TEST
 
+/* What the objects of the canvas saw of the input fed to it */
+typedef struct _Input_Seen
+{
+   Evas_Device *down_dev, *up_dev, *move_dev, *key_down_dev, *key_up_dev;
+   char key_down[16], key_up[16];
+   unsigned int mouse_down, mouse_up, mouse_move;
+   unsigned int key_down_count, key_up_count;
+   int down_x, down_y, move_x, move_y;
+   Eina_Bool down_shift, key_down_shift, key_up_shift;
+} Input_Seen;
+
+static void
+_input_mouse_down_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *info)
+{
+   Input_Seen *seen = data;
+   Evas_Event_Mouse_Down *ev = info;
+
+   seen->mouse_down++;
+   seen->down_dev = ev->dev;
+   seen->down_x = ev->canvas.x;
+   seen->down_y = ev->canvas.y;
+   seen->down_shift = evas_key_modifier_is_set(ev->modifiers, "Shift");
+}
+
+static void
+_input_mouse_up_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *info)
+{
+   Input_Seen *seen = data;
+   Evas_Event_Mouse_Up *ev = info;
+
+   seen->mouse_up++;
+   seen->up_dev = ev->dev;
+}
+
+static void
+_input_mouse_move_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *info)
+{
+   Input_Seen *seen = data;
+   Evas_Event_Mouse_Move *ev = info;
+
+   seen->mouse_move++;
+   seen->move_dev = ev->dev;
+   seen->move_x = ev->cur.canvas.x;
+   seen->move_y = ev->cur.canvas.y;
+}
+
+static void
+_input_key_down_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *info)
+{
+   Input_Seen *seen = data;
+   Evas_Event_Key_Down *ev = info;
+
+   seen->key_down_count++;
+   seen->key_down_dev = ev->dev;
+   snprintf(seen->key_down, sizeof(seen->key_down), "%s", ev->keyname);
+   seen->key_down_shift = evas_key_modifier_is_set(ev->modifiers, "Shift");
+}
+
+static void
+_input_key_up_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *info)
+{
+   Input_Seen *seen = data;
+   Evas_Event_Key_Up *ev = info;
+
+   seen->key_up_count++;
+   seen->key_up_dev = ev->dev;
+   snprintf(seen->key_up, sizeof(seen->key_up), "%s", ev->keyname);
+   seen->key_up_shift = evas_key_modifier_is_set(ev->modifiers, "Shift");
+}
+
+/* The background takes the pointer and the keys of the canvas */
+static void
+_input_watch(Test_Canvas *c, Input_Seen *seen)
+{
+   Evas_Object *o = c->background;
+
+   evas_object_event_callback_add(o, EVAS_CALLBACK_MOUSE_DOWN, _input_mouse_down_cb, seen);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_MOUSE_UP, _input_mouse_up_cb, seen);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_MOUSE_MOVE, _input_mouse_move_cb, seen);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_KEY_DOWN, _input_key_down_cb, seen);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_KEY_UP, _input_key_up_cb, seen);
+   evas_object_focus_set(o, EINA_TRUE);
+}
+
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_devices)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas *evas;
+   Evas_Device *seat, *mouse, *keyboard;
+   const char *mods[] = { "Shift", "Control", "Alt", "Meta", "Hyper", "Super", NULL };
+   const char *locks[] = { "Caps_Lock", "Num_Lock", "Scroll_Lock", NULL };
+   int i;
+
+   if (!c) return;
+
+   evas = ecore_evas_get(c->ee);
+   seat = evas_default_device_get(evas, EVAS_DEVICE_CLASS_SEAT);
+   mouse = evas_default_device_get(evas, EVAS_DEVICE_CLASS_MOUSE);
+   keyboard = evas_default_device_get(evas, EVAS_DEVICE_CLASS_KEYBOARD);
+   ck_assert_ptr_nonnull(seat);
+   ck_assert_ptr_nonnull(mouse);
+   ck_assert_ptr_nonnull(keyboard);
+   ck_assert_int_eq(evas_device_class_get(seat), EVAS_DEVICE_CLASS_SEAT);
+   ck_assert_int_eq(evas_device_class_get(mouse), EVAS_DEVICE_CLASS_MOUSE);
+   ck_assert_int_eq(evas_device_class_get(keyboard), EVAS_DEVICE_CLASS_KEYBOARD);
+   ck_assert_ptr_eq(evas_device_parent_get(mouse), seat);
+   ck_assert_ptr_eq(evas_device_parent_get(keyboard), seat);
+   ck_assert_uint_eq(eina_list_count(evas_device_list(evas, NULL)), 3);
+
+   for (i = 0; mods[i]; i++)
+     {
+        evas_key_modifier_on(evas, mods[i]);
+        ck_assert(evas_key_modifier_is_set(evas_key_modifier_get(evas), mods[i]));
+        evas_key_modifier_off(evas, mods[i]);
+        ck_assert(!evas_key_modifier_is_set(evas_key_modifier_get(evas), mods[i]));
+     }
+   for (i = 0; locks[i]; i++)
+     {
+        evas_key_lock_on(evas, locks[i]);
+        ck_assert(evas_key_lock_is_set(evas_key_lock_get(evas), locks[i]));
+        evas_key_lock_off(evas, locks[i]);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas of ecore_evas_buffer_new() is focused from the start, on its
+ * default seat. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_focus)
+{
+   Test_Canvas *c = _canvas_new();
+   Evas_Device *seat;
+
+   if (!c) return;
+
+   seat = evas_default_device_get(ecore_evas_get(c->ee), EVAS_DEVICE_CLASS_SEAT);
+   ck_assert(ecore_evas_focus_get(c->ee));
+   ck_assert(ecore_evas_focus_device_get(c->ee, seat));
+
+   ecore_evas_focus_set(c->ee, EINA_FALSE);
+   ck_assert(!ecore_evas_focus_get(c->ee));
+   ecore_evas_focus_set(c->ee, EINA_TRUE);
+   ck_assert(ecore_evas_focus_get(c->ee));
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_evas_feed)
+{
+   Test_Canvas *c = _canvas_new();
+   Input_Seen seen = { 0 };
+   Evas *evas;
+   Evas_Device *mouse, *keyboard;
+
+   if (!c) return;
+
+   evas = ecore_evas_get(c->ee);
+   mouse = evas_default_device_get(evas, EVAS_DEVICE_CLASS_MOUSE);
+   keyboard = evas_default_device_get(evas, EVAS_DEVICE_CLASS_KEYBOARD);
+   _input_watch(c, &seen);
+
+   /* A place the other objects of the scene do not cover; the first move is
+    * the pointer coming into the background */
+   evas_event_feed_mouse_move(evas, 2, 50, 0, NULL);
+   evas_event_feed_mouse_move(evas, 4, 52, 1, NULL);
+   evas_key_modifier_on(evas, "Shift");
+   evas_event_feed_mouse_down(evas, 1, EVAS_BUTTON_NONE, 2, NULL);
+   evas_event_feed_mouse_up(evas, 1, EVAS_BUTTON_NONE, 3, NULL);
+   evas_event_feed_key_down(evas, "a", "a", "a", NULL, 4, NULL);
+   evas_event_feed_key_up(evas, "a", "a", "a", NULL, 5, NULL);
+
+   ck_assert_uint_ge(seen.mouse_move, 1);
+   ck_assert_int_eq(seen.move_x, 4);
+   ck_assert_int_eq(seen.move_y, 52);
+   ck_assert_ptr_eq(seen.move_dev, mouse);
+   ck_assert_uint_eq(seen.mouse_down, 1);
+   ck_assert_ptr_eq(seen.down_dev, mouse);
+   ck_assert(seen.down_shift);
+   ck_assert_uint_eq(seen.mouse_up, 1);
+   ck_assert_ptr_eq(seen.up_dev, mouse);
+   ck_assert_uint_eq(seen.key_down_count, 1);
+   ck_assert_str_eq(seen.key_down, "a");
+   ck_assert_ptr_eq(seen.key_down_dev, keyboard);
+   ck_assert(seen.key_down_shift);
+   ck_assert_uint_eq(seen.key_up_count, 1);
+   ck_assert_str_eq(seen.key_up, "a");
+   ck_assert_ptr_eq(seen.key_up_dev, keyboard);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+static void
+_events_dispatch_done_cb(void *data EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+}
+
+/* Runs the main loop until the events added so far are dispatched: a job
+ * added after them is dispatched after them, as both are events. */
+static void
+_events_dispatch(void)
+{
+   ecore_job_add(_events_dispatch_done_cb, NULL);
+   ecore_main_loop_begin();
+}
+
+static void
+_ecore_mouse_move_add(Ecore_Evas *ee, int x, int y, unsigned int modifiers,
+                     Eina_Bool with_dev)
+{
+   Ecore_Event_Mouse_Move *ev = calloc(1, sizeof(Ecore_Event_Mouse_Move));
+
+   ck_assert_ptr_nonnull(ev);
+   ev->window = ev->event_window = ev->root_window = ecore_evas_window_get(ee);
+   ev->x = ev->root.x = ev->multi.x = ev->multi.root.x = x;
+   ev->y = ev->root.y = ev->multi.y = ev->multi.root.y = y;
+   ev->modifiers = modifiers;
+   ev->same_screen = 1;
+   ev->multi.radius = ev->multi.radius_x = ev->multi.radius_y = 1;
+   ev->multi.pressure = 1.0;
+   if (with_dev)
+     ev->dev = evas_default_device_get(ecore_evas_get(ee), EVAS_DEVICE_CLASS_MOUSE);
+   ecore_event_add(ECORE_EVENT_MOUSE_MOVE, ev, NULL, NULL);
+}
+
+static void
+_ecore_mouse_button_add(Ecore_Evas *ee, Eina_Bool down, int x, int y,
+                        unsigned int modifiers, Eina_Bool with_dev)
+{
+   Ecore_Event_Mouse_Button *ev = calloc(1, sizeof(Ecore_Event_Mouse_Button));
+
+   ck_assert_ptr_nonnull(ev);
+   ev->window = ev->event_window = ev->root_window = ecore_evas_window_get(ee);
+   ev->x = ev->root.x = ev->multi.x = ev->multi.root.x = x;
+   ev->y = ev->root.y = ev->multi.y = ev->multi.root.y = y;
+   ev->buttons = 1;
+   ev->modifiers = modifiers;
+   ev->same_screen = 1;
+   ev->multi.radius = ev->multi.radius_x = ev->multi.radius_y = 1;
+   ev->multi.pressure = 1.0;
+   if (with_dev)
+     ev->dev = evas_default_device_get(ecore_evas_get(ee), EVAS_DEVICE_CLASS_MOUSE);
+   ecore_event_add(down ? ECORE_EVENT_MOUSE_BUTTON_DOWN : ECORE_EVENT_MOUSE_BUTTON_UP,
+                   ev, NULL, NULL);
+}
+
+static void
+_ecore_key_add(Ecore_Evas *ee, Eina_Bool down, const char *name,
+               unsigned int modifiers, Eina_Bool with_dev)
+{
+   Ecore_Event_Key *ev;
+   size_t len = strlen(name) + 1;
+   char *str;
+
+   ev = calloc(1, sizeof(Ecore_Event_Key) + len);
+   ck_assert_ptr_nonnull(ev);
+   str = (char *)(ev + 1);
+   memcpy(str, name, len);
+   ev->window = ev->event_window = ev->root_window = ecore_evas_window_get(ee);
+   ev->keyname = ev->key = ev->string = str;
+   ev->modifiers = modifiers;
+   ev->same_screen = 1;
+   if (with_dev)
+     ev->dev = evas_default_device_get(ecore_evas_get(ee), EVAS_DEVICE_CLASS_KEYBOARD);
+   ecore_event_add(down ? ECORE_EVENT_KEY_DOWN : ECORE_EVENT_KEY_UP, ev, NULL, NULL);
+}
+
+/* A consumer that hands the events of its own input source to the canvas as
+ * Ecore events for ecore_evas_window_get(): no call is needed to register
+ * the canvas, as for ecore_evas_buffer_new(). With no device in the event,
+ * which most sources have none to put, the default ones are used. */
+static void
+_ecore_events_check(Eina_Bool with_dev)
+{
+   Test_Canvas *c = _canvas_new();
+   Input_Seen seen = { 0 };
+   Evas *evas;
+   Evas_Device *mouse, *keyboard;
+
+   if (!c) return;
+
+   evas = ecore_evas_get(c->ee);
+   mouse = evas_default_device_get(evas, EVAS_DEVICE_CLASS_MOUSE);
+   keyboard = evas_default_device_get(evas, EVAS_DEVICE_CLASS_KEYBOARD);
+   _input_watch(c, &seen);
+
+   _ecore_mouse_move_add(c->ee, 2, 50, 0, with_dev);
+   _ecore_mouse_move_add(c->ee, 4, 52, 0, with_dev);
+   _ecore_mouse_button_add(c->ee, EINA_TRUE, 4, 52, ECORE_EVENT_MODIFIER_SHIFT, with_dev);
+   _ecore_mouse_button_add(c->ee, EINA_FALSE, 4, 52, 0, with_dev);
+   _ecore_key_add(c->ee, EINA_TRUE, "b", ECORE_EVENT_MODIFIER_SHIFT, with_dev);
+   _ecore_key_add(c->ee, EINA_FALSE, "b", ECORE_EVENT_MODIFIER_SHIFT, with_dev);
+   _events_dispatch();
+
+   ck_assert_uint_ge(seen.mouse_move, 1);
+   ck_assert_int_eq(seen.move_x, 4);
+   ck_assert_int_eq(seen.move_y, 52);
+   ck_assert_ptr_eq(seen.move_dev, mouse);
+   ck_assert_uint_eq(seen.mouse_down, 1);
+   ck_assert_int_eq(seen.down_x, 4);
+   ck_assert_int_eq(seen.down_y, 52);
+   ck_assert_ptr_eq(seen.down_dev, mouse);
+   ck_assert(seen.down_shift);
+   ck_assert_uint_eq(seen.mouse_up, 1);
+   ck_assert_ptr_eq(seen.up_dev, mouse);
+   ck_assert_uint_eq(seen.key_down_count, 1);
+   ck_assert_str_eq(seen.key_down, "b");
+   ck_assert_ptr_eq(seen.key_down_dev, keyboard);
+   ck_assert(seen.key_down_shift);
+   ck_assert_uint_eq(seen.key_up_count, 1);
+   ck_assert_str_eq(seen.key_up, "b");
+   ck_assert_ptr_eq(seen.key_up_dev, keyboard);
+
+   _canvas_free(c);
+}
+
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_ecore_events)
+{
+   _ecore_events_check(EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_ecore_events_no_device)
+{
+   _ecore_events_check(EINA_FALSE);
+}
+EFL_END_TEST
+
+/* Every canvas has its window: no other canvas sees the events of one, and
+ * the input of the others survives when one is freed. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_windows)
+{
+   Test_Canvas *c = _canvas_new();
+   Test_Canvas *other;
+   Ecore_Evas *buffer;
+   Evas_Object *buffer_rect;
+   Input_Seen seen = { 0 }, other_seen = { 0 }, buffer_seen = { 0 };
+
+   if (!c) return;
+
+   other = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(other);
+   ck_assert(_canvas_open_on(other, c->node));
+
+   buffer = ecore_evas_buffer_new(CANVAS_W, CANVAS_H);
+   ck_assert_ptr_nonnull(buffer);
+   buffer_rect = _rect_add(ecore_evas_get(buffer), 0, 0, 255, 0, 0,
+                           CANVAS_W, CANVAS_H);
+   evas_object_event_callback_add(buffer_rect, EVAS_CALLBACK_KEY_DOWN,
+                                 _input_key_down_cb, &buffer_seen);
+   evas_object_focus_set(buffer_rect, EINA_TRUE);
+
+   ck_assert_uint_ne(ecore_evas_window_get(c->ee), 0);
+   ck_assert_uint_ne(ecore_evas_window_get(other->ee), 0);
+   ck_assert_uint_ne(ecore_evas_window_get(c->ee), ecore_evas_window_get(other->ee));
+
+   _input_watch(c, &seen);
+   _input_watch(other, &other_seen);
+
+   _ecore_key_add(c->ee, EINA_TRUE, "a", 0, EINA_TRUE);
+   _ecore_key_add(other->ee, EINA_TRUE, "b", 0, EINA_TRUE);
+   _ecore_key_add(buffer, EINA_TRUE, "c", 0, EINA_TRUE);
+   _events_dispatch();
+
+   ck_assert_uint_eq(seen.key_down_count, 1);
+   ck_assert_str_eq(seen.key_down, "a");
+   ck_assert_uint_eq(other_seen.key_down_count, 1);
+   ck_assert_str_eq(other_seen.key_down, "b");
+   ck_assert_uint_eq(buffer_seen.key_down_count, 1);
+   ck_assert_str_eq(buffer_seen.key_down, "c");
+
+   /* One goes, the others still get what is sent to them */
+   _canvas_close(c);
+   _ecore_key_add(other->ee, EINA_TRUE, "d", 0, EINA_TRUE);
+   _ecore_key_add(buffer, EINA_TRUE, "e", 0, EINA_TRUE);
+   _events_dispatch();
+   ck_assert_uint_eq(other_seen.key_down_count, 2);
+   ck_assert_str_eq(other_seen.key_down, "d");
+   ck_assert_uint_eq(buffer_seen.key_down_count, 2);
+   ck_assert_str_eq(buffer_seen.key_down, "e");
+
+   /* And the other way round */
+   ecore_evas_free(buffer);
+   _ecore_key_add(other->ee, EINA_TRUE, "f", 0, EINA_TRUE);
+   _events_dispatch();
+   ck_assert_uint_eq(other_seen.key_down_count, 3);
+   ck_assert_str_eq(other_seen.key_down, "f");
+
+   _canvas_close(other);
+   free(other);
+   free(c);
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert_uint_eq(_warnings, 0);
+   ck_assert_int_eq(ecore_evas_shutdown(), 0);
+}
+EFL_END_TEST
+
+/* A constructor that is refused must leave the input of the other canvases
+ * alone: the canvas that never was is not registered, and nothing of it is
+ * taken back. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_refused)
+{
+   static const uint64_t bogus[] = { 0x00ffee0123456789ULL };
+   Test_Canvas *c = _canvas_new();
+   Input_Seen buffer_seen = { 0 };
+   Ecore_Evas *buffer;
+   Evas_Object *buffer_rect;
+   char *node;
+
+   if (!c) return;
+
+   node = strdup(c->node);
+   _canvas_close(c);
+
+   buffer = ecore_evas_buffer_new(CANVAS_W, CANVAS_H);
+   ck_assert_ptr_nonnull(buffer);
+   buffer_rect = _rect_add(ecore_evas_get(buffer), 0, 0, 255, 0, 0,
+                           CANVAS_W, CANVAS_H);
+   evas_object_event_callback_add(buffer_rect, EVAS_CALLBACK_KEY_DOWN,
+                                  _input_key_down_cb, &buffer_seen);
+   evas_object_focus_set(buffer_rect, EINA_TRUE);
+
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(node, CANVAS_W, CANVAS_H,
+                                                     bogus, 1));
+   _warnings = 0;
+
+   _ecore_key_add(buffer, EINA_TRUE, "c", 0, EINA_TRUE);
+   _events_dispatch();
+   ck_assert_uint_eq(buffer_seen.key_down_count, 1);
+
+   ecore_evas_free(buffer);
+   free(node);
+   free(c);
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert_uint_eq(_warnings, 0);
+   ck_assert_int_eq(ecore_evas_shutdown(), 0);
+}
+EFL_END_TEST
+
+/* A consumer written for the canvas of ecore_evas_buffer_new() registers the
+ * canvas for input again. Nothing of that may be left under the identifier
+ * of the canvas once it is freed, as the next canvas can have it. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_registered_twice)
+{
+   Test_Canvas *c = _canvas_new();
+   Input_Seen seen = { 0 };
+   Ecore_Window window;
+   char *node;
+
+   if (!c) return;
+
+   node = strdup(c->node);
+   window = ecore_evas_window_get(c->ee);
+   ecore_evas_input_event_register(c->ee);
+   ecore_evas_input_event_register(c->ee);
+   ck_assert_ptr_eq(ecore_event_window_match(window), c->ee);
+
+   /* The registrations outlive the canvas only while something else keeps
+    * ecore_input_evas up, as a consumer with other canvases does. */
+   ck_assert_int_gt(ecore_event_evas_init(), 0);
+   _canvas_close(c);
+   ck_assert_ptr_null(ecore_event_window_match(window));
+
+   /* The next canvas is likely to be at the same address */
+   ck_assert(_canvas_open_on(c, node));
+   _input_watch(c, &seen);
+   _ecore_key_add(c->ee, EINA_TRUE, "a", 0, EINA_TRUE);
+   _events_dispatch();
+   ck_assert_uint_eq(seen.key_down_count, 1);
+
+   free(node);
+   ecore_event_evas_shutdown();
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
@@ -3058,6 +3540,14 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_other_node);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_no_card_node);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_no_screen);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_devices);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_focus);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_evas_feed);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_ecore_events);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_ecore_events_no_device);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_windows);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_refused);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_registered_twice);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_hidden);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_callback_unset);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_other_engine);
