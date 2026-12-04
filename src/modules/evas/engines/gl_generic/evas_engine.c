@@ -1217,6 +1217,9 @@ eng_image_orient_set(void *engine, void *image, Evas_Image_Orient orient)
 
    evas_gl_common_image_update(im->gc, im);
 
+   /* evas_gl_common_image_new_from_rgbaimage() always consumes a reference
+    * on the RGBA_Image, and im keeps its own until it is freed below. */
+   evas_cache_image_ref(&im->im->cache_entry);
    im_new = evas_gl_common_image_new_from_rgbaimage(im->gc, im->im, &im->load_opts, NULL);
    if (!im_new) return im;
 
@@ -1229,6 +1232,9 @@ eng_image_orient_set(void *engine, void *image, Evas_Image_Orient orient)
    im_new->tex_only = im->tex_only;
    im_new->locked = im->locked;
    im_new->direct = im->direct;
+   /* The orientation is this image's own: no one else may look it up by its
+    * RGBA_Image, and it is not kept around once unreferenced. */
+   im_new->gc->shared->images = eina_list_remove(im_new->gc->shared->images, im_new);
    im_new->cached = EINA_FALSE;
 
    im_new->orient = orient;

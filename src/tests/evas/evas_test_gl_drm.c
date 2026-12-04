@@ -2020,6 +2020,98 @@ EFL_START_TEST(evas_test_gl_drm_rotation_refused)
 }
 EFL_END_TEST
 
+/* An image object of IMAGE_W by IMAGE_H pixels, one color on its left half
+ * and another on its right half. Turned by 90 degrees it shows IMAGE_H by
+ * IMAGE_W, the color of its left half on top. */
+#define IMAGE_W 32
+#define IMAGE_H 16
+#define IMAGE_Y 56
+
+static unsigned int *
+_split_image_data(unsigned int left, unsigned int right)
+{
+   unsigned int *data = malloc(sizeof(unsigned int) * IMAGE_W * IMAGE_H);
+   int x, y;
+
+   ck_assert_ptr_nonnull(data);
+   for (y = 0; y < IMAGE_H; y++)
+     for (x = 0; x < IMAGE_W; x++)
+       data[(y * IMAGE_W) + x] = 0xff000000 | ((x < (IMAGE_W / 2)) ? left : right);
+   return data;
+}
+
+/* Renders and, where the frame can be read, checks that the turned image
+ * has the color of its left half on top and the other below, over its whole
+ * size and not more. */
+static void
+_turned_image_check(Test_Canvas *c, unsigned int top, unsigned int bottom)
+{
+   _render(c);
+   ck_assert_uint_ge(c->held_count, 1);
+#ifdef HAVE_DMABUF_SYNC
+   {
+      Evas_Engine_GL_Drm_Frame *frame = c->held[c->held_count - 1];
+
+      ck_assert(_pixel_is(frame, 1, IMAGE_Y + 1, top));
+      ck_assert(_pixel_is(frame, IMAGE_H - 2, IMAGE_Y + (IMAGE_W / 2) - 2, top));
+      ck_assert(_pixel_is(frame, 1, IMAGE_Y + (IMAGE_W / 2) + 1, bottom));
+      ck_assert(_pixel_is(frame, IMAGE_H - 2, IMAGE_Y + IMAGE_W - 2, bottom));
+      /* Not as wide as the image was before it was turned */
+      ck_assert(_pixel_is(frame, IMAGE_H + 4, IMAGE_Y + 2, BLUE));
+   }
+#endif
+   _held_release_all(c);
+}
+
+/* Orienting an image object makes the engine a new image around the same
+ * pixels as the one it replaces. Giving the object other pixels afterwards
+ * frees that image, and the object must be able to do it again and again,
+ * with the pixels coming out turned every time. */
+EFL_START_TEST(evas_test_gl_drm_image_orient_new_data)
+{
+   Test_Canvas *c = _canvas_new();
+   unsigned int *first, *second;
+   Evas_Object *image;
+   int i;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   first = _split_image_data(RED, GREEN);
+   second = _split_image_data(GREEN, RED);
+   image = evas_object_image_filled_add(c->evas);
+   evas_object_image_size_set(image, IMAGE_W, IMAGE_H);
+   evas_object_image_data_set(image, first);
+   evas_object_move(image, 0, IMAGE_Y);
+   evas_object_resize(image, IMAGE_W, IMAGE_H);
+   evas_object_show(image);
+   _render(c);
+   _held_release_all(c);
+
+   evas_object_image_orient_set(image, EVAS_IMAGE_ORIENT_90);
+   evas_object_resize(image, IMAGE_H, IMAGE_W);
+   _turned_image_check(c, RED, GREEN);
+
+   for (i = 0; i < 4; i++)
+     {
+        Eina_Bool odd = i & 1;
+
+        evas_object_image_data_set(image, odd ? first : second);
+        evas_object_image_data_update_add(image, 0, 0, IMAGE_W, IMAGE_H);
+        /* The update region is in pixels of the image, not turned like it */
+        evas_damage_rectangle_add(c->evas, 0, IMAGE_Y, IMAGE_W, IMAGE_W);
+        _turned_image_check(c, odd ? RED : GREEN, odd ? GREEN : RED);
+     }
+
+   evas_object_del(image);
+   _render(c);
+   _held_release_all(c);
+   free(first);
+   free(second);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_no_node)
 {
    Test_Canvas c = { 0 };
@@ -2069,5 +2161,6 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
+   tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
 }
