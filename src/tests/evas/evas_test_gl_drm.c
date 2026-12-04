@@ -11,6 +11,7 @@
 #endif
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -1307,17 +1308,31 @@ end:
    return count;
 }
 
+typedef struct gbm_bo *(*Gbm_Bo_Create_With_Modifiers2)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count, uint32_t flags);
+
 /* Whether the driver allocates a buffer with the modifier at that size: the
- * test asks it itself, and does not take the word of what it tests. */
+ * test asks it itself, and does not take the word of what it tests. It asks
+ * as the engine does: gbm_bo_create_with_modifiers2() only exists since
+ * Mesa 21.3, so it is looked up at run time, and the gbm headers the test is
+ * built with may not declare it. */
 static Eina_Bool
 _driver_allocates(int fd, uint64_t modifier, int w, int h)
 {
+   Gbm_Bo_Create_With_Modifiers2 create_with_modifiers2;
    struct gbm_device *gbm = gbm_create_device(fd);
    struct gbm_bo *bo;
 
    ck_assert_ptr_nonnull(gbm);
-   bo = gbm_bo_create_with_modifiers2(gbm, w, h, GBM_FORMAT_XRGB8888,
-                                      &modifier, 1, GBM_BO_USE_RENDERING);
+   create_with_modifiers2 = (Gbm_Bo_Create_With_Modifiers2)
+     dlsym(RTLD_DEFAULT, "gbm_bo_create_with_modifiers2");
+   if (create_with_modifiers2)
+     bo = create_with_modifiers2(gbm, w, h, GBM_FORMAT_XRGB8888,
+                                 &modifier, 1, GBM_BO_USE_RENDERING);
+   else
+     bo = gbm_bo_create_with_modifiers(gbm, w, h, GBM_FORMAT_XRGB8888,
+                                       &modifier, 1);
    if (bo) gbm_bo_destroy(bo);
    gbm_device_destroy(gbm);
    return !!bo;
