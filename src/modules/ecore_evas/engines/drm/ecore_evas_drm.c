@@ -24,7 +24,9 @@
 # include <dlfcn.h>
 # include <errno.h>
 # include <fcntl.h>
+# include <limits.h>
 # include <sys/stat.h>
+# include <sys/sysmacros.h>
 # include <unistd.h>
 #endif
 
@@ -1264,6 +1266,32 @@ static struct
    unsigned int refs;
 } _offscreen_node = { 0, -1, 0 };
 
+/* libdrm is not linked in: ecore_drm2 dlopens it, so drmGetNodeTypeFromFd()
+ * cannot be called from here.  DRM core names the device of every render
+ * node renderD<minor> under the drm class of its GPU, whatever the driver,
+ * and since Linux 6.12 a render node can have a minor above 191, so the
+ * name is what tells the type, as it is for libdrm since 2.4.116. */
+static Eina_Bool
+_offscreen_node_is_render(const struct stat *st)
+{
+   char path[64], target[PATH_MAX];
+   const char *name;
+   ssize_t len;
+
+   if (!S_ISCHR(st->st_mode)) return EINA_FALSE;
+
+   snprintf(path, sizeof(path), "/sys/dev/char/%u:%u",
+            major(st->st_rdev), minor(st->st_rdev));
+   len = readlink(path, target, sizeof(target) - 1);
+   if (len < 0) return EINA_FALSE;
+   target[len] = 0;
+
+   name = strrchr(target, '/');
+   if ((!name) || (name - target < 4) || (strncmp(name - 4, "/drm/", 5)))
+     return EINA_FALSE;
+   return !strncmp(name + 1, "renderD", strlen("renderD"));
+}
+
 static int
 _offscreen_node_ref(const char *path)
 {
@@ -1284,7 +1312,7 @@ _offscreen_node_ref(const char *path)
         return -1;
      }
 
-   if ((!S_ISCHR(st.st_mode)) || (drmGetNodeTypeFromFd(fd) != DRM_NODE_RENDER))
+   if (!_offscreen_node_is_render(&st))
      {
         ERR("%s is not a DRM render node", path);
         close(fd);

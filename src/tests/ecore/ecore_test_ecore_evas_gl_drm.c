@@ -968,6 +968,40 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_node_required)
 }
 EFL_END_TEST
 
+/* A card node is a DRM device of the same GPU, but not a render node */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_card_node_refused)
+{
+   char path[64];
+   int i, fd, cards;
+
+   for (i = 0; i < 64; i++)
+     {
+        snprintf(path, sizeof(path), "/dev/dri/card%d", i);
+        fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0) break;
+     }
+   if (fd < 0)
+     {
+        fprintf(stderr, "No card node can be opened, the refusal of one is not tested\n");
+        return;
+     }
+   close(fd);
+
+   fail_if(ecore_evas_init() == 0);
+   eina_log_domain_level_set("ecore_evas", EINA_LOG_LEVEL_WARN);
+   eina_log_print_cb_set(_log_count_cb, NULL);
+   cards = _card_nodes_fd_count();
+
+   ck_assert_ptr_null(ecore_evas_gl_drm_offscreen_new(path, CANVAS_W, CANVAS_H,
+                                                     NULL, 0));
+   ck_assert_ptr_nonnull(strstr(_last_log, "not a DRM render node"));
+   ck_assert_int_eq(_card_nodes_fd_count(), cards);
+
+   eina_log_print_cb_set(NULL, NULL);
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
 EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_first_frame)
 {
    Test_Canvas *c = _canvas_new();
@@ -3008,6 +3042,7 @@ void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_node_required);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_card_node_refused);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_first_frame);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_ticks);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_one_callback_per_frame);
