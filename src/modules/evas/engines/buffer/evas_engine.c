@@ -117,29 +117,6 @@ eng_output_free(void *engine, void *data)
      }
 }
 
-/* The generic engine hands the rectangles of a frame out one by one and
- * frees them when the frame is flushed. A canvas asked for its updates
- * without drawing, as evas_norender_with_updates() does, is never flushed:
- * the rectangles would stay and hide the damage of every later frame.
- * Nothing in the buffer engine reads them once handed out. */
-static void *
-eng_output_redraws_next_update_get(void *engine, void *data,
-                                   int *x, int *y, int *w, int *h,
-                                   int *cx, int *cy, int *cw, int *ch)
-{
-   Render_Engine *re = data;
-   void *surface;
-
-   surface = pfunc.output_redraws_next_update_get(engine, data, x, y, w, h,
-                                                  cx, cy, cw, ch);
-   if (!surface && re->rects)
-     {
-        evas_common_tilebuf_free_render_rects(re->rects);
-        re->rects = NULL;
-     }
-   return surface;
-}
-
 static Eina_Bool
 eng_canvas_alpha_get(void *data)
 {
@@ -175,7 +152,6 @@ module_open(Evas_Module *em)
    ORD(output_setup);
    ORD(canvas_alpha_get);
    ORD(output_free);
-   ORD(output_redraws_next_update_get);
 
    /* now advertise out own api */
    em->functions = (void *)(&func);
