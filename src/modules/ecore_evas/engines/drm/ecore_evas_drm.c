@@ -1856,6 +1856,55 @@ _offscreen_input_setup(Ecore_Evas *ee)
    return EINA_TRUE;
 }
 
+/* As the canvas of ecore_evas_buffer_new() does: the pointer moves when the
+ * Ecore event for the window of the canvas is dispatched, as it does for
+ * every consumer that listens to ECORE_EVENT_MOUSE_MOVE. */
+static Eina_Bool
+_offscreen_pointer_warp(const Ecore_Evas *ee, Evas_Coord x, Evas_Coord y)
+{
+   Ecore_Event_Mouse_Move *ev;
+
+   if (ee->ignore_events) return EINA_TRUE;
+
+   ev = calloc(1, sizeof(Ecore_Event_Mouse_Move));
+   EINA_SAFETY_ON_NULL_RETURN_VAL(ev, EINA_FALSE);
+
+   ev->window = ee->prop.window;
+   ev->event_window = ee->prop.window;
+   ev->root_window = ee->prop.window;
+   ev->timestamp = (unsigned int)((unsigned long long)(ecore_time_get() * 1000.0) & 0xffffffff);
+   ev->same_screen = 1;
+
+   ev->x = x;
+   ev->y = y;
+   ev->root.x = x;
+   ev->root.y = y;
+
+   {
+      const char *mods[] = { "Shift", "Control", "Alt", "Super", NULL };
+      int modifiers[] = { ECORE_EVENT_MODIFIER_SHIFT, ECORE_EVENT_MODIFIER_CTRL,
+                          ECORE_EVENT_MODIFIER_ALT, ECORE_EVENT_MODIFIER_WIN, 0 };
+      int i;
+
+      for (i = 0; mods[i]; i++)
+        if (evas_key_modifier_is_set(evas_key_modifier_get(ee->evas), mods[i]))
+          ev->modifiers |= modifiers[i];
+   }
+
+   ev->multi.radius = 1;
+   ev->multi.radius_x = 1;
+   ev->multi.radius_y = 1;
+   ev->multi.pressure = 1.0;
+   ev->multi.angle = 0.0;
+   ev->multi.x = ev->x;
+   ev->multi.y = ev->y;
+   ev->multi.root.x = ev->x;
+   ev->multi.root.y = ev->y;
+
+   ecore_event_add(ECORE_EVENT_MOUSE_MOVE, ev, NULL, NULL);
+   return EINA_TRUE;
+}
+
 static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
 {
    .fn_free = _offscreen_free,
@@ -1877,6 +1926,7 @@ static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =
    .fn_aspect_set = _drm_aspect_set,
    .fn_screen_geometry_get = _offscreen_screen_geometry_get,
    .fn_pointer_xy_get = _offscreen_pointer_xy_get,
+   .fn_pointer_warp = _offscreen_pointer_warp,
    .fn_prepare = _offscreen_prepare,
    .fn_animator_register = _offscreen_animator_register,
    .fn_animator_unregister = _offscreen_animator_unregister,

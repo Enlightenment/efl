@@ -1821,8 +1821,7 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * The canvas has no screen or rotation: ecore_evas_rotation_set()
  * and ecore_evas_fullscreen_set() log an error and do nothing, the screen
  * geometry is the canvas, the screen dpi is not reported,
- * ecore_evas_pointer_warp() fails and ecore_evas_data_get(ee, "device")
- * is @c NULL.
+ * and ecore_evas_data_get(ee, "device") is @c NULL.
  *
  * It has the input set-up of the canvas of ecore_evas_buffer_new(): a
  * default seat, mouse and keyboard, the key modifiers and locks, and the
@@ -1836,8 +1835,16 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * of ecore_evas_buffer_new() have. A consumer that has an input source of its
  * own puts it as @c window, @c event_window and @c root_window of the
  * ECORE_EVENT_* events it adds with ecore_event_add(); with no device in
- * them they go through the default ones. The canvas takes back every
- * registration under that window, and frees the devices, when it is freed.
+ * them they go through the default ones.
+ *
+ * ecore_evas_pointer_warp() queues an ECORE_EVENT_MOUSE_MOVE for that
+ * window, as it does for the canvas of ecore_evas_buffer_new(): the pointer
+ * moves, and whoever listens to the event is told, when the main loop
+ * dispatches it, and not before the call returns. It does nothing while the
+ * canvas ignores events.
+ *
+ * The canvas takes back every registration under that window, and frees
+ * the devices, when it is freed.
  *
  * The canvas does not render while the consumer holds as many frames as
  * the GPU driver gives buffers (four with Mesa). What changed meanwhile

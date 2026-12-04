@@ -110,6 +110,9 @@ struct _Test_Canvas
    unsigned int ticks;
    unsigned int ticks_target;
    unsigned int other_calls;
+   /* The Ecore mouse moves seen for the window of the canvas */
+   unsigned int warps;
+   int warp_x, warp_y;
    int frame_w, frame_h;
 
    Eina_Bool hold : 1;
@@ -1369,7 +1372,6 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_no_screen)
    ck_assert_int_eq(ecore_evas_rotation_get(c->ee), 0);
    ecore_evas_fullscreen_set(c->ee, EINA_TRUE);
    ck_assert(!ecore_evas_fullscreen_get(c->ee));
-   ck_assert(!ecore_evas_pointer_warp(c->ee, 10, 10));
    /* Both refusals are logged as such, which is not a failure here */
    ck_assert_uint_eq(_warnings, 2);
    _warnings = 0;
@@ -3520,6 +3522,71 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_input_registered_twice)
 }
 EFL_END_TEST
 
+static Eina_Bool
+_warp_move_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   Test_Canvas *c = data;
+   Ecore_Event_Mouse_Move *ev = event;
+
+   if (ev->window != ecore_evas_window_get(c->ee)) return ECORE_CALLBACK_PASS_ON;
+   c->warps++;
+   c->warp_x = ev->x;
+   c->warp_y = ev->y;
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+/* As on the canvas of ecore_evas_buffer_new(), the warp is an Ecore event for
+ * the window of the canvas: whoever listens to them sees it, and the pointer
+ * is where it was warped once it is dispatched. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pointer_warp)
+{
+   Test_Canvas *c = _canvas_new();
+   Input_Seen seen = { 0 };
+   Ecore_Event_Handler *handler;
+   Evas_Coord x = -1, y = -1;
+
+   if (!c) return;
+
+   _input_watch(c, &seen);
+   handler = ecore_event_handler_add(ECORE_EVENT_MOUSE_MOVE, _warp_move_cb, c);
+
+   ck_assert(ecore_evas_pointer_warp(c->ee, 2, 50));
+   ck_assert_uint_eq(c->warps, 0);
+   _events_dispatch();
+   ck_assert_uint_eq(c->warps, 1);
+   ck_assert_int_eq(c->warp_x, 2);
+   ck_assert_int_eq(c->warp_y, 50);
+
+   ck_assert(ecore_evas_pointer_warp(c->ee, 4, 52));
+   _events_dispatch();
+   ck_assert_uint_eq(c->warps, 2);
+   ecore_evas_pointer_xy_get(c->ee, &x, &y);
+   ck_assert_int_eq(x, 4);
+   ck_assert_int_eq(y, 52);
+   ck_assert_uint_ge(seen.mouse_move, 1);
+   ck_assert_int_eq(seen.move_x, 4);
+   ck_assert_int_eq(seen.move_y, 52);
+
+   /* Where nothing is drawn too */
+   ck_assert(ecore_evas_pointer_warp(c->ee, 100, 10));
+   _events_dispatch();
+   ecore_evas_pointer_xy_get(c->ee, &x, &y);
+   ck_assert_int_eq(x, 100);
+   ck_assert_int_eq(y, 10);
+
+   /* A canvas that ignores events leaves the pointer alone */
+   ecore_evas_ignore_events_set(c->ee, EINA_TRUE);
+   ck_assert(ecore_evas_pointer_warp(c->ee, 8, 9));
+   _events_dispatch();
+   ecore_evas_pointer_xy_get(c->ee, &x, &y);
+   ck_assert_int_eq(x, 100);
+   ck_assert_uint_eq(c->warps, 3);
+
+   ecore_event_handler_del(handler);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
@@ -3548,6 +3615,7 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_windows);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_refused);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_input_registered_twice);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pointer_warp);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_hidden);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_callback_unset);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_other_engine);
