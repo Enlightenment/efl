@@ -25,6 +25,150 @@ _canvas_event_feed_multi_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data
 static void
 _canvas_event_feed_multi_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev);
 
+typedef struct _Evas_Input_Cause
+{
+   unsigned int time;
+   Eina_Bool valid;
+} Evas_Input_Cause;
+
+static void
+_evas_input_cause_stack_push(Evas_Public_Data *e, unsigned int time, Eina_Bool valid)
+{
+   Evas_Input_Cause cause = { time, valid };
+
+   if (!e->input_cause_stack)
+     e->input_cause_stack = eina_inarray_new(sizeof(Evas_Input_Cause), 4);
+   eina_inarray_push(e->input_cause_stack, &cause);
+}
+
+static void
+_evas_input_cause_push(Evas_Public_Data *e, unsigned int timestamp)
+{
+   _evas_input_cause_stack_push(e, timestamp, EINA_TRUE);
+}
+
+static void
+_evas_input_cause_none_push(Evas_Public_Data *e)
+{
+   _evas_input_cause_stack_push(e, 0, EINA_FALSE);
+}
+
+static void
+_evas_input_cause_pop(Evas_Public_Data *e)
+{
+   EINA_SAFETY_ON_TRUE_RETURN((!e->input_cause_stack) ||
+                              (!eina_inarray_count(e->input_cause_stack)));
+   eina_inarray_pop(e->input_cause_stack);
+}
+
+static const Evas_Input_Cause *
+_evas_input_cause_top(const Evas_Public_Data *e)
+{
+   unsigned int count;
+
+   if (!e->input_cause_stack) return NULL;
+   count = eina_inarray_count(e->input_cause_stack);
+   if (!count) return NULL;
+   return eina_inarray_nth(e->input_cause_stack, count - 1);
+}
+
+static const unsigned int *
+_evas_input_cause_current(const Evas_Public_Data *e)
+{
+   const Evas_Input_Cause *cause = _evas_input_cause_top(e);
+
+   if ((!cause) || (!cause->valid)) return NULL;
+   return &cause->time;
+}
+
+/* An event dispatched from the main loop is the cause of the reactions to
+ * it. One dispatched while the canvas reacts to something else, a pointer
+ * move evas or a toolkit makes up after a change, is part of that: it has
+ * the cause of what it is dispatched from, or none. */
+static void
+_evas_input_cause_dispatch_push(Evas_Public_Data *e, unsigned int timestamp)
+{
+   const Evas_Input_Cause *cause = _evas_input_cause_top(e);
+
+   if (cause) _evas_input_cause_stack_push(e, cause->time, cause->valid);
+   else _evas_input_cause_push(e, timestamp);
+}
+
+/* A change made now: the event the canvas reacts to, if any, is in the next
+ * render. The timestamps are compared so that they can wrap around. */
+void
+_evas_input_cause_change(Evas_Public_Data *e)
+{
+   const unsigned int *time = _evas_input_cause_current(e);
+
+   if (!time) return;
+   if (e->input_cause_changed.valid &&
+       (((int)(*time - e->input_cause_changed.time)) <= 0))
+     return;
+   e->input_cause_changed.time = *time;
+   e->input_cause_changed.valid = EINA_TRUE;
+}
+
+void
+_evas_input_cause_render_take(Evas_Public_Data *e)
+{
+   e->input_cause_render.time = e->input_cause_changed.time;
+   e->input_cause_render.valid = e->input_cause_changed.valid;
+   e->input_cause_changed.valid = EINA_FALSE;
+}
+
+void
+_evas_input_cause_free(Evas_Public_Data *e)
+{
+   if (e->input_cause_stack) eina_inarray_free(e->input_cause_stack);
+   e->input_cause_stack = NULL;
+}
+
+EVAS_API void
+evas_input_cause_push(Evas *eo_e, unsigned int timestamp)
+{
+   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(eo_e, EVAS_CANVAS_CLASS));
+   _evas_input_cause_push(efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS), timestamp);
+}
+
+EVAS_API void
+evas_input_cause_none_push(Evas *eo_e)
+{
+   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(eo_e, EVAS_CANVAS_CLASS));
+   _evas_input_cause_none_push(efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS));
+}
+
+EVAS_API void
+evas_input_cause_pop(Evas *eo_e)
+{
+   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(eo_e, EVAS_CANVAS_CLASS));
+   _evas_input_cause_pop(efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS));
+}
+
+EVAS_API Eina_Bool
+evas_input_cause_get(const Evas *eo_e, unsigned int *timestamp)
+{
+   const unsigned int *time;
+
+   EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_isa(eo_e, EVAS_CANVAS_CLASS), EINA_FALSE);
+   time = _evas_input_cause_current(efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS));
+   if (!time) return EINA_FALSE;
+   if (timestamp) *timestamp = *time;
+   return EINA_TRUE;
+}
+
+EVAS_API Eina_Bool
+evas_render_input_cause_get(const Evas *eo_e, unsigned int *timestamp)
+{
+   Evas_Public_Data *e;
+
+   EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_isa(eo_e, EVAS_CANVAS_CLASS), EINA_FALSE);
+   e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
+   if (!e->input_cause_render.valid) return EINA_FALSE;
+   if (timestamp) *timestamp = e->input_cause_render.time;
+   return EINA_TRUE;
+}
+
 static void
 _canvas_event_feed_mouse_move_legacy(Evas *eo_e, Evas_Public_Data *e, int x, int y,
                                      unsigned int timestamp, const void *data);
@@ -1535,8 +1679,10 @@ _canvas_event_thaw_eval_internal(Eo *eo_e, Evas_Public_Data *e)
 {
    Evas_Pointer_Data *pdata = _evas_pointer_data_by_device_get(e, NULL);
    if (!pdata) return;
+   _evas_input_cause_none_push(e);
    _canvas_event_feed_mouse_move_legacy(eo_e, e, pdata->seat->x, pdata->seat->y,
                                         e->last_timestamp, NULL);
+   _evas_input_cause_pop(e);
 }
 
 EVAS_API void
@@ -1602,7 +1748,7 @@ evas_event_thaw_eval(Evas *eo_e)
 }
 
 static void
-_canvas_event_feed_mouse_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_down_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -1730,6 +1876,18 @@ _canvas_event_feed_mouse_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Da
    _evas_unwalk(e);
 
    if (ev->device) efl_unref(ev->device);
+}
+
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_down_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
 }
 
 static void
@@ -1864,7 +2022,7 @@ _post_up_handle(Evas_Public_Data *e, Efl_Input_Pointer *parent_ev,
 }
 
 static void
-_canvas_event_feed_mouse_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_up_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -2027,6 +2185,18 @@ _canvas_event_feed_mouse_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_up_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 static void
 _canvas_event_feed_mouse_updown(Eo *eo_e, int b, Evas_Button_Flags flags,
                                 unsigned int timestamp, const void *data,
@@ -2100,7 +2270,7 @@ evas_event_feed_mouse_up(Eo *eo_e, int b, Evas_Button_Flags flags, unsigned int 
 }
 
 static void
-_canvas_event_feed_mouse_cancel_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_cancel_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Evas_Coord_Touch_Point *point;
    Efl_Input_Pointer_Data save;
@@ -2160,6 +2330,18 @@ _canvas_event_feed_mouse_cancel_internal(Evas_Public_Data *e, Efl_Input_Pointer_
    *ev = save;
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_cancel_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_cancel_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 EVAS_API void
 evas_event_feed_mouse_cancel(Eo *eo_e, unsigned int timestamp, const void *data)
 {
@@ -2182,7 +2364,7 @@ evas_event_feed_mouse_cancel(Eo *eo_e, unsigned int timestamp, const void *data)
 }
 
 static void
-_canvas_event_feed_mouse_wheel_internal(Eo *eo_e, Efl_Input_Pointer_Data *pe)
+_canvas_event_feed_mouse_wheel_dispatch(Eo *eo_e, Efl_Input_Pointer_Data *pe)
 {
    Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
    Efl_Input_Pointer_Data *ev = NULL;
@@ -2258,6 +2440,20 @@ _canvas_event_feed_mouse_wheel_internal(Eo *eo_e, Efl_Input_Pointer_Data *pe)
    _evas_unwalk(e);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_wheel_internal(Eo *eo_e, Efl_Input_Pointer_Data *pe)
+{
+   Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
+
+   if ((!e) || (!pe)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, pe->timestamp);
+   _canvas_event_feed_mouse_wheel_dispatch(eo_e, pe);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 EVAS_API void
 evas_event_feed_mouse_wheel(Eo *eo_e, int direction, int z, unsigned int timestamp, const void *data)
 {
@@ -2278,7 +2474,7 @@ evas_event_feed_mouse_wheel(Eo *eo_e, int direction, int z, unsigned int timesta
 }
 
 static void
-_canvas_event_feed_mouse_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_move_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Evas_Object *nogrep_obj = NULL;
    Evas_Object_Protected_Data *obj;
@@ -2715,6 +2911,18 @@ nogrep:
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_move_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 static void
 _canvas_event_feed_mouse_move_legacy(Evas *eo_e, Evas_Public_Data *e, int x, int y,
                                      unsigned int timestamp, const void *data)
@@ -2753,7 +2961,7 @@ evas_event_feed_mouse_move(Eo *eo_e, int x, int y, unsigned int timestamp, const
 }
 
 static void
-_canvas_event_feed_mouse_in_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_in_dispatch(Evas *eo_e, Efl_Input_Pointer_Data *ev)
 {
    Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
    Efl_Input_Pointer *evt;
@@ -2860,8 +3068,22 @@ _canvas_event_feed_mouse_in_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
 static void
-_canvas_event_feed_mouse_out_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_mouse_in_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
+{
+   Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
+
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_in_dispatch(eo_e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
+static void
+_canvas_event_feed_mouse_out_dispatch(Evas *eo_e, Efl_Input_Pointer_Data *ev)
 {
    Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
    Efl_Input_Pointer *evt;
@@ -2955,6 +3177,20 @@ _canvas_event_feed_mouse_out_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_mouse_out_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
+{
+   Evas_Public_Data *e = efl_data_scope_get(eo_e, EVAS_CANVAS_CLASS);
+
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_mouse_out_dispatch(eo_e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 static void
 _canvas_event_feed_mouse_inout_legacy(Eo *eo_e, unsigned int timestamp,
                                       const void *data, Eina_Bool in)
@@ -2992,7 +3228,7 @@ evas_event_feed_mouse_out(Eo *eo_e, unsigned int timestamp, const void *data)
 }
 
 static void
-_canvas_event_feed_multi_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_multi_down_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -3099,8 +3335,20 @@ _canvas_event_feed_multi_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Da
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
 static void
-_canvas_event_feed_multi_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_multi_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_multi_down_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
+static void
+_canvas_event_feed_multi_up_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -3185,6 +3433,18 @@ _canvas_event_feed_multi_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data
    _evas_unwalk(e);
 
    if (ev->device) efl_unref(ev->device);
+}
+
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_multi_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_multi_up_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
 }
 
 static inline void
@@ -3282,7 +3542,7 @@ evas_event_feed_multi_up(Eo *eo_e, int d, int x, int y, double rad, double radx,
 }
 
 static void
-_canvas_event_feed_multi_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_multi_move_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -3420,6 +3680,18 @@ _canvas_event_feed_multi_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Da
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_multi_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_multi_move_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
 EVAS_API void
 evas_event_input_multi_move(Eo *eo_e, int d, int x, int y, double rad, double radx, double rady, double pres, double ang, double fx, double fy, unsigned int timestamp, const void *data)
 {
@@ -3486,7 +3758,7 @@ _key_event_dispatch(Evas_Public_Data *e, void *event_info,
 }
 
 static void
-_canvas_event_feed_key_down_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
+_canvas_event_feed_key_down_dispatch(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
 {
    Eina_Bool exclusive = EINA_FALSE;
    Efl_Input_Pointer *evt;
@@ -3578,8 +3850,20 @@ _canvas_event_feed_key_down_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev
    if (ev->device) efl_unref(ev->device);
 }
 
+/* The reactions to the event are its effect, see evas_input_cause_push() */
 static void
-_canvas_event_feed_key_up_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
+_canvas_event_feed_key_down_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_key_down_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
+}
+
+static void
+_canvas_event_feed_key_up_dispatch(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
 {
    Eina_Bool exclusive = EINA_FALSE;
    Efl_Input_Pointer *evt;
@@ -3670,6 +3954,18 @@ _canvas_event_feed_key_up_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
    _evas_unwalk(e);
 
    if (ev->device) efl_unref(ev->device);
+}
+
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_key_up_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_key_up_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
 }
 
 static void
@@ -3796,7 +4092,7 @@ evas_event_feed_hold(Eo *eo_e, int hold, unsigned int timestamp, const void *dat
 }
 
 void
-_canvas_event_feed_axis_update_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+_canvas_event_feed_axis_update_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
    Efl_Input_Pointer *evt;
    Eina_List *l, *copy;
@@ -3843,6 +4139,18 @@ _canvas_event_feed_axis_update_internal(Evas_Public_Data *e, Efl_Input_Pointer_D
 
    _evas_unwalk(e);
    if (ev->device) efl_unref(ev->device);
+}
+
+/* The reactions to the event are its effect, see evas_input_cause_push() */
+static void
+_canvas_event_feed_axis_update_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
+{
+   if ((!e) || (!ev)) return;
+   _evas_walk(e);
+   _evas_input_cause_dispatch_push(e, ev->timestamp);
+   _canvas_event_feed_axis_update_dispatch(e, ev);
+   _evas_input_cause_pop(e);
+   _evas_unwalk(e);
 }
 
 EVAS_API void
@@ -3980,9 +4288,11 @@ _feed_mouse_move_eval_internal(Eo *eo_obj, Evas_Object_Protected_Data *obj)
                                   pdata->seat->x,
                                   pdata->seat->y))))
      {
+        _evas_input_cause_none_push(evas);
         _canvas_event_feed_mouse_move_legacy(evas->evas, evas,
                                              pdata->seat->x, pdata->seat->y,
                                              evas->last_timestamp, NULL);
+        _evas_input_cause_pop(evas);
      }
 }
 EOLIAN void
@@ -4551,7 +4861,9 @@ _evas_canvas_event_pointer_move_event_dispatch(Evas_Public_Data *edata,
    ev->cur.x = pdata->seat->x;
    ev->cur.y = pdata->seat->y;
 
+   _evas_input_cause_none_push(edata);
    _canvas_event_feed_mouse_move_internal(edata, ev);
+   _evas_input_cause_pop(edata);
 
    efl_unref(evt);
 }

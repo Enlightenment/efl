@@ -892,6 +892,97 @@ EVAS_API void             evas_event_feed_hold(Evas *obj, int hold, unsigned int
 EVAS_API void             evas_event_refeed_event(Evas *obj, void *event_copy, Evas_Callback_Type event_type);
 
 /**
+ * @brief Say that the changes made from now on react to an input event.
+ *
+ * A change made to the canvas while it reacts to an input event, the one it
+ * dispatches or one pushed here, is the effect of that event: the frame that
+ * shows the change shows the event. A compositor can then measure how long
+ * the event took to show, efl_input_ack_v1 on Wayland, see
+ * evas_render_input_cause_get().
+ *
+ * The canvas knows the event it dispatches itself, and the changes made by
+ * the callbacks it calls. An event it dispatches while it reacts to
+ * something, see evas_input_cause_none_push(), has the cause of that
+ * something. A reaction that comes later, from a job, a timer
+ * or data an event made another process send, is the effect of the event
+ * only if the code that makes it pushes the event's timestamp around it.
+ * A reaction delayed on purpose, a tooltip shown after a while or an edje
+ * program with an in: delay, is not pushed: the wait is a choice, not the
+ * time the event took to show, and it would be counted as such.
+ * Every push is matched by an evas_input_cause_pop(), and pushes nest.
+ *
+ * @param[in] obj The canvas.
+ * @param[in] timestamp The timestamp of the input event, as the canvas was
+ * fed it.
+ *
+ * @see evas_input_cause_get()
+ *
+ * @since 1.30
+ */
+EVAS_API void             evas_input_cause_push(Evas *obj, unsigned int timestamp);
+
+/**
+ * @brief Say that the changes made from now on react to no input event.
+ *
+ * For an event made up rather than received, a pointer move sent again so
+ * that the objects under the pointer know it after the window changed for
+ * instance: what reacts to it reacts to no input. An event the canvas
+ * dispatches while it reacts to something, as here, has the cause of that
+ * something. Every push is matched by an evas_input_cause_pop().
+ *
+ * @param[in] obj The canvas.
+ *
+ * @see evas_input_cause_push()
+ *
+ * @since 1.30
+ */
+EVAS_API void             evas_input_cause_none_push(Evas *obj);
+
+/**
+ * @brief End what the last evas_input_cause_push() or
+ * evas_input_cause_none_push() started.
+ *
+ * @param[in] obj The canvas.
+ *
+ * @since 1.30
+ */
+EVAS_API void             evas_input_cause_pop(Evas *obj);
+
+/**
+ * @brief Get the input event the canvas reacts to now.
+ *
+ * Code that will react later, from a job for instance, takes the timestamp
+ * here to push it then, see evas_input_cause_push().
+ *
+ * @param[in] obj The canvas.
+ * @param[out] timestamp The timestamp of the event, may be @c NULL.
+ * @return @c EINA_TRUE if the canvas reacts to an input event, being
+ * dispatching it or having it pushed, @c EINA_FALSE otherwise.
+ *
+ * @since 1.30
+ */
+EVAS_API Eina_Bool        evas_input_cause_get(const Evas *obj, unsigned int *timestamp);
+
+/**
+ * @brief Get the latest input event that the render under way shows.
+ *
+ * A render takes the changes made since the previous one. If one of them
+ * reacted to an input event, see evas_input_cause_push(), the frame shows
+ * that event, and this gives the latest of them, comparing the 32 bit
+ * timestamps so that they can wrap around. Call it from a callback of the
+ * render, from EVAS_CALLBACK_RENDER_FLUSH_PRE for instance, until the next
+ * render begins.
+ *
+ * @param[in] obj The canvas.
+ * @param[out] timestamp The timestamp of the event, may be @c NULL.
+ * @return @c EINA_TRUE if the render shows the effect of input,
+ * @c EINA_FALSE otherwise.
+ *
+ * @since 1.30
+ */
+EVAS_API Eina_Bool        evas_render_input_cause_get(const Evas *obj, unsigned int *timestamp);
+
+/**
  * @}
  */
 

@@ -598,6 +598,7 @@ _evas_canvas_efl_object_destructor(Eo *eo_e, Evas_Public_Data *e)
 
    if (e->name_hash) eina_hash_free(e->name_hash);
    e->name_hash = NULL;
+   _evas_input_cause_free(e);
 
    EINA_LIST_FREE(e->damages, r)
       eina_rectangle_free(r);

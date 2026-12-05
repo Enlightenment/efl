@@ -3382,6 +3382,8 @@ evas_render_updates_internal(Evas *eo_e,
    RD(0, "[--- RENDER EVAS (size: %ix%i): %p (eo %p)\n", e->viewport.w, e->viewport.h, e, eo_e);
 
    _cb_always_call(eo_e, e, EVAS_CALLBACK_RENDER_PRE, NULL);
+   /* What changes from now on is in the next render */
+   _evas_input_cause_render_take(e);
 
    /* Check if the modified object mean recalculating every thing */
    if (!e->invalidate)

@@ -810,6 +810,182 @@ EFL_START_TEST(evas_test_events_seat_modifiers)
 }
 EFL_END_TEST
 
+/* What the canvas takes the changes made in reaction to input to be the
+ * effect of, see evas_input_cause_push() */
+typedef struct
+{
+   Evas_Object *other;
+   Eina_Bool react;
+   Eina_Bool seen;
+   unsigned int seen_time;
+   unsigned int calls;
+} Cause_React;
+
+static void
+_cause_change(Cause_React *r)
+{
+   int x;
+
+   evas_object_geometry_get(r->other, &x, NULL, NULL, NULL);
+   evas_object_move(r->other, x + 1, 0);
+}
+
+static void
+_cause_move_cb(void *data, Evas *e, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   Cause_React *r = data;
+
+   r->calls++;
+   r->seen = evas_input_cause_get(e, &r->seen_time);
+   if (r->react) _cause_change(r);
+}
+
+static void
+_cause_in_cb(void *data, Evas *e, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   _cause_move_cb(data, e, NULL, NULL);
+}
+
+static Evas *
+_cause_canvas(Cause_React *r)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *rect = evas_object_rectangle_add(evas);
+
+   evas_object_resize(rect, 500, 500);
+   evas_object_show(rect);
+   r->other = evas_object_rectangle_add(evas);
+   evas_object_resize(r->other, 10, 10);
+   evas_object_show(r->other);
+   evas_object_event_callback_add(rect, EVAS_CALLBACK_MOUSE_MOVE, _cause_move_cb, r);
+   evas_event_feed_mouse_in(evas, 1, NULL);
+   evas_event_feed_mouse_move(evas, 10, 10, 2, NULL);
+   evas_render(evas);
+   return evas;
+}
+
+static void
+_cause_canvas_free(Evas *evas)
+{
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+
+static void
+_cause_render_expect(Evas *evas, Eina_Bool reflects, unsigned int time)
+{
+   unsigned int got = 0;
+
+   evas_render(evas);
+   ck_assert_int_eq(evas_render_input_cause_get(evas, &got), reflects);
+   if (reflects) ck_assert_uint_eq(got, time);
+}
+
+EFL_START_TEST(evas_test_events_input_cause_dispatch)
+{
+   Cause_React r = { 0 };
+   Evas *evas = _cause_canvas(&r);
+   int x = 20;
+
+   ck_assert(!evas_input_cause_get(evas, NULL));
+
+   r.react = EINA_TRUE;
+   evas_event_feed_mouse_move(evas, x++, 10, 100, NULL);
+   ck_assert(r.seen);
+   ck_assert_uint_eq(r.seen_time, 100);
+   _cause_render_expect(evas, EINA_TRUE, 100);
+
+   /* A change made outside the dispatch is the effect of no input */
+   r.react = EINA_FALSE;
+   evas_event_feed_mouse_move(evas, x++, 10, 110, NULL);
+   _cause_change(&r);
+   _cause_render_expect(evas, EINA_FALSE, 0);
+
+   /* The latest input of the changes a render takes */
+   r.react = EINA_TRUE;
+   evas_event_feed_mouse_move(evas, x++, 10, 120, NULL);
+   evas_event_feed_mouse_move(evas, x++, 10, 130, NULL);
+   _cause_render_expect(evas, EINA_TRUE, 130);
+
+   _cause_canvas_free(evas);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_test_events_input_cause_push)
+{
+   Cause_React r = { 0 };
+   Evas *evas = _cause_canvas(&r);
+
+   /* Timestamps wrap around */
+   evas_input_cause_push(evas, 0xfffffff0);
+   _cause_change(&r);
+   evas_input_cause_pop(evas);
+   evas_input_cause_push(evas, 0x10);
+   _cause_change(&r);
+   evas_input_cause_pop(evas);
+   _cause_render_expect(evas, EINA_TRUE, 0x10);
+
+   /* An older one does not replace a newer one */
+   evas_input_cause_push(evas, 0x30);
+   _cause_change(&r);
+   evas_input_cause_pop(evas);
+   evas_input_cause_push(evas, 0x20);
+   _cause_change(&r);
+   evas_input_cause_pop(evas);
+   _cause_render_expect(evas, EINA_TRUE, 0x30);
+
+   /* Pushes nest */
+   evas_input_cause_push(evas, 0x40);
+   evas_input_cause_none_push(evas);
+   ck_assert(!evas_input_cause_get(evas, NULL));
+   _cause_change(&r);
+   evas_input_cause_pop(evas);
+   ck_assert(evas_input_cause_get(evas, NULL));
+   evas_input_cause_pop(evas);
+   ck_assert(!evas_input_cause_get(evas, NULL));
+   _cause_render_expect(evas, EINA_FALSE, 0);
+
+   _cause_canvas_free(evas);
+}
+EFL_END_TEST
+
+/* An event dispatched while the canvas reacts to something has the cause
+ * of that something: none for one made up, as evas makes up itself */
+EFL_START_TEST(evas_test_events_input_cause_nested_dispatch)
+{
+   Cause_React r = { 0 };
+   Evas *evas = _cause_canvas(&r);
+   Evas_Object *target;
+
+   r.react = EINA_TRUE;
+   evas_input_cause_none_push(evas);
+   evas_event_feed_mouse_move(evas, 30, 10, 400, NULL);
+   evas_input_cause_pop(evas);
+   ck_assert(!r.seen);
+   _cause_render_expect(evas, EINA_FALSE, 0);
+
+   evas_input_cause_push(evas, 500);
+   evas_event_feed_mouse_move(evas, 40, 10, 600, NULL);
+   evas_input_cause_pop(evas);
+   ck_assert_uint_eq(r.seen_time, 500);
+   _cause_render_expect(evas, EINA_TRUE, 500);
+
+   /* The pointer move evas makes up for an object that comes under the
+    * pointer */
+   evas_event_feed_mouse_move(evas, 450, 450, 700, NULL);
+   evas_render(evas);
+   r.calls = 0;
+   target = evas_object_rectangle_add(evas);
+   evas_object_geometry_set(target, 400, 400, 100, 100);
+   evas_object_event_callback_add(target, EVAS_CALLBACK_MOUSE_IN, _cause_in_cb, &r);
+   evas_object_show(target);
+   ck_assert_uint_eq(r.calls, 1);
+   ck_assert(!r.seen);
+   _cause_render_expect(evas, EINA_FALSE, 0);
+
+   _cause_canvas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_events(TCase *tc)
 {
    tcase_add_test(tc, evas_test_events_frozen_mouse_up);
@@ -825,4 +1001,7 @@ void evas_test_events(TCase *tc)
    tcase_add_test(tc, evas_test_events_seat_focus);
    tcase_add_test(tc, evas_test_events_seat_event_filter);
    tcase_add_test(tc, evas_test_events_seat_modifiers);
+   tcase_add_test(tc, evas_test_events_input_cause_dispatch);
+   tcase_add_test(tc, evas_test_events_input_cause_push);
+   tcase_add_test(tc, evas_test_events_input_cause_nested_dispatch);
 }
