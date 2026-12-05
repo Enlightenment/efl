@@ -4,49 +4,41 @@
 
 #include "ecore_wl2_private.h"
 
+// disable this for clients - it seems to leads to garbage perf with
+// uncached memory prrobably over a pcie bus with read+modify+write.
+// likely is good if ALL we do is write but as we render and thus
+// blend a lot (read+modify+write) overall perf is poopolicious.
+// so disable all of this.
+//#define ECORE_WL2_DO_DMABUF 1
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
-#include <dlfcn.h>
 #include <drm_fourcc.h>
-#include <intel_bufmgr.h>
-#include <i915_drm.h>
-#include <vc4_drm.h>
-#include <exynos_drm.h>
-#include <exynos_drmif.h>
 #include <sys/mman.h>
-#include <sys/ioctl.h>
 #include <inttypes.h>
 
 #if defined(__linux__)
-#include <linux/dma-buf.h>
+# include <linux/dma-buf.h>
 #elif defined(__FreeBSD__)
 /* begin/end dma-buf functions used for userspace mmap. */
 struct dma_buf_sync {
-        __u64 flags;
+  __u64 flags;
 };
 
-#define DMA_BUF_SYNC_READ      (1 << 0)
-#define DMA_BUF_SYNC_WRITE     (2 << 0)
-#define DMA_BUF_SYNC_RW        (DMA_BUF_SYNC_READ | DMA_BUF_SYNC_WRITE)
-#define DMA_BUF_SYNC_START     (0 << 2)
-#define DMA_BUF_SYNC_END       (1 << 2)
-#define DMA_BUF_SYNC_VALID_FLAGS_MASK \
-        (DMA_BUF_SYNC_RW | DMA_BUF_SYNC_END)
+# define DMA_BUF_SYNC_READ      (1 << 0)
+# define DMA_BUF_SYNC_WRITE     (2 << 0)
+# define DMA_BUF_SYNC_RW        (DMA_BUF_SYNC_READ | DMA_BUF_SYNC_WRITE)
+# define DMA_BUF_SYNC_START     (0 << 2)
+# define DMA_BUF_SYNC_END       (1 << 2)
+# define DMA_BUF_SYNC_VALID_FLAGS_MASK \
+   (DMA_BUF_SYNC_RW | DMA_BUF_SYNC_END)
 
-#define DMA_BUF_BASE            'b'
-#define DMA_BUF_IOCTL_SYNC      _IOW(DMA_BUF_BASE, 0, struct dma_buf_sync)
+# define DMA_BUF_BASE            'b'
+# define DMA_BUF_IOCTL_SYNC      _IOW(DMA_BUF_BASE, 0, struct dma_buf_sync)
 #endif
 
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
-
-#define SYM(lib, xx)               \
-   do {                            \
-      sym_## xx = dlsym(lib, #xx); \
-      if (!(sym_ ## xx)) {         \
-         fail = EINA_TRUE;         \
-      }                            \
-   } while (0)
 
 #ifndef DRM_FORMAT_MOD_INVALID
 # define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
@@ -54,20 +46,6 @@ struct dma_buf_sync {
 #ifndef DRM_FORMAT_MOD_LINEAR
 # define DRM_FORMAT_MOD_LINEAR 0ULL
 #endif
-
-/* Minimal GBM ABI.  We dlopen libgbm rather than linking it so that
- * ecore_wl2 keeps building and running on systems without Mesa, which is
- * also why we declare the few bits we need here instead of including
- * <gbm.h> and picking up a hard build dependency. */
-struct gbm_device;
-struct gbm_bo;
-
-#define ECORE_GBM_BO_USE_RENDERING     (1 << 2)
-#define ECORE_GBM_BO_USE_LINEAR        (1 << 4)
-#define ECORE_GBM_BO_TRANSFER_READ     (1 << 0)
-#define ECORE_GBM_BO_TRANSFER_WRITE    (1 << 1)
-#define ECORE_GBM_BO_TRANSFER_RW \
-   (ECORE_GBM_BO_TRANSFER_READ | ECORE_GBM_BO_TRANSFER_WRITE)
 
 static int drm_fd = -1;
 
@@ -92,32 +70,6 @@ struct _Buffer_Manager
 
 static Buffer_Manager *buffer_manager = NULL;
 
-static drm_intel_bufmgr *(*sym_drm_intel_bufmgr_gem_init)(int fd, int batch_size) = NULL;
-static int (*sym_drm_intel_bo_unmap)(drm_intel_bo *bo) = NULL;
-static int (*sym_drm_intel_bo_map)(drm_intel_bo *bo) = NULL;
-static drm_intel_bo *(*sym_drm_intel_bo_alloc_tiled)(drm_intel_bufmgr *mgr, const char *name, int x, int y, int cpp, uint32_t *tile, unsigned long *pitch, unsigned long flags) = NULL;
-static void (*sym_drm_intel_bo_unreference)(drm_intel_bo *bo) = NULL;
-static int (*sym_drmPrimeHandleToFD)(int fd, uint32_t handle, uint32_t flags, int *prime_fd) = NULL;
-static void (*sym_drm_intel_bufmgr_destroy)(drm_intel_bufmgr *) = NULL;
-
-static struct gbm_device *(*sym_gbm_create_device)(int fd) = NULL;
-static void (*sym_gbm_device_destroy)(struct gbm_device *gbm) = NULL;
-static struct gbm_bo *(*sym_gbm_bo_create)(struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format, uint32_t flags) = NULL;
-static void (*sym_gbm_bo_destroy)(struct gbm_bo *bo) = NULL;
-static int (*sym_gbm_bo_get_fd)(struct gbm_bo *bo) = NULL;
-static uint32_t (*sym_gbm_bo_get_stride)(struct gbm_bo *bo) = NULL;
-static void *(*sym_gbm_bo_map)(struct gbm_bo *bo, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t flags, uint32_t *stride, void **map_data) = NULL;
-static void (*sym_gbm_bo_unmap)(struct gbm_bo *bo, void *map_data) = NULL;
-/* Optional - absent on pre-17.1 gbm.  Without it we simply report an
- * unknown modifier and let the compositor negotiate implicitly. */
-static uint64_t (*sym_gbm_bo_get_modifier)(struct gbm_bo *bo) = NULL;
-
-static struct exynos_device *(*sym_exynos_device_create)(int fd) = NULL;
-static struct exynos_bo *(*sym_exynos_bo_create)(struct exynos_device *dev, size_t size, uint32_t flags) = NULL;
-static void *(*sym_exynos_bo_map)(struct exynos_bo *bo) = NULL;
-static void (*sym_exynos_bo_destroy)(struct exynos_bo *bo) = NULL;
-static void (*sym_exynos_device_destroy)(struct exynos_device *) = NULL;
-
 static void
 buffer_release(void *data, struct wl_buffer *buffer EINA_UNUSED)
 {
@@ -131,32 +83,6 @@ static const struct wl_buffer_listener buffer_listener =
 {
    buffer_release
 };
-
-/* Read the driver name out of the kernel so we never aim a driver-specific
- * ioctl at a driver that never implemented it.  DRM command numbers are
- * per-driver: DRM_IOCTL_VC4_CREATE_BO is DRM_COMMAND_BASE + 0x03, which on
- * panfrost is DRM_PANFROST_MMAP_BO - same size, same direction, so the
- * kernel happily dispatches it and we get whatever that driver does with a
- * garbage handle. */
-static Eina_Bool
-_drm_driver_is(int fd, const char *want)
-{
-   drm_version_t v;
-   char name[64];
-   Eina_Bool ret;
-
-   memset(&v, 0, sizeof(v));
-   v.name = name;
-   v.name_len = sizeof(name) - 1;
-
-   if (ioctl(fd, DRM_IOCTL_VERSION, &v)) return EINA_FALSE;
-   if (v.name_len >= (__typeof__(v.name_len))sizeof(name)) return EINA_FALSE;
-
-   name[v.name_len] = '\0';
-   ret = !strcmp(name, want);
-
-   return ret;
-}
 
 static struct wl_buffer *
 _evas_dmabuf_wl_buffer_from_dmabuf(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer *db)
@@ -203,6 +129,92 @@ _evas_dmabuf_wl_buffer_from_dmabuf(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer *db)
    zwp_linux_buffer_params_v1_destroy(dp);
 
    return buf;
+}
+
+#ifdef ECORE_WL2_DO_DMABUF
+
+#include <intel_bufmgr.h>
+#include <i915_drm.h>
+#include <vc4_drm.h>
+#include <exynos_drm.h>
+#include <exynos_drmif.h>
+#include <dlfcn.h>
+#include <sys/ioctl.h>
+
+#define SYM(lib, xx)               \
+   do {                            \
+      sym_## xx = dlsym(lib, #xx); \
+      if (!(sym_ ## xx)) {         \
+         fail = EINA_TRUE;         \
+      }                            \
+   } while (0)
+
+/* Minimal GBM ABI.  We dlopen libgbm rather than linking it so that
+ * ecore_wl2 keeps building and running on systems without Mesa, which is
+ * also why we declare the few bits we need here instead of including
+ * <gbm.h> and picking up a hard build dependency. */
+struct gbm_device;
+struct gbm_bo;
+
+#define ECORE_GBM_BO_USE_RENDERING     (1 << 2)
+#define ECORE_GBM_BO_USE_LINEAR        (1 << 4)
+#define ECORE_GBM_BO_TRANSFER_READ     (1 << 0)
+#define ECORE_GBM_BO_TRANSFER_WRITE    (1 << 1)
+#define ECORE_GBM_BO_TRANSFER_RW \
+   (ECORE_GBM_BO_TRANSFER_READ | ECORE_GBM_BO_TRANSFER_WRITE)
+
+
+
+static drm_intel_bufmgr *(*sym_drm_intel_bufmgr_gem_init)(int fd, int batch_size) = NULL;
+static int (*sym_drm_intel_bo_unmap)(drm_intel_bo *bo) = NULL;
+static int (*sym_drm_intel_bo_map)(drm_intel_bo *bo) = NULL;
+static drm_intel_bo *(*sym_drm_intel_bo_alloc_tiled)(drm_intel_bufmgr *mgr, const char *name, int x, int y, int cpp, uint32_t *tile, unsigned long *pitch, unsigned long flags) = NULL;
+static void (*sym_drm_intel_bo_unreference)(drm_intel_bo *bo) = NULL;
+static int (*sym_drmPrimeHandleToFD)(int fd, uint32_t handle, uint32_t flags, int *prime_fd) = NULL;
+static void (*sym_drm_intel_bufmgr_destroy)(drm_intel_bufmgr *) = NULL;
+
+static struct gbm_device *(*sym_gbm_create_device)(int fd) = NULL;
+static void (*sym_gbm_device_destroy)(struct gbm_device *gbm) = NULL;
+static struct gbm_bo *(*sym_gbm_bo_create)(struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format, uint32_t flags) = NULL;
+static void (*sym_gbm_bo_destroy)(struct gbm_bo *bo) = NULL;
+static int (*sym_gbm_bo_get_fd)(struct gbm_bo *bo) = NULL;
+static uint32_t (*sym_gbm_bo_get_stride)(struct gbm_bo *bo) = NULL;
+static void *(*sym_gbm_bo_map)(struct gbm_bo *bo, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t flags, uint32_t *stride, void **map_data) = NULL;
+static void (*sym_gbm_bo_unmap)(struct gbm_bo *bo, void *map_data) = NULL;
+/* Optional - absent on pre-17.1 gbm.  Without it we simply report an
+ * unknown modifier and let the compositor negotiate implicitly. */
+static uint64_t (*sym_gbm_bo_get_modifier)(struct gbm_bo *bo) = NULL;
+
+static struct exynos_device *(*sym_exynos_device_create)(int fd) = NULL;
+static struct exynos_bo *(*sym_exynos_bo_create)(struct exynos_device *dev, size_t size, uint32_t flags) = NULL;
+static void *(*sym_exynos_bo_map)(struct exynos_bo *bo) = NULL;
+static void (*sym_exynos_bo_destroy)(struct exynos_bo *bo) = NULL;
+static void (*sym_exynos_device_destroy)(struct exynos_device *) = NULL;
+
+/* Read the driver name out of the kernel so we never aim a driver-specific
+ * ioctl at a driver that never implemented it.  DRM command numbers are
+ * per-driver: DRM_IOCTL_VC4_CREATE_BO is DRM_COMMAND_BASE + 0x03, which on
+ * panfrost is DRM_PANFROST_MMAP_BO - same size, same direction, so the
+ * kernel happily dispatches it and we get whatever that driver does with a
+ * garbage handle. */
+static Eina_Bool
+_drm_driver_is(int fd, const char *want)
+{
+   drm_version_t v;
+   char name[64];
+   Eina_Bool ret;
+
+   memset(&v, 0, sizeof(v));
+   v.name = name;
+   v.name_len = sizeof(name) - 1;
+
+   if (ioctl(fd, DRM_IOCTL_VERSION, &v)) return EINA_FALSE;
+   if (v.name_len >= (__typeof__(v.name_len))sizeof(name)) return EINA_FALSE;
+
+   name[v.name_len] = '\0';
+   ret = !strcmp(name, want);
+
+   return ret;
 }
 
 static void
@@ -613,99 +625,6 @@ err:
    return EINA_FALSE;
 }
 
-static Buffer_Handle *
-_wl_shm_alloc(Buffer_Manager *self EINA_UNUSED, Ecore_Wl2_Display *ewd EINA_UNUSED, const char *name EINA_UNUSED, int w, int h, unsigned long *stride, uint64_t *modifier, int32_t *fd)
-{
-   Eina_Tmpstr *fullname;
-   size_t size = w * h * 4;
-   void *out = NULL;
-   char *tmp;
-
-   /* shm buffers never travel over the dmabuf protocol */
-   *modifier = DRM_FORMAT_MOD_INVALID;
-
-   // XXX try memfd, then shm open then the below...
-   tmp = eina_vpath_resolve("(:usr.run:)/evas-wayland_shm-XXXXXX");
-   *fd = eina_file_mkstemp(tmp, &fullname);
-   free(tmp);
-
-   if (*fd < 0) return NULL;
-
-   unlink(fullname);
-   eina_tmpstr_del(fullname);
-
-   *stride = w * 4;
-   if (ftruncate(*fd, size) < 0) goto err;
-
-   out = mmap(NULL, size, (PROT_READ | PROT_WRITE), MAP_SHARED, *fd, 0);
-   if (out == MAP_FAILED) goto err;
-
-   return out;
-
-err:
-   close(*fd);
-   return NULL;
-}
-
-static void *
-_wl_shm_map(Ecore_Wl2_Buffer *buf)
-{
-   return buf->bh;
-}
-
-static void
-_wl_shm_unmap(Ecore_Wl2_Buffer *buf EINA_UNUSED)
-{
-   /* wl_shm is mapped for its lifetime */
-}
-
-static void
-_wl_shm_discard(Ecore_Wl2_Buffer *buf)
-{
-   munmap(buf->bh, buf->size);
-}
-
-static void
-_wl_shm_manager_destroy()
-{
-   /* Nop. */
-}
-
-static struct wl_buffer *
-_wl_shm_to_buffer(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer *db)
-{
-   struct wl_buffer *buf;
-   struct wl_shm_pool *pool;
-   struct wl_shm *shm;
-   uint32_t format;
-
-   if (db->alpha)
-     format = WL_SHM_FORMAT_ARGB8888;
-   else
-     format = WL_SHM_FORMAT_XRGB8888;
-
-   shm = ecore_wl2_display_shm_get(ewd);
-   pool = wl_shm_create_pool(shm, db->fd, db->size);
-   buf = wl_shm_pool_create_buffer(pool, 0, db->w, db->h, db->stride, format);
-   wl_shm_pool_destroy(pool);
-   close(db->fd);
-   db->fd = -1;
-   wl_buffer_add_listener(buf, &buffer_listener, db);
-   return buf;
-}
-
-static Eina_Bool
-_wl_shm_buffer_manager_setup(int fd EINA_UNUSED)
-{
-   buffer_manager->alloc = _wl_shm_alloc;
-   buffer_manager->to_buffer = _wl_shm_to_buffer;
-   buffer_manager->map = _wl_shm_map;
-   buffer_manager->unmap = _wl_shm_unmap;
-   buffer_manager->discard = _wl_shm_discard;
-   buffer_manager->manager_destroy = _wl_shm_manager_destroy;
-   return EINA_TRUE;
-}
-
 struct internal_vc4_bo
 {
    __u32 handle;
@@ -882,12 +801,108 @@ _render_node_open(void)
 
    return -1;
 }
+#endif
+
+static Buffer_Handle *
+_wl_shm_alloc(Buffer_Manager *self EINA_UNUSED, Ecore_Wl2_Display *ewd EINA_UNUSED, const char *name EINA_UNUSED, int w, int h, unsigned long *stride, uint64_t *modifier, int32_t *fd)
+{
+   Eina_Tmpstr *fullname;
+   size_t size = w * h * 4;
+   void *out = NULL;
+   char *tmp;
+
+   /* shm buffers never travel over the dmabuf protocol */
+   *modifier = DRM_FORMAT_MOD_INVALID;
+
+   // XXX try memfd, then shm open then the below...
+   tmp = eina_vpath_resolve("(:usr.run:)/evas-wayland_shm-XXXXXX");
+   *fd = eina_file_mkstemp(tmp, &fullname);
+   free(tmp);
+
+   if (*fd < 0) return NULL;
+
+   unlink(fullname);
+   eina_tmpstr_del(fullname);
+
+   *stride = w * 4;
+   if (ftruncate(*fd, size) < 0) goto err;
+
+   out = mmap(NULL, size, (PROT_READ | PROT_WRITE), MAP_SHARED, *fd, 0);
+   if (out == MAP_FAILED) goto err;
+
+   return out;
+
+err:
+   close(*fd);
+   return NULL;
+}
+
+static void *
+_wl_shm_map(Ecore_Wl2_Buffer *buf)
+{
+   return buf->bh;
+}
+
+static void
+_wl_shm_unmap(Ecore_Wl2_Buffer *buf EINA_UNUSED)
+{
+   /* wl_shm is mapped for its lifetime */
+}
+
+static void
+_wl_shm_discard(Ecore_Wl2_Buffer *buf)
+{
+   munmap(buf->bh, buf->size);
+}
+
+static void
+_wl_shm_manager_destroy()
+{
+   /* Nop. */
+}
+
+static struct wl_buffer *
+_wl_shm_to_buffer(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer *db)
+{
+   struct wl_buffer *buf;
+   struct wl_shm_pool *pool;
+   struct wl_shm *shm;
+   uint32_t format;
+
+   if (db->alpha)
+     format = WL_SHM_FORMAT_ARGB8888;
+   else
+     format = WL_SHM_FORMAT_XRGB8888;
+
+   shm = ecore_wl2_display_shm_get(ewd);
+   pool = wl_shm_create_pool(shm, db->fd, db->size);
+   buf = wl_shm_pool_create_buffer(pool, 0, db->w, db->h, db->stride, format);
+   wl_shm_pool_destroy(pool);
+   close(db->fd);
+   db->fd = -1;
+   wl_buffer_add_listener(buf, &buffer_listener, db);
+   return buf;
+}
+
+static Eina_Bool
+_wl_shm_buffer_manager_setup(int fd EINA_UNUSED)
+{
+   buffer_manager->alloc = _wl_shm_alloc;
+   buffer_manager->to_buffer = _wl_shm_to_buffer;
+   buffer_manager->map = _wl_shm_map;
+   buffer_manager->unmap = _wl_shm_unmap;
+   buffer_manager->discard = _wl_shm_discard;
+   buffer_manager->manager_destroy = _wl_shm_manager_destroy;
+   return EINA_TRUE;
+}
 
 EAPI Eina_Bool
 ecore_wl2_buffer_init(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer_Type types)
 {
    int fd = -1;
+#ifdef ECORE_WL2_DO_DMABUF
    Eina_Bool dmabuf = ewd->wl.dmabuf && (types & ECORE_WL2_BUFFER_DMABUF);
+#endif
    Eina_Bool shm = ewd->wl.shm && (types & ECORE_WL2_BUFFER_SHM);
    Eina_Bool success = EINA_FALSE;
 
@@ -900,6 +915,7 @@ ecore_wl2_buffer_init(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer_Type types)
    buffer_manager = calloc(1, sizeof(Buffer_Manager));
    if (!buffer_manager) goto err_alloc;
 
+#ifdef ECORE_WL2_DO_DMABUF
    if (!getenv("EVAS_WAYLAND_SHM_DISABLE_DMABUF") && dmabuf)
      {
         fd = _render_node_open();
@@ -924,6 +940,7 @@ ecore_wl2_buffer_init(Ecore_Wl2_Display *ewd, Ecore_Wl2_Buffer_Type types)
               "to regular SHM");
      }
 fallback_shm:
+#endif
    if (!success) success = shm && _wl_shm_buffer_manager_setup(0);
    if (!success) goto err_bm;
 
