@@ -1800,6 +1800,15 @@ ecore_wl2_window_update_begin(Ecore_Wl2_Window *window)
 }
 
 EAPI void
+ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int time)
+{
+   EINA_SAFETY_ON_NULL_RETURN(window);
+
+   window->input_ack.latched = time;
+   window->input_ack.latched_valid = reflects;
+}
+
+EAPI void
 ecore_wl2_window_damage(Ecore_Wl2_Window *window, Eina_Rectangle *rects, unsigned int count)
 {
    void (*damage)(struct wl_surface *, int32_t, int32_t, int32_t, int32_t);

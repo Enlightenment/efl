@@ -5559,7 +5559,12 @@ ecore_evas_done(Ecore_Evas *ee, Eina_Bool single_window)
      }
 
    if (single_window)
-     evas_event_feed_mouse_in(ee->evas, (unsigned int)((unsigned long long)(ecore_time_get() * 1000.0) & 0xffffffff), NULL);
+     {
+        /* Made up, so that the canvas starts with the pointer in */
+        evas_input_cause_none_push(ee->evas);
+        evas_event_feed_mouse_in(ee->evas, (unsigned int)((unsigned long long)(ecore_time_get() * 1000.0) & 0xffffffff), NULL);
+        evas_input_cause_pop(ee->evas);
+     }
 
    if (ee->self_del) return;
 

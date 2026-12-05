@@ -653,6 +653,32 @@ EFL_START_TEST(wl2_input_ack_time_wraps_around)
 }
 EFL_END_TEST
 
+/* A toolkit that knows which input an update reflects says it, for that
+ * update only. */
+EFL_START_TEST(wl2_input_ack_update_input_set)
+{
+   Ecore_Wl2_Display *disp = _connect(EINA_TRUE);
+   Ecore_Wl2_Window *win = _window_new(disp);
+
+   mock_pointer_enter(mock_surface_of(win));
+   mock_pointer_motion(1000, 5, 5);
+   _input_handled(1);
+
+   ecore_wl2_window_update_begin(win);
+   ecore_wl2_window_update_input_set(win, EINA_FALSE, 0);
+   _assert_no_time(_update_commit(win));
+
+   ecore_wl2_window_update_begin(win);
+   ecore_wl2_window_update_input_set(win, EINA_TRUE, 990);
+   _assert_time(_update_commit(win), 990);
+
+   /* The next update that says nothing takes what was handled */
+   _assert_time(_update(win), 1000);
+
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 /* The same through the evas engine that a real application uses: the
  * canvas of an Ecore_Evas on the wayland_shm engine, which begins its update
  * when it starts to flush a render and commits when the render is done. */
@@ -792,25 +818,108 @@ _app_surface(void)
    return eina_list_data_get(mock.surfaces);
 }
 
+/* Wait for the compositor to get the next commit of a buffer */
+static const Mock_Commit *
+_app_commit(void)
+{
+   unsigned int want = _buffer_commits() + 1;
+
+   _run_until(_buffer_commits_reached, &want);
+   return _buffer_commit(want - 1);
+}
+
+/* The application reacts to the pointer moving over its rectangle, as a
+ * widget does: at once from the callback, or from a job, that says which
+ * input it reacts to or not. */
+typedef enum _React_How
+{
+   REACT_NOT,
+   REACT_AT_ONCE,
+   REACT_IN_JOB,
+   REACT_IN_JOB_WITH_CAUSE
+} React_How;
+
+typedef struct _React
+{
+   App *app;
+   React_How how;
+   unsigned int cause;
+} React;
+
+static void
+_react_job_cb(void *data)
+{
+   React *react = data;
+   Evas *evas = ecore_evas_get(react->app->ee);
+
+   if (react->how == REACT_IN_JOB_WITH_CAUSE)
+     evas_input_cause_push(evas, react->cause);
+   _app_redraw(react->app);
+   if (react->how == REACT_IN_JOB_WITH_CAUSE)
+     evas_input_cause_pop(evas);
+}
+
+static void
+_react_move_cb(void *data, Evas *e, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   React *react = data;
+
+   switch (react->how)
+     {
+      case REACT_NOT:
+        break;
+      case REACT_AT_ONCE:
+        _app_redraw(react->app);
+        break;
+      case REACT_IN_JOB:
+      case REACT_IN_JOB_WITH_CAUSE:
+        ck_assert(evas_input_cause_get(e, &react->cause));
+        ecore_job_add(_react_job_cb, react);
+        break;
+     }
+}
+
+static void
+_react_add(React *react, App *app)
+{
+   react->app = app;
+   evas_object_event_callback_add(app->rect, EVAS_CALLBACK_MOUSE_MOVE,
+                                  _react_move_cb, react);
+}
+
 static void
 _app_scenario(void)
 {
    Ecore_Wl2_Display *disp = _connect(EINA_TRUE);
    App *app = _app_new();
-   const Mock_Commit *c;
+   React react = { NULL, REACT_AT_ONCE, 0 };
 
+   _react_add(&react, app);
    mock_pointer_enter(_app_surface());
+
    mock_pointer_motion(3000, 5, 5);
    _app_input_handled(1);
-
-   c = _app_redraw_and_commit(app);
-   _assert_time(c, 3000);
+   _assert_time(_app_commit(), 3000);
 
    _assert_no_time(_app_redraw_and_commit(app));
 
+   /* Input that changes nothing, then a redraw for another reason, as a
+    * cursor blinks: the redraw does not reflect the input */
+   react.how = REACT_NOT;
    mock_pointer_motion(3016, 6, 6);
    _app_input_handled(2);
-   _assert_time(_app_redraw_and_commit(app), 3016);
+   _assert_no_time(_app_redraw_and_commit(app));
+
+   /* A change made later is the effect of input only if it says so */
+   react.how = REACT_IN_JOB;
+   mock_pointer_motion(3032, 7, 7);
+   _app_input_handled(3);
+   _assert_no_time(_app_commit());
+
+   react.how = REACT_IN_JOB_WITH_CAUSE;
+   mock_pointer_motion(3048, 8, 8);
+   _app_input_handled(4);
+   _assert_time(_app_commit(), 3048);
 
    _app_free(app);
    _disconnect(disp);
@@ -853,14 +962,20 @@ EFL_START_TEST(wl2_input_ack_ecore_evas_input_during_async_render)
    Ecore_Wl2_Display *disp;
    App *app;
    const Mock_Commit *c;
+   React react = { NULL, REACT_AT_ONCE, 0 };
 
    unsetenv("ECORE_EVAS_FORCE_SYNC_RENDER");
    disp = _connect(EINA_TRUE);
    app = _app_new();
 
+   _react_add(&react, app);
    mock_pointer_enter(_app_surface());
    mock_pointer_motion(3000, 5, 5);
    _app_input_handled(1);
+   _assert_time(_app_commit(), 3000);
+   /* From a job, as evas loses a change made from the render flush
+    * callback, where the input is handled here */
+   react.how = REACT_IN_JOB_WITH_CAUSE;
 
    evas_event_callback_priority_add(ecore_evas_get(app->ee),
                                     EVAS_CALLBACK_RENDER_FLUSH_PRE,
@@ -871,9 +986,9 @@ EFL_START_TEST(wl2_input_ack_ecore_evas_input_during_async_render)
    /* The render that began before 3100 was handled does not know of it */
    c = _app_redraw_and_commit(app);
    ck_assert_uint_eq(_seen.count, 2);
-   _assert_time(c, 3000);
+   _assert_no_time(c);
 
-   _assert_time(_app_redraw_and_commit(app), 3100);
+   _assert_time(_app_commit(), 3100);
 
    _app_free(app);
    _disconnect(disp);
@@ -905,6 +1020,7 @@ ecore_wl2_test_input_ack(TCase *tc)
    tcase_add_test(tc, wl2_input_ack_global_after_windows);
    tcase_add_test(tc, wl2_input_ack_marker_outlives_display);
    tcase_add_test(tc, wl2_input_ack_time_wraps_around);
+   tcase_add_test(tc, wl2_input_ack_update_input_set);
    tcase_add_test(tc, wl2_input_ack_ecore_evas_sync_render);
    tcase_add_test(tc, wl2_input_ack_ecore_evas_async_render);
    tcase_add_test(tc, wl2_input_ack_ecore_evas_input_during_async_render);

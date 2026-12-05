@@ -71,10 +71,15 @@
 
       What to send: the time of the latest wl_pointer, wl_keyboard or
       wl_touch event, the time argument of the event, that the client had
-      processed when it started drawing the content of the commit. An event
-      is processed once the client has acted on it, whether that changed what
-      it draws or not. A client that has been sent no input does not send
-      anything.
+      processed when it started drawing the content of the commit, and that
+      changed what the surface draws. An event is processed once the client
+      has acted on it. An event that changed nothing the surface draws is
+      reflected by no commit: a commit drawn later for another reason, an
+      animation or a blinking cursor, does not say its time, or the
+      compositor would count the time until then as the time the event took
+      to show. A client that cannot tell whether an event changed what it
+      draws takes it as a change. A client that has been sent no input does
+      not send anything.
 
       This is a claim and not a proof. The compositor cannot know what a
       client drew, and does not try: a client that says nothing, or that

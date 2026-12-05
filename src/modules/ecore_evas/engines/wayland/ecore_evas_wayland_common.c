@@ -142,8 +142,12 @@ _ecore_evas_wl_common_cb_mouse_in(void *data EINA_UNUSED, int type EINA_UNUSED, 
 
    _ecore_evas_mouse_inout_set(ee, ev->dev, EINA_TRUE, EINA_FALSE);
    ecore_event_evas_seat_modifier_lock_update(ee->evas, ev->modifiers, ev->dev);
+   /* wl_pointer.enter has no time: ecore_wl2 makes one up, which is not one
+    * the compositor could tell what reacts to it by */
+   evas_input_cause_none_push(ee->evas);
    evas_event_feed_mouse_in(ee->evas, ev->timestamp, NULL);
    _ecore_evas_mouse_device_move_process(ee, ev->dev, ev->x, ev->y, ev->timestamp);
+   evas_input_cause_pop(ee->evas);
    return ECORE_CALLBACK_PASS_ON;
 }
 
@@ -164,8 +168,11 @@ _ecore_evas_wl_common_cb_mouse_out(void *data EINA_UNUSED, int type EINA_UNUSED,
 
    ecore_event_evas_seat_modifier_lock_update(ee->evas,
                                               ev->modifiers, ev->dev);
+   /* wl_pointer.leave has no time either */
+   evas_input_cause_none_push(ee->evas);
    _ecore_evas_mouse_device_move_process(ee, ev->dev, ev->x, ev->y, ev->timestamp);
    evas_event_feed_mouse_out(ee->evas, ev->timestamp, NULL);
+   evas_input_cause_pop(ee->evas);
    _ecore_evas_mouse_inout_set(ee, ev->dev, EINA_FALSE, EINA_FALSE);
    return ECORE_CALLBACK_PASS_ON;
 }
@@ -865,9 +872,12 @@ _mouse_move_dispatch(Ecore_Evas *ee)
 
    EINA_SAFETY_ON_NULL_RETURN(itr);
 
+   /* The pointer did not move: what reacts reacts to the window changing */
+   evas_input_cause_none_push(ee->evas);
    EINA_ITERATOR_FOREACH(itr, cursor)
      _ecore_evas_mouse_move_process(ee, cursor->pos_x, cursor->pos_y,
                                     ecore_loop_time_get());
+   evas_input_cause_pop(ee->evas);
    eina_iterator_free(itr);
 }
 
@@ -1858,6 +1868,8 @@ _ecore_evas_wl_common_render_flush_pre(void *data, Evas *evas, void *event EINA_
    Ecore_Evas *ee = data;
    Evas_Engine_Info_Wayland *einfo;
    Ecore_Evas_Engine_Wl_Data *wdata;
+   unsigned int input_time = 0;
+   Eina_Bool reflects;
    int fx, fy;
 
    einfo = (Evas_Engine_Info_Wayland *)evas_engine_info_get(evas);
@@ -1871,6 +1883,8 @@ _ecore_evas_wl_common_render_flush_pre(void *data, Evas *evas, void *event EINA_
    if (!ecore_wl2_window_shell_surface_exists(wdata->win)) return;
 
    ecore_wl2_window_update_begin(wdata->win);
+   reflects = evas_render_input_cause_get(evas, &input_time);
+   ecore_wl2_window_update_input_set(wdata->win, reflects, input_time);
 
    /* Surviving bits of WWW - track interesting state we might want
     * to pass to clients to do client side effects

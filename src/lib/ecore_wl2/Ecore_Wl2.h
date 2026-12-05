@@ -1670,6 +1670,29 @@ EAPI Eina_Bool ecore_wl2_window_resizing_get(Ecore_Wl2_Window *window);
  */
 EAPI void ecore_wl2_window_update_begin(Ecore_Wl2_Window *window);
 
+/**
+ * Tell which input the update that began reflects
+ *
+ * By default, an update reflects every input event the application handled
+ * before it began, see ecore_wl2_window_update_begin(). A toolkit that knows
+ * which input its changes react to says it here instead, so that a commit
+ * drawn for another reason, an animation or a blinking cursor, does not
+ * claim input that changed nothing: the compositor would count the time
+ * until then as the time the input took to show.
+ *
+ * Call it after ecore_wl2_window_update_begin(), before the update is
+ * committed. It replaces what ecore_wl2_window_update_begin() took for this
+ * update only.
+ *
+ * @param window The window whose update began
+ * @param reflects EINA_FALSE if the update reflects no input
+ * @param time The time of the latest input event it reflects, as the event
+ *        gave it
+ *
+ * @since 1.30
+ */
+EAPI void ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int time);
+
 # endif
 
 # undef EAPI
