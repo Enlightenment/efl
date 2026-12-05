@@ -696,7 +696,9 @@ _cb_drm_event(void *data, Ecore_Fd_Handler *hdlr EINA_UNUSED)
 }
 
 static void
-_cb_pageflip(int fd EINA_UNUSED, unsigned int frame EINA_UNUSED, unsigned int sec, unsigned int usec, void *data)
+_cb_pageflip(int fd EINA_UNUSED, unsigned int frame EINA_UNUSED,
+             unsigned int sec EINA_UNUSED, unsigned int usec EINA_UNUSED,
+             void *data)
 {
    Ecore_Evas *ee;
    Ecore_Drm2_Output *output;
@@ -715,7 +717,14 @@ _cb_pageflip(int fd EINA_UNUSED, unsigned int frame EINA_UNUSED, unsigned int se
    if (edata->ticking)
      {
         int x, y, w, h;
-        double t = (double)sec + ((double)usec / 1000000);
+// using the pge flip timestamp uses the time when the first pixel in the
+// frame WILL get displayed. this may be int he past or in the future because
+// the interrupt fires at vblank time but the top left fist pixel appears
+// later than this. kernel drivers are doing some math to estimate when
+// this time will be and poviding that. we can't use it because it may be
+// in the future, so the best we can do is use th current time or loop time.
+//        double t = (double)sec + ((double)usec / 1000000);
+        double t = ecore_loop_time_get();
 
         ecore_drm2_output_info_get(output, &x, &y, &w, &h, NULL);
 
