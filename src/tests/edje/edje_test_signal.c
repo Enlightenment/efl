@@ -8,6 +8,8 @@
 #define EFL_GFX_FILTER_BETA
 #define EFL_CANVAS_LAYOUT_BETA
 
+#include <Ecore_Evas.h>
+
 #include "edje_suite.h"
 
 #define EVAS_DATA_DIR TESTS_SRC_DIR "/../../lib/evas"
@@ -332,6 +334,67 @@ EFL_START_TEST(edje_test_signal_callback_free_once)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Evas_Object *rect;
+   Eina_Bool seen;
+   unsigned int seen_time;
+} Signal_Cause;
+
+static void
+_signal_cause_cb(void *data, Evas_Object *obj, const char *emission EINA_UNUSED,
+                 const char *source EINA_UNUSED)
+{
+   Signal_Cause *sc = data;
+   int x;
+
+   sc->seen = evas_input_cause_get(evas_object_evas_get(obj), &sc->seen_time);
+   evas_object_geometry_get(sc->rect, &x, NULL, NULL, NULL);
+   evas_object_move(sc->rect, x + 1, 0);
+}
+
+/* A signal emitted in reaction to input is handled later, from the message
+ * queue: what it changes then is the effect of that input */
+EFL_START_TEST(edje_test_signal_input_cause)
+{
+   Signal_Cause sc = { 0 };
+   unsigned int time = 0;
+   Ecore_Evas *ee;
+   Evas *evas;
+   Evas_Object *obj;
+
+   /* A canvas that can render, which the one of _setup_evas() cannot */
+   ee = ecore_evas_buffer_new(500, 500);
+   evas = ecore_evas_get(ee);
+   obj = edje_object_add(evas);
+   fail_unless(edje_object_file_set(obj, test_layout_get("test_messages.edj"), "test_group"));
+   sc.rect = evas_object_rectangle_add(evas);
+   evas_object_resize(sc.rect, 10, 10);
+   evas_object_show(sc.rect);
+   edje_object_signal_callback_add(obj, "go", "app", _signal_cause_cb, &sc);
+   evas_render(evas);
+
+   evas_input_cause_push(evas, 900);
+   edje_object_signal_emit(obj, "go", "app");
+   evas_input_cause_pop(evas);
+   ck_assert(!sc.seen);
+   edje_message_signal_process();
+   ck_assert(sc.seen);
+   ck_assert_uint_eq(sc.seen_time, 900);
+   evas_render(evas);
+   ck_assert(evas_render_input_cause_get(evas, &time));
+   ck_assert_uint_eq(time, 900);
+
+   edje_object_signal_emit(obj, "go", "app");
+   edje_message_signal_process();
+   ck_assert(!sc.seen);
+   evas_render(evas);
+   ck_assert(!evas_render_input_cause_get(evas, NULL));
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void edje_test_signal(TCase *tc)
 {
    tcase_add_test(tc, edje_test_message_send_legacy);
@@ -340,5 +403,6 @@ void edje_test_signal(TCase *tc)
    tcase_add_test(tc, edje_test_signals);
    tcase_add_test(tc, edje_test_signal_callback_del_full);
    tcase_add_test(tc, edje_test_signal_callback_free_once);
+   tcase_add_test(tc, edje_test_signal_input_cause);
 
 }

@@ -385,6 +385,7 @@ _edje_message_new(Edje *ed, Edje_Queue queue, Edje_Message_Type type, int id)
    em->queue = queue;
    em->type = type;
    em->id = id;
+   em->has_input_cause = evas_input_cause_get(ed->base.evas, &em->input_cause);
    return em;
 }
 
@@ -835,8 +836,8 @@ _edje_message_parameters_push(Edje_Message *em)
      }
 }
 
-void
-_edje_message_process(Edje_Message *em)
+static void
+_edje_message_handle(Edje_Message *em)
 {
    Embryo_Function fn;
    void *pdata;
@@ -907,6 +908,26 @@ _edje_message_process(Edje_Message *em)
 
    embryo_program_data_set(em->edje->collection->script, pdata);
    embryo_program_vm_pop(em->edje->collection->script);
+}
+
+/* What a message makes change is the effect of the input event it was sent
+ * in reaction to, a transition it starts included. The canvas is held, as
+ * what the message calls may delete the window. */
+void
+_edje_message_process(Edje_Message *em)
+{
+   Evas *evas = em->edje->base.evas;
+
+   if (!em->has_input_cause)
+     {
+        _edje_message_handle(em);
+        return;
+     }
+   efl_ref(evas);
+   evas_input_cause_push(evas, em->input_cause);
+   _edje_message_handle(em);
+   evas_input_cause_pop(evas);
+   efl_unref(evas);
 }
 
 void
