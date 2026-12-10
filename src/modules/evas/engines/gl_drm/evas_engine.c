@@ -73,6 +73,8 @@ int          (*glsym_evas_gl_common_eglDestroyImage) (EGLDisplay a, void *b) = N
 Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_test_image_new) (Evas_Engine_GL_Context *a, const Evas_Native_Surface *b, EGLDisplay c) = NULL;
 Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_native_lookup)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c) = NULL;
 Eina_Bool      (*glsym_evas_gl_common_dmabuf_native_attach)  (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c, EGLDisplay d) = NULL;
+Evas_GL_Image *(*glsym_evas_gl_common_image_surface_egl_image_new) (Evas_Engine_GL_Context *a, unsigned int b, unsigned int c, void *d) = NULL;
+void (*glsym_evas_gl_common_context_target_surface_set) (Evas_Engine_GL_Context *a, Evas_GL_Image *b) = NULL;
 void (*glsym_glEGLImageTargetTexture2DOES)(int a, void *b) = NULL;
 unsigned int (*glsym_eglSwapBuffersWithDamage)(EGLDisplay a, void *b, const EGLint *d, EGLint c) = NULL;
 unsigned int (*glsym_eglQueryWaylandBufferWL)(EGLDisplay a, void *b, EGLint c, EGLint *d) = NULL;
@@ -216,6 +218,8 @@ symbols(void)
    LINK2GENERIC(eglGetProcAddress);
    LINK2GENERIC(evas_gl_common_eglCreateImage);
    LINK2GENERIC(evas_gl_common_eglDestroyImage);
+   LINK2GENERIC(evas_gl_common_image_surface_egl_image_new);
+   LINK2GENERIC(evas_gl_common_context_target_surface_set);
    LINK2GENERIC(evas_gl_common_dmabuf_test_image_new);
    LINK2GENERIC(evas_gl_common_dmabuf_native_lookup);
    LINK2GENERIC(evas_gl_common_dmabuf_native_attach);
@@ -843,6 +847,11 @@ eng_output_info_setup(void *info)
    einfo->func.frame_buffer_available = evas_outbuf_frame_buffer_available;
    einfo->func.frame_dmabuf_get = evas_outbuf_frame_dmabuf_get;
    einfo->func.frame_pixels_read = evas_outbuf_frame_pixels_read;
+   einfo->func.target_new = evas_outbuf_target_new;
+   einfo->func.target_free = evas_outbuf_target_free;
+   einfo->func.target_render_begin = evas_outbuf_target_render_begin;
+   einfo->func.target_render_end = evas_outbuf_target_render_end;
+   einfo->func.target_modifiers_get = evas_outbuf_target_modifiers_get;
 }
 
 static void *
@@ -914,6 +923,7 @@ eng_output_setup(void *engine, void *in, unsigned int w, unsigned int h)
 
    gl_wins++;
 
+   ob->software = &re->generic.software;
    evas_render_engine_software_generic_merge_mode_set(&re->generic.software);
 
    if (!initted)
@@ -953,6 +963,7 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *in, unsigned int w
 
              evas_outbuf_use(ob);
 
+             ob->software = &re->generic.software;
              evas_render_engine_software_generic_update(&re->generic.software,
                                                         ob, w, h);
           }

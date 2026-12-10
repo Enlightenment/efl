@@ -19,6 +19,16 @@ typedef struct _Evas_Engine_GL_Drm_Frame Evas_Engine_GL_Drm_Frame;
 /* How a frame is laid out as a dmabuf, filled by func.frame_dmabuf_get(). */
 typedef struct _Evas_Engine_GL_Drm_Dmabuf Evas_Engine_GL_Drm_Dmabuf;
 
+/* Something a canvas with no device renders into, made by func.target_new().
+ * Only these fields may be read. */
+typedef struct _Evas_Engine_GL_Drm_Target Evas_Engine_GL_Drm_Target;
+
+struct _Evas_Engine_GL_Drm_Target
+{
+   /* The size of the buffer in pixels */
+   int w, h;
+};
+
 struct _Evas_Engine_GL_Drm_Dmabuf
 {
    /* Of every plane: the one the driver gave the buffer, or
@@ -221,6 +231,52 @@ struct _Evas_Engine_Info_GL_Drm
         Eina_Bool (*frame_pixels_read)(const Evas_Engine_GL_Drm_Frame *frame,
                                        int x, int y, int w, int h,
                                        void *pixels, int stride);
+        /* Makes something that the canvas of info can render into of a
+         * dmabuf: of a DRM_FORMAT_XRGB8888 buffer of any layout the driver
+         * can draw in, whose rows run top to bottom.  The descriptors are
+         * not kept, and stay the caller's.  NULL when the buffer cannot be
+         * drawn into.  The target belongs to the caller, who frees it with
+         * func.target_free(), before or after the canvas: the canvas takes
+         * what it made for the target when it goes, and the target is then
+         * of no use. */
+        Evas_Engine_GL_Drm_Target *(*target_new)(Evas_Engine_Info_GL_Drm *info,
+                                                 const Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+        void (*target_free)(Evas_Engine_GL_Drm_Target *target);
+        /* Makes the render that the main loop of the canvas is about to do
+         * (evas_render_updates()) draw into target, and not into the
+         * buffers of the canvas, until func.target_render_end().  What it
+         * draws is what the canvas has to draw, which the caller makes the
+         * stale areas of target a part of by adding them as damage.  Evas
+         * rounds the areas it redraws up to its tiles and joins near ones, as
+         * it does for every render, and what that adds is drawn as the canvas
+         * shows it.  A render into a target gives no frame to frame.func, does not swap,
+         * leaves the state the engine keeps for the surface it draws on as
+         * it was (the areas it drew in the last frames, what age says which
+         * of them its buffers need, and that its render was skipped), and
+         * ends with the GPU done.  EINA_FALSE when target is not of this
+         * canvas, when another target is being drawn in, or when its context
+         * is not usable.  It is not for the engine to tell that the canvas
+         * is in the middle of a render of its own: the caller does not nest
+         * the two. */
+        Eina_Bool (*target_render_begin)(Evas_Engine_Info_GL_Drm *info,
+                                         Evas_Engine_GL_Drm_Target *target);
+        /* Ends what func.target_render_begin() began, with the draws that
+         * follow going to the buffers of the canvas again.  EINA_FALSE when
+         * the output was replaced meanwhile (a change of its depth does
+         * that): the render went on in the buffers of the new output, and
+         * what is in the target is not what the canvas shows.  The targets
+         * of the canvas went with the old output, and func.target_render_begin()
+         * refuses them: they are to be made again. */
+        Eina_Bool (*target_render_end)(Evas_Engine_Info_GL_Drm *info);
+        /* The modifiers that a target of format can have, in a new array that
+         * the caller frees: those that the driver lists for it with
+         * EGL_EXT_image_dma_buf_import_modifiers and that are not external
+         * only, and DRM_FORMAT_MOD_LINEAR.  EINA_FALSE for a format that
+         * cannot be drawn into: only DRM_FORMAT_XRGB8888 can, and no format
+         * can with a context that lacks GL_OES_EGL_image, which no target
+         * can be made with. */
+        Eina_Bool (*target_modifiers_get)(Evas_Engine_Info_GL_Drm *info, unsigned int format,
+                                          uint64_t **modifiers, unsigned int *count);
      } func;
 };
 

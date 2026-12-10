@@ -70,7 +70,11 @@ extern void * (*glsym_eglGetProcAddress) (const char *a);
 extern Evas_Gl_Extension_String_Check _ckext;
 extern EGLImageKHR (*glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e);
 extern int (*glsym_evas_gl_common_eglDestroyImage)(EGLDisplay a, void *b);
+extern Evas_GL_Common_Image_Call glsym_evas_gl_common_image_free;
+extern Evas_GL_Image *(*glsym_evas_gl_common_image_surface_egl_image_new)(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image);
+extern void (*glsym_evas_gl_common_context_target_surface_set)(Evas_Engine_GL_Context *gc, Evas_GL_Image *surface);
 
+typedef struct _Outbuf_Target Outbuf_Target;
 typedef struct _Render_Engine Render_Engine;
 struct _Render_Engine
 {
@@ -99,6 +103,22 @@ struct _Outbuf
    Render_Output_Swap_Mode swap_mode;
 
    struct gbm_surface *surface;
+   /* The state of the render engine of the canvas, which a render into a
+    * target takes care of */
+   Render_Output_Software_Generic *software;
+   /* The targets that the canvas made, as Outbuf_Target */
+   Eina_List *targets;
+   /* The target that the render under way draws into, or NULL */
+   Outbuf_Target *target;
+   /* What of software the render into a target put aside: the areas
+    * of the last renders and whether the next one is whole */
+   struct
+     {
+        Tilebuf_Rect *rects_prev[4];
+        Render_Output_Swap_Mode swap_mode;
+        Eina_Bool lost_back : 1;
+        Eina_Bool put_aside : 1;
+     } aside;
    /* The frames that have the objects which read them with the GPU,
     * freed before their buffers are */
    Eina_List *readback_frames;
@@ -158,6 +178,14 @@ Eina_Bool evas_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
 Eina_Bool evas_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame,
                                         int x, int y, int w, int h,
                                         void *pixels, int stride);
+Evas_Engine_GL_Drm_Target *evas_outbuf_target_new(Evas_Engine_Info_GL_Drm *info,
+                                                  const Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+void evas_outbuf_target_free(Evas_Engine_GL_Drm_Target *target);
+Eina_Bool evas_outbuf_target_render_begin(Evas_Engine_Info_GL_Drm *info,
+                                          Evas_Engine_GL_Drm_Target *target);
+Eina_Bool evas_outbuf_target_render_end(Evas_Engine_Info_GL_Drm *info);
+Eina_Bool evas_outbuf_target_modifiers_get(Evas_Engine_Info_GL_Drm *info, unsigned int format,
+                                           uint64_t **modifiers, unsigned int *count);
 void evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
 
 Evas_Engine_GL_Context* evas_outbuf_gl_context_get(Outbuf *ob);

@@ -14,6 +14,9 @@
 static Outbuf *_evas_gl_drm_window = NULL;
 static EGLContext context = EGL_NO_CONTEXT;
 static int win_count = 0;
+/* Every output made and not freed, which the functions that only get the
+ * info of a canvas look the output up in */
+static Eina_List *_evas_outbufs = NULL;
 
 #ifdef EGL_MESA_platform_gbm
 static PFNEGLGETPLATFORMDISPLAYEXTPROC dlsym_eglGetPlatformDisplayEXT = NULL;
@@ -66,6 +69,17 @@ struct _Outbuf_Frame
    /* Made with GBM_BO_USE_LINEAR and no modifiers, for which gbm has no
     * modifier to tell */
    Eina_Bool made_linear : 1;
+};
+
+/* What a canvas with no device renders into instead of its own buffers.  It
+ * is the caller's, and outlives the output that made it. */
+struct _Outbuf_Target
+{
+   Evas_Engine_GL_Drm_Target target;
+   /* NULL once the output is gone, and with it image */
+   Outbuf *ob;
+   /* A surface of the context of ob that draws into the buffer */
+   Evas_GL_Image *image;
 };
 
 static void
@@ -405,7 +419,10 @@ fail:
 # define GL_PACK_ROW_LENGTH 0x0D02
 #endif
 
-static const EGLAttrib _evas_outbuf_dmabuf_plane_attribs[4][5] =
+/* The planes of Evas_Engine_GL_Drm_Dmabuf */
+#define DMABUF_PLANES_MAX 4
+
+static const EGLAttrib _evas_outbuf_dmabuf_plane_attribs[DMABUF_PLANES_MAX][5] =
 {
    { EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT,
      EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
@@ -452,11 +469,12 @@ _evas_outbuf_readback_free(Outbuf *ob)
      _evas_outbuf_frame_readback_free(ob, frame);
 }
 
+/* An EGL image of dmabuf, which does not take its descriptors. */
 static EGLImageKHR
-_evas_outbuf_frame_image_new(Outbuf *ob, const Outbuf_Frame *frame)
+_evas_outbuf_dmabuf_image_new(Outbuf *ob, const Evas_Engine_GL_Drm_Dmabuf *dmabuf)
 {
-   Evas_Engine_GL_Drm_Dmabuf dmabuf;
-   EGLAttrib attribs[40];
+   /* Size, format, then at most 10 entries of each plane, then EGL_NONE */
+   EGLAttrib attribs[6 + (DMABUF_PLANES_MAX * 10) + 1];
    EGLImageKHR image;
    Eina_Bool modifiers;
    unsigned int i;
@@ -465,44 +483,65 @@ _evas_outbuf_frame_image_new(Outbuf *ob, const Outbuf_Frame *frame)
    if ((!glsym_evas_gl_common_eglCreateImage) ||
        (!_ckext(eglQueryString(ob->egl.disp, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import")))
      {
-        ERR("This EGL cannot import the buffer of a frame as an image");
+        ERR("This EGL cannot import a dmabuf as an image");
         return EGL_NO_IMAGE_KHR;
      }
 
-   if (!evas_outbuf_frame_dmabuf_get(&frame->frame, &dmabuf)) return EGL_NO_IMAGE_KHR;
-
    modifiers = !!_ckext(eglQueryString(ob->egl.disp, EGL_EXTENSIONS),
                         "EGL_EXT_image_dma_buf_import_modifiers");
+   /* Without the extension the layout of the buffer cannot be told, and the
+    * driver would read it as linear */
+   if ((!modifiers) && (dmabuf->modifier != DRM_FORMAT_MOD_LINEAR) &&
+       (dmabuf->modifier != DRM_FORMAT_MOD_INVALID))
+     {
+        ERR("This EGL cannot import a dmabuf of modifier %#llx",
+            (unsigned long long)dmabuf->modifier);
+        return EGL_NO_IMAGE_KHR;
+     }
    attribs[n++] = EGL_WIDTH;
-   attribs[n++] = dmabuf.w;
+   attribs[n++] = dmabuf->w;
    attribs[n++] = EGL_HEIGHT;
-   attribs[n++] = dmabuf.h;
+   attribs[n++] = dmabuf->h;
    attribs[n++] = EGL_LINUX_DRM_FOURCC_EXT;
-   attribs[n++] = dmabuf.format;
-   for (i = 0; i < dmabuf.plane_count; i++)
+   attribs[n++] = dmabuf->format;
+   for (i = 0; i < dmabuf->plane_count; i++)
      {
         attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][0];
-        attribs[n++] = dmabuf.fd[i];
+        attribs[n++] = dmabuf->fd[i];
         attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][1];
-        attribs[n++] = dmabuf.offset[i];
+        attribs[n++] = dmabuf->offset[i];
         attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][2];
-        attribs[n++] = dmabuf.stride[i];
-        if (modifiers)
+        attribs[n++] = dmabuf->stride[i];
+        if ((modifiers) && (dmabuf->modifier != DRM_FORMAT_MOD_INVALID))
           {
              attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][3];
-             attribs[n++] = dmabuf.modifier & 0xffffffff;
+             attribs[n++] = dmabuf->modifier & 0xffffffff;
              attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][4];
-             attribs[n++] = dmabuf.modifier >> 32;
+             attribs[n++] = dmabuf->modifier >> 32;
           }
      }
    attribs[n++] = EGL_NONE;
 
    image = glsym_evas_gl_common_eglCreateImage(ob->egl.disp, EGL_NO_CONTEXT,
                                                EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+   if (image == EGL_NO_IMAGE_KHR)
+     ERR("Could not import a dmabuf as an image. code=%#x", eglGetError());
+
+   return image;
+}
+
+static EGLImageKHR
+_evas_outbuf_frame_image_new(Outbuf *ob, const Outbuf_Frame *frame)
+{
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+   EGLImageKHR image;
+   unsigned int i;
+
+   if (!evas_outbuf_frame_dmabuf_get(&frame->frame, &dmabuf)) return EGL_NO_IMAGE_KHR;
+
+   image = _evas_outbuf_dmabuf_image_new(ob, &dmabuf);
    /* The image keeps its own references to the buffer */
    for (i = 0; i < dmabuf.plane_count; i++) close(dmabuf.fd[i]);
-   if (image == EGL_NO_IMAGE_KHR)
-     ERR("Could not import the buffer of a frame as an image. code=%#x", eglGetError());
 
    return image;
 }
@@ -1247,6 +1286,255 @@ none:
    return EINA_FALSE;
 }
 
+static Outbuf *
+_evas_outbuf_of_info(const Evas_Engine_Info_GL_Drm *info)
+{
+   Outbuf *ob;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(_evas_outbufs, l, ob)
+     {
+        if (ob->info == info) return ob;
+     }
+   return NULL;
+}
+
+Evas_Engine_GL_Drm_Target *
+evas_outbuf_target_new(Evas_Engine_Info_GL_Drm *info, const Evas_Engine_GL_Drm_Dmabuf *dmabuf)
+{
+   Outbuf_Target *target;
+   EGLImageKHR image;
+   Outbuf *ob;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, NULL);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(dmabuf, NULL);
+
+   ob = _evas_outbuf_of_info(info);
+   if ((!ob) || (ob->dev) || (ob->egl.surface == EGL_NO_SURFACE)) return NULL;
+   if ((dmabuf->format != DRM_FORMAT_XRGB8888) || (dmabuf->w < 1) || (dmabuf->h < 1) ||
+       (dmabuf->plane_count < 1) || (dmabuf->plane_count > DMABUF_PLANES_MAX))
+     return NULL;
+   if (!glsym_evas_gl_common_image_surface_egl_image_new) return NULL;
+
+   evas_outbuf_use(ob);
+   if (eglGetCurrentContext() != ob->egl.context) return NULL;
+   if (!_ckext((const char *)glGetString(GL_EXTENSIONS), "GL_OES_EGL_image"))
+     {
+        ERR("This context cannot draw into an imported buffer");
+        return NULL;
+     }
+
+   target = calloc(1, sizeof(Outbuf_Target));
+   if (!target) return NULL;
+
+   image = _evas_outbuf_dmabuf_image_new(ob, dmabuf);
+   if (image == EGL_NO_IMAGE_KHR) goto fail;
+
+   target->image = glsym_evas_gl_common_image_surface_egl_image_new(ob->gl_context,
+                                                                    dmabuf->w, dmabuf->h,
+                                                                    image);
+   /* The texture of the surface holds the buffer without it */
+   glsym_evas_gl_common_eglDestroyImage(ob->egl.disp, image);
+   if (!target->image)
+     {
+        ERR("A buffer of %dx%d, modifier %#llx, cannot be drawn into", dmabuf->w, dmabuf->h,
+            (unsigned long long)dmabuf->modifier);
+        goto fail;
+     }
+
+   ob->targets = eina_list_append(ob->targets, target);
+   if (eina_list_data_get(eina_list_last(ob->targets)) != target)
+     {
+        glsym_evas_gl_common_image_free(target->image);
+        goto fail;
+     }
+
+   target->ob = ob;
+   target->target.w = dmabuf->w;
+   target->target.h = dmabuf->h;
+   return &target->target;
+
+fail:
+   free(target);
+   return NULL;
+}
+
+void
+evas_outbuf_target_free(Evas_Engine_GL_Drm_Target *target_in)
+{
+   Outbuf_Target *target = (Outbuf_Target *)target_in;
+   Outbuf *ob;
+
+   if (!target) return;
+
+   ob = target->ob;
+   if (ob)
+     {
+        ob->targets = eina_list_remove(ob->targets, target);
+        evas_outbuf_use(ob);
+        glsym_evas_gl_common_image_free(target->image);
+     }
+   free(target);
+}
+
+/* What the surface of the output has of the renders it did, which the render
+ * of a canvas keeps in its render engine, is put aside for the render into a
+ * target: it is of the buffers of the surface, and none of them is drawn in. */
+static void
+_evas_outbuf_aside_put(Outbuf *ob)
+{
+   Render_Output_Software_Generic *re = ob->software;
+   int i;
+
+   if (ob->aside.put_aside) return;
+
+   for (i = 0; i < 4; i++)
+     {
+        ob->aside.rects_prev[i] = re->rects_prev[i];
+        re->rects_prev[i] = NULL;
+     }
+   ob->aside.swap_mode = re->swap_mode;
+   ob->aside.lost_back = re->lost_back;
+   ob->aside.put_aside = EINA_TRUE;
+}
+
+static void
+_evas_outbuf_aside_restore(Outbuf *ob)
+{
+   Render_Output_Software_Generic *re = ob->software;
+   int i;
+
+   for (i = 0; i < 4; i++)
+     {
+        if (re->rects_prev[i]) evas_common_tilebuf_free_render_rects(re->rects_prev[i]);
+        re->rects_prev[i] = ob->aside.rects_prev[i];
+        ob->aside.rects_prev[i] = NULL;
+     }
+   re->swap_mode = ob->aside.swap_mode;
+   re->lost_back = ob->aside.lost_back;
+   ob->aside.put_aside = EINA_FALSE;
+}
+
+Eina_Bool
+evas_outbuf_target_render_begin(Evas_Engine_Info_GL_Drm *info, Evas_Engine_GL_Drm_Target *target_in)
+{
+   Outbuf_Target *target = (Outbuf_Target *)target_in;
+   Outbuf *ob;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(target, EINA_FALSE);
+
+   ob = _evas_outbuf_of_info(info);
+   if ((!ob) || (ob->dev) || (ob->target) || (!ob->software) || (target->ob != ob))
+     return EINA_FALSE;
+   if (!_re_wincheck(ob)) return EINA_FALSE;
+
+   ob->target = target;
+   return EINA_TRUE;
+}
+
+Eina_Bool
+evas_outbuf_target_render_end(Evas_Engine_Info_GL_Drm *info)
+{
+   Outbuf *ob;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, EINA_FALSE);
+
+   /* The render replaced the output (a change of depth or of destination
+    * alpha does): its new buffers took what was drawn since */
+   ob = _evas_outbuf_of_info(info);
+   if ((!ob) || (!ob->target)) return EINA_FALSE;
+
+   if (ob->aside.put_aside) _evas_outbuf_aside_restore(ob);
+
+   /* Draws after this one are to the surface of the output, as the engine
+    * tracks it */
+   evas_outbuf_use(ob);
+   glsym_evas_gl_common_context_target_surface_set(ob->gl_context,
+                                                   ob->gl_context->def_surface);
+   ob->target = NULL;
+   return EINA_TRUE;
+}
+
+/* The render into a target is over: what was drawn is where the buffer is
+ * when this returns. */
+static void
+_evas_outbuf_target_render_finish(Outbuf *ob)
+{
+   evas_outbuf_use(ob);
+   glsym_evas_gl_common_context_flush(ob->gl_context);
+   glsym_evas_gl_common_context_done(ob->gl_context);
+   glFinish();
+}
+
+Eina_Bool
+evas_outbuf_target_modifiers_get(Evas_Engine_Info_GL_Drm *info, unsigned int format,
+                                 uint64_t **modifiers, unsigned int *count)
+{
+   PFNEGLQUERYDMABUFMODIFIERSEXTPROC query;
+   uint64_t *listed = NULL, *kept;
+   EGLBoolean *external_only = NULL;
+   EGLint listed_count = 0, i;
+   unsigned int kept_count = 0;
+   Eina_Bool linear = EINA_FALSE;
+   EGLDisplay disp;
+   Outbuf *ob;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(modifiers, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(count, EINA_FALSE);
+
+   if (format != DRM_FORMAT_XRGB8888) return EINA_FALSE;
+
+   ob = _evas_outbuf_of_info(info);
+   if (!ob) return EINA_FALSE;
+   disp = ob->egl.disp;
+
+   /* A target cannot be made without them, so no modifier is of any use */
+   evas_outbuf_use(ob);
+   if ((eglGetCurrentContext() != ob->egl.context) ||
+       (!_ckext((const char *)glGetString(GL_EXTENSIONS), "GL_OES_EGL_image")) ||
+       (!_ckext(eglQueryString(disp, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import")))
+     return EINA_FALSE;
+
+   query = NULL;
+   if (_ckext(eglQueryString(disp, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import_modifiers"))
+     query = (PFNEGLQUERYDMABUFMODIFIERSEXTPROC)eglGetProcAddress("eglQueryDmaBufModifiersEXT");
+   if ((query) && (query(disp, format, 0, NULL, NULL, &listed_count)) && (listed_count > 0))
+     {
+        listed = malloc(sizeof(uint64_t) * listed_count);
+        external_only = malloc(sizeof(EGLBoolean) * listed_count);
+        if ((!listed) || (!external_only) ||
+            (!query(disp, format, listed_count, listed, external_only, &listed_count)))
+          listed_count = 0;
+     }
+   else listed_count = 0;
+
+   /* The one more is for linear, which is always possible */
+   kept = malloc(sizeof(uint64_t) * (listed_count + 1));
+   if (!kept)
+     {
+        free(listed);
+        free(external_only);
+        return EINA_FALSE;
+     }
+
+   for (i = 0; i < listed_count; i++)
+     {
+        if ((external_only[i]) || (listed[i] == DRM_FORMAT_MOD_INVALID)) continue;
+
+        kept[kept_count++] = listed[i];
+        if (listed[i] == DRM_FORMAT_MOD_LINEAR) linear = EINA_TRUE;
+     }
+   if (!linear) kept[kept_count++] = DRM_FORMAT_MOD_LINEAR;
+
+   free(listed);
+   free(external_only);
+   *modifiers = kept;
+   *count = kept_count;
+   return EINA_TRUE;
+}
+
 Outbuf *
 evas_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_Mode swap_mode)
 {
@@ -1301,17 +1589,40 @@ evas_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_
         return NULL;
      }
 
+   /* The newest first: the output that replaces another has the info of it
+    * as well, for a while */
+   _evas_outbufs = eina_list_prepend(_evas_outbufs, ob);
+
    return ob;
 }
 
 void
 evas_outbuf_free(Outbuf *ob)
 {
-   int ref = 0;
+   Outbuf_Target *target;
+   int ref = 0, i;
 
    win_count--;
+   _evas_outbufs = eina_list_remove(_evas_outbufs, ob);
    evas_outbuf_use(ob);
    _evas_outbuf_readback_free(ob);
+
+   /* A render into a target the output was replaced in: what was put aside
+    * is of buffers that go too */
+   for (i = 0; i < 4; i++)
+     {
+        if (ob->aside.rects_prev[i])
+          evas_common_tilebuf_free_render_rects(ob->aside.rects_prev[i]);
+     }
+
+   /* The targets are the consumer's to free, but what draws into them goes
+    * with the context */
+   EINA_LIST_FREE(ob->targets, target)
+     {
+        glsym_evas_gl_common_image_free(target->image);
+        target->image = NULL;
+        target->ob = NULL;
+     }
 
    if (win_count == 0) evas_common_font_ext_clear();
 
@@ -1492,6 +1803,10 @@ evas_outbuf_buffer_state_get(Outbuf *ob)
    /* check for valid output buffer */
    if (!ob) return MODE_FULL;
 
+   /* No buffer of the surface is drawn in, and its age is for the next
+    * render of it to ask */
+   if (ob->target) return MODE_COPY;
+
    if (ob->dev) ecore_drm2_fb_release(ob->priv.output, EINA_FALSE);
    else if (ob->frame_lost)
      /* This render is skipped: no buffer to query the age of, and a failed
@@ -1545,6 +1860,17 @@ Eina_Bool
 evas_outbuf_update_region_first_rect(Outbuf *ob)
 {
    Eina_Bool was_lost = EINA_FALSE;
+
+   if (ob->target)
+     {
+        glsym_evas_gl_preload_render_lock(_evas_outbuf_make_current, ob);
+        evas_outbuf_use(ob);
+        _evas_outbuf_aside_put(ob);
+        glsym_evas_gl_common_context_resize(ob->gl_context, ob->w, ob->h, ob->rotation);
+        glsym_evas_gl_common_context_flush(ob->gl_context);
+        glsym_evas_gl_common_context_newframe(ob->gl_context);
+        return EINA_FALSE;
+     }
 
    /* ob->gl_context->preserve_bit = GL_COLOR_BUFFER_BIT0_QCOM; */
 
@@ -1614,7 +1940,7 @@ evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 {
    /* No swap follows a skipped render, and a second damage region set
     * before a swap can fail (EGL_KHR_partial_update). */
-   if (ob->frame_lost) return;
+   if ((ob->frame_lost) || (ob->target)) return;
 
    if (glsym_eglSetDamageRegionKHR)
      {
@@ -1636,6 +1962,13 @@ evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 void *
 evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx EINA_UNUSED, int *cy EINA_UNUSED, int *cw EINA_UNUSED, int *ch EINA_UNUSED)
 {
+   if (ob->target)
+     {
+        /* The clip of the update is the one the objects are drawn with */
+        ob->gl_context->master_clip.enabled = EINA_FALSE;
+        return ob->target->image;
+     }
+
    if (ob->frame_lost) return NULL;
 
    if ((w == ob->w) && (h == ob->h))
@@ -1658,7 +1991,7 @@ evas_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update EINA_UNUSED, int x
    /* Is it really necessary to flush per region ? Shouldn't we be able to
       still do that for the full canvas when doing partial update */
    if (!_re_wincheck(ob)) return;
-   ob->drew = EINA_TRUE;
+   if (!ob->target) ob->drew = EINA_TRUE;
    glsym_evas_gl_common_context_flush(ob->gl_context);
 }
 
@@ -1666,6 +1999,12 @@ void
 evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage EINA_UNUSED, Evas_Render_Mode render_mode)
 {
    if (render_mode == EVAS_RENDER_MODE_ASYNC_INIT) goto end;
+
+   if (ob->target)
+     {
+        _evas_outbuf_target_render_finish(ob);
+        goto end;
+     }
 
    if (!_re_wincheck(ob)) goto end;
    if (!ob->drew) goto end;
