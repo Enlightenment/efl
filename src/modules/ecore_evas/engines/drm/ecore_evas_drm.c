@@ -1266,6 +1266,8 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Frame
    void (*engine_release)(Evas_Engine_GL_Drm_Frame *frame);
    Eina_Bool (*engine_dmabuf_get)(const Evas_Engine_GL_Drm_Frame *frame,
                                   Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+   Eina_Bool (*engine_pixels_read)(const Evas_Engine_GL_Drm_Frame *frame,
+                                   int x, int y, int w, int h, void *pixels, int stride);
 };
 
 /* The engine draws on one node per process, and tells nodes apart by
@@ -1428,6 +1430,19 @@ _offscreen_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *exported,
    return EINA_TRUE;
 }
 
+static Eina_Bool
+_offscreen_frame_pixels_read(const Ecore_Evas_Gl_Drm_Frame *exported, int x, int y, int w, int h,
+                             void *pixels, int stride)
+{
+   const Ecore_Evas_Gl_Drm_Offscreen_Frame *frame =
+     (const Ecore_Evas_Gl_Drm_Offscreen_Frame *)exported;
+
+   /* The buffer may be alive, if the Evas is: the canvas was freed */
+   if (!frame->link->ee) return EINA_FALSE;
+
+   return frame->engine_pixels_read(frame->engine_frame, x, y, w, h, pixels, stride);
+}
+
 static int
 _offscreen_buffer_find(const Ecore_Evas_Gl_Drm_Offscreen_Data *odata, uint64_t id)
 {
@@ -1542,6 +1557,7 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
    link->refs++;
    frame->base.release = _offscreen_frame_release;
    frame->base.dmabuf_get = _offscreen_frame_dmabuf_get;
+   frame->base.pixels_read = _offscreen_frame_pixels_read;
    frame->base.buffer_id = engine_frame->id;
    if (odata->tick_unframed)
      {
@@ -1554,6 +1570,7 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
    frame->engine_frame = engine_frame;
    frame->engine_release = odata->info->func.frame_release;
    frame->engine_dmabuf_get = odata->info->func.frame_dmabuf_get;
+   frame->engine_pixels_read = odata->info->func.frame_pixels_read;
 
    if (odata->damage_whole)
      {

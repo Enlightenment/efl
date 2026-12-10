@@ -4815,6 +4815,16 @@ ecore_evas_gl_drm_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *frame,
    return frame->dmabuf_get(frame, dmabuf);
 }
 
+EAPI Eina_Bool
+ecore_evas_gl_drm_frame_pixels_read(const Ecore_Evas_Gl_Drm_Frame *frame,
+                                    int x, int y, int w, int h, void *pixels, int stride)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(pixels, EINA_FALSE);
+
+   return frame->pixels_read(frame, x, y, w, h, pixels, stride);
+}
+
 EAPI Ecore_Evas *
 ecore_evas_software_gdi_new(Ecore_Win32_Window *parent,
 			    int                 x,

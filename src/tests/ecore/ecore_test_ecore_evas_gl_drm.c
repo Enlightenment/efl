@@ -115,6 +115,10 @@ struct _Test_Canvas
    int warp_x, warp_y;
    int frame_w, frame_h;
 
+   /* Set to read the whole frame from the frame callback, into the
+    * CANVAS_W x CANVAS_H x 4 bytes at in_frame_pixels */
+   uint32_t *in_frame_pixels;
+   Eina_Bool in_frame_ok : 1;
    Eina_Bool hold : 1;
    /* The animator of the canvas changes nothing */
    Eina_Bool animator_quiet : 1;
@@ -224,6 +228,10 @@ _frame_cb(void *data, Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame *frame,
      }
    c->damage_count = damage_count;
    memcpy(c->damage, damage, sizeof(Eina_Rectangle) * damage_count);
+
+   if (c->in_frame_pixels)
+     c->in_frame_ok = ecore_evas_gl_drm_frame_pixels_read(frame, 0, 0, CANVAS_W, CANVAS_H,
+                                                          c->in_frame_pixels, CANVAS_W * 4);
 
    if (c->hold)
      {
@@ -933,6 +941,364 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_gone)
    ck_assert(!ecore_evas_gl_drm_frame_dmabuf_get(c->held[1], &dmabuf));
    ck_assert_uint_eq(dmabuf.plane_count, 0xa5a5a5a5);
 
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+#define SENTINEL 0xa5a5a5a5u
+
+/* What the scene of the canvas has at a pixel, as the frames hold it. */
+static uint32_t
+_scene_pixel(const Test_Canvas *c, int x, int y)
+{
+   if ((x >= c->mover_rect.x) && (x < (c->mover_rect.x + c->mover_rect.w)) &&
+       (y >= c->mover_rect.y) && (y < (c->mover_rect.y + c->mover_rect.h)))
+     return 0xff000000u | RED | GREEN;
+   if ((x >= 8) && (x < 40) && (y >= 8) && (y < 24)) return 0xff000000u | RED;
+   if ((x >= (CANVAS_W - 40)) && (x < (CANVAS_W - 8)) &&
+       (y >= (CANVAS_H - 24)) && (y < (CANVAS_H - 8)))
+     return 0xff000000u | GREEN;
+   return 0xff000000u | BLUE;
+}
+
+/* The rectangle x, y, w x h of the scene is what pixels says, from the
+ * stride it was read with. */
+static void
+_scene_check(const Test_Canvas *c, const uint32_t *pixels, int stride, int x, int y, int w, int h)
+{
+   int i, j;
+
+   for (j = 0; j < h; j++)
+     for (i = 0; i < w; i++)
+       ck_assert_msg(pixels[(j * (stride / 4)) + i] == _scene_pixel(c, x + i, y + j),
+                     "pixel %d,%d is %#x, the scene has %#x", x + i, y + j,
+                     pixels[(j * (stride / 4)) + i], _scene_pixel(c, x + i, y + j));
+}
+
+static uint32_t *
+_pixels_new(size_t count)
+{
+   uint32_t *pixels = malloc(count * sizeof(uint32_t));
+   size_t i;
+
+   ck_assert_ptr_nonnull(pixels);
+   for (i = 0; i < count; i++) pixels[i] = SENTINEL;
+   return pixels;
+}
+
+/* Nothing of the pixels was written */
+static void
+_pixels_untouched(const uint32_t *pixels, size_t count)
+{
+   size_t i;
+
+   for (i = 0; i < count; i++) ck_assert_uint_eq(pixels[i], SENTINEL);
+}
+
+/* What was drawn in a frame is what the GPU reads back from it, with the
+ * origin at the top left and the alpha at 0xff. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_whole)
+{
+   Test_Canvas *c = _canvas_new();
+   uint32_t *pixels;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+
+   pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 pixels, CANVAS_W * 4));
+   _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A rectangle read into a buffer with wider rows is where it belongs, and
+ * the bytes around it are not written. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_stride)
+{
+   Test_Canvas *c = _canvas_new();
+   /* Takes the red rectangle at its left and the mover at its right, and
+    * ends in a row that has no room beyond its pixels */
+   const int x = 4, y = 6, w = 60, h = 40, row = 100;
+   uint32_t *pixels;
+   int i, j;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+
+   pixels = _pixels_new(row * h);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], x, y, w, h, pixels, row * 4));
+   _scene_check(c, pixels, row * 4, x, y, w, h);
+   for (j = 0; j < h; j++)
+     for (i = w; i < row; i++)
+       ck_assert_uint_eq(pixels[(j * row) + i], SENTINEL);
+   free(pixels);
+
+   /* A single row, and a single pixel in the last corner */
+   pixels = _pixels_new(row * 2);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 20, 10, 30, 1, pixels, row * 4));
+   _scene_check(c, pixels, row * 4, 20, 10, 30, 1);
+   ck_assert_uint_eq(pixels[30], SENTINEL);
+   ck_assert_uint_eq(pixels[row], SENTINEL);
+   free(pixels);
+   pixels = _pixels_new(4);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], CANVAS_W - 1, CANVAS_H - 1, 1, 1,
+                                                 pixels, 8));
+   ck_assert_uint_eq(pixels[0], 0xff000000u | BLUE);
+   ck_assert_uint_eq(pixels[1], SENTINEL);
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A read that cannot be done says so and writes nothing. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_refused)
+{
+   Test_Canvas *c = _canvas_new();
+   uint32_t *pixels;
+   const int bad[][5] =
+     {
+        /* x, y, w, h, stride */
+        { -1, 0, 16, 16, 64 }, { 0, -1, 16, 16, 64 },
+        { 0, 0, 0, 16, 64 }, { 0, 0, 16, 0, 64 }, { 0, 0, -16, 16, 64 }, { 0, 0, 16, -16, 64 },
+        { CANVAS_W - 15, 0, 16, 16, 64 }, { 0, CANVAS_H - 15, 16, 16, 64 },
+        { CANVAS_W, 0, 1, 1, 64 }, { 0, CANVAS_H, 1, 1, 64 },
+        { 0, 0, CANVAS_W + 1, 1, (CANVAS_W + 1) * 4 }, { 0, 0, 1, CANVAS_H + 1, 64 },
+        { 0, 0, 16, 16, 63 }, { 0, 0, 16, 16, 60 }, { 0, 0, 16, 16, 0 },
+        { 0, 0, 16, 16, -64 },
+        { INT_MAX, 0, 16, 16, 64 }, { 0, INT_MAX, 16, 16, 64 }, { 0, 0, INT_MAX, 16, INT_MAX },
+        { 1, 1, INT_MAX, 16, 64 },
+     };
+   unsigned int i;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+
+   pixels = _pixels_new(CANVAS_W * (CANVAS_H + 1));
+   for (i = 0; i < (sizeof(bad) / sizeof(bad[0])); i++)
+     ck_assert_msg(!ecore_evas_gl_drm_frame_pixels_read(c->held[0], bad[i][0], bad[i][1],
+                                                        bad[i][2], bad[i][3], pixels, bad[i][4]),
+                   "the read %u was not refused", i);
+   _pixels_untouched(pixels, CANVAS_W * (CANVAS_H + 1));
+
+   /* What the arguments have to be, and what the canvas does after a no */
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert(!ecore_evas_gl_drm_frame_pixels_read(NULL, 0, 0, 16, 16, pixels, 64));
+   ck_assert(!ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, 16, 16, NULL, 64));
+   eina_log_print_cb_set(_log_count_cb, NULL);
+   _warnings = 0;
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 pixels, CANVAS_W * 4));
+   _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The frame of a canvas that was resized has no buffer to read, the one of
+ * the new size reads right whole, and so does a bigger rectangle than the
+ * old size had. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_resize)
+{
+   Test_Canvas *c = _canvas_new();
+   uint32_t *pixels;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   pixels = _pixels_new(160 * 120);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 pixels, 160 * 4));
+
+   ecore_evas_resize(c->ee, 160, 120);
+   evas_object_resize(c->background, 160, 120);
+   _frames_wait(c, 1);
+   ck_assert_int_eq(c->frame_w, 160);
+   ck_assert_int_eq(c->frame_h, 120);
+
+   ck_assert(!ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, 16, 16, pixels, 160 * 4));
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[1], 0, 0, 160, 120, pixels, 160 * 4));
+   _scene_check(c, pixels, 160 * 4, 0, 0, 160, 120);
+   ck_assert(!ecore_evas_gl_drm_frame_pixels_read(c->held[1], 0, 0, 161, 120, pixels, 161 * 4));
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A buffer whose rows are not a multiple of 4 bytes apart is filled as
+ * well, as the shm buffer of a client can be, and the bytes between its rows
+ * are not written. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_stride_unaligned)
+{
+   Test_Canvas *c = _canvas_new();
+   const int x = 4, y = 6, w = 60, h = 40, stride = (w * 4) + 6;
+   unsigned char *bytes;
+   int i, j, k;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+
+   bytes = malloc((size_t)stride * h);
+   ck_assert_ptr_nonnull(bytes);
+   memset(bytes, 0xa5, (size_t)stride * h);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], x, y, w, h, bytes, stride));
+   for (j = 0; j < h; j++)
+     {
+        for (i = 0; i < w; i++)
+          {
+             uint32_t pixel;
+
+             memcpy(&pixel, bytes + ((size_t)j * stride) + (i * 4), sizeof(pixel));
+             ck_assert_msg(pixel == _scene_pixel(c, x + i, y + j),
+                           "pixel %d,%d is %#x, the scene has %#x", x + i, y + j,
+                           pixel, _scene_pixel(c, x + i, y + j));
+          }
+        for (k = w * 4; k < stride; k++)
+          ck_assert_uint_eq(bytes[((size_t)j * stride) + k], 0xa5);
+     }
+   free(bytes);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A frame whose canvas was freed has no buffer to read. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_gone)
+{
+   Test_Canvas *c = _canvas_new();
+   uint32_t *pixels;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 pixels, CANVAS_W * 4));
+
+   ecore_evas_free(c->ee);
+   c->ee = NULL;
+   memset(pixels, 0xa5, CANVAS_W * CANVAS_H * 4);
+   ck_assert(!ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                  pixels, CANVAS_W * 4));
+   _pixels_untouched(pixels, CANVAS_W * CANVAS_H);
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Reading leaves the canvas drawing right, frame after frame: what it
+ * binds is put back, and the buffers cycle through the reads. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_then_draw)
+{
+   Test_Canvas *c = _canvas_new();
+   uint32_t *pixels;
+   int i;
+
+   if (!c) return;
+
+   pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   for (i = 0; i < 12; i++)
+     {
+        Ecore_Evas_Gl_Drm_Frame *frame = c->held[c->held_count - 1];
+
+        ck_assert(ecore_evas_gl_drm_frame_pixels_read(frame, 0, 0, CANVAS_W, CANVAS_H,
+                                                      pixels, CANVAS_W * 4));
+        _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+        _held_release_all(c);
+        _mover_step(c);
+        _frames_wait(c, 1);
+     }
+   free(pixels);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The frame callback runs inside the render, and may read the frame it
+ * is given: the next frames are drawn right. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_in_callback)
+{
+   Test_Canvas *c = _canvas_new();
+   int i;
+
+   if (!c) return;
+
+   c->in_frame_pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   for (i = 0; i < 4; i++)
+     {
+        c->in_frame_ok = EINA_FALSE;
+        _mover_step(c);
+        _frames_wait(c, 1);
+        ck_assert(c->in_frame_ok);
+        _scene_check(c, c->in_frame_pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+     }
+   free(c->in_frame_pixels);
+   c->in_frame_pixels = NULL;
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Reading a frame of one canvas leaves another canvas of the process
+ * drawing right, and reads right itself after the other drew. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_two_canvases)
+{
+   Test_Canvas *c = _canvas_new();
+   Test_Canvas *other;
+   uint32_t *pixels;
+   int i;
+
+   if (!c) return;
+
+   other = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(other);
+   ck_assert(_canvas_open_on(other, c->node));
+   c->hold = EINA_TRUE;
+   other->hold = EINA_TRUE;
+   _first_frame_wait(c);
+   _first_frame_wait(other);
+
+   pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   for (i = 0; i < 6; i++)
+     {
+        ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[c->held_count - 1], 0, 0,
+                                                      CANVAS_W, CANVAS_H, pixels, CANVAS_W * 4));
+        _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+        _held_release_all(c);
+
+        _mover_step(other);
+        _frames_wait(other, 1);
+        ck_assert(ecore_evas_gl_drm_frame_pixels_read(other->held[other->held_count - 1], 0, 0,
+                                                      CANVAS_W, CANVAS_H, pixels, CANVAS_W * 4));
+        _scene_check(other, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+        _held_release_all(other);
+
+        _mover_step(c);
+        _frames_wait(c, 1);
+     }
+   free(pixels);
+
+   _canvas_close(other);
+   free(other);
    _canvas_free(c);
 }
 EFL_END_TEST
@@ -2030,6 +2396,36 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_listed)
         ck_assert(dmabuf.modifier == listed[i]);
         _dmabuf_planes_check(&dmabuf);
         _dmabuf_close(&dmabuf);
+        _canvas_nested_free(c);
+     }
+
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
+/* The GPU reads the frames in every layout the driver draws them in, tiled
+ * or compressed ones, which a mapping of the dmabuf cannot. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_modifiers)
+{
+   Test_Canvas *probe = _canvas_new();
+   uint64_t listed[MODIFIERS_MAX];
+   unsigned int count, i;
+
+   if (!probe) return;
+
+   count = _driver_modifiers_of(probe, listed);
+   for (i = 0; i < count; i++)
+     {
+        Test_Canvas *c = _canvas_new_with(&listed[i], 1);
+        uint32_t *pixels = _pixels_new(CANVAS_W * CANVAS_H);
+
+        ck_assert_ptr_nonnull(c);
+        c->hold = EINA_TRUE;
+        _frames_wait(c, 1);
+        ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                      pixels, CANVAS_W * 4));
+        _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+        free(pixels);
         _canvas_nested_free(c);
      }
 
@@ -3633,6 +4029,7 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_buffer_free_none_wanted);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_linear);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_listed);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_modifiers);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_copied);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_alone);
@@ -3664,4 +4061,13 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_buffer_identity);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_outlives);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_dmabuf_gone);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_whole);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_stride);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_stride_unaligned);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_refused);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_resize);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_gone);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_then_draw);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_in_callback);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_two_canvases);
 }

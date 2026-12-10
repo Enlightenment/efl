@@ -25,6 +25,8 @@ struct _Ecore_Evas_Gl_Drm_Frame
 {
    void (*release)(Ecore_Evas_Gl_Drm_Frame *frame);
    Eina_Bool (*dmabuf_get)(const Ecore_Evas_Gl_Drm_Frame *frame, Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
+   Eina_Bool (*pixels_read)(const Ecore_Evas_Gl_Drm_Frame *frame, int x, int y, int w, int h,
+                            void *pixels, int stride);
    uint64_t buffer_id;
    double time;
    int w, h;

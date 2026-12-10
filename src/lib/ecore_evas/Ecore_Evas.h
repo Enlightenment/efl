@@ -2145,6 +2145,49 @@ struct _Ecore_Evas_Gl_Drm_Dmabuf
 EAPI Eina_Bool ecore_evas_gl_drm_frame_dmabuf_get(const Ecore_Evas_Gl_Drm_Frame *frame,
                                                   Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
 
+/**
+ * @brief Copies a rectangle of a frame into memory with the GPU.
+ *
+ * @param frame The frame.
+ * @param x The left of the rectangle, in the frame, which has its origin at
+ *        the top left.
+ * @param y The top of the rectangle.
+ * @param w The width of the rectangle, in pixels.
+ * @param h The height of the rectangle, in pixels.
+ * @param pixels Where to put it.
+ * @param stride The bytes from a row of @p pixels to the next, at least
+ *        @c w * 4.
+ * @return @c EINA_TRUE on success. @c EINA_FALSE, with @p pixels left
+ *         alone, if the rectangle is empty or not inside the frame, if
+ *         @p stride is under @c w * 4, or if the buffer of the frame is gone
+ *         because the canvas was resized or freed, which
+ *         #Ecore_Evas_Gl_Drm_Buffer_Free_Cb tells of. @c EINA_FALSE as well
+ *         if the GPU could not read it, and then the content of the
+ *         rectangle is undefined: some of its rows may have been written.
+ *
+ * The rows go top to bottom, each pixel is a 32-bit word in the layout of
+ * @c DRM_FORMAT_ARGB8888 with an alpha of 0xff: the frames are
+ * @c DRM_FORMAT_XRGB8888. Of each row only the @p w pixels of the rectangle
+ * are written, and the bytes between them and the next row are not touched.
+ *
+ * The GPU does the copy, with the context of the canvas, and the pixels are
+ * in memory when this returns, what was drawn into the frame included. The
+ * buffer is not mapped by the CPU: a read through a mapping of the dmabuf
+ * of a buffer in video memory is not cached and can be a hundred times
+ * slower than this. The first read of a buffer makes what it needs and keeps
+ * it with the buffer, so a consumer that reads every frame pays for it once
+ * per buffer.
+ *
+ * It can be called on a held frame at any time on the main loop, including
+ * from the frame callback, and it leaves the canvas, and the other canvases
+ * of the process, as it found them.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_gl_drm_frame_pixels_read(const Ecore_Evas_Gl_Drm_Frame *frame,
+                                                   int x, int y, int w, int h,
+                                                   void *pixels, int stride);
+
 #endif
 
 /**
