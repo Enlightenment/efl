@@ -762,6 +762,39 @@ evas_gl_common_image_surface_new(Evas_Engine_GL_Context *gc, unsigned int w, uns
    return im;
 }
 
+/* A surface that draws into the storage of image, an EGLImage made from a
+ * buffer, which is not kept: the texture holds the buffer without it. NULL if
+ * the context cannot draw into it. The surface has no alpha. */
+EMODAPI Evas_GL_Image *
+evas_gl_common_image_surface_egl_image_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image)
+{
+   Evas_GL_Image *im;
+   Evas_GL_Texture *tex;
+
+   if (((int)w > gc->shared->info.max_texture_size) ||
+       ((int)h > gc->shared->info.max_texture_size))
+     return NULL;
+
+   tex = evas_gl_common_texture_render_egl_image_new(gc, w, h, image);
+   if (!tex) return NULL;
+
+   im = calloc(1, sizeof(Evas_GL_Image));
+   if (!im)
+     {
+        evas_gl_common_texture_free(tex, EINA_TRUE);
+        return NULL;
+     }
+   im->references = 1;
+   im->gc = gc;
+   im->cs.space = EVAS_COLORSPACE_ARGB8888;
+   im->alpha = 0;
+   im->w = w;
+   im->h = h;
+   im->tex = tex;
+   im->tex_only = 1;
+   return im;
+}
+
 /* A surface for coverage: one byte per pixel where GL allows it, else the
  * RGBA of other surfaces. Shaders write the same value to every channel, so
  * that both read alike when sampled. */

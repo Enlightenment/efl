@@ -657,7 +657,7 @@ void              evas_gl_common_tiling_start(Evas_Engine_GL_Context *gc,
                                               int cx, int cy, int cw, int ch,
                                               int bitmask);
 void              evas_gl_common_tiling_done(Evas_Engine_GL_Context *gc);
-void              evas_gl_common_context_target_surface_set(Evas_Engine_GL_Context *gc, Evas_GL_Image *surface);
+EMODAPI void      evas_gl_common_context_target_surface_set(Evas_Engine_GL_Context *gc, Evas_GL_Image *surface);
 
 void              evas_gl_common_context_line_push(Evas_Engine_GL_Context *gc,
                                                    int x1, int y1, int x2, int y2,
@@ -799,6 +799,7 @@ void              evas_gl_texture_pool_empty(Evas_GL_Texture_Pool *pt);
 Evas_GL_Texture  *evas_gl_common_texture_new(Evas_Engine_GL_Context *gc, RGBA_Image *im, Eina_Bool disable_atlas);
 Evas_GL_Texture  *evas_gl_common_texture_native_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, Evas_GL_Image *im);
 Evas_GL_Texture  *evas_gl_common_texture_render_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, int stencil);
+Evas_GL_Texture  *evas_gl_common_texture_render_egl_image_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image);
 void              evas_gl_common_texture_coverage_probe(Evas_GL_Shared *shared);
 Evas_GL_Texture  *evas_gl_common_texture_render_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h);
 Evas_GL_Texture  *evas_gl_common_texture_render_noscale_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
@@ -835,6 +836,7 @@ void              evas_gl_common_image_content_hint_set(Evas_GL_Image *im, int h
 void              evas_gl_common_image_cache_flush(Evas_Engine_GL_Context *gc);
 Evas_GL_Image    *evas_gl_common_image_surface_coverage_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h);
 Evas_GL_Image    *evas_gl_common_image_surface_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha, int stencil);
+EMODAPI Evas_GL_Image *evas_gl_common_image_surface_egl_image_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image);
 Evas_GL_Image    *evas_gl_common_image_surface_noscale_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
 Evas_GL_Image    *evas_gl_common_image_surface_noscale_noatlas_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, int alpha);
 void              evas_gl_common_image_dirty(Evas_GL_Image *im, unsigned int x, unsigned int y, unsigned int w, unsigned int h);

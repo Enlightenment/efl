@@ -612,8 +612,10 @@ evas_gl_common_texture_new(Evas_Engine_GL_Context *gc, RGBA_Image *im, Eina_Bool
    return tex;
 }
 
+/* image, an EGLImage, is the storage of the texture when it is not NULL: the
+ * pool is then exactly w x h, and the framebuffer must be complete. */
 static Evas_GL_Texture_Pool *
-_pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, int format, int stencil)
+_pool_tex_render_make(Evas_Engine_GL_Context *gc, int w, int h, int intformat, int format, int stencil, void *image)
 {
    Evas_GL_Texture_Pool *pt;
    int fnum;
@@ -627,7 +629,7 @@ _pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, in
      }
    pt = calloc(1, sizeof(Evas_GL_Texture_Pool));
    if (!pt) return NULL;
-   _tex_adjust(gc, &w, &h);
+   if (!image) _tex_adjust(gc, &w, &h);
    pt->gc = gc;
    pt->w = w;
    pt->h = h;
@@ -659,7 +661,18 @@ _pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, in
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-   ok = _tex_2d(gc, pt->intformat, w, h, pt->format, pt->dataformat);
+   if (image)
+     {
+        int stale_errors;
+
+        for (stale_errors = 0;
+             (stale_errors < 16) && (glGetError() != GL_NO_ERROR);
+             stale_errors++);
+        secsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+        ok = (glGetError() == GL_NO_ERROR);
+     }
+   else
+     ok = _tex_2d(gc, pt->intformat, w, h, pt->format, pt->dataformat);
 
    if (ok)
      {
@@ -667,6 +680,13 @@ _pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, in
         glsym_glBindFramebuffer(GL_FRAMEBUFFER, pt->fb);
         glsym_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pt->texture, 0);
         // note: should check fbo completeness
+        if ((image) &&
+            (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE))
+          {
+             glsym_glDeleteFramebuffers(1, &(pt->fb));
+             pt->fb = 0;
+             ok = EINA_FALSE;
+          }
      }
 
    if (stencil)
@@ -694,6 +714,12 @@ _pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, in
    texinfo.r.pix += pt->w * pt->h;
    _print_tex_count();
    return pt;
+}
+
+static Evas_GL_Texture_Pool *
+_pool_tex_render_new(Evas_Engine_GL_Context *gc, int w, int h, int intformat, int format, int stencil)
+{
+   return _pool_tex_render_make(gc, w, h, intformat, format, stencil, NULL);
 }
 
 static Evas_GL_Texture_Pool *
@@ -1125,6 +1151,32 @@ evas_gl_common_texture_render_new(Evas_Engine_GL_Context *gc, unsigned int w, un
    tex->pt = _pool_tex_render_new(gc, w, h,
                                   *matching_format[lformat].intformat,
                                   *matching_format[lformat].format, stencil);
+   if (!tex->pt)
+     {
+        evas_gl_common_texture_light_free(tex);
+        return NULL;
+     }
+   tex->pt->references++;
+   return tex;
+}
+
+Evas_GL_Texture *
+evas_gl_common_texture_render_egl_image_new(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image)
+{
+   Evas_GL_Texture *tex;
+   int lformat;
+
+   if (!secsym_glEGLImageTargetTexture2DOES) return NULL;
+
+   lformat = _evas_gl_texture_search_format(EINA_FALSE, gc->shared->info.bgra, EVAS_COLORSPACE_ARGB8888);
+   if (lformat < 0) return NULL;
+
+   tex = evas_gl_common_texture_alloc(gc, w, h, EINA_FALSE);
+   if (!tex) return NULL;
+   tex->pt = _pool_tex_render_make(gc, w, h,
+                                   *matching_format[lformat].intformat,
+                                   *matching_format[lformat].format,
+                                   EINA_FALSE, image);
    if (!tex->pt)
      {
         evas_gl_common_texture_light_free(tex);

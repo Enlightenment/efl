@@ -1591,7 +1591,7 @@ evas_gl_common_context_done(Evas_Engine_GL_Context *gc)
      }
 }
 
-void
+EMODAPI void
 evas_gl_common_context_target_surface_set(Evas_Engine_GL_Context *gc,
                                           Evas_GL_Image *surface)
 {
