@@ -842,6 +842,7 @@ eng_output_info_setup(void *info)
    einfo->func.frame_release = evas_outbuf_frame_release;
    einfo->func.frame_buffer_available = evas_outbuf_frame_buffer_available;
    einfo->func.frame_dmabuf_get = evas_outbuf_frame_dmabuf_get;
+   einfo->func.frame_pixels_read = evas_outbuf_frame_pixels_read;
 }
 
 static void *

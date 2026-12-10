@@ -51,6 +51,15 @@ struct _Outbuf_Frame
    Evas_Engine_GL_Drm_Frame frame;
    struct gbm_surface *surface;
    Evas_Engine_Info_GL_Drm *info;
+   /* Valid while frame.bo is, as the surface goes with the buffers */
+   Outbuf *ob;
+   /* What reads the buffer with the GPU, made by the first read: the
+    * buffer as an image, a renderbuffer on it and the framebuffer that has
+    * the renderbuffer.  They belong to the context of ob. */
+   EGLImageKHR readback_image;
+   GLuint readback_renderbuffer;
+   GLuint readback_framebuffer;
+   Eina_Bool readback_failed : 1;
    Eina_Bool held : 1;
    /* Given to Evas_Engine_Info_GL_Drm.frame.func at least once */
    Eina_Bool delivered : 1;
@@ -206,6 +215,7 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
    frame->frame.h = ob->h;
    frame->surface = ob->surface;
    frame->info = ob->info;
+   frame->ob = ob;
    frame->made_linear = !ob->modifiers;
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 
@@ -389,6 +399,254 @@ fail:
         if (layout.fd[i] >= 0) close(layout.fd[i]);
      }
    return EINA_FALSE;
+}
+
+#ifndef GL_PACK_ROW_LENGTH
+# define GL_PACK_ROW_LENGTH 0x0D02
+#endif
+
+static const EGLAttrib _evas_outbuf_dmabuf_plane_attribs[4][5] =
+{
+   { EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+     EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
+     EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT },
+   { EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT,
+     EGL_DMA_BUF_PLANE1_PITCH_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
+     EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT },
+   { EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT,
+     EGL_DMA_BUF_PLANE2_PITCH_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT,
+     EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT },
+   { EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT,
+     EGL_DMA_BUF_PLANE3_PITCH_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
+     EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT },
+};
+
+/* The context that makes the objects of the readback of a frame is the one
+ * of the canvas, which is current when this is called. */
+static void
+_evas_outbuf_frame_readback_free(Outbuf *ob, Outbuf_Frame *frame)
+{
+   if (frame->readback_framebuffer)
+     glDeleteFramebuffers(1, &frame->readback_framebuffer);
+   if (frame->readback_renderbuffer)
+     glDeleteRenderbuffers(1, &frame->readback_renderbuffer);
+   if ((frame->readback_image != EGL_NO_IMAGE_KHR) &&
+       (glsym_evas_gl_common_eglDestroyImage))
+     glsym_evas_gl_common_eglDestroyImage(ob->egl.disp, frame->readback_image);
+   frame->readback_framebuffer = 0;
+   frame->readback_renderbuffer = 0;
+   frame->readback_image = EGL_NO_IMAGE_KHR;
+}
+
+/* Frees what reads the frames of the surface, which has to be done before
+ * the surface goes with their buffers. */
+static void
+_evas_outbuf_readback_free(Outbuf *ob)
+{
+   Outbuf_Frame *frame;
+
+   if (!ob->readback_frames) return;
+
+   evas_outbuf_use(ob);
+   EINA_LIST_FREE(ob->readback_frames, frame)
+     _evas_outbuf_frame_readback_free(ob, frame);
+}
+
+static EGLImageKHR
+_evas_outbuf_frame_image_new(Outbuf *ob, const Outbuf_Frame *frame)
+{
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+   EGLAttrib attribs[40];
+   EGLImageKHR image;
+   Eina_Bool modifiers;
+   unsigned int i;
+   int n = 0;
+
+   if ((!glsym_evas_gl_common_eglCreateImage) ||
+       (!_ckext(eglQueryString(ob->egl.disp, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import")))
+     {
+        ERR("This EGL cannot import the buffer of a frame as an image");
+        return EGL_NO_IMAGE_KHR;
+     }
+
+   if (!evas_outbuf_frame_dmabuf_get(&frame->frame, &dmabuf)) return EGL_NO_IMAGE_KHR;
+
+   modifiers = !!_ckext(eglQueryString(ob->egl.disp, EGL_EXTENSIONS),
+                        "EGL_EXT_image_dma_buf_import_modifiers");
+   attribs[n++] = EGL_WIDTH;
+   attribs[n++] = dmabuf.w;
+   attribs[n++] = EGL_HEIGHT;
+   attribs[n++] = dmabuf.h;
+   attribs[n++] = EGL_LINUX_DRM_FOURCC_EXT;
+   attribs[n++] = dmabuf.format;
+   for (i = 0; i < dmabuf.plane_count; i++)
+     {
+        attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][0];
+        attribs[n++] = dmabuf.fd[i];
+        attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][1];
+        attribs[n++] = dmabuf.offset[i];
+        attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][2];
+        attribs[n++] = dmabuf.stride[i];
+        if (modifiers)
+          {
+             attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][3];
+             attribs[n++] = dmabuf.modifier & 0xffffffff;
+             attribs[n++] = _evas_outbuf_dmabuf_plane_attribs[i][4];
+             attribs[n++] = dmabuf.modifier >> 32;
+          }
+     }
+   attribs[n++] = EGL_NONE;
+
+   image = glsym_evas_gl_common_eglCreateImage(ob->egl.disp, EGL_NO_CONTEXT,
+                                               EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+   /* The image keeps its own references to the buffer */
+   for (i = 0; i < dmabuf.plane_count; i++) close(dmabuf.fd[i]);
+   if (image == EGL_NO_IMAGE_KHR)
+     ERR("Could not import the buffer of a frame as an image. code=%#x", eglGetError());
+
+   return image;
+}
+
+/* The framebuffer that reads the buffer of a frame, made the first time and
+ * kept with the buffer.  The context of the canvas is current, and the
+ * bindings it leaves are those it found. */
+static Eina_Bool
+_evas_outbuf_frame_readback_make(Outbuf *ob, Outbuf_Frame *frame)
+{
+   static void (*image_target_renderbuffer)(GLenum target, void *image) = NULL;
+   GLint framebuffer, renderbuffer;
+   GLenum status;
+
+   if (frame->readback_framebuffer) return EINA_TRUE;
+   if (frame->readback_failed) return EINA_FALSE;
+
+   if (!image_target_renderbuffer)
+     {
+        if (!_ckext((const char *)glGetString(GL_EXTENSIONS), "GL_OES_EGL_image"))
+          goto fail;
+        image_target_renderbuffer =
+          glsym_eglGetProcAddress("glEGLImageTargetRenderbufferStorageOES");
+        if (!image_target_renderbuffer) goto fail;
+     }
+
+   frame->readback_image = _evas_outbuf_frame_image_new(ob, frame);
+   if (frame->readback_image == EGL_NO_IMAGE_KHR) goto fail;
+
+   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+   glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+   glGenRenderbuffers(1, &frame->readback_renderbuffer);
+   glBindRenderbuffer(GL_RENDERBUFFER, frame->readback_renderbuffer);
+   image_target_renderbuffer(GL_RENDERBUFFER, frame->readback_image);
+   glGenFramebuffers(1, &frame->readback_framebuffer);
+   glBindFramebuffer(GL_FRAMEBUFFER, frame->readback_framebuffer);
+   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                             GL_RENDERBUFFER, frame->readback_renderbuffer);
+   status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+   glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+   if (status != GL_FRAMEBUFFER_COMPLETE)
+     {
+        ERR("The buffer of a frame cannot be read with the GPU: framebuffer status %#x", status);
+        goto fail;
+     }
+
+   ob->readback_frames = eina_list_append(ob->readback_frames, frame);
+   if (eina_list_data_get(eina_list_last(ob->readback_frames)) != frame) goto fail;
+
+   return EINA_TRUE;
+
+fail:
+   _evas_outbuf_frame_readback_free(ob, frame);
+   frame->readback_failed = EINA_TRUE;
+   return EINA_FALSE;
+}
+
+/* A pixel of the rectangle as RGBA, which a context with no
+ * EXT_read_format_bgra gives, to ARGB8888 as a word. */
+static void
+_evas_outbuf_rgba_to_argb(void *pixels, int w, int h, int stride)
+{
+   unsigned char *row = pixels;
+   int x, y;
+
+   for (y = 0; y < h; y++, row += stride)
+     {
+        unsigned char *p = row;
+
+        for (x = 0; x < w; x++, p += 4)
+          {
+             unsigned char red = p[0];
+
+             p[0] = p[2];
+             p[2] = red;
+          }
+     }
+}
+
+Eina_Bool
+evas_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame_in,
+                              int x, int y, int w, int h, void *pixels, int stride)
+{
+   Outbuf_Frame *frame = (Outbuf_Frame *)frame_in;
+   const char *extensions;
+   GLenum format;
+   GLint framebuffer;
+   Eina_Bool bgra, row_length, ok = EINA_TRUE;
+   Outbuf *ob;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(frame, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(pixels, EINA_FALSE);
+
+   if (!frame->frame.bo) return EINA_FALSE;
+   if ((x < 0) || (y < 0) || (w < 1) || (h < 1) ||
+       (w > (frame->frame.w - x)) || (h > (frame->frame.h - y)))
+     return EINA_FALSE;
+   if (stride < (w * 4)) return EINA_FALSE;
+
+   ob = frame->ob;
+   if (ob->egl.surface == EGL_NO_SURFACE) return EINA_FALSE;
+
+   evas_outbuf_use(ob);
+   if (eglGetCurrentContext() != ob->egl.context) return EINA_FALSE;
+
+   /* What it takes to read, and nothing of the state of Evas is changed
+    * but the framebuffer, which is put back */
+   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+   if (!_evas_outbuf_frame_readback_make(ob, frame)) return EINA_FALSE;
+
+   extensions = (const char *)glGetString(GL_EXTENSIONS);
+   bgra = !!_ckext(extensions, "GL_EXT_read_format_bgra");
+   format = bgra ? GL_BGRA_EXT : GL_RGBA;
+   row_length = (((stride % 4) == 0) &&
+                 ((ob->gl_context->gles_version >= 3) ||
+                  (!!_ckext(extensions, "GL_NV_pack_subimage"))));
+
+   while (glGetError() != GL_NO_ERROR);
+   glBindFramebuffer(GL_FRAMEBUFFER, frame->readback_framebuffer);
+   if ((stride == (w * 4)) || (h == 1))
+     {
+        glReadPixels(x, y, w, h, format, GL_UNSIGNED_BYTE, pixels);
+     }
+   else if (row_length)
+     {
+        glPixelStorei(GL_PACK_ROW_LENGTH, stride / 4);
+        glReadPixels(x, y, w, h, format, GL_UNSIGNED_BYTE, pixels);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+     }
+   else
+     {
+        int row;
+
+        for (row = 0; row < h; row++)
+          glReadPixels(x, y + row, w, 1, format, GL_UNSIGNED_BYTE,
+                       (char *)pixels + ((size_t)row * stride));
+     }
+   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+   if (glGetError() != GL_NO_ERROR) ok = EINA_FALSE;
+
+   if ((ok) && (!bgra)) _evas_outbuf_rgba_to_argb(pixels, w, h, stride);
+
+   return ok;
 }
 
 static void
@@ -1053,6 +1311,7 @@ evas_outbuf_free(Outbuf *ob)
 
    win_count--;
    evas_outbuf_use(ob);
+   _evas_outbuf_readback_free(ob);
 
    if (win_count == 0) evas_common_font_ext_clear();
 
@@ -1131,7 +1390,10 @@ evas_outbuf_resurf(Outbuf *ob)
    if (getenv("EVAS_GL_INFO")) printf("resurf %p\n", ob);
 
    if (ob->egl.surface != EGL_NO_SURFACE)
-     eglDestroySurface(ob->egl.disp, ob->egl.surface);
+     {
+        _evas_outbuf_readback_free(ob);
+        eglDestroySurface(ob->egl.disp, ob->egl.surface);
+     }
    ob->egl.surface =
      eglCreateWindowSurface(ob->egl.disp, ob->egl.config,
                             (EGLNativeWindowType)ob->surface, NULL);
@@ -1161,6 +1423,7 @@ evas_outbuf_unsurf(Outbuf *ob)
       glsym_evas_gl_common_context_flush(_evas_gl_drm_window->gl_context);
    if (_evas_gl_drm_window == ob)
      {
+        _evas_outbuf_readback_free(ob);
         eglMakeCurrent(ob->egl.disp, EGL_NO_SURFACE,
                        EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (ob->egl.surface != EGL_NO_SURFACE)
@@ -1185,6 +1448,7 @@ evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth)
    ob->h = h;
    ob->rotation = rot;
 
+   _evas_outbuf_readback_free(ob);
    _evas_outbuf_gbm_surface_destroy(ob);
 
    /* A list proved at one size is not at another */

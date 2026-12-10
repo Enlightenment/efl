@@ -68,6 +68,8 @@ extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock;
 extern Evas_Gl_Symbols glsym_evas_gl_symbols;
 extern void * (*glsym_eglGetProcAddress) (const char *a);
 extern Evas_Gl_Extension_String_Check _ckext;
+extern EGLImageKHR (*glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e);
+extern int (*glsym_evas_gl_common_eglDestroyImage)(EGLDisplay a, void *b);
 
 typedef struct _Render_Engine Render_Engine;
 struct _Render_Engine
@@ -97,6 +99,9 @@ struct _Outbuf
    Render_Output_Swap_Mode swap_mode;
 
    struct gbm_surface *surface;
+   /* The frames that have the objects which read them with the GPU,
+    * freed before their buffers are */
+   Eina_List *readback_frames;
    /* What the surface is made with when the consumer chose modifiers, and
     * NULL when the buffers are made linear with a flag */
    uint64_t *modifiers;
@@ -150,6 +155,9 @@ void evas_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *frame);
 Eina_Bool evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info);
 Eina_Bool evas_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
                                        Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+Eina_Bool evas_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame,
+                                        int x, int y, int w, int h,
+                                        void *pixels, int stride);
 void evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
 
 Evas_Engine_GL_Context* evas_outbuf_gl_context_get(Outbuf *ob);

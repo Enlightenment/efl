@@ -206,6 +206,21 @@ struct _Evas_Engine_Info_GL_Drm
          * alone, when the buffer is gone or cannot be exported. */
         Eina_Bool (*frame_dmabuf_get)(const Evas_Engine_GL_Drm_Frame *frame,
                                       Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+        /* Copies the rectangle x, y, w x h of the buffer of a frame, with
+         * the origin at its top left, into pixels: rows top to bottom,
+         * stride bytes apart (at least w * 4), each
+         * pixel a 32-bit word of DRM_FORMAT_ARGB8888 with an alpha of 0xff.
+         * The GPU copies, with the context of the canvas, and the pixels
+         * are in memory when this returns, what was drawn into the frame
+         * included; the buffer is not mapped.  The GL state of the engine
+         * is left as it was.  EINA_FALSE, and nothing written, when the
+         * buffer is gone, the rectangle is empty or not inside the frame,
+         * or the stride is under w * 4.  EINA_FALSE when the GPU fails to
+         * read as well, and then the content of the rectangle is undefined,
+         * some rows of it may have been written. */
+        Eina_Bool (*frame_pixels_read)(const Evas_Engine_GL_Drm_Frame *frame,
+                                       int x, int y, int w, int h,
+                                       void *pixels, int stride);
      } func;
 };
 
