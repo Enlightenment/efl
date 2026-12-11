@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Run the full-static smoke binary under strace and compare what it
+touches with the gaps file.
+
+Gaps file: one entry per line, <kind>:<glob>, '#' starts a comment.
+Kinds: needed, open, exec, connect, check.
+Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@.
+A line starting with '?' is optional: it may match, but is never reported
+as stale. It is for what depends on the host or on the prefix contents.
+
+An entry is also tried with @PREFIX@ replaced by the real prefix, on both
+sides, so that /usr/share/x and @PREFIX@/share/x name the same file when
+the prefix is /usr.
+"""
+
+import argparse
+import fnmatch
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+SYSTEM_SONAME = re.compile(r'^(libc|libm|libdl|libpthread|librt)\.so\.[0-9]+$')
+LOADER_SONAME = re.compile(r'^ld-linux')
+OPTIONAL_LIB = re.compile(r'^lib(GL|EGL|GLES|GLX|gbm|drm)')
+ALLOWED_PREFIXES = ('/proc/', '/sys/', '/dev/', '/etc/fonts/',
+                    '/usr/share/fonts/', '/usr/local/share/fonts/',
+                    '/var/cache/fontconfig/')
+SYSCALL_PATH = re.compile(r'\b(?:open|openat|execve)\((?:AT_FDCWD, )?"([^"]*)"')
+SYSCALL_CONNECT = re.compile(r'\bconnect\(.*sun_path="([^"]*)"')
+
+
+def needed_events(binary):
+    out = subprocess.run(['readelf', '-d', binary], capture_output=True,
+                         text=True, check=True).stdout
+    events = []
+    for line in out.splitlines():
+        m = re.search(r'\(NEEDED\).*\[(.*)\]', line)
+        if not m:
+            continue
+        soname = m.group(1)
+        if SYSTEM_SONAME.match(soname) or LOADER_SONAME.match(soname):
+            continue
+        events.append('needed:' + soname)
+    return events
+
+
+def allowed_sonames(binary):
+    out = subprocess.run(['readelf', '-d', binary], capture_output=True,
+                         text=True, check=True).stdout
+    names = set()
+    for line in out.splitlines():
+        m = re.search(r'\(NEEDED\).*\[(.*)\]', line)
+        if m and (SYSTEM_SONAME.match(m.group(1)) or
+                  LOADER_SONAME.match(m.group(1))):
+            names.add(m.group(1))
+    return names
+
+
+def library_closure(binary):
+    """Basenames of every library the dynamic loader maps for binary."""
+    out = subprocess.run(['ldd', binary], capture_output=True, text=True,
+                         check=True).stdout
+    names = set()
+    for line in out.splitlines():
+        m = re.match(r'\s*(\S+)\s+=>', line)
+        if m:
+            names.add(m.group(1))
+        m = re.match(r'\s*(/\S+)\s+\(', line)
+        if m:
+            names.add(os.path.basename(m.group(1)))
+    return names
+
+
+def trace_events(log, binary):
+    events = []
+    first_exec_seen = False
+    binary_real = os.path.realpath(binary)
+    with open(log, errors='replace') as f:
+        for line in f:
+            m = SYSCALL_CONNECT.search(line)
+            if m:
+                events.append(('connect', m.group(1)))
+                continue
+            m = SYSCALL_PATH.search(line)
+            if not m:
+                continue
+            path = m.group(1)
+            if 'execve(' in line:
+                if not first_exec_seen and os.path.realpath(path) == binary_real:
+                    first_exec_seen = True
+                    continue
+                events.append(('exec', path))
+            else:
+                events.append(('open', path))
+    return events
+
+
+def normalize(path, roots):
+    for real, token in sorted(roots, key=lambda r: len(r[0]), reverse=True):
+        if path == real:
+            return token
+        if path.startswith(real.rstrip('/') + '/'):
+            return token + path[len(real.rstrip('/')):]
+    return path
+
+
+def path_allowed(kind, path, norm, sonames):
+    """path is the raw path, norm the one with root tokens substituted."""
+    if path == '/etc/ld.so.cache':
+        return True
+    if path.startswith(ALLOWED_PREFIXES):
+        return True
+    if (kind == 'open') and norm.startswith('@HOME@/'):
+        return True
+    base = os.path.basename(path)
+    if (kind == 'open') and ((base in sonames) or OPTIONAL_LIB.match(base)):
+        return True
+    return False
+
+
+def read_gaps(path):
+    """List of (glob, optional) from the gaps file."""
+    gaps = []
+    with open(path) as f:
+        for line in f:
+            line = line.split('#', 1)[0].strip()
+            if not line:
+                continue
+            optional = line.startswith('?')
+            gaps.append((line.lstrip('?'), optional))
+    return gaps
+
+
+def gap_matches(event, gap, prefix):
+    if fnmatch.fnmatchcase(event, gap):
+        return True
+    return fnmatch.fnmatchcase(event.replace('@PREFIX@', prefix),
+                               gap.replace('@PREFIX@', prefix))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--binary', required=True)
+    ap.add_argument('--gaps', required=True)
+    ap.add_argument('--build-root', required=True)
+    ap.add_argument('--source-root', required=True)
+    ap.add_argument('--prefix', required=True)
+    args = ap.parse_args()
+
+    if shutil.which('strace') is None:
+        print('strace not found')
+        return 77
+
+    home = tempfile.mkdtemp(prefix='efl-static-home-')
+    try:
+        return run(args, home)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def run(args, home):
+    binary = os.path.abspath(args.binary)
+    env = {'PATH': '/usr/bin:/bin', 'HOME': home, 'LANG': 'C'}
+    roots = [(os.path.realpath(args.build_root), '@BUILD@'),
+             (os.path.realpath(args.source_root), '@SOURCE@'),
+             (os.path.realpath(args.prefix), '@PREFIX@'),
+             (os.path.realpath(home), '@HOME@'),
+             (args.build_root, '@BUILD@'),
+             (args.source_root, '@SOURCE@'),
+             (args.prefix, '@PREFIX@'),
+             (home, '@HOME@')]
+    sonames = allowed_sonames(binary) | library_closure(binary)
+
+    prefix = os.path.realpath(args.prefix)
+    log = os.path.join(home, '..', 'efl-static-strace.%d.log' % os.getpid())
+    log = os.path.normpath(log)
+    try:
+        proc = subprocess.run(
+            ['strace', '-f', '-qq', '-e', 'trace=open,openat,execve,connect',
+             '-o', log, binary],
+            env=env, cwd=os.path.realpath(args.build_root),
+            capture_output=True, text=True)
+        if proc.returncode != 0:
+            traced = os.path.exists(log) and os.path.getsize(log) > 0
+            if (not traced) and re.search(r'^strace: .*(ptrace|not permitted|denied)',
+                                          proc.stderr, re.M | re.I):
+                print('strace cannot trace here, skipping: ' +
+                      proc.stderr.strip().splitlines()[0])
+                return 77
+            if proc.returncode < 0:
+                sig = -proc.returncode
+                print('smoke program killed by signal %d (%s)' %
+                      (sig, signal.Signals(sig).name))
+            else:
+                print('smoke program exit status %d' % proc.returncode)
+            sys.stdout.write(proc.stdout)
+            sys.stderr.write(proc.stderr)
+            return 1
+        stdout = proc.stdout
+        raw = trace_events(log, binary)
+    finally:
+        if os.path.exists(log):
+            os.unlink(log)
+
+    events = needed_events(binary)
+    for kind, path in raw:
+        norm = normalize(path, roots)
+        if path_allowed(kind, path, norm, sonames):
+            continue
+        events.append('%s:%s' % (kind, norm))
+    for line in stdout.splitlines():
+        m = re.match(r'^check:(.*):fail$', line)
+        if m:
+            events.append('check:' + m.group(1))
+
+    gaps = read_gaps(args.gaps)
+    seen = []
+    for e in events:
+        if e not in seen:
+            seen.append(e)
+
+    bad = False
+    for e in seen:
+        if not any(gap_matches(e, g, prefix) for g, _ in gaps):
+            print('unexpected: ' + e)
+            bad = True
+    for g, optional in gaps:
+        if optional:
+            continue
+        if not any(gap_matches(e, g, prefix) for e in seen):
+            print('stale gap, remove it: ' + g)
+            bad = True
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

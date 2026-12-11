@@ -663,7 +663,10 @@ if not full_static
 endif
 subdir(join_paths('data'))
 
-if get_option('build-tests') and not full_static
+if get_option('build-tests') and full_static
+  python3 = find_program('python3')
+  subdir(join_paths('src', 'tests', 'static'))
+elif get_option('build-tests')
   check = dependency('check')
 
   if (check.version() == '0.15.1')

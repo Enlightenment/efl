@@ -1,0 +1,89 @@
+# What the full-static bundle still needs from outside itself.
+#
+# One entry per line: <kind>:<glob>, kinds needed, open, exec, connect, check.
+# Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@. An entry also matches
+# with @PREFIX@ replaced by the real prefix, so entries work for /usr too.
+# Every milestone that removes a dependency must delete its lines here: the
+# runner fails on a gap that no longer matches anything.
+#
+# A line starting with ? is optional: it may match but is never reported
+# stale. Use it only for what depends on the host or on what is installed in
+# the prefix, and say why on the line above. Everything else is strict.
+#
+# Globs stay free of the architecture and distribution: sonames use .so.*,
+# library directories use lib*.
+#
+# The test needs a prefix with no EFL installed, and the full-static build must
+# not be installed into it: strace -f follows an installed efreetd and its opens
+# show up as unexpected, and an installed EFL makes more files resolve.
+
+# Milestone 2: theme, config and data compiled into or found beside the binary.
+# BUG, not expected behaviour: eina_prefix_data_get() (elm_main.c, elm_quicklaunch_init)
+# returns NULL and the NULL is formatted into the path as "(null)", a path
+# relative to the working directory, which the runner sets to the build root.
+# To be fixed separately.
+open:@BUILD@/(null)/themes/default.edj
+open:@PREFIX@/share/elementary/config/*
+open:@PREFIX@/share/elementary/themes/default.edj
+open:/tmp/elementary_config*
+# Looked up in both the prefix and /usr, which is the same entry for prefix /usr.
+open:@PREFIX@/share/mime/magic
+open:/usr/share/mime/magic
+# Optional: they pass when the prefix holds an installed theme and icons.
+?check:theme
+?check:icon
+
+# Milestone 3: modules are still dlopened (and not built yet in full-static).
+open:@PREFIX@/lib*/eina/modules/mp
+open:@BUILD@/src/tests/static/eina/modules/mp
+open:@PREFIX@/lib*/ecore/system
+open:@PREFIX@/lib*/eeze/modules/sensor
+check:window
+check:render
+
+# Milestone 4: third party libraries are shared libraries. The libraries they
+# pull in are covered by the runner (ldd closure); only dlopened ones need open: gaps.
+# Optional: eina links libunwind only when it finds it (optional dependency).
+?needed:libunwind*.so*
+needed:libjpeg.so.*
+needed:libssl.so.*
+needed:libcrypto.so.*
+needed:libz.so.*
+needed:libdbus-1.so.*
+needed:libmount.so.*
+needed:libudev.so.*
+needed:libpng*.so*
+needed:liblua*.so*
+needed:libfreetype.so.*
+needed:libfontconfig.so.*
+needed:libfribidi.so.*
+needed:libharfbuzz.so.*
+# libudev walks sysfs from the root directory (eeze_udev_find_by_type() from
+# ecore_input_joystick_init()).
+open:/
+# The OpenSSL configuration directory depends on the distribution.
+open:*/openssl.cnf
+# Optional: only present for devices the host has.
+?open:/run/udev/data/*
+# Optional: the X libraries are linked only with -Dx11.
+?needed:libXcomposite.so.*
+?needed:libXdamage.so.*
+?needed:libXext.so.*
+?needed:libXfixes.so.*
+?needed:libXrandr.so.*
+?needed:libXrender.so.*
+?needed:libXtst.so.*
+?needed:libXss.so.*
+?needed:libXpresent.so.*
+?needed:libXi.so.*
+?needed:libX11.so.*
+?needed:libX11-xcb.so.*
+?needed:libXcursor.so.*
+
+# Milestone 5: helper daemons reached over unix sockets (efl_debugd).
+connect:@HOME@/.run/.edebug/efl_debug/0
+
+# Milestone 6: efreetd.
+exec:@PREFIX@/bin/efreetd
+# Optional: the connect only happens when efreetd is installed in the prefix.
+?connect:@HOME@/.run/.ecore/efreetd/*
