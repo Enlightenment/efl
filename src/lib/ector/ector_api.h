@@ -19,7 +19,11 @@
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define ECTOR_API __attribute__ ((visibility("default")))
-#  define ECTOR_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define ECTOR_API_WEAK
+#  else
+#   define ECTOR_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define ECTOR_API
 #  define ECTOR_API_WEAK

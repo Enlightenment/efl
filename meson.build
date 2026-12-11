@@ -66,6 +66,8 @@ if full_static
   if get_option('build-examples')
     error('full-static does not support the examples, use -Dbuild-examples=false')
   endif
+  #the static archive needs strong exports, see EFL_STATIC in the headers
+  add_project_arguments('-DEFL_STATIC=1', language: ['c', 'cpp'])
 endif
 
 module_files = []
@@ -593,6 +595,7 @@ if (efl_one_enabled)
       libraries : ['-L${libdir}', '-lefl-one'] + eina_pc_deps,
       libraries_private : efl_one_pc_libs,
       requires_private : efl_one_pc_requires,
+      extra_cflags : ['-DEFL_STATIC=1'],
     )
   else
     pkgconfig.generate(

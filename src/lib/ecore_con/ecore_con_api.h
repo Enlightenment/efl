@@ -19,7 +19,11 @@
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define ECORE_CON_API __attribute__ ((visibility("default")))
-#  define ECORE_CON_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define ECORE_CON_API_WEAK
+#  else
+#   define ECORE_CON_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define ECORE_CON_API
 #  define ECORE_CON_API_WEAK

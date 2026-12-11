@@ -19,7 +19,11 @@
 #elif __GNUC__
 # if __GNUC__ >= 4
 #  define EVAS_API __attribute__ ((visibility("default")))
-#  define EVAS_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define EVAS_API_WEAK
+#  else
+#   define EVAS_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define EVAS_API
 #  define EVAS_API_WEAK

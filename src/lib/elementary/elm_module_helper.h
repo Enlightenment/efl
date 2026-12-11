@@ -15,7 +15,11 @@
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define EMODAPI __attribute__ ((visibility("default")))
-#  define EMODAPI_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define EMODAPI_WEAK
+#  else
+#   define EMODAPI_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define EMODAPI
 #  define EMODAPI_WEAK

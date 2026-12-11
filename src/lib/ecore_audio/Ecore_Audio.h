@@ -22,7 +22,11 @@
 #elif __GNUC__
 # if __GNUC__ >= 4
 #  define ECORE_AUDIO_API __attribute__ ((visibility("default")))
-#  define ECORE_AUDIO_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define ECORE_AUDIO_API_WEAK
+#  else
+#   define ECORE_AUDIO_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define ECORE_AUDIO_API
 #  define ECORE_AUDIO_API_WEAK

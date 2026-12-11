@@ -19,7 +19,11 @@
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define EMOTION_API __attribute__ ((visibility("default")))
-#  define EMOTION_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define EMOTION_API_WEAK
+#  else
+#   define EMOTION_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define EMOTION_API
 #  define EMOTION_API_WEAK

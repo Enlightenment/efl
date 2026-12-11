@@ -44,7 +44,11 @@ extern "C" {
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define EVIL_API __attribute__ ((visibility("default")))
-#  define EVIL_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define EVIL_API_WEAK
+#  else
+#   define EVIL_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define EVIL_API
 #  define EVIL_API_WEAK

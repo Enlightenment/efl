@@ -20,7 +20,11 @@
 # ifdef __GNUC__
 #  if __GNUC__ >= 4
 #   define EOLIAN_API __attribute__ ((visibility("default")))
-#   define EOLIAN_API_WEAK __attribute__ ((weak))
+#   ifdef EFL_STATIC
+#    define EOLIAN_API_WEAK
+#   else
+#    define EOLIAN_API_WEAK __attribute__ ((weak))
+#   endif
 #  else
 #   define EOLIAN_API
 #   define EOLIAN_API_WEAK

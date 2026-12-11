@@ -90,7 +90,11 @@ typedef Eina_Bool (*evas_gl_make_current_cb)(void *engine_data, void *doit);
 # ifdef __GNUC__
 #  if __GNUC__ >= 4
 #   define EMODAPI __attribute__ ((visibility("default")))
-#   define EMODAPI_WEAK __attribute__ ((weak))
+#   ifdef EFL_STATIC
+#    define EMODAPI_WEAK
+#   else
+#    define EMODAPI_WEAK __attribute__ ((weak))
+#   endif
 #  else
 #   define EMODAPI
 #   define EMODAPI_WEAK

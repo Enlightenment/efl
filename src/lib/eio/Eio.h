@@ -50,7 +50,11 @@
 #elif defined(__GNUC__)
 # if __GNUC__ >= 4
 #  define EIO_API __attribute__ ((visibility("default")))
-#  define EIO_API_WEAK __attribute__ ((weak))
+#  ifdef EFL_STATIC
+#   define EIO_API_WEAK
+#  else
+#   define EIO_API_WEAK __attribute__ ((weak))
+#  endif
 # else
 #  define EIO_API
 #  define EIO_API_WEAK

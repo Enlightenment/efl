@@ -25,7 +25,11 @@
 # ifdef __GNUC__
 #  if __GNUC__ >= 4
 #   define EO_API __attribute__ ((visibility("default")))
-#   define EO_API_WEAK __attribute__ ((weak))
+#   ifdef EFL_STATIC
+#    define EO_API_WEAK
+#   else
+#    define EO_API_WEAK __attribute__ ((weak))
+#   endif
 #  else
 #   define EO_API
 #   define EO_API_WEAK

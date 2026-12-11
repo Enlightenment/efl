@@ -52,7 +52,11 @@
 # ifdef __GNUC__
 #  if __GNUC__ >= 4
 #   define EINA_API __attribute__ ((visibility("default")))
-#   define EINA_API_WEAK __attribute__ ((weak))
+#   ifdef EFL_STATIC
+#    define EINA_API_WEAK
+#   else
+#    define EINA_API_WEAK __attribute__ ((weak))
+#   endif
 #  else
 #   define EINA_API
 #   define EINA_API_WEAK
