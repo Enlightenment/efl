@@ -517,6 +517,54 @@ The above will only work after at least the following is done:
 meson . build
 ```
 
+### Full static build
+
+The `full-static` option builds all of EFL as one static `libefl-one.a`,
+with no module loaded at runtime, so that an application can ship as a
+single binary. The build tools that load modules at runtime (`edje_cc`,
+`edje_codegen`, `elm_prefs_cc`, `elementary_codegen`) cannot run from this
+build yet, as it has no modules. They are taken from a normal build of the same
+source version, installed to a prefix like the tools of a cross build:
+
+```sh
+meson setup build-native --prefix=$HOME/efl-native
+ninja -C build-native install
+cat > full-static-tools.ini <<EOF
+[binaries]
+edje_cc = '$HOME/efl-native/bin/edje_cc'
+edje_codegen = '$HOME/efl-native/bin/edje_codegen'
+elm_prefs_cc = '$HOME/efl-native/bin/elm_prefs_cc'
+elementary_codegen = '$HOME/efl-native/bin/elementary_codegen'
+EOF
+export LD_LIBRARY_PATH=$HOME/efl-native/lib
+meson setup build-static -Dfull-static=true --default-library=static --native-file full-static-tools.ini
+```
+
+The installed tools find their libraries and modules through the prefix,
+so keep it in `LD_LIBRARY_PATH` while building, as for a cross build. The
+libdir may be `lib64` or `lib/<multiarch>` instead of `lib`, adjust the
+`export` above to it.
+The tools must come from the same source version: configuration stops
+when `edje_cc` does not report the version of the source tree. This
+checks the reported version string only, not the commit. Once modules
+are built into the static library, the tools run in-tree again and the
+native file is no longer needed.
+
+The installed `efl-one.pc` is the only interface for applications: no
+per-library `.pc` file is generated in this mode, although the per-library
+archives are still installed. The per-library CMake config files are neither
+built nor installed, as they depend on those `.pc` files. Applications must
+use `pkg-config --static --cflags --libs efl-one`, as the third party
+libraries are in its private fields. The `efl-one-uninstalled.pc` of the
+build tree is not usable: its `Libs` point at the install libdir.
+
+The smoke test (`meson test efl-static-smoke`) lists what the bundle still
+needs from the machine in `src/tests/static/expected_gaps.txt`. It needs
+`strace`, and is skipped without it. It needs a prefix with no EFL
+installed, so do not run `ninja install` of the full-static build into the
+test prefix: `strace -f` follows an installed `efreetd` and its opens are
+reported as unexpected.
+
 ### Quick build help
 
 How to clean out the build and config and start fresh:

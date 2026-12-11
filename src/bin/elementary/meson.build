@@ -230,7 +230,7 @@ if get_option('b_sanitize') == 'address'
   asan_option= 'ASAN_OPTIONS=detect_leaks=0'
 endif
 
-if meson.is_cross_build()
+if efl_tools_native
   elementary_codegen_exe = [find_program('elementary_codegen', native: true)]
 else
   elementary_codegen_exe = [env, asan_option, 'EFL_RUN_IN_TREE=1', elementary_codegen.full_path()]
@@ -253,7 +253,7 @@ elm_prefs_cc = executable('elm_prefs_cc',
         link_args: link_args
 )
 
-if meson.is_cross_build()
+if efl_tools_native
   _elm_prefs_cc = find_program('elm_prefs_cc', native: true)
   elm_prefs_cc_path = _elm_prefs_cc.full_path()
   elm_prefs_cc_exe = [_elm_prefs_cc]

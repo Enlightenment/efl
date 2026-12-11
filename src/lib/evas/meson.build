@@ -62,6 +62,9 @@ evas_vg_savers_file = ['eet', 'svg']
 rel_evas_modules = join_paths('..', '..', '..', 'modules', 'evas', 'engines', 'software_generic')
 evas_deps = [eo, eet, eina, efl, emile, ector, ecore, draw, buildsystem]
 evas_ext_deps = [vg_common, draw_simple]
+#third party deps of the static loaders, wrapped in evas_static_list where
+#the pkg-config file of a static build cannot see them
+evas_pc_deps = []
 evas_ext_none_static_deps = [buildsystem_simple, intl, m, valgrind, libunibreak, lua]
 
 pub_eo_file_target = []
@@ -293,6 +296,7 @@ foreach loader_inst : evas_image_loaders_file
       config_h.set('BUILD_LOADER_'+loader.to_upper(), '1')
       file = join_paths(meson.project_source_root(), 'src', 'modules', 'evas', 'image_loaders', loader, 'evas_image_load_'+loader+'.c')
       config_h.set('EVAS_STATIC_BUILD_'+loader.to_upper(), '1')
+      evas_pc_deps += loader_deps
       evas_static_list += [declare_dependency(
         sources: file,
         dependencies: loader_deps,
@@ -312,6 +316,7 @@ foreach loader_inst : evas_image_savers_file
       config_h.set('BUILD_LOADER_'+loader.to_upper(), '1')
       file = join_paths(meson.project_source_root(), 'src', 'modules', 'evas', 'image_savers', loader, 'evas_image_save_'+loader+'.c')
       config_h.set('EVAS_STATIC_BUILD_'+loader.to_upper(), '1')
+      evas_pc_deps += loader_deps
       evas_static_list += [declare_dependency(
         sources: file,
         dependencies: loader_deps,
@@ -328,6 +333,7 @@ foreach loader_inst : evas_vg_loaders_file
 
   if (get_option('evas-loaders-disabler').contains(loader) == false)
     file = join_paths(meson.project_source_root(), 'src', 'modules', 'evas', 'vg_loaders', loader, 'evas_vg_load_'+loader+'.c')
+    evas_pc_deps += loader_deps
     evas_static_list += [declare_dependency(
       sources: file,
       dependencies: loader_deps,

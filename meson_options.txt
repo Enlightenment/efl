@@ -400,3 +400,9 @@ option('embedded-libunibreak',
   value : true,
   description : 'Use the embedded in-tree libunibreak instead of the system libunibreak.'
 )
+
+option('full-static',
+  type : 'boolean',
+  value : false,
+  description : 'Build all of EFL as one static libefl-one.a, with no modules loaded at runtime. Needs --default-library=static and native build tools (see README.md)'
+)

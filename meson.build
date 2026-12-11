@@ -49,6 +49,25 @@ sys_windows = windows.contains(host_machine.system())
 sys_osx = osx.contains(host_machine.system())
 sys_sun = sun.contains(host_machine.system())
 
+full_static = get_option('full-static')
+efl_one_enabled = get_option('efl-one') or full_static
+efl_tools_native = meson.is_cross_build() or full_static
+
+if full_static
+  if get_option('default_library') != 'static'
+    error('full-static needs --default-library=static')
+  endif
+  if 'mono' in get_option('bindings')
+    error('full-static does not support the mono binding, remove "mono" from -Dbindings')
+  endif
+  if get_option('elua')
+    error('full-static does not support elua, use -Delua=false')
+  endif
+  if get_option('build-examples')
+    error('full-static does not support the examples, use -Dbuild-examples=false')
+  endif
+endif
+
 module_files = []
 evas_loader_map = []
 
@@ -382,6 +401,7 @@ test_dirs = []
 example_dirs = []
 efl_one_parts = []
 efl_one_deps = []
+efl_one_pc_deps = []
 efl_one_eo_deps = []
 efl_one_include_dirs = []
 efl_one_sub_dirs = []
@@ -436,7 +456,7 @@ foreach package : subprojects
       set_variable(package_name + '_eot_files', pub_eo_types_files)
       set_variable(package_name + '_header_subdirs', package_header_subdirs)
       set_variable(package_name + '_eo_subdirs', package_eo_subdirs)
-      if (package[8] and get_option('efl-one'))
+      if (package[8] and efl_one_enabled)
         src = get_variable(package_name+'_src')
         external_deps = get_variable(package_name+'_ext_deps')
         efl_one_include_dirs += [include_directories('.'), include_directories(join_paths(local_lib, package_name))]
@@ -456,6 +476,8 @@ foreach package : subprojects
           sources: pub_eo_file_target + priv_eo_file_target, #this here *needs* to be public and private, because our binaries and modules do depend on internal headers
         )
         efl_one_deps += external_deps
+        #<package>_pc_deps: optional list of deps only efl-one.pc needs, such as the loader deps of evas
+        efl_one_pc_deps += get_variable(package_name + '_pc_deps', [])
         efl_one_parts += tmp
       endif
     endif
@@ -488,7 +510,7 @@ foreach package : subprojects
       foreach subdir : package_header_subdirs
         tmp_package_subdirs += join_paths(package_version_name, subdir)
       endforeach
-      if (package[8] and get_option('efl-one'))
+      if (package[8] and efl_one_enabled)
         efl_one_sub_dirs += [package_version_name] + tmp_package_subdirs
       endif
       # ector installs no headers: it has no include directory to advertise.
@@ -496,22 +518,26 @@ foreach package : subprojects
       if package_name == 'ector'
         pc_subdirs = []
       endif
-      pkgconfig.generate(tmp_lib,
-        name : '-'.join(package_name.split('_')),
-        subdirs : pc_subdirs,
-        version : version_major + '.' + version_minor + '.' + version_micro,
-        libraries : tmp_pub_deps,
-        requires : package[9],
-        variables : package_pc_variables
-      )
-      if package_name == 'ethumb_client'
+      # In full-static, efl-one.pc is the only consumer interface: a
+      # per-library file would lack -DEFL_STATIC and the other libraries.
+      if not full_static
         pkgconfig.generate(tmp_lib,
-          name : package_name,
-          subdirs : [package_version_name] + tmp_package_subdirs,
+          name : '-'.join(package_name.split('_')),
+          subdirs : pc_subdirs,
           version : version_major + '.' + version_minor + '.' + version_micro,
           libraries : tmp_pub_deps,
           requires : package[9],
+          variables : package_pc_variables
         )
+        if package_name == 'ethumb_client'
+          pkgconfig.generate(tmp_lib,
+            name : package_name,
+            subdirs : [package_version_name] + tmp_package_subdirs,
+            version : version_major + '.' + version_minor + '.' + version_micro,
+            libraries : tmp_pub_deps,
+            requires : package[9],
+          )
+        endif
       endif
     endif
   else
@@ -519,34 +545,70 @@ foreach package : subprojects
   endif
 endforeach
 
-if (get_option('efl-one'))
+if (efl_one_enabled)
   #building efl-one
-  efl_one_lib = shared_library('efl-one',
-    link_whole : efl_one_parts,
-    install : true,
-    version : meson.project_version(),
-  )
+  if full_static
+    efl_one_lib = static_library('efl-one',
+      link_whole : efl_one_parts,
+      install : true,
+    )
+    #a static archive does not carry the external deps of its parts
+    efl_one_link_deps = efl_one_deps
+  else
+    efl_one_lib = shared_library('efl-one',
+      link_whole : efl_one_parts,
+      install : true,
+      version : meson.project_version(),
+    )
+    efl_one_link_deps = []
+  endif
 
   efl_one = declare_dependency(
     link_with: efl_one_lib,
     include_directories : efl_one_include_dirs,
-    dependencies : [thread_dep, intl] + efl_one_eo_deps,
+    dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_one_link_deps,
     version: meson.project_version()
   )
 
-  pkgconfig.generate(
-    name : 'efl-one',
-    subdirs : efl_one_sub_dirs,
-    description: 'Configureation for efl in one big fat .so',
-    libraries : [efl_one] + eina_pc_deps, #eina is a special case here which drags in m dl & threads
-  )
+  if full_static
+    #only third party deps are listed: the EFL libraries are inside the archive
+    efl_one_pc_requires = []
+    efl_one_pc_libs = []
+    foreach dep : efl_one_deps + efl_one_pc_deps
+      if dep.type_name() == 'pkgconfig'
+        #valgrind.pc lists the valgrind core libraries, which must not be linked in
+        if dep.name() != 'valgrind' and not efl_one_pc_requires.contains(dep.name())
+          efl_one_pc_requires += dep.name()
+        endif
+      elif dep.type_name() in ['library', 'system']
+        efl_one_pc_libs += dep
+      elif not (dep.type_name() in ['internal', 'builtin', 'not-found'])
+        error('full-static: cannot describe the dependency ' + dep.name() + ' of type ' + dep.type_name() + ' in efl-one.pc')
+      endif
+    endforeach
+    pkgconfig.generate(
+      name : 'efl-one',
+      subdirs : efl_one_sub_dirs,
+      description: 'Configuration for efl in one big fat static library',
+      libraries : ['-L${libdir}', '-lefl-one'] + eina_pc_deps,
+      libraries_private : efl_one_pc_libs,
+      requires_private : efl_one_pc_requires,
+    )
+  else
+    pkgconfig.generate(
+      name : 'efl-one',
+      subdirs : efl_one_sub_dirs,
+      description: 'Configureation for efl in one big fat .so',
+      libraries : [efl_one] + eina_pc_deps, #eina is a special case here which drags in m dl & threads
+    )
+  endif
 
   #overwrite all the dependencies of subprojects with efl-one, in order to link the modules and binaries to the correct .so
   foreach package : subprojects
     package_name = package[0]
     if package[1].length() == 0 or get_option(package[1][0])
       if (package[3])
-        if (package[8] and get_option('efl-one'))
+        if (package[8] and efl_one_enabled)
           set_variable(package_name, efl_one)
         endif
       endif
@@ -565,7 +627,7 @@ foreach package : subprojects
       '-DNEED_RUN_IN_TREE=1',
       '-DEFL_BUILD=1',
     ]
-    if (package[2])
+    if (package[2] and not full_static)
        subdir(join_paths(local_module, package_name))
     endif
     package_c_args = [
@@ -575,7 +637,7 @@ foreach package : subprojects
     if (package[4] and package_name != 'eolian')
        subdir(join_paths(local_bin, package_name))
     endif
-    if (package[5])
+    if (package[5] and not full_static)
        subdir(join_paths(local_benchmark, package_name))
     endif
   endif
@@ -584,13 +646,21 @@ endforeach
 #build this later, as the debug services are depending on ecore
 subdir(join_paths('src', 'bin', 'efl'))
 
-subdir(join_paths('src', 'generic', 'evas'))
-subdir('cmakeconfig')
+if full_static
+  message('full-static: modules, benchmarks, src/generic/evas and src/edje_external are not built')
+else
+  subdir(join_paths('src', 'generic', 'evas'))
+endif
+if not full_static
+  subdir('cmakeconfig')
+endif
 subdir(join_paths('src', 'bindings'))
-subdir(join_paths('src', 'edje_external'))
+if not full_static
+  subdir(join_paths('src', 'edje_external'))
+endif
 subdir(join_paths('data'))
 
-if get_option('build-tests')
+if get_option('build-tests') and not full_static
   check = dependency('check')
 
   if (check.version() == '0.15.1')
@@ -690,10 +760,12 @@ efl_20_pc_files = {
   'efl-net' : ['ecore', 'ecore-con', 'emile'],
 }
 
-foreach name, libraries : efl_20_pc_files
-  pkgconfig.generate(
-    name : '-'.join(name.split('_')),
-    description: name+' configutation file',
-    requires : libraries,
-  )
-endforeach
+if not full_static
+  foreach name, libraries : efl_20_pc_files
+    pkgconfig.generate(
+      name : '-'.join(name.split('_')),
+      description: name+' configutation file',
+      requires : libraries,
+    )
+  endforeach
+endif

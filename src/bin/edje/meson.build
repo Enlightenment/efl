@@ -36,8 +36,14 @@ if get_option('b_sanitize') == 'address'
   asan_option= 'ASAN_OPTIONS=detect_leaks=0'
 endif
 
-if meson.is_cross_build()
+if efl_tools_native
   _edje_cc = find_program('edje_cc', native: true)
+  if full_static
+    _edje_cc_version = run_command(_edje_cc, '-V', check: false)
+    if not _edje_cc_version.stdout().contains(meson.project_version())
+      error('full-static: ' + _edje_cc.full_path() + ' does not report version ' + meson.project_version() + ', build the native tools from this source tree (see "Full static build" in README.md)')
+    endif
+  endif
   edje_cc_exe = [_edje_cc]
   edje_depends = []
 else
@@ -91,7 +97,7 @@ edje_codegen = executable('edje_codegen',
         c_args : package_c_args,
 )
 
-if meson.is_cross_build()
+if efl_tools_native
   _edje_codegen = find_program('edje_codegen', native: true)
   edje_codegen_exe = [_edje_codegen]
 else

@@ -117,13 +117,16 @@ foreach lib : cxx_sublibs
     subdir: package_version_name,
   )
 
-  pkgconfig.generate(
-    name : '-'.join(package_name.split('_')) + '-cxx',
-    description : lib[0]+' cxx bindings',
-    subdirs : tmp_package_subdirs,
-    version : version_major + '.' + version_minor + '.' + version_micro,
-    libraries : dep,
-    requires : growing_deps + [package_name],
-  )
+  # efl-one.pc is the only consumer interface in full-static
+  if not full_static
+    pkgconfig.generate(
+      name : '-'.join(package_name.split('_')) + '-cxx',
+      description : lib[0]+' cxx bindings',
+      subdirs : tmp_package_subdirs,
+      version : version_major + '.' + version_minor + '.' + version_micro,
+      libraries : dep,
+      requires : growing_deps + [package_name],
+    )
+  endif
   growing_deps += package_name + '-cxx'
 endforeach
