@@ -32,5 +32,6 @@ void evas_test_native_orient(TCase *tc);
 
 void evas_test_drm(TCase *tc);
 void evas_test_gl_drm(TCase *tc);
+void evas_test_gl_drm_device(TCase *tc);
 
 #endif /* _EVAS_SUITE_H */

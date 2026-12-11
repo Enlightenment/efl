@@ -60,6 +60,7 @@ endif
 # private header, which pulls in gbm.
 if get_option('drm') and (get_option('opengl') == 'es-egl')
   evas_suite_src += 'evas_test_gl_drm.c'
+  evas_suite_src += 'evas_test_gl_drm_device.c'
   evas_suite_deps += [dependency('gbm'), dependency('libdrm')] + gl_deps
   evas_suite_args += '-DHAVE_GL_DRM_TEST=1'
 endif
