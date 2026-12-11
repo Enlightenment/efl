@@ -12,6 +12,7 @@
 #endif
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -67,6 +68,7 @@
 #define TICKS_BLOCKED 40
 
 typedef struct _Test_Canvas Test_Canvas;
+typedef struct _Test_Target Test_Target;
 
 struct _Test_Canvas
 {
@@ -118,6 +120,12 @@ struct _Test_Canvas
    /* Set to read the whole frame from the frame callback, into the
     * CANVAS_W x CANVAS_H x 4 bytes at in_frame_pixels */
    uint32_t *in_frame_pixels;
+   /* Called once from the frame callback, after the frame is dealt with */
+   void (*frame_hook)(Test_Canvas *c);
+   Test_Canvas *hook_canvas;
+   Test_Target *hook_target;
+   Eina_Bool hook_result;
+   unsigned int hook_calls;
    Eina_Bool in_frame_ok : 1;
    Eina_Bool hold : 1;
    /* The animator of the canvas changes nothing */
@@ -240,6 +248,14 @@ _frame_cb(void *data, Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame *frame,
      }
    else
      ecore_evas_gl_drm_frame_release(frame);
+
+   if (c->frame_hook)
+     {
+        void (*hook)(Test_Canvas *c) = c->frame_hook;
+
+        c->frame_hook = NULL;
+        hook(c);
+     }
 
    c->frame_count++;
    if (c->frame_count >= c->quit_at) ecore_main_loop_quit();
@@ -3983,6 +3999,1207 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_pointer_warp)
 }
 EFL_END_TEST
 
+/* What a consumer of ecore_evas_gl_drm_render_into() has: buffers it made on
+ * the node of the canvas, and the targets the canvas made of them. */
+
+typedef struct _Test_Gbm Test_Gbm;
+
+struct _Test_Gbm
+{
+   int fd;
+   struct gbm_device *gbm;
+};
+
+struct _Test_Target
+{
+   struct gbm_bo *bo;
+   Ecore_Evas_Gl_Drm_Target *target;
+   int w, h;
+};
+
+static void
+_gbm_open(const Test_Canvas *c, Test_Gbm *g)
+{
+   g->fd = open(c->node, O_RDWR | O_CLOEXEC);
+   ck_assert_int_ge(g->fd, 0);
+   g->gbm = gbm_create_device(g->fd);
+   ck_assert_ptr_nonnull(g->gbm);
+}
+
+static void
+_gbm_close(Test_Gbm *g)
+{
+   gbm_device_destroy(g->gbm);
+   close(g->fd);
+}
+
+typedef struct gbm_bo *(*Gbm_Bo_Create_With_Modifiers2)
+   (struct gbm_device *gbm, uint32_t w, uint32_t h, uint32_t format,
+    const uint64_t *modifiers, const unsigned int count, uint32_t flags);
+typedef int (*Gbm_Bo_Get_Fd_For_Plane)(struct gbm_bo *bo, int plane);
+
+/* With no modifier, a linear buffer made with the flag. With one, as the
+ * engine allocates: gbm_bo_create_with_modifiers2() only exists since Mesa
+ * 21.3, so it is looked up at run time, as the other gl_drm test does. */
+static struct gbm_bo *
+_bo_new(Test_Gbm *g, int w, int h, const uint64_t *modifier)
+{
+   Gbm_Bo_Create_With_Modifiers2 create_with_modifiers2;
+
+   if (!modifier)
+     return gbm_bo_create(g->gbm, w, h, GBM_FORMAT_XRGB8888,
+                          GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+
+   create_with_modifiers2 = (Gbm_Bo_Create_With_Modifiers2)
+     dlsym(RTLD_DEFAULT, "gbm_bo_create_with_modifiers2");
+   if (create_with_modifiers2)
+     return create_with_modifiers2(g->gbm, w, h, GBM_FORMAT_XRGB8888,
+                                   modifier, 1, GBM_BO_USE_RENDERING);
+   return gbm_bo_create_with_modifiers(g->gbm, w, h, GBM_FORMAT_XRGB8888,
+                                       modifier, 1);
+}
+
+/* Fresh descriptors, which the caller closes. gbm_bo_get_fd_for_plane() is
+ * looked up at run time too; without it only a single plane buffer can be
+ * exported, with gbm_bo_get_fd(). */
+static void
+_bo_dmabuf_get(struct gbm_bo *bo, Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   Gbm_Bo_Get_Fd_For_Plane get_fd_for_plane;
+   unsigned int i;
+
+   get_fd_for_plane = (Gbm_Bo_Get_Fd_For_Plane)
+     dlsym(RTLD_DEFAULT, "gbm_bo_get_fd_for_plane");
+   memset(dmabuf, 0, sizeof(Ecore_Evas_Gl_Drm_Dmabuf));
+   dmabuf->modifier = gbm_bo_get_modifier(bo);
+   if (dmabuf->modifier == DRM_FORMAT_MOD_INVALID)
+     dmabuf->modifier = DRM_FORMAT_MOD_LINEAR;
+   dmabuf->format = DRM_FORMAT_XRGB8888;
+   dmabuf->w = gbm_bo_get_width(bo);
+   dmabuf->h = gbm_bo_get_height(bo);
+   dmabuf->plane_count = gbm_bo_get_plane_count(bo);
+   if (!get_fd_for_plane) ck_assert_uint_eq(dmabuf->plane_count, 1);
+   for (i = 0; i < 4; i++) dmabuf->fd[i] = -1;
+   for (i = 0; i < dmabuf->plane_count; i++)
+     {
+        dmabuf->fd[i] = get_fd_for_plane ? get_fd_for_plane(bo, i) :
+          gbm_bo_get_fd(bo);
+        dmabuf->stride[i] = gbm_bo_get_stride_for_plane(bo, i);
+        dmabuf->offset[i] = gbm_bo_get_offset(bo, i);
+     }
+}
+
+static Test_Target *
+_target_make(Test_Canvas *c, Test_Gbm *g, int w, int h, const uint64_t *modifier)
+{
+   Test_Target *t = calloc(1, sizeof(Test_Target));
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+   ck_assert_ptr_nonnull(t);
+   t->w = w;
+   t->h = h;
+   t->bo = _bo_new(g, w, h, modifier);
+   ck_assert_ptr_nonnull(t->bo);
+   _bo_dmabuf_get(t->bo, &dmabuf);
+   t->target = ecore_evas_gl_drm_target_new(c->ee, &dmabuf);
+   _dmabuf_close(&dmabuf);
+   ck_assert_ptr_nonnull(t->target);
+   return t;
+}
+
+static void
+_target_destroy(Test_Target *t)
+{
+   ecore_evas_gl_drm_target_free(t->target);
+   gbm_bo_destroy(t->bo);
+   free(t);
+}
+
+static void
+_target_rect_fill(Test_Target *t, int x, int y, int w, int h, uint32_t color)
+{
+   uint32_t stride;
+   void *map_data = NULL;
+   char *map;
+   int i, j;
+
+   map = gbm_bo_map(t->bo, 0, 0, t->w, t->h, GBM_BO_TRANSFER_READ_WRITE,
+                    &stride, &map_data);
+   ck_assert_ptr_nonnull(map);
+   for (j = y; j < y + h; j++)
+     for (i = x; i < x + w; i++)
+       ((uint32_t *)(map + ((size_t)j * stride)))[i] = color;
+   gbm_bo_unmap(t->bo, map_data);
+}
+
+/* The pixels of the buffer, rows top to bottom */
+static uint32_t *
+_target_read(const Test_Target *t)
+{
+   uint32_t stride, *pixels;
+   void *map_data = NULL;
+   char *map;
+   int j;
+
+   map = gbm_bo_map(t->bo, 0, 0, t->w, t->h, GBM_BO_TRANSFER_READ,
+                    &stride, &map_data);
+   ck_assert_ptr_nonnull(map);
+   pixels = malloc((size_t)t->w * t->h * sizeof(uint32_t));
+   ck_assert_ptr_nonnull(pixels);
+   for (j = 0; j < t->h; j++)
+     memcpy(pixels + ((size_t)j * t->w), map + ((size_t)j * stride),
+            (size_t)t->w * sizeof(uint32_t));
+   gbm_bo_unmap(t->bo, map_data);
+   return pixels;
+}
+
+#define COLOR_MASK 0x00ffffffu
+
+static void
+_whole_set(const Test_Canvas *c, Eina_Rectangle *whole)
+{
+   int w, h;
+
+   ecore_evas_geometry_get(c->ee, NULL, NULL, &w, &h);
+   EINA_RECTANGLE_SET(whole, 0, 0, w, h);
+}
+
+static Eina_Bool
+_rect_has(const Eina_Rectangle *rect, int x, int y)
+{
+   return (x >= rect->x) && (x < (rect->x + rect->w)) &&
+     (y >= rect->y) && (y < (rect->y + rect->h));
+}
+
+/* The buffer holds the scene, but where the rectangles of skip are */
+static void
+_target_scene_check(const Test_Canvas *c, const Test_Target *t,
+                    const Eina_Rectangle *skip, unsigned int skip_count)
+{
+   uint32_t *pixels = _target_read(t);
+   int x, y;
+   unsigned int i;
+
+   for (y = 0; y < CANVAS_H; y++)
+     for (x = 0; x < CANVAS_W; x++)
+       {
+          for (i = 0; i < skip_count; i++)
+            if (_rect_has(&skip[i], x, y)) break;
+          if (i < skip_count) continue;
+
+          ck_assert_msg((pixels[(y * t->w) + x] & COLOR_MASK) ==
+                        (_scene_pixel(c, x, y) & COLOR_MASK),
+                        "pixel %d,%d is %#x, the scene has %#x", x, y,
+                        pixels[(y * t->w) + x], _scene_pixel(c, x, y));
+       }
+   free(pixels);
+}
+
+/* Moves the mover, and says in changed[2] the two places that it changes */
+static void
+_mover_move_track(Test_Canvas *c, int x, int y, Eina_Rectangle *changed)
+{
+   changed[0] = c->mover_rect;
+   _mover_move(c, x, y);
+   changed[1] = c->mover_rect;
+}
+
+/* A canvas that has drawn its first frame, and has nothing left to draw */
+static Test_Canvas *
+_canvas_settled_new(void)
+{
+   Test_Canvas *c = _canvas_new();
+
+   if (!c) return NULL;
+
+   _first_frame_wait(c);
+   return c;
+}
+
+/* A whole canvas drawn into a target is what a frame of it holds. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_whole)
+{
+   Test_Canvas *c = _canvas_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole;
+   uint32_t *frame, *pixels;
+   int i;
+
+   if (!c) return;
+
+   c->hold = EINA_TRUE;
+   _first_frame_wait(c);
+   frame = _pixels_new(CANVAS_W * CANVAS_H);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 frame, CANVAS_W * 4));
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+
+   pixels = _target_read(t);
+   for (i = 0; i < CANVAS_W * CANVAS_H; i++)
+     ck_assert_msg((pixels[i] & COLOR_MASK) == (frame[i] & COLOR_MASK),
+                   "pixel %d,%d is %#x, a frame has %#x", i % CANVAS_W, i / CANVAS_W,
+                   pixels[i], frame[i]);
+   free(pixels);
+   free(frame);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* With no stale area what changed on the canvas is drawn, and nothing else of
+ * the buffer. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_changed_only)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, changed[2], guard;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_scene_check(c, t, NULL, 0);
+
+   /* Where nothing changes, and no object is drawn but the background */
+   EINA_RECTANGLE_SET(&guard, 90, 0, 30, 20);
+   _target_rect_fill(t, guard.x, guard.y, guard.w, guard.h, 0xff123456);
+
+   _mover_move_track(c, 20, 60, changed);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, NULL, 0));
+   _target_scene_check(c, t, &guard, 1);
+   {
+      uint32_t *pixels = _target_read(t);
+      int x, y;
+
+      for (y = guard.y; y < guard.y + guard.h; y++)
+        for (x = guard.x; x < guard.x + guard.w; x++)
+          ck_assert_uint_eq(pixels[(y * t->w) + x] & COLOR_MASK, 0x123456);
+      free(pixels);
+   }
+
+   /* The change was drawn once: nothing is left */
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, NULL, 0));
+   _target_scene_check(c, t, &guard, 1);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The Evas tiles the areas it redraws by 8, so what lies within a tile of a
+ * rectangle may be drawn with it: what the canvas shows there. */
+#define TILE 8
+
+static Eina_Bool
+_rect_in_tiles_has(const Eina_Rectangle *rect, int x, int y)
+{
+   Eina_Rectangle tiled;
+
+   tiled.x = (rect->x / TILE) * TILE;
+   tiled.y = (rect->y / TILE) * TILE;
+   tiled.w = ((rect->x + rect->w + TILE - 1) / TILE) * TILE - tiled.x;
+   tiled.h = ((rect->y + rect->h + TILE - 1) / TILE) * TILE - tiled.y;
+   return _rect_has(&tiled, x, y);
+}
+
+/* The stale rectangle is drawn, and the rest of the buffer is left alone. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_stale)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle stale;
+   uint32_t *pixels;
+   int x, y;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff00ff00);
+
+   EINA_RECTANGLE_SET(&stale, 20, 30, 40, 20);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &stale, 1));
+
+   pixels = _target_read(t);
+   for (y = 0; y < CANVAS_H; y++)
+     for (x = 0; x < CANVAS_W; x++)
+       {
+          uint32_t got = pixels[(y * t->w) + x] & COLOR_MASK;
+
+          if (_rect_has(&stale, x, y))
+            ck_assert_msg(got == (_scene_pixel(c, x, y) & COLOR_MASK),
+                          "pixel %d,%d is %#x, the scene has %#x", x, y, got,
+                          _scene_pixel(c, x, y));
+          else if (!_rect_in_tiles_has(&stale, x, y))
+            ck_assert_msg(got == 0x00ff00, "pixel %d,%d is %#x, not left alone", x, y, got);
+       }
+   free(pixels);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Three buffers used in turn, each given what changed since it was last used,
+ * are each the scene after their turn. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_three_targets)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   static const int positions[6][2] =
+     { { 20, 60 }, { 70, 10 }, { 100, 70 }, { 30, 30 }, { 90, 40 }, { 50, 70 } };
+   Test_Gbm g;
+   Test_Target *t[3];
+   Eina_Rectangle stale[3][16], whole, changed[2];
+   unsigned int count[3], k, i;
+   int step;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   _whole_set(c, &whole);
+   for (k = 0; k < 3; k++)
+     {
+        t[k] = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+        _target_rect_fill(t[k], 0, 0, CANVAS_W, CANVAS_H, 0xff0000ff);
+        stale[k][0] = whole;
+        count[k] = 1;
+     }
+
+   for (step = 0; step < 6; step++)
+     {
+        k = step % 3;
+        _mover_move_track(c, positions[step][0], positions[step][1], changed);
+        for (i = 0; i < 3; i++)
+          {
+             stale[i][count[i]++] = changed[0];
+             stale[i][count[i]++] = changed[1];
+          }
+        ck_assert(ecore_evas_gl_drm_render_into(c->ee, t[k]->target, stale[k], count[k]));
+        count[k] = 0;
+        _target_scene_check(c, t[k], NULL, 0);
+     }
+
+   for (k = 0; k < 3; k++) _target_destroy(t[k]);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* What the frames of the canvas took is stale for the target, and what the
+ * target took is damage for the frames: with that, frames and targets
+ * interleaved are all right. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_then_own)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   /* T is a render into the target, O a frame of the canvas: the frames
+    * that follow runs of renders into the target are those that reach for
+    * the areas that earlier frames drew, which a render into a target must
+    * not make the engine forget */
+   static const char sequence[] = "TTOTOOOTTTTTOOTOTTTTOOO";
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle target_pending[64], own_pending[64], changed[2], whole;
+   unsigned int target_count, own_count = 0, i;
+   uint32_t *frame;
+   int step, x, y;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   _whole_set(c, &whole);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   target_pending[0] = whole;
+   target_count = 1;
+
+   frame = _pixels_new(CANVAS_W * CANVAS_H);
+   c->in_frame_pixels = frame;
+   c->hold = EINA_TRUE;
+   for (step = 0; sequence[step]; step++)
+     {
+        _mover_move_track(c, 8 + ((step * 37) % 100), 8 + ((step * 23) % 70), changed);
+        target_pending[target_count++] = changed[0];
+        target_pending[target_count++] = changed[1];
+        own_pending[own_count++] = changed[0];
+        own_pending[own_count++] = changed[1];
+
+        if (sequence[step] == 'T')
+          {
+             ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, target_pending,
+                                                     target_count));
+             target_count = 0;
+             _target_scene_check(c, t, NULL, 0);
+          }
+        else
+          {
+             for (i = 0; i < own_count; i++)
+               evas_damage_rectangle_add(ecore_evas_get(c->ee), own_pending[i].x,
+                                         own_pending[i].y, own_pending[i].w,
+                                         own_pending[i].h);
+             own_count = 0;
+             c->in_frame_ok = EINA_FALSE;
+             _frames_wait(c, 1);
+             ck_assert(c->in_frame_ok);
+             /* Two frames are held at a time, so that the engine goes
+              * through its buffers and each is some frames behind */
+             while (c->held_count > 2)
+               {
+                  ecore_evas_gl_drm_frame_release(c->held[0]);
+                  memmove(c->held, c->held + 1, sizeof(c->held[0]) * (--c->held_count));
+               }
+             for (y = 0; y < CANVAS_H; y++)
+               for (x = 0; x < CANVAS_W; x++)
+                 ck_assert_msg((frame[(y * CANVAS_W) + x] & COLOR_MASK) ==
+                               (_scene_pixel(c, x, y) & COLOR_MASK),
+                               "step %d: pixel %d,%d of the frame is %#x, the scene has %#x",
+                               step, x, y, frame[(y * CANVAS_W) + x], _scene_pixel(c, x, y));
+          }
+     }
+   c->in_frame_pixels = NULL;
+   free(frame);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A pass that gathered the updates of the canvas without drawing them, as a
+ * hidden canvas does, leaves its buffers behind: a render into a target that
+ * comes before the next frame must neither be wrong nor make the frame
+ * forget that its buffers missed the pass. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_after_norender)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle changed[2], whole;
+   uint32_t *frame;
+   int round, i, x, y;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   _whole_set(c, &whole);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   frame = _pixels_new(CANVAS_W * CANVAS_H);
+   c->in_frame_pixels = frame;
+   c->hold = EINA_TRUE;
+
+   for (round = 0; round < 6; round++)
+     {
+        _mover_move_track(c, 8 + ((round * 37) % 100), 8 + ((round * 23) % 70), changed);
+        evas_norender_with_updates(ecore_evas_get(c->ee));
+
+        ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+        _target_scene_check(c, t, NULL, 0);
+        /* What the target took is damage for the frames */
+        for (i = 0; i < 2; i++)
+          evas_damage_rectangle_add(ecore_evas_get(c->ee), changed[i].x, changed[i].y,
+                                    changed[i].w, changed[i].h);
+
+        _mover_move_track(c, 12 + ((round * 29) % 100), 12 + ((round * 17) % 70), changed);
+        c->in_frame_ok = EINA_FALSE;
+        _frames_wait(c, 1);
+        ck_assert(c->in_frame_ok);
+        while (c->held_count > 2)
+          {
+             ecore_evas_gl_drm_frame_release(c->held[0]);
+             memmove(c->held, c->held + 1, sizeof(c->held[0]) * (--c->held_count));
+          }
+        for (y = 0; y < CANVAS_H; y++)
+          for (x = 0; x < CANVAS_W; x++)
+            ck_assert_msg((frame[(y * CANVAS_W) + x] & COLOR_MASK) ==
+                          (_scene_pixel(c, x, y) & COLOR_MASK),
+                          "round %d: pixel %d,%d of the frame is %#x, the scene has %#x",
+                          round, x, y, frame[(y * CANVAS_W) + x], _scene_pixel(c, x, y));
+     }
+   c->in_frame_pixels = NULL;
+   free(frame);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A render into a target is not a frame. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_no_frame)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, changed[2];
+   unsigned int frames;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   frames = c->frame_count;
+
+   _mover_move_track(c, 20, 60, changed);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   ck_assert_uint_eq(c->frame_count, frames);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, NULL, 0));
+   ck_assert_uint_eq(c->frame_count, frames);
+   _ticks_idle(c, 4);
+   ck_assert_uint_eq(c->frame_count, frames);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A target has the size of the canvas, which is what it is now and not what
+ * the engine drew last; a refusal keeps the changes of the canvas. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_size)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *small, *old, *grown;
+   Eina_Rectangle whole, changed[2];
+   unsigned int frames;
+   uint32_t *pixels;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   _whole_set(c, &whole);
+   small = _target_make(c, &g, CANVAS_W / 2, CANVAS_H / 2, NULL);
+   old = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+
+   frames = c->frame_count;
+   _mover_move_track(c, 20, 60, changed);
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, small->target, &whole, 1));
+   /* Nothing was drawn, and what changed is still to be drawn */
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->frame_count, frames + 1);
+   ck_assert(_damage_covers(c, &changed[1]));
+
+   evas_object_resize(c->background, 160, 120);
+   ecore_evas_resize(c->ee, 160, 120);
+   grown = _target_make(c, &g, 160, 120, NULL);
+   EINA_RECTANGLE_SET(&whole, 0, 0, 160, 120);
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, old->target, &whole, 1));
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, small->target, &whole, 1));
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, grown->target, &whole, 1));
+   pixels = _target_read(grown);
+   ck_assert_uint_eq(pixels[(100 * 160) + 150] & COLOR_MASK, BLUE);
+   ck_assert_uint_eq(pixels[(10 * 160) + 20] & COLOR_MASK, RED);
+   free(pixels);
+
+   /* Drawn into by the engine's own frames after that */
+   _mover_move(c, 70, 10);
+   _frames_wait(c, 1);
+
+   _target_destroy(grown);
+   _target_destroy(old);
+   _target_destroy(small);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The modifiers the driver draws XRGB8888 in each make a target that is drawn
+ * in and reads back right. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_target_modifiers)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   uint64_t *modifiers = NULL;
+   unsigned int count = 0, i, usable = 0;
+   Eina_Rectangle whole;
+   Eina_Bool linear = EINA_FALSE;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_target_modifiers_get(c->ee, DRM_FORMAT_XRGB8888,
+                                                    &modifiers, &count));
+   ck_assert_uint_ge(count, 1);
+   ck_assert_ptr_nonnull(modifiers);
+
+   for (i = 0; i < count; i++)
+     {
+        Test_Target *t;
+        struct gbm_bo *bo;
+        Ecore_Evas_Gl_Drm_Target *target;
+        Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+        if (modifiers[i] == DRM_FORMAT_MOD_LINEAR) linear = EINA_TRUE;
+        bo = _bo_new(&g, CANVAS_W, CANVAS_H, &modifiers[i]);
+        if (!bo)
+          {
+             fprintf(stderr, "gl_drm offscreen: gbm cannot allocate modifier %#llx\n",
+                     (unsigned long long)modifiers[i]);
+             continue;
+          }
+        _bo_dmabuf_get(bo, &dmabuf);
+        target = ecore_evas_gl_drm_target_new(c->ee, &dmabuf);
+        _dmabuf_close(&dmabuf);
+        ck_assert_msg(target != NULL, "no target for modifier %#llx",
+                      (unsigned long long)modifiers[i]);
+
+        t = calloc(1, sizeof(Test_Target));
+        ck_assert_ptr_nonnull(t);
+        t->bo = bo;
+        t->target = target;
+        t->w = CANVAS_W;
+        t->h = CANVAS_H;
+        ck_assert(ecore_evas_gl_drm_render_into(c->ee, target, &whole, 1));
+        _target_scene_check(c, t, NULL, 0);
+        _target_destroy(t);
+        usable++;
+     }
+   ck_assert(linear);
+   ck_assert_uint_ge(usable, 1);
+   free(modifiers);
+
+   /* A format that cannot be drawn into has none */
+   modifiers = NULL;
+   count = 0;
+   ck_assert(!ecore_evas_gl_drm_target_modifiers_get(c->ee, DRM_FORMAT_NV12,
+                                                     &modifiers, &count));
+
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* What cannot be drawn into is no target. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_target_refused)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   struct gbm_bo *bo;
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+   Ecore_Evas_Gl_Drm_Target *many;
+   unsigned int i;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   bo = _bo_new(&g, CANVAS_W, CANVAS_H, NULL);
+   ck_assert_ptr_nonnull(bo);
+
+   _bo_dmabuf_get(bo, &dmabuf);
+   dmabuf.format = DRM_FORMAT_NV12;
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(c->ee, &dmabuf));
+   _dmabuf_close(&dmabuf);
+
+   _bo_dmabuf_get(bo, &dmabuf);
+   dmabuf.plane_count = 0;
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(c->ee, &dmabuf));
+   dmabuf.plane_count = 1;
+   dmabuf.w = 0;
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(c->ee, &dmabuf));
+   dmabuf.w = CANVAS_W;
+   dmabuf.h = 0;
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(c->ee, &dmabuf));
+   dmabuf.h = CANVAS_H;
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(NULL, &dmabuf));
+   ck_assert_ptr_null(ecore_evas_gl_drm_target_new(c->ee, NULL));
+   _dmabuf_close(&dmabuf);
+
+   /* Four planes with a modifier make the longest list of attributes an
+    * import takes.  Whether the driver takes such a buffer is its own
+    * answer, which is a target or none, and either way the list fits. */
+   _bo_dmabuf_get(bo, &dmabuf);
+   ck_assert_uint_eq(dmabuf.plane_count, 1);
+   for (i = 1; i < 4; i++)
+     {
+        dmabuf.fd[i] = dup(dmabuf.fd[0]);
+        ck_assert_int_ne(dmabuf.fd[i], -1);
+        dmabuf.stride[i] = dmabuf.stride[0];
+        dmabuf.offset[i] = 0;
+     }
+   dmabuf.plane_count = 4;
+   dmabuf.modifier = DRM_FORMAT_MOD_LINEAR;
+   many = ecore_evas_gl_drm_target_new(c->ee, &dmabuf);
+   if (many) ecore_evas_gl_drm_target_free(many);
+   /* A driver that refuses it says so as an error */
+   _warnings = 0;
+   _dmabuf_close(&dmabuf);
+
+   /* The descriptors stay the caller's */
+   _bo_dmabuf_get(bo, &dmabuf);
+   {
+      Ecore_Evas_Gl_Drm_Target *target = ecore_evas_gl_drm_target_new(c->ee, &dmabuf);
+
+      ck_assert_ptr_nonnull(target);
+      ck_assert_int_ne(fcntl(dmabuf.fd[0], F_GETFD), -1);
+      ecore_evas_gl_drm_target_free(target);
+   }
+   _dmabuf_close(&dmabuf);
+
+   ecore_evas_gl_drm_target_free(NULL);
+   {
+      Eina_Rectangle whole = { 0, 0, CANVAS_W, CANVAS_H };
+
+      ck_assert(!ecore_evas_gl_drm_render_into(c->ee, NULL, &whole, 1));
+   }
+
+   gbm_bo_destroy(bo);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A target is the consumer's to free, with or without the canvas. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_target_outlives)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+
+   _canvas_close(c);
+   _target_destroy(t);
+   _gbm_close(&g);
+   free(c);
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert_uint_eq(_warnings, 0);
+   ck_assert_int_eq(ecore_evas_shutdown(), 0);
+}
+EFL_END_TEST
+
+/* The node of the canvas is the one it was made on. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_target_node)
+{
+   Test_Canvas *c = _canvas_new();
+   struct stat st;
+   dev_t node = 0;
+
+   if (!c) return;
+
+   ck_assert_int_eq(stat(c->node, &st), 0);
+   ck_assert(ecore_evas_gl_drm_node_get(c->ee, &node));
+   ck_assert_uint_eq(node, st.st_rdev);
+   ck_assert(!ecore_evas_gl_drm_node_get(c->ee, NULL));
+   ck_assert(!ecore_evas_gl_drm_node_get(NULL, &node));
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* Another canvas of the process draws right after a render into a target,
+ * and the other way round. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_other_canvas)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Canvas *other;
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, changed[2];
+   uint32_t *pixels;
+   int i;
+
+   if (!c) return;
+
+   other = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(other);
+   ck_assert(_canvas_open_on(other, c->node));
+   other->hold = EINA_TRUE;
+   _first_frame_wait(other);
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   for (i = 0; i < 4; i++)
+     {
+        ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+        _target_scene_check(c, t, NULL, 0);
+
+        _held_release_all(other);
+        _mover_step(other);
+        _frames_wait(other, 1);
+        ck_assert(ecore_evas_gl_drm_frame_pixels_read(other->held[other->held_count - 1], 0, 0,
+                                                      CANVAS_W, CANVAS_H, pixels, CANVAS_W * 4));
+        _scene_check(other, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+
+        _mover_move_track(c, 20 + (i * 20), 60, changed);
+     }
+   free(pixels);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_close(other);
+   free(other);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The canvas of the hook renders into the target of the hook, as the
+ * application would from a frame callback. */
+static void
+_hook_render_into(Test_Canvas *c)
+{
+   Eina_Rectangle whole;
+
+   _whole_set(c->hook_canvas, &whole);
+   c->hook_result = ecore_evas_gl_drm_render_into(c->hook_canvas->ee,
+                                                  c->hook_target->target, &whole, 1);
+   c->hook_calls++;
+}
+
+/* Only what changed, as the canvas of the hook has it */
+static void
+_hook_render_into_changed(Test_Canvas *c)
+{
+   c->hook_result = ecore_evas_gl_drm_render_into(c->hook_canvas->ee,
+                                                  c->hook_target->target, NULL, 0);
+   c->hook_calls++;
+}
+
+static void
+_target_is_all(const Test_Target *t, uint32_t color)
+{
+   uint32_t *pixels = _target_read(t);
+   int i;
+
+   for (i = 0; i < t->w * t->h; i++)
+     ck_assert_msg((pixels[i] & COLOR_MASK) == (color & COLOR_MASK),
+                   "pixel %d,%d is %#x, nothing was to be drawn: %#x",
+                   i % t->w, i / t->w, pixels[i], color);
+   free(pixels);
+}
+
+/* No damage of the last frame is within the rectangle */
+static void
+_damage_avoids(const Test_Canvas *c, const Eina_Rectangle *area)
+{
+   unsigned int i;
+
+   for (i = 0; i < c->damage_count; i++)
+     ck_assert_msg(!eina_rectangles_intersect(&c->damage[i], area),
+                   "the frame has damage %d,%d %dx%d, away from the changes",
+                   c->damage[i].x, c->damage[i].y, c->damage[i].w, c->damage[i].h);
+}
+
+/* A canvas does not render into a target while it renders: the call refuses,
+ * draws nothing and adds nothing, and the frame that was being delivered and
+ * the next ones of the canvas are right. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_frame_cb)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, away;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_scene_check(c, t, NULL, 0);
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+
+   EINA_RECTANGLE_SET(&away, 0, 80, 16, 16);
+   c->in_frame_pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   c->in_frame_ok = EINA_FALSE;
+   c->frame_hook = _hook_render_into;
+   c->hook_canvas = c;
+   c->hook_target = t;
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_eq(c->hook_calls, 1);
+   ck_assert(!c->hook_result);
+   ck_assert(c->in_frame_ok);
+   _scene_check(c, c->in_frame_pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+   _target_is_all(t, 0xff102030);
+
+   /* The refused call took nothing from the canvas, and added nothing */
+   c->in_frame_ok = EINA_FALSE;
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert(c->in_frame_ok);
+   _scene_check(c, c->in_frame_pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+   _damage_avoids(c, &away);
+
+   /* And a render into the target is right once the canvas is idle */
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_scene_check(c, t, NULL, 0);
+
+   free(c->in_frame_pixels);
+   c->in_frame_pixels = NULL;
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The frame callback of another canvas is not a render of this one: the
+ * render into a target works from it, and both canvases draw right. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_other_frame_cb)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Canvas *other;
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, changed[2];
+
+   if (!c) return;
+
+   other = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(other);
+   ck_assert(_canvas_open_on(other, c->node));
+   _first_frame_wait(other);
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_scene_check(c, t, NULL, 0);
+
+   /* Only the callback of the other canvas renders c */
+   ecore_evas_manual_render_set(c->ee, EINA_TRUE);
+   _mover_move_track(c, 20, 60, changed);
+   other->in_frame_pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   other->frame_hook = _hook_render_into_changed;
+   other->hook_canvas = c;
+   other->hook_target = t;
+   _mover_step(other);
+   _frames_wait(other, 1);
+   ck_assert_uint_eq(other->hook_calls, 1);
+   ck_assert(other->hook_result);
+   _target_scene_check(c, t, NULL, 0);
+   ck_assert(other->in_frame_ok);
+   _scene_check(other, other->in_frame_pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+
+   /* And the other canvas still draws right after it */
+   other->in_frame_ok = EINA_FALSE;
+   _mover_step(other);
+   _frames_wait(other, 1);
+   ck_assert(other->in_frame_ok);
+   _scene_check(other, other->in_frame_pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+
+   free(other->in_frame_pixels);
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_close(other);
+   free(other);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A target is of the canvas that made it: another canvas refuses it, draws
+ * nothing and keeps its changes for its next render. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_foreign_target)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Canvas *other;
+   Test_Gbm g;
+   Test_Target *own, *foreign;
+   Eina_Rectangle whole, changed[2];
+
+   if (!c) return;
+
+   other = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(other);
+   ck_assert(_canvas_open_on(other, c->node));
+   _first_frame_wait(other);
+
+   _gbm_open(c, &g);
+   own = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   foreign = _target_make(other, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, own->target, &whole, 1));
+   _target_scene_check(c, own, NULL, 0);
+
+   ecore_evas_manual_render_set(c->ee, EINA_TRUE);
+   _mover_move_track(c, 20, 60, changed);
+   _target_rect_fill(foreign, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, foreign->target, &whole, 1));
+   _target_is_all(foreign, 0xff102030);
+
+   /* The other way round too */
+   ck_assert(!ecore_evas_gl_drm_render_into(other->ee, own->target, &whole, 1));
+
+   /* The refusal took nothing: the change is there for the render that works */
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, own->target, NULL, 0));
+   _target_scene_check(c, own, NULL, 0);
+
+   _target_destroy(foreign);
+   _target_destroy(own);
+   _gbm_close(&g);
+   _canvas_close(other);
+   free(other);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* What of a stale rectangle lies outside the canvas is cut off, and a
+ * rectangle that is wholly outside, or empty, is ignored: the call still
+ * succeeds, and nothing of the target is drawn for them. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_stale_outside)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle partly = { -20, -20, 40, 40 };
+   Eina_Rectangle outside[] = {
+        { CANVAS_W, 0, 10, 10 },
+        { -50, -50, 50, 50 },
+        { 0, CANVAS_H + 4, 10, 10 },
+        { INT_MAX - 2, 0, 100, 10 },
+        { INT_MIN, INT_MIN, 10, 10 },
+        { 0, 0, INT_MAX, 0 },
+        { 5, 5, -3, 4 },
+        { 5, 5, 4, -3 },
+   };
+   uint32_t *pixels;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, outside,
+                                           sizeof(outside) / sizeof(outside[0])));
+   _target_is_all(t, 0xff102030);
+
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &partly, 1));
+   pixels = _target_read(t);
+   /* The part that is inside is drawn, and what is far from it is not */
+   ck_assert_uint_eq(pixels[(5 * t->w) + 5] & COLOR_MASK,
+                     _scene_pixel(c, 5, 5) & COLOR_MASK);
+   ck_assert_uint_eq(pixels[(19 * t->w) + 19] & COLOR_MASK,
+                     _scene_pixel(c, 19, 19) & COLOR_MASK);
+   ck_assert_uint_eq(pixels[(60 * t->w) + 90] & COLOR_MASK, 0x102030);
+   ck_assert_uint_eq(pixels[((CANVAS_H - 1) * t->w) + CANVAS_W - 1] & COLOR_MASK, 0x102030);
+   free(pixels);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+static void
+_hook_render_pre_cb(void *data, Evas *evas EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   _hook_render_into(data);
+}
+
+/* An application callback of the render event, added after the canvas was
+ * made, is inside the render as well: the call refuses there too. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_render_pre_cb)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole;
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+
+   c->hook_canvas = c;
+   c->hook_target = t;
+   evas_event_callback_add(ecore_evas_get(c->ee), EVAS_CALLBACK_RENDER_PRE,
+                           _hook_render_pre_cb, c);
+   _mover_step(c);
+   _frames_wait(c, 1);
+   ck_assert_uint_ge(c->hook_calls, 1);
+   ck_assert(!c->hook_result);
+   _target_is_all(t, 0xff102030);
+   evas_event_callback_del_full(ecore_evas_get(c->ee), EVAS_CALLBACK_RENDER_PRE,
+                                _hook_render_pre_cb, c);
+
+   /* Nothing was taken from the canvas */
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_scene_check(c, t, NULL, 0);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A render that replaces the output of the canvas, as a change of its depth
+ * does, did not draw into the target: the call says so, and what the canvas
+ * changed is not lost: a target made after it holds the whole scene when it
+ * is given no stale area. */
+static void
+_output_replace_cb(void *data, Evas *evas, void *event_info EINA_UNUSED)
+{
+   Test_Canvas *c = data;
+   Evas_Engine_Info_GL_Drm *info = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(evas);
+
+   evas_event_callback_del_full(evas, EVAS_CALLBACK_RENDER_PRE, _output_replace_cb, c);
+   info->info.depth = 32;
+   c->hook_result = evas_engine_info_set(evas, (Evas_Engine_Info *)info);
+   c->hook_calls++;
+}
+
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_output_replaced)
+{
+   Test_Canvas *c = _canvas_settled_new();
+   Test_Gbm g;
+   Test_Target *t;
+   Eina_Rectangle whole, changed[2];
+
+   if (!c) return;
+
+   _gbm_open(c, &g);
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _whole_set(c, &whole);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+
+   _mover_move_track(c, 20, 60, changed);
+   evas_event_callback_add(ecore_evas_get(c->ee), EVAS_CALLBACK_RENDER_PRE,
+                           _output_replace_cb, c);
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, t->target, NULL, 0));
+   ck_assert_uint_eq(c->hook_calls, 1);
+   ck_assert(c->hook_result);
+
+   /* The target is of the canvas that was, which is gone with its output */
+   ck_assert(!ecore_evas_gl_drm_render_into(c->ee, t->target, &whole, 1));
+   _target_destroy(t);
+
+   /* What the failed render took is drawn again, with the rest */
+   t = _target_make(c, &g, CANVAS_W, CANVAS_H, NULL);
+   _target_rect_fill(t, 0, 0, CANVAS_W, CANVAS_H, 0xff102030);
+   ck_assert(ecore_evas_gl_drm_render_into(c->ee, t->target, NULL, 0));
+   _target_scene_check(c, t, NULL, 0);
+
+   _target_destroy(t);
+   _gbm_close(&g);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_evas_gl_drm(TCase *tc)
 {
@@ -4070,4 +5287,23 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_then_draw);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_in_callback);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_pixels_read_two_canvases);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_whole);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_changed_only);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_stale);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_three_targets);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_then_own);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_no_frame);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_after_norender);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_size);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_modifiers);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_refused);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_outlives);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_node);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_other_canvas);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_render_pre_cb);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_frame_cb);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_other_frame_cb);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_foreign_target);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_stale_outside);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_output_replaced);
 }

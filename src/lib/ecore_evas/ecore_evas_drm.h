@@ -17,6 +17,13 @@ struct _Ecore_Evas_Interface_Drm
    void (*tick_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
                               Ecore_Evas_Gl_Drm_Tick_Cb end, const void *data);
    void (*tick)(Ecore_Evas *ee, double loop_time);
+   /* The functions of the canvas that renders into targets, version 5 */
+   Ecore_Evas_Gl_Drm_Target *(*target_new)(Ecore_Evas *ee, const Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
+   Eina_Bool (*render_into)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Target *target,
+                            const Eina_Rectangle *stale, unsigned int stale_count);
+   Eina_Bool (*target_modifiers_get)(const Ecore_Evas *ee, unsigned int format,
+                                     uint64_t **modifiers, unsigned int *count);
+   Eina_Bool (*node_get)(const Ecore_Evas *ee, dev_t *node);
 };
 
 /* What the library reads of a frame; the module that made it puts it
@@ -29,6 +36,14 @@ struct _Ecore_Evas_Gl_Drm_Frame
                             void *pixels, int stride);
    uint64_t buffer_id;
    double time;
+   int w, h;
+};
+
+/* What the library reads of a target; the module that made it puts it
+ * first in what it allocates. */
+struct _Ecore_Evas_Gl_Drm_Target
+{
+   void (*free)(Ecore_Evas_Gl_Drm_Target *target);
    int w, h;
 };
 

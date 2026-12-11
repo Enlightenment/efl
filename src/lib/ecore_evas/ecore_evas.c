@@ -4696,14 +4696,14 @@ ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
 
 /* The interface of an older module is a smaller structure, or has other
  * functions in its slots, and the one of the canvas of a device has none:
- * version 3 has them. */
+ * version 3 has them, 4 the time of a frame and 5 the targets. */
 static Ecore_Evas_Interface_Drm *
-_ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee)
+_ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee, int version)
 {
    Ecore_Evas_Interface_Drm *iface;
 
    iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   if ((!iface) || (iface->base.version < 4))
+   if ((!iface) || (iface->base.version < (unsigned int)version))
      {
         ERR("Ecore_Evas %p (engine: %s) was not made by "
             "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
@@ -4723,7 +4723,7 @@ ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
 
    ECORE_EVAS_CHECK(ee);
 
-   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 4);
    if (!iface) return;
 
    iface->frame_callbacks_set(ee, frame_func, free_func, data);
@@ -4739,7 +4739,7 @@ ecore_evas_gl_drm_tick_callbacks_set(Ecore_Evas *ee,
 
    ECORE_EVAS_CHECK(ee);
 
-   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 4);
    if (!iface) return;
 
    iface->tick_callbacks_set(ee, begin, end, data);
@@ -4764,7 +4764,7 @@ ecore_evas_gl_drm_tick(Ecore_Evas *ee, double loop_time)
         return;
      }
 
-   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee);
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 4);
    if (!iface) return;
 
    iface->tick(ee, loop_time);
@@ -4823,6 +4823,74 @@ ecore_evas_gl_drm_frame_pixels_read(const Ecore_Evas_Gl_Drm_Frame *frame,
    EINA_SAFETY_ON_NULL_RETURN_VAL(pixels, EINA_FALSE);
 
    return frame->pixels_read(frame, x, y, w, h, pixels, stride);
+}
+
+EAPI Ecore_Evas_Gl_Drm_Target *
+ecore_evas_gl_drm_target_new(Ecore_Evas *ee, const Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(dmabuf, NULL);
+   ECORE_EVAS_CHECK(ee, NULL);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 5);
+   if (!iface) return NULL;
+
+   return iface->target_new(ee, dmabuf);
+}
+
+EAPI void
+ecore_evas_gl_drm_target_free(Ecore_Evas_Gl_Drm_Target *target)
+{
+   if (!target) return;
+
+   target->free(target);
+}
+
+EAPI Eina_Bool
+ecore_evas_gl_drm_render_into(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Target *target,
+                              const Eina_Rectangle *stale, unsigned int stale_count)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(target, EINA_FALSE);
+   if (stale_count) EINA_SAFETY_ON_NULL_RETURN_VAL(stale, EINA_FALSE);
+   ECORE_EVAS_CHECK(ee, EINA_FALSE);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 5);
+   if (!iface) return EINA_FALSE;
+
+   return iface->render_into(ee, target, stale, stale_count);
+}
+
+EAPI Eina_Bool
+ecore_evas_gl_drm_target_modifiers_get(const Ecore_Evas *ee, unsigned int format,
+                                       uint64_t **modifiers, unsigned int *count)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(modifiers, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(count, EINA_FALSE);
+   ECORE_EVAS_CHECK(ee, EINA_FALSE);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get((Ecore_Evas *)ee, 5);
+   if (!iface) return EINA_FALSE;
+
+   return iface->target_modifiers_get(ee, format, modifiers, count);
+}
+
+EAPI Eina_Bool
+ecore_evas_gl_drm_node_get(const Ecore_Evas *ee, dev_t *node)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(node, EINA_FALSE);
+   ECORE_EVAS_CHECK(ee, EINA_FALSE);
+
+   iface = _ecore_evas_gl_drm_offscreen_interface_get((Ecore_Evas *)ee, 5);
+   if (!iface) return EINA_FALSE;
+
+   return iface->node_get(ee, node);
 }
 
 EAPI Ecore_Evas *

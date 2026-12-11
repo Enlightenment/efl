@@ -2188,6 +2188,189 @@ EAPI Eina_Bool ecore_evas_gl_drm_frame_pixels_read(const Ecore_Evas_Gl_Drm_Frame
                                                    int x, int y, int w, int h,
                                                    void *pixels, int stride);
 
+/**
+ * @typedef Ecore_Evas_Gl_Drm_Target
+ * @brief A buffer that a canvas of ecore_evas_gl_drm_offscreen_new() can
+ *        render into.
+ *
+ * Made by ecore_evas_gl_drm_target_new(), used by
+ * ecore_evas_gl_drm_render_into(), and freed by the caller with
+ * ecore_evas_gl_drm_target_free().
+ *
+ * @since 1.30
+ */
+typedef struct _Ecore_Evas_Gl_Drm_Target Ecore_Evas_Gl_Drm_Target;
+
+/**
+ * @brief Makes a target of a dmabuf that the caller gives.
+ *
+ * @param ee A canvas of ecore_evas_gl_drm_offscreen_new().
+ * @param dmabuf The buffer, of the layout of a #Ecore_Evas_Gl_Drm_Dmabuf
+ *        that is @c DRM_FORMAT_XRGB8888, with the rows of its first plane
+ *        running top to bottom, on the DRM node of the canvas
+ *        (ecore_evas_gl_drm_node_get()). Its modifier is one of those that
+ *        ecore_evas_gl_drm_target_modifiers_get() gives. It is not kept: its
+ *        descriptors stay the caller's, who may close them when this returns.
+ * @return The target, or @c NULL if @p ee is not such a canvas, if the format
+ *         is not XRGB8888, if the buffer has no plane or no size, if its
+ *         modifier is neither linear nor invalid and the EGL cannot import a
+ *         modifier (it lacks @c EGL_EXT_image_dma_buf_import_modifiers), or
+ *         if it cannot be drawn into.
+ *
+ * The target is the caller's until ecore_evas_gl_drm_target_free(), which
+ * may be called after @p ee is freed, and before ecore_evas_shutdown(), as
+ * the function that frees it lives in the engine module: the buffer is then
+ * not drawn into any more, and the target is no use but to be freed. A target
+ * is made for the canvas that made it, and is refused by any other.
+ *
+ * @since 1.30
+ */
+EAPI Ecore_Evas_Gl_Drm_Target *ecore_evas_gl_drm_target_new(Ecore_Evas *ee,
+                                                            const Ecore_Evas_Gl_Drm_Dmabuf *dmabuf);
+
+/**
+ * @brief Frees a target.
+ *
+ * @param target The target, or @c NULL. It must not be drawn into by a
+ *        render that is under way, which on the main loop it never is.
+ *
+ * The buffer it was made of is the caller's, and is left alone. It may be
+ * called after the canvas that made @p target is freed, and before
+ * ecore_evas_shutdown().
+ *
+ * @since 1.30
+ */
+EAPI void ecore_evas_gl_drm_target_free(Ecore_Evas_Gl_Drm_Target *target);
+
+/**
+ * @brief Renders the canvas into a target, instead of into a frame.
+ *
+ * @param ee A canvas of ecore_evas_gl_drm_offscreen_new().
+ * @param target A target of @p ee, of the size of the canvas.
+ * @param stale The rectangles of @p target that do not hold what the canvas
+ *        shows, in the coordinates of the canvas with the origin at its top
+ *        left, or @c NULL if @p stale_count is 0.
+ * @param stale_count The number of rectangles of @p stale.
+ * @return @c EINA_TRUE when the canvas was rendered, or had nothing to render.
+ *         @c EINA_FALSE, with nothing drawn and nothing added to what the
+ *         canvas has to render, if an argument is not valid, if @p target is
+ *         not of @p ee or has not the size of the canvas, if a render of
+ *         @p ee is in progress (see below), or if the context of the canvas
+ *         cannot be used. It is also @c EINA_FALSE when a render of the
+ *         canvas replaced its output (a change of its depth does) before this
+ *         one was done: @p target and every other target of @p ee are then
+ *         of no use, and are to be freed and made again. The canvas is then
+ *         given its whole area as damage, as that render may have taken what
+ *         it changed into the buffers of its new output and not into
+ *         @p target: the next render, into a frame or into a target made
+ *         after, draws all of the canvas.
+ *
+ * What the canvas changed since its last render, and the rectangles of
+ * @p stale, are drawn into @p target, and nothing else of it is written. The
+ * rows of @p target are those of the canvas, top to bottom. The parts of the
+ * canvas that no object covers are not cleared, except when the canvas has
+ * alpha: the areas that are drawn are then cleared first, as they are in a
+ * render into its own buffer, and in a target of XRGB8888 they are black.
+ *
+ * @b Stale @b areas. The canvas renders on its own too, from the main loop,
+ * into the frames it gives to the callback of
+ * ecore_evas_gl_drm_frame_callbacks_set(). What those renders took is not
+ * drawn into @p target by this call: it is the changes since the last
+ * render of any kind that it draws, and the caller has to give as @p stale
+ * what those renders drew, which the buffer has not seen. The caller either
+ * learns it from the damage given to the frame callback, or stops those
+ * renders with ecore_evas_manual_render_set() and has the canvas render only
+ * through this call and ecore_evas_manual_render(). A @p target that was
+ * never drawn in is stale whole.
+ *
+ * What the render does not add to the canvas is left to it: the next render
+ * of the canvas into its own frames has to have the areas that this drew
+ * added to it as damage with evas_damage_rectangle_add(), which the buffers
+ * it draws in have not seen.
+ *
+ * A rectangle of @p stale is cut to the canvas. One that is empty, or that
+ * lies wholly outside it, is ignored, and the call goes on with the others.
+ *
+ * Evas redraws in tiles of 8 by 8 pixels, and joins the areas that are near
+ * each other, as it does for every render: the areas drawn are those of
+ * the changes and of @p stale rounded up to that, and what is written in
+ * the ring that this adds is what the canvas shows there, so it is as right
+ * as what was there before. Only that content is guaranteed beyond it: the
+ * merge mode of the engine may join the areas into one box.
+ *
+ * What it is and is not of a render of the canvas: the render is the one of
+ * evas_render_updates(), so the events @c EVAS_CALLBACK_RENDER_PRE and
+ * @c EVAS_CALLBACK_RENDER_POST of the canvas are sent, and so are the other
+ * @c EVAS_CALLBACK_RENDER_* it sends, when there is something to render. The
+ * callback of ecore_evas_callback_post_render_set() runs with the last of
+ * them. The callback of ecore_evas_callback_pre_render_set() does not run,
+ * and the sub canvases of this one (the buffer canvases that draw its image
+ * objects) are not rendered first: that is what ecore_evas_render() adds to
+ * evas_render_updates(), and this call does not do it. Nor does the canvas
+ * wait for a free buffer of its own, as it does before the renders it does
+ * on the main loop: the render goes to @p target, which does not need one. No frame is given to the callback of
+ * ecore_evas_gl_drm_frame_callbacks_set(), the buffers of the canvas are not
+ * drawn in, and what the engine knows of the areas that its last frames drew
+ * is kept as it was. The call returns once the GPU is done with the buffer.
+ *
+ * Not from a render of @p ee: the call refuses, whatever is asked, from the
+ * frame callback, from the callbacks of the @c EVAS_CALLBACK_RENDER_* events
+ * and from the post-render function, and so from another call to itself in
+ * them. The refusal changes nothing, and the render that was under way goes
+ * on as it would have. From what another canvas runs (its frame callback for
+ * one) it works. The canvas knows of its render through callbacks of its own
+ * at the lowest priority for @c EVAS_CALLBACK_RENDER_PRE and the highest for
+ * @c EVAS_CALLBACK_RENDER_POST: Evas reserves no priority, so a
+ * @c EVAS_CALLBACK_RENDER_PRE callback that the application adds later at
+ * that very lowest priority (@c SHRT_MIN) runs before it, and is not refused.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_gl_drm_render_into(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Target *target,
+                                             const Eina_Rectangle *stale,
+                                             unsigned int stale_count);
+
+/**
+ * @brief Tells the modifiers that a target of a format can have.
+ *
+ * @param ee A canvas of ecore_evas_gl_drm_offscreen_new().
+ * @param format A DRM fourcc. Only @c DRM_FORMAT_XRGB8888 can be drawn into.
+ * @param modifiers Where to put the modifiers, in no order: an array that
+ *        the caller frees with free().
+ * @param count Where to put the number of modifiers.
+ * @return @c EINA_TRUE on success. @c EINA_FALSE, with @p modifiers and
+ *         @p count left alone, if @p format cannot be drawn into, if
+ *         the context of @p ee cannot draw into an imported buffer (it lacks
+ *         @c GL_OES_EGL_image, or the EGL lacks
+ *         @c EGL_EXT_image_dma_buf_import, and no target can be made), or if @p ee is not
+ *         such a canvas.
+ *
+ * They are those that the driver lists for @p format with
+ * @c EGL_EXT_image_dma_buf_import_modifiers, less those that are only
+ * for an external texture, and @c DRM_FORMAT_MOD_LINEAR, which is always
+ * there. The driver can still refuse to allocate a buffer of some of them
+ * at some sizes.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_gl_drm_target_modifiers_get(const Ecore_Evas *ee, unsigned int format,
+                                                      uint64_t **modifiers, unsigned int *count);
+
+/**
+ * @brief Tells the DRM node that a canvas draws on.
+ *
+ * @param ee A canvas of ecore_evas_gl_drm_offscreen_new().
+ * @param node Where to put the device number (@c st_rdev) of the render node
+ *        that it was made on.
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if @p ee is not such a
+ *         canvas.
+ *
+ * The buffers that targets are made of have to be allocated on it.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_gl_drm_node_get(const Ecore_Evas *ee, dev_t *node);
+
 #endif
 
 /**

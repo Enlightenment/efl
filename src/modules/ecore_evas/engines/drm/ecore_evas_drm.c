@@ -9,6 +9,7 @@
 #include <Ecore_Input_Evas.h>
 #include <Ecore_Evas.h>
 #include "ecore_evas_private.h"
+#include <limits.h>
 #include "ecore_evas_drm.h"
 #include <Ecore_Drm2.h>
 #include <Evas_Engine_Drm.h>
@@ -1200,6 +1201,7 @@ ecore_evas_gl_drm_new_internal(const char *device, unsigned int parent EINA_UNUS
 
 typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Data Ecore_Evas_Gl_Drm_Offscreen_Data;
 typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Frame Ecore_Evas_Gl_Drm_Offscreen_Frame;
+typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Target Ecore_Evas_Gl_Drm_Offscreen_Target;
 typedef struct _Ecore_Evas_Gl_Drm_Offscreen_Link Ecore_Evas_Gl_Drm_Offscreen_Link;
 
 /* What the engine has as the data of its callbacks, and what the frames
@@ -1253,6 +1255,10 @@ struct _Ecore_Evas_Gl_Drm_Offscreen_Data
    Eina_Bool ticking : 1;
    /* A tick came and the render it leads to was not tried yet */
    Eina_Bool tick_unframed : 1;
+   /* The canvas is between the start and the end of a render of its own, the
+    * delivery of its frames included: a render into a target does not nest in
+    * it */
+   Eina_Bool rendering : 1;
 };
 
 /* Made for each frame the engine delivers, and freed when the consumer
@@ -1628,6 +1634,145 @@ _offscreen_prepare(Ecore_Evas *ee)
    return EINA_FALSE;
 }
 
+/* Made for each target, and freed by the consumer whether or not the canvas
+ * is still there. */
+struct _Ecore_Evas_Gl_Drm_Offscreen_Target
+{
+   Ecore_Evas_Gl_Drm_Target base;
+   Evas_Engine_GL_Drm_Target *engine_target;
+   /* The info goes with the canvas, so the function is kept apart */
+   void (*engine_free)(Evas_Engine_GL_Drm_Target *target);
+};
+
+static void
+_offscreen_target_free(Ecore_Evas_Gl_Drm_Target *exported)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Target *target = (Ecore_Evas_Gl_Drm_Offscreen_Target *)exported;
+
+   target->engine_free(target->engine_target);
+   free(target);
+}
+
+static Ecore_Evas_Gl_Drm_Target *
+_offscreen_target_new(Ecore_Evas *ee, const Ecore_Evas_Gl_Drm_Dmabuf *dmabuf)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Target *target;
+   Evas_Engine_GL_Drm_Dmabuf engine_dmabuf;
+   int i;
+
+   if (dmabuf->plane_count > 4) return NULL;
+
+   engine_dmabuf.modifier = dmabuf->modifier;
+   engine_dmabuf.format = dmabuf->format;
+   engine_dmabuf.w = dmabuf->w;
+   engine_dmabuf.h = dmabuf->h;
+   engine_dmabuf.plane_count = dmabuf->plane_count;
+   for (i = 0; i < 4; i++)
+     {
+        engine_dmabuf.fd[i] = dmabuf->fd[i];
+        engine_dmabuf.stride[i] = dmabuf->stride[i];
+        engine_dmabuf.offset[i] = dmabuf->offset[i];
+     }
+
+   target = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Target));
+   if (!target) return NULL;
+
+   target->engine_target = odata->info->func.target_new(odata->info, &engine_dmabuf);
+   if (!target->engine_target)
+     {
+        free(target);
+        return NULL;
+     }
+
+   target->base.free = _offscreen_target_free;
+   target->base.w = target->engine_target->w;
+   target->base.h = target->engine_target->h;
+   target->engine_free = odata->info->func.target_free;
+   return &target->base;
+}
+
+static void
+_offscreen_render_pre_cb(void *data, Evas *evas EINA_UNUSED,
+                         void *event_info EINA_UNUSED)
+{
+   Ecore_Evas *ee = data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   odata->rendering = EINA_TRUE;
+}
+
+/* After the callbacks of the application and of ecore_evas (fn_post_render):
+ * evas does not render from inside RENDER_POST either */
+static void
+_offscreen_render_post_cb(void *data, Evas *evas EINA_UNUSED,
+                          void *event_info EINA_UNUSED)
+{
+   Ecore_Evas *ee = data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   odata->rendering = EINA_FALSE;
+}
+
+static Eina_Bool
+_offscreen_render_into(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Target *exported,
+                       const Eina_Rectangle *stale, unsigned int stale_count)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Target *target = (Ecore_Evas_Gl_Drm_Offscreen_Target *)exported;
+   Eina_List *updates;
+   unsigned int i;
+
+   /* The render under way is the canvas's, and evas does not render a canvas
+    * from inside its own render */
+   if (odata->rendering) return EINA_FALSE;
+
+   /* The canvas as it is now: the engine learns of a resize with the render */
+   if ((target->base.w != ee->w) || (target->base.h != ee->h)) return EINA_FALSE;
+
+   if (!odata->info->func.target_render_begin(odata->info, target->engine_target))
+     return EINA_FALSE;
+
+   for (i = 0; i < stale_count; i++)
+     {
+        /* In 64 bits, as a rectangle may end past what an int holds */
+        int64_t x1 = MAX((int64_t)stale[i].x, 0);
+        int64_t y1 = MAX((int64_t)stale[i].y, 0);
+        int64_t x2 = MIN((int64_t)stale[i].x + stale[i].w, (int64_t)ee->w);
+        int64_t y2 = MIN((int64_t)stale[i].y + stale[i].h, (int64_t)ee->h);
+
+        if ((stale[i].w < 1) || (stale[i].h < 1) || (x2 <= x1) || (y2 <= y1))
+          continue;
+
+        evas_damage_rectangle_add(ee->evas, x1, y1, x2 - x1, y2 - y1);
+     }
+
+   updates = evas_render_updates(ee->evas);
+   evas_render_updates_free(updates);
+   if (odata->info->func.target_render_end(odata->info)) return EINA_TRUE;
+
+   /* The output was replaced meanwhile: what the render drew, and the changes
+    * it took, went to the buffers of the new output and not to the target */
+   evas_damage_rectangle_add(ee->evas, 0, 0, ee->w, ee->h);
+   return EINA_FALSE;
+}
+
+static Eina_Bool
+_offscreen_target_modifiers_get(const Ecore_Evas *ee, unsigned int format,
+                                uint64_t **modifiers, unsigned int *count)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+
+   return odata->info->func.target_modifiers_get(odata->info, format, modifiers, count);
+}
+
+static Eina_Bool
+_offscreen_node_get(const Ecore_Evas *ee EINA_UNUSED, dev_t *node)
+{
+   *node = _offscreen_node.rdev;
+   return EINA_TRUE;
+}
+
 static void
 _offscreen_resize(Ecore_Evas *ee, int w, int h)
 {
@@ -1774,6 +1919,11 @@ _offscreen_free(Ecore_Evas *ee)
         /* It goes on without the canvas, and nothing is there to tell */
         efl_event_callback_del(odata->evas, EFL_EVENT_DEL,
                                _offscreen_evas_del_cb, odata->link);
+        /* Their data is the canvas, which goes with this call */
+        evas_event_callback_del_full(odata->evas, EVAS_CALLBACK_RENDER_PRE,
+                                     _offscreen_render_pre_cb, ee);
+        evas_event_callback_del_full(odata->evas, EVAS_CALLBACK_RENDER_POST,
+                                     _offscreen_render_post_cb, ee);
         odata->info->frame.func = NULL;
         odata->info->frame.buffer_free = NULL;
         odata->info->frame.data = NULL;
@@ -2028,11 +2178,16 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
 
    iface = _ecore_evas_drm_interface_new();
    if (!iface) goto eng_err;
-   /* 3 has the functions of a canvas with no device, 4 the time of a frame */
-   iface->base.version = 4;
+   /* 3 has the functions of a canvas with no device, 4 the time of a frame,
+    * 5 the targets */
+   iface->base.version = 5;
    iface->frame_callbacks_set = _offscreen_frame_callbacks_set;
    iface->tick_callbacks_set = _offscreen_tick_callbacks_set;
    iface->tick = _offscreen_tick;
+   iface->target_new = _offscreen_target_new;
+   iface->render_into = _offscreen_render_into;
+   iface->target_modifiers_get = _offscreen_target_modifiers_get;
+   iface->node_get = _offscreen_node_get;
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
 
    ee->w = ee->req.w = w;
@@ -2049,6 +2204,14 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
      }
 
    odata->evas = ee->evas;
+   /* The guard is the first to know of a render and the last to forget it,
+    * whatever priority the callbacks of the application have. Callbacks of
+    * one priority run newest first, so one added later at SHRT_MIN still
+    * runs before the pre callback. */
+   evas_event_callback_priority_add(ee->evas, EVAS_CALLBACK_RENDER_PRE,
+                                    SHRT_MIN, _offscreen_render_pre_cb, ee);
+   evas_event_callback_priority_add(ee->evas, EVAS_CALLBACK_RENDER_POST,
+                                    SHRT_MAX, _offscreen_render_post_cb, ee);
    efl_event_callback_add(ee->evas, EFL_EVENT_DEL, _offscreen_evas_del_cb, link);
    link->evas_alive = EINA_TRUE;
 
