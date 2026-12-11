@@ -47,11 +47,19 @@ static struct gbm_bo *(*sym_gbm_bo_create_with_modifiers2)
 static void _evas_outbuf_gbm_layout_symbols_resolve(void);
 
 /* What an Evas_Engine_GL_Drm_Frame really is: one per gbm_bo, kept as the
- * user data of the buffer. It is freed once the buffer is gone and the
- * consumer gave it back, in whichever order those happen. */
+ * user data of the buffer, whether the canvas has a device or not. It is
+ * freed once the buffer is gone and the consumer gave it back, in whichever
+ * order those happen.
+ *
+ * A buffer goes back to its surface with gbm_surface_release_buffer() when
+ * every owner it was locked for let go of it: the consumer that holds the
+ * frame (held) and, for a canvas with a device, KMS (kms_busy), whichever
+ * comes last. */
 struct _Outbuf_Frame
 {
    Evas_Engine_GL_Drm_Frame frame;
+   /* Made the first time the buffer is flipped, and discarded with it */
+   Ecore_Drm2_Fb *fb;
    struct gbm_surface *surface;
    Evas_Engine_Info_GL_Drm *info;
    /* Valid while frame.bo is, as the surface goes with the buffers */
@@ -63,7 +71,13 @@ struct _Outbuf_Frame
    GLuint readback_renderbuffer;
    GLuint readback_framebuffer;
    Eina_Bool readback_failed : 1;
+   /* The consumer holds the frame: it was given and not released */
    Eina_Bool held : 1;
+   /* KMS holds the framebuffer of the buffer: it was flipped and the
+    * status handler was not told that it is released */
+   Eina_Bool kms_busy : 1;
+   /* Drawn by a canvas with a device: its modifier is the driver's */
+   Eina_Bool device : 1;
    /* Given to Evas_Engine_Info_GL_Drm.frame.func at least once */
    Eina_Bool delivered : 1;
    /* Made with GBM_BO_USE_LINEAR and no modifiers, for which gbm has no
@@ -138,19 +152,20 @@ _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
    if (!ob->surface) ERR("Failed to create gbm surface");
 }
 
+/* Gives the buffer back to the surface, if nobody holds it any more */
 static void
-_evas_outbuf_fb_cb_destroy(struct gbm_bo *bo EINA_UNUSED, void *data)
+_evas_outbuf_frame_buffer_return(Outbuf_Frame *frame)
 {
-   Ecore_Drm2_Fb *fb;
+   if ((frame->held) || (frame->kms_busy)) return;
 
-   fb = data;
-   if (fb) ecore_drm2_fb_discard(fb);
+   gbm_surface_release_buffer(frame->surface, frame->frame.bo);
 }
 
 void
 _evas_outbuf_release_fb(Ecore_Drm2_Fb *fb, Ecore_Drm2_Fb_Status status, void *data)
 {
    struct gbm_bo *bo;
+   Outbuf_Frame *frame;
    Outbuf *ob;
 
    if (status != ECORE_DRM2_FB_STATUS_RELEASE) return;
@@ -158,18 +173,23 @@ _evas_outbuf_release_fb(Ecore_Drm2_Fb *fb, Ecore_Drm2_Fb_Status status, void *da
    ob = data;
    bo = ecore_drm2_fb_bo_get(fb);
    if ((!ob->surface) || (!bo)) return;
-   gbm_surface_release_buffer(ob->surface, bo);
+
+   frame = gbm_bo_get_user_data(bo);
+   if (!frame) return;
+
+   frame->kms_busy = EINA_FALSE;
+   _evas_outbuf_frame_buffer_return(frame);
 }
 
 static Ecore_Drm2_Fb *
-_evas_outbuf_fb_get(Outbuf *ob, struct gbm_bo *bo)
+_evas_outbuf_frame_fb_get(Outbuf *ob, Outbuf_Frame *frame)
 {
+   struct gbm_bo *bo = frame->frame.bo;
    Ecore_Drm2_Fb *fb;
    uint32_t format, hdl, stride;
    int w, h;
 
-   fb = gbm_bo_get_user_data(bo);
-   if (fb) return fb;
+   if (frame->fb) return frame->fb;
 
    format = gbm_bo_get_format(bo);
    w = gbm_bo_get_width(bo);
@@ -188,8 +208,7 @@ _evas_outbuf_fb_get(Outbuf *ob, struct gbm_bo *bo)
      }
 
    ecore_drm2_fb_status_handler_set(fb, _evas_outbuf_release_fb, ob);
-
-   gbm_bo_set_user_data(bo, fb, _evas_outbuf_fb_cb_destroy);
+   frame->fb = fb;
 
    return fb;
 }
@@ -203,6 +222,8 @@ _evas_outbuf_frame_bo_destroy(struct gbm_bo *bo EINA_UNUSED, void *data)
    Eina_Bool held = frame->held;
    Eina_Bool delivered = frame->delivered;
 
+   if (frame->fb) ecore_drm2_fb_discard(frame->fb);
+   if (held) frame->ob->frames_held--;
    frame->frame.bo = NULL;
    if (!held) free(frame);
    /* The consumer may release a frame it holds from here: it is not ours
@@ -230,7 +251,8 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
    frame->surface = ob->surface;
    frame->info = ob->info;
    frame->ob = ob;
-   frame->made_linear = !ob->modifiers;
+   frame->device = !!ob->dev;
+   frame->made_linear = (!ob->dev) && (!ob->modifiers);
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 
    return frame;
@@ -249,15 +271,46 @@ evas_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *released)
         free(frame);
         return;
      }
-   gbm_surface_release_buffer(frame->surface, frame->frame.bo);
+   frame->ob->frames_held--;
+   _evas_outbuf_frame_buffer_return(frame);
+}
+
+static Outbuf *
+_evas_outbuf_of_info(const Evas_Engine_Info_GL_Drm *info)
+{
+   Outbuf *ob;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(_evas_outbufs, l, ob)
+     {
+        if (ob->info == info) return ob;
+     }
+   return NULL;
+}
+
+/* Whether a render started now has a buffer of the surface to draw in.  A
+ * canvas with a device that no consumer holds a frame of is not asked: the
+ * surface has as many as KMS needs, and when it does run out the buffer on
+ * screen is taken back, which is what the canvas has always done.  With a
+ * frame held the buffers KMS may hold are not all there are, and taking one
+ * back would show the consumer's. */
+static Eina_Bool
+_evas_outbuf_buffer_available(const Outbuf *ob)
+{
+   if (!ob->surface) return EINA_FALSE;
+   if ((ob->dev) && (!ob->frames_held)) return EINA_TRUE;
+
+   return !!gbm_surface_has_free_buffers(ob->surface);
 }
 
 Eina_Bool
 evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info)
 {
-   if (!info->info.surface) return EINA_FALSE;
+   Outbuf *ob = _evas_outbuf_of_info(info);
 
-   return !!gbm_surface_has_free_buffers(info->info.surface);
+   if (!ob) return EINA_FALSE;
+
+   return _evas_outbuf_buffer_available(ob);
 }
 
 /* Recent gbm answers more than a linear buffer needs, and is needed for
@@ -328,15 +381,26 @@ _evas_outbuf_frame_layout_get(const Outbuf_Frame *frame, uint64_t *modifier,
         return EINA_TRUE;
      }
 
-   /* The surface could not have been made without these two */
-   *modifier = sym_gbm_bo_get_modifier(bo);
-   if (*modifier == DRM_FORMAT_MOD_INVALID)
+   if (frame->device)
      {
-        ERR("The driver gave a frame no modifier");
-        return EINA_FALSE;
+        /* Made for scanout with no modifiers asked: the driver's own, which
+         * it may have none of */
+        *modifier = sym_gbm_bo_get_modifier ? sym_gbm_bo_get_modifier(bo) :
+          DRM_FORMAT_MOD_INVALID;
+        *planes = sym_gbm_bo_get_plane_count ? sym_gbm_bo_get_plane_count(bo) : 1;
      }
+   else
+     {
+        /* The surface could not have been made without these two */
+        *modifier = sym_gbm_bo_get_modifier(bo);
+        if (*modifier == DRM_FORMAT_MOD_INVALID)
+          {
+             ERR("The driver gave a frame no modifier");
+             return EINA_FALSE;
+          }
 
-   *planes = sym_gbm_bo_get_plane_count(bo);
+        *planes = sym_gbm_bo_get_plane_count(bo);
+     }
    if ((*planes < 1) || (*planes > 4))
      {
         ERR("A frame has %d planes, one to four are expected", *planes);
@@ -688,14 +752,46 @@ evas_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame_in,
    return ok;
 }
 
+/* Calls the consumer with the frame, which it holds from then on.  The damage
+ * is what changed since the frame the consumer was given before, or the whole
+ * canvas when there is no such frame. */
+static void
+_evas_outbuf_frame_hand_out(Outbuf *ob, Outbuf_Frame *frame,
+                            Tilebuf_Rect *surface_damage, Eina_Bool whole)
+{
+   Eina_Rectangle *damage;
+   Tilebuf_Rect *r;
+   unsigned int count, i = 0;
+
+   frame->held = EINA_TRUE;
+   ob->frames_held++;
+   frame->delivered = EINA_TRUE;
+
+   if (whole)
+     {
+        count = 1;
+        damage = alloca(sizeof(Eina_Rectangle));
+        EINA_RECTANGLE_SET(&damage[0], 0, 0, frame->frame.w, frame->frame.h);
+     }
+   else
+     {
+        count = eina_inlist_count(EINA_INLIST_GET(surface_damage));
+        damage = alloca(sizeof(Eina_Rectangle) * count);
+        EINA_INLIST_FOREACH(EINA_INLIST_GET(surface_damage), r)
+          {
+             EINA_RECTANGLE_SET(&damage[i], r->x, r->y, r->w, r->h);
+             i++;
+          }
+     }
+
+   ob->info->frame.func(ob->info->frame.data, &frame->frame, damage, count);
+}
+
 static void
 _evas_outbuf_frame_deliver(Outbuf *ob, Tilebuf_Rect *surface_damage)
 {
    struct gbm_bo *bo;
    Outbuf_Frame *frame;
-   Eina_Rectangle *damage;
-   Tilebuf_Rect *r;
-   unsigned int count, i = 0;
 
    bo = gbm_surface_lock_front_buffer(ob->surface);
    if (!bo)
@@ -721,31 +817,24 @@ _evas_outbuf_frame_deliver(Outbuf *ob, Tilebuf_Rect *surface_damage)
         return;
      }
 
-   frame->held = EINA_TRUE;
    if (!ob->info->frame.func)
      {
-        evas_outbuf_frame_release(&frame->frame);
+        _evas_outbuf_frame_buffer_return(frame);
         ob->frame_lost = EINA_TRUE;
         return;
      }
 
-   frame->delivered = EINA_TRUE;
-
-   count = eina_inlist_count(EINA_INLIST_GET(surface_damage));
-   damage = alloca(sizeof(Eina_Rectangle) * count);
-   EINA_INLIST_FOREACH(EINA_INLIST_GET(surface_damage), r)
-     {
-        EINA_RECTANGLE_SET(&damage[i], r->x, r->y, r->w, r->h);
-        i++;
-     }
-
-   ob->info->frame.func(ob->info->frame.data, &frame->frame, damage, count);
+   _evas_outbuf_frame_hand_out(ob, frame, surface_damage, EINA_FALSE);
 }
 
+/* The consumer is given the frame before KMS is, so that what it does with
+ * the buffer is not behind the flip.  The buffer is the consumer's as much as
+ * KMS's: see Outbuf_Frame. */
 static void
 _evas_outbuf_buffer_swap(Outbuf *ob, Tilebuf_Rect *surface_damage)
 {
    struct gbm_bo *bo;
+   Outbuf_Frame *frame = NULL;
    Ecore_Drm2_Fb *fb = NULL;
 
    if (!ob->dev)
@@ -760,18 +849,32 @@ _evas_outbuf_buffer_swap(Outbuf *ob, Tilebuf_Rect *surface_damage)
         ecore_drm2_fb_release(ob->priv.output, EINA_TRUE);
         bo = gbm_surface_lock_front_buffer(ob->surface);
      }
-   if (bo) fb = _evas_outbuf_fb_get(ob, bo);
+   if (bo) frame = _evas_outbuf_frame_get(ob, bo);
+   if (frame) fb = _evas_outbuf_frame_fb_get(ob, frame);
 
-   if (fb)
+   if (!fb)
      {
-        if (!ob->priv.plane)
-          ob->priv.plane = ecore_drm2_plane_assign(ob->priv.output, fb, 0, 0);
-        else ecore_drm2_plane_fb_set(ob->priv.plane, fb);
-
-        ecore_drm2_fb_flip(fb, ob->priv.output);
+        WRN("Could not get FBO from Bo");
+        if (bo) gbm_surface_release_buffer(ob->surface, bo);
+        ob->frame_gap = EINA_TRUE;
+        return;
      }
-   else
-     WRN("Could not get FBO from Bo");
+
+   frame->kms_busy = EINA_TRUE;
+
+   /* A rotated canvas has buffers that no consumer could use as they are */
+   if ((ob->rotation == 0) && (ob->info->frame.func))
+     {
+        _evas_outbuf_frame_hand_out(ob, frame, surface_damage, ob->frame_gap);
+        ob->frame_gap = EINA_FALSE;
+     }
+   else ob->frame_gap = EINA_TRUE;
+
+   if (!ob->priv.plane)
+     ob->priv.plane = ecore_drm2_plane_assign(ob->priv.output, fb, 0, 0);
+   else ecore_drm2_plane_fb_set(ob->priv.plane, fb);
+
+   ecore_drm2_fb_flip(fb, ob->priv.output);
 }
 
 static Eina_Bool
@@ -1286,19 +1389,6 @@ none:
    return EINA_FALSE;
 }
 
-static Outbuf *
-_evas_outbuf_of_info(const Evas_Engine_Info_GL_Drm *info)
-{
-   Outbuf *ob;
-   Eina_List *l;
-
-   EINA_LIST_FOREACH(_evas_outbufs, l, ob)
-     {
-        if (ob->info == info) return ob;
-     }
-   return NULL;
-}
-
 Evas_Engine_GL_Drm_Target *
 evas_outbuf_target_new(Evas_Engine_Info_GL_Drm *info, const Evas_Engine_GL_Drm_Dmabuf *dmabuf)
 {
@@ -1574,6 +1664,7 @@ evas_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_
    ob->bpp = info->info.bpp;
    ob->format = info->info.format;
    ob->priv.output = info->info.output;
+   ob->frame_gap = EINA_TRUE;
 
    /* if ((num = getenv("EVAS_GL_DRM_VSYNC"))) */
    /*   ob->vsync = atoi(num); */
@@ -1758,6 +1849,7 @@ evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth)
    ob->w = w;
    ob->h = h;
    ob->rotation = rot;
+   ob->frame_gap = EINA_TRUE;
 
    _evas_outbuf_readback_free(ob);
    _evas_outbuf_gbm_surface_destroy(ob);
@@ -1808,10 +1900,10 @@ evas_outbuf_buffer_state_get(Outbuf *ob)
    if (ob->target) return MODE_COPY;
 
    if (ob->dev) ecore_drm2_fb_release(ob->priv.output, EINA_FALSE);
-   else if (ob->frame_lost)
-     /* This render is skipped: no buffer to query the age of, and a failed
-      * query would reset prev_age for nothing. */
-     return MODE_FULL;
+
+   /* This render is skipped: no buffer to query the age of, and a failed
+    * query would reset prev_age for nothing. */
+   if (ob->frame_lost) return MODE_FULL;
 
    if (ob->swap_mode == MODE_AUTO && _extn_have_buffer_age)
      {
@@ -1879,15 +1971,17 @@ evas_outbuf_update_region_first_rect(Outbuf *ob)
 
    if (!_re_wincheck(ob)) return EINA_TRUE;
 
-   if (!ob->dev)
+   /* What KMS gave up waiting for the next flip is a buffer too, and it is
+    * what the render would give up first */
+   if ((ob->dev) && (ob->frames_held))
+     ecore_drm2_fb_release(ob->priv.output, EINA_FALSE);
+
+   was_lost = ob->frame_lost;
+   ob->frame_lost = !_evas_outbuf_buffer_available(ob);
+   if (ob->frame_lost)
      {
-        was_lost = ob->frame_lost;
-        ob->frame_lost = !gbm_surface_has_free_buffers(ob->surface);
-        if (ob->frame_lost)
-          {
-             glsym_evas_gl_preload_render_unlock(_evas_outbuf_make_current, ob);
-             return EINA_TRUE;
-          }
+        glsym_evas_gl_preload_render_unlock(_evas_outbuf_make_current, ob);
+        return EINA_TRUE;
      }
 
    glsym_evas_gl_common_context_resize(ob->gl_context, ob->w, ob->h, ob->rotation);

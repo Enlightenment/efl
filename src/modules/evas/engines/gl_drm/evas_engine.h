@@ -119,6 +119,8 @@ struct _Outbuf
         Eina_Bool lost_back : 1;
         Eina_Bool put_aside : 1;
      } aside;
+   /* The frames of the surface that the consumer holds */
+   unsigned int frames_held;
    /* The frames that have the objects which read them with the GPU,
     * freed before their buffers are */
    Eina_List *readback_frames;
@@ -153,6 +155,10 @@ struct _Outbuf
    /* The render under way, or the last one, produced no frame for the
     * consumer: the next one has to redraw everything */
    Eina_Bool frame_lost : 1;
+   /* The last frame of a canvas with a device was not given to a consumer,
+    * or there was none: what changed since the one it has is not known, and
+    * the next frame it is given has the whole canvas as its damage */
+   Eina_Bool frame_gap : 1;
 };
 
 Eina_Bool eng_gbm_init(Evas_Engine_Info_GL_Drm *info);

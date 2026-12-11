@@ -69,6 +69,9 @@
 #ifndef DRM_FORMAT_MOD_LINEAR
 # define DRM_FORMAT_MOD_LINEAR 0ULL
 #endif
+#ifndef DRM_FORMAT_MOD_INVALID
+# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
+#endif
 
 #define ACCENT_W 16
 #define ACCENT_H 8
@@ -110,6 +113,8 @@ static struct
    unsigned int kernel_flips;
    /* Flips the kernel refused */
    unsigned int flips_refused;
+   /* Calls of ecore_drm2_fb_gbm_create() that fail, one after the other */
+   unsigned int fb_create_failures;
    /* The hardware never finishes a flip, so that the kernel refuses the
     * next one while the event of the last is owed.  A working driver
     * finishes within a vblank, well inside the tries the real call makes,
@@ -128,6 +133,11 @@ static struct
    unsigned int panic_releases;
    unsigned int plane_assigns;
    unsigned int plane_fb_sets;
+   /* What the engine asked of KMS and what KMS told it, in order: F and the
+    * number of the framebuffer (in the order they were made) for a flip
+    * taken with a framebuffer, R for a release, P for one with panic */
+   char log[512];
+   unsigned int log_len;
 } _kms;
 
 static char _fake_device;
@@ -147,6 +157,22 @@ _handle_is(const void *handle, const void *fake)
    if (!handle) return EINA_FALSE;
    if (handle != fake) abort();
    return EINA_TRUE;
+}
+
+static void
+_kms_log(char what, const Fake_Fb *fb)
+{
+   unsigned int i;
+
+   for (i = 0; i < FAKE_FB_MAX; i++)
+     if (_kms.fbs[i] == fb) break;
+   if (i == FAKE_FB_MAX) abort();
+   /* The log has one digit for the number of a framebuffer */
+   if (i >= 10) abort();
+   if ((_kms.log_len + 3) >= sizeof(_kms.log)) abort();
+   _kms.log[_kms.log_len++] = what;
+   _kms.log[_kms.log_len++] = '0' + (i % 10);
+   _kms.log[_kms.log_len] = '\0';
 }
 
 static Fake_Fb *
@@ -179,6 +205,11 @@ ecore_drm2_fb_gbm_create(Ecore_Drm2_Device *dev, int width EINA_UNUSED,
    unsigned int i;
 
    if (!_handle_is(dev, &_fake_device)) return NULL;
+   if (_kms.fb_create_failures)
+     {
+        _kms.fb_create_failures--;
+        return NULL;
+     }
    for (i = 0; i < FAKE_FB_MAX; i++)
      if (!_kms.fbs[i]) break;
    if (i == FAKE_FB_MAX) return NULL;
@@ -284,6 +315,7 @@ _slot_release(Fake_Fb **slot, Eina_Bool panic)
      {
         _kms.releases++;
         if (panic) _kms.panic_releases++;
+        _kms_log(panic ? 'P' : 'R', fb);
         fb->released++;
         fb->handler((Ecore_Drm2_Fb *)fb, ECORE_DRM2_FB_STATUS_RELEASE,
                     fb->handler_data);
@@ -310,6 +342,7 @@ ecore_drm2_fb_flip(Ecore_Drm2_Fb *fb, Ecore_Drm2_Output *output)
    if (!_handle_is(output, &_fake_output)) return -1;
 
    if (f) _kms.flips++;
+   if (f) _kms_log('F', f);
    if (f && (f == _kms.next)) f = NULL;
    if (f) f->ref++;
 
@@ -1372,6 +1405,798 @@ EFL_START_TEST(evas_test_gl_drm_device_shared_device_lifetime)
 }
 EFL_END_TEST
 
+/* With no consumer of frames the engine asks KMS for exactly what it did
+ * before frames could be handed out, and is told what it was told: the
+ * sequence of flips and releases of the fake, for frames that complete as
+ * they come, for a slow KMS, for a render that gives back a waiting frame
+ * and for a resize. */
+EFL_START_TEST(evas_test_gl_drm_device_no_consumer_unchanged)
+{
+   static const char *expected =
+     "F0F1R0F0R1F1R0F0R1F1R0F0F2R2F2R2F2R2F2R1R0F1R2F0F2R1R0F1P2P1F3F4R3F3R4F4R3F3R4";
+   Device_Canvas *c = _device_canvas_new();
+   unsigned int i;
+
+   if (!c) return;
+
+   for (i = 0; i < 6; i++)
+     {
+        _scene_colors_set(c, COLOR(i), COLOR(i + 1));
+        evas_render(c->evas);
+        ck_assert(_kms_flip_done(EINA_FALSE));
+     }
+
+   for (i = 0; i < 5; i++)
+     {
+        _scene_colors_set(c, COLOR(i + 2), COLOR(i + 3));
+        evas_render(c->evas);
+     }
+   while (_kms.kernel_flips) _kms_flip_done(EINA_FALSE);
+
+   _scene_colors_set(c, GREEN, YELLOW);
+   evas_render(c->evas);
+   ck_assert(_kms_flip_done(EINA_TRUE));
+   _scene_colors_set(c, RED, GREEN);
+   evas_render(c->evas);
+   _scene_colors_set(c, BLUE, RED);
+   evas_render(c->evas);
+   _kms_flip_done(EINA_TRUE);
+   _kms_evas_changed();
+   while (_kms.kernel_flips) _kms_flip_done(EINA_TRUE);
+
+   _scene_colors_set(c, YELLOW, MAGENTA);
+   evas_render(c->evas);
+   _canvas_resize(c, DEVICE_CANVAS_W + 32, DEVICE_CANVAS_H + 24);
+   _scene_colors_set(c, BLUE, YELLOW);
+   evas_render(c->evas);
+   while (_kms.kernel_flips) _kms_flip_done(EINA_FALSE);
+   for (i = 0; i < 4; i++)
+     {
+        _scene_colors_set(c, COLOR(i + 1), COLOR(i));
+        evas_render(c->evas);
+        _kms_flip_done(EINA_FALSE);
+     }
+
+   ck_assert_str_eq(_kms.log, expected);
+   _device_canvas_free(c);
+}
+EFL_END_TEST
+
+/* A consumer of the frames of the device canvas: it keeps every frame it is
+ * given until the test releases it. */
+#define CONSUMER_FRAMES_MAX 32
+
+typedef struct _Device_Consumer Device_Consumer;
+
+struct _Device_Consumer
+{
+   Device_Canvas *c;
+   void (*release)(Evas_Engine_GL_Drm_Frame *frame);
+   /* The frames given and not released, in the order they came */
+   Evas_Engine_GL_Drm_Frame *held[CONSUMER_FRAMES_MAX];
+   unsigned int held_count;
+   /* The frames given, and the ids of their buffers */
+   unsigned int frames;
+   uint64_t ids[CONSUMER_FRAMES_MAX];
+   /* The damage of the last frame */
+   Eina_Rectangle damage[8];
+   unsigned int damage_count;
+   /* The buffers told as freed, with the number of frames given by then */
+   uint64_t freed[CONSUMER_FRAMES_MAX];
+   unsigned int freed_frames[CONSUMER_FRAMES_MAX];
+   unsigned int freed_count;
+};
+
+static void
+_consumer_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *frame,
+                   const Eina_Rectangle *damage, unsigned int damage_count)
+{
+   Device_Consumer *dc = data;
+   unsigned int i;
+
+   ck_assert_uint_lt(dc->held_count, CONSUMER_FRAMES_MAX);
+   ck_assert_uint_lt(dc->frames, CONSUMER_FRAMES_MAX);
+   dc->held[dc->held_count++] = frame;
+   dc->ids[dc->frames++] = frame->id;
+   dc->damage_count = (damage_count > EINA_C_ARRAY_LENGTH(dc->damage)) ?
+     EINA_C_ARRAY_LENGTH(dc->damage) : damage_count;
+   for (i = 0; i < dc->damage_count; i++) dc->damage[i] = damage[i];
+}
+
+static void
+_consumer_buffer_free_cb(void *data, uint64_t id)
+{
+   Device_Consumer *dc = data;
+
+   ck_assert_uint_lt(dc->freed_count, CONSUMER_FRAMES_MAX);
+   dc->freed[dc->freed_count] = id;
+   dc->freed_frames[dc->freed_count++] = dc->frames;
+}
+
+static Device_Consumer *
+_consumer_new(Device_Canvas *c)
+{
+   Device_Consumer *dc = calloc(1, sizeof(Device_Consumer));
+
+   ck_assert_ptr_nonnull(dc);
+   dc->c = c;
+   dc->release = c->info->func.frame_release;
+   c->info->frame.func = _consumer_frame_cb;
+   c->info->frame.buffer_free = _consumer_buffer_free_cb;
+   c->info->frame.data = dc;
+   return dc;
+}
+
+static void
+_consumer_release_nth(Device_Consumer *dc, unsigned int n)
+{
+   Evas_Engine_GL_Drm_Frame *frame;
+
+   ck_assert_uint_lt(n, dc->held_count);
+   frame = dc->held[n];
+   memmove(&dc->held[n], &dc->held[n + 1],
+           sizeof(dc->held[0]) * (dc->held_count - n - 1));
+   dc->held_count--;
+   dc->release(frame);
+}
+
+static void
+_consumer_free(Device_Consumer *dc)
+{
+   while (dc->held_count) _consumer_release_nth(dc, dc->held_count - 1);
+   free(dc);
+}
+
+static Evas_Engine_GL_Drm_Frame *
+_consumer_last(const Device_Consumer *dc)
+{
+   ck_assert_uint_gt(dc->held_count, 0);
+   return dc->held[dc->held_count - 1];
+}
+
+/* The pixel x, y of a frame, as the consumer reads it with the GPU */
+static void
+_frame_pixel_check(const Device_Consumer *dc, Evas_Engine_GL_Drm_Frame *frame,
+                   int x, int y, unsigned int rgb)
+{
+   uint32_t pixel = 0;
+
+   ck_assert(dc->c->info->func.frame_pixels_read(frame, x, y, 1, 1, &pixel,
+                                                sizeof(pixel)));
+   ck_assert_msg((pixel & 0x00ffffff) == rgb, "pixel %d,%d of the frame is %06x, "
+                 "expected %06x", x, y, pixel & 0x00ffffff, rgb);
+   ck_assert_uint_eq(pixel >> 24, 0xff);
+}
+
+static void
+_frame_is_drawn(const Device_Consumer *dc, Evas_Engine_GL_Drm_Frame *frame,
+                unsigned int bg, unsigned int accent)
+{
+   _frame_pixel_check(dc, frame, 0, 0, accent);
+   _frame_pixel_check(dc, frame, ACCENT_W - 1, ACCENT_H - 1, accent);
+   _frame_pixel_check(dc, frame, ACCENT_W, 0, bg);
+   _frame_pixel_check(dc, frame, 0, ACCENT_H, bg);
+   _frame_pixel_check(dc, frame, frame->w - 1, frame->h - 1, bg);
+}
+
+/* gbm older than Mesa 21.3 has no modifiers */
+static uint64_t
+_bo_modifier_get(struct gbm_bo *bo)
+{
+   uint64_t (*modifier_get)(struct gbm_bo *bo);
+
+   modifier_get = dlsym(RTLD_DEFAULT, "gbm_bo_get_modifier");
+   return modifier_get ? modifier_get(bo) : DRM_FORMAT_MOD_INVALID;
+}
+
+static void
+_device_renders(Device_Canvas *c, unsigned int bg, unsigned int accent)
+{
+   _scene_colors_set(c, bg, accent);
+   evas_render(c->evas);
+}
+
+/* The frames of the device canvas are given to the consumer once each,
+ * before the flip, with their damage; the buffer exports as a dmabuf with
+ * the layout and the modifier that the driver gave it, and reads with the
+ * GPU, rows top to bottom. */
+EFL_START_TEST(evas_test_gl_drm_device_frame_delivered)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+   Evas_Engine_GL_Drm_Frame *frame;
+   unsigned int i;
+   int p;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   for (i = 0; i < 6; i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert_uint_eq(dc->frames, i + 1);
+        frame = _consumer_last(dc);
+        /* Given before the flip is told to complete, with what drew it */
+        ck_assert_uint_eq(_kms.flips, i + 1);
+        ck_assert_ptr_nonnull(frame->bo);
+        ck_assert_int_eq(frame->w, c->w);
+        ck_assert_int_eq(frame->h, c->h);
+        ck_assert_ptr_eq(frame->bo, _kms_newest_bo());
+        _frame_is_drawn(dc, frame, COLOR(i), COLOR(i + 1));
+
+        /* The damage covers what changed: all of it here */
+        ck_assert_uint_gt(dc->damage_count, 0);
+        if (!i)
+          {
+             ck_assert_int_eq(dc->damage[0].x, 0);
+             ck_assert_int_eq(dc->damage[0].y, 0);
+             ck_assert_int_eq(dc->damage[0].w, c->w);
+             ck_assert_int_eq(dc->damage[0].h, c->h);
+          }
+
+        memset(&dmabuf, 0, sizeof(dmabuf));
+        ck_assert(c->info->func.frame_dmabuf_get(frame, &dmabuf));
+        ck_assert_uint_ge(dmabuf.plane_count, 1);
+        ck_assert_uint_le(dmabuf.plane_count, 4);
+        ck_assert_uint_eq(dmabuf.format, DRM_FORMAT_XRGB8888);
+        ck_assert_int_eq(dmabuf.w, c->w);
+        ck_assert_int_eq(dmabuf.h, c->h);
+        ck_assert_uint_ge(dmabuf.stride[0], (unsigned int)c->w * 4);
+        /* The modifier the driver gave this buffer, linear or not */
+        ck_assert_uint_eq(dmabuf.modifier, _bo_modifier_get(frame->bo));
+        for (p = 0; p < 4; p++)
+          {
+             if ((unsigned int)p < dmabuf.plane_count)
+               {
+                  ck_assert_int_ge(dmabuf.fd[p], 0);
+                  close(dmabuf.fd[p]);
+               }
+             else ck_assert_int_eq(dmabuf.fd[p], -1);
+          }
+
+        /* What goes to KMS is the buffer that was given */
+        ck_assert(_kms_flip_done(EINA_FALSE));
+        _consumer_release_nth(dc, dc->held_count - 1);
+     }
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   /* A change of the corner only is a damage of the corner only */
+   _device_renders(c, COLOR(5), BLUE);
+   ck_assert_uint_eq(dc->frames, 7);
+   ck_assert_uint_eq(dc->damage_count, 1);
+   ck_assert_int_le(dc->damage[0].x, 0);
+   ck_assert_int_le(dc->damage[0].y, 0);
+   ck_assert_int_ge(dc->damage[0].x + dc->damage[0].w, ACCENT_W);
+   ck_assert_int_ge(dc->damage[0].y + dc->damage[0].h, ACCENT_H);
+   ck_assert_msg((dc->damage[0].w < c->w) || (dc->damage[0].h < c->h),
+                 "the damage of a change of the corner is the whole canvas");
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* What changed since the frame the consumer was given before is not known
+ * when it was given none: the first frame it is given has the whole canvas
+ * as its damage, whatever the canvas drew meanwhile, and the next has what
+ * changed. */
+EFL_START_TEST(evas_test_gl_drm_device_first_frame_whole)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+
+   if (!c) return;
+
+   _device_draws(c, RED, GREEN);
+   _device_draws(c, RED, BLUE);
+   _device_draws(c, RED, YELLOW);
+
+   dc = _consumer_new(c);
+   _device_renders(c, RED, GREEN);
+   ck_assert_uint_eq(dc->frames, 1);
+   ck_assert_uint_eq(dc->damage_count, 1);
+   ck_assert_int_eq(dc->damage[0].x, 0);
+   ck_assert_int_eq(dc->damage[0].y, 0);
+   ck_assert_int_eq(dc->damage[0].w, c->w);
+   ck_assert_int_eq(dc->damage[0].h, c->h);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_renders(c, RED, BLUE);
+   ck_assert_uint_eq(dc->frames, 2);
+   ck_assert_msg((dc->damage[0].w < c->w) || (dc->damage[0].h < c->h),
+                 "the second frame has the whole canvas as its damage");
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   /* Taken away, then given again: a gap, so a whole one */
+   c->info->frame.func = NULL;
+   _device_renders(c, RED, YELLOW);
+   ck_assert_uint_eq(dc->frames, 2);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   c->info->frame.func = _consumer_frame_cb;
+   _device_renders(c, RED, GREEN);
+   ck_assert_uint_eq(dc->frames, 3);
+   ck_assert_int_eq(dc->damage[0].w, c->w);
+   ck_assert_int_eq(dc->damage[0].h, c->h);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A frame the consumer holds keeps its content while the canvas goes on
+ * flipping, and the buffer comes back when the consumer gives it back. */
+EFL_START_TEST(evas_test_gl_drm_device_frame_held)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   Evas_Engine_GL_Drm_Frame *held;
+   uint64_t held_id;
+   unsigned int i, flips;
+   Eina_Bool again = EINA_FALSE;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   _device_renders(c, RED, GREEN);
+   held = _consumer_last(dc);
+   held_id = held->id;
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   dc->held_count = 0;
+   _frame_is_drawn(dc, held, RED, GREEN);
+
+   for (i = 0; i < 4; i++)
+     {
+        flips = _kms.flips;
+        _device_renders(c, COLOR(i + 1), COLOR(i + 2));
+        ck_assert_uint_eq(_kms.flips, flips + 1);
+        ck_assert_ptr_nonnull(_kms.pending);
+        ck_assert_ptr_ne(dc->held[dc->held_count - 1], held);
+        ck_assert_uint_ne(_consumer_last(dc)->id, held_id);
+        _newest_is_drawn(c, COLOR(i + 1), COLOR(i + 2));
+        /* The one held did not change, and is not the one drawn in */
+        _frame_is_drawn(dc, held, RED, GREEN);
+        _frame_is_drawn(dc, _consumer_last(dc), COLOR(i + 1), COLOR(i + 2));
+        ck_assert(_kms_flip_done(EINA_FALSE));
+        _consumer_release_nth(dc, dc->held_count - 1);
+     }
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   /* Given back, its buffer is drawn in again */
+   dc->release(held);
+   for (i = 0; (i < 8) && (!again); i++)
+     {
+        _device_renders(c, COLOR(i + 3), COLOR(i + 4));
+        again = (_consumer_last(dc)->id == held_id);
+        ck_assert(_kms_flip_done(EINA_FALSE));
+        _consumer_release_nth(dc, dc->held_count - 1);
+     }
+   ck_assert_msg(again, "the buffer of a frame given back is not drawn in again");
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A consumer that holds the buffers the canvas needs makes it wait: it
+ * does not draw, does not take the buffer that is on screen, and draws
+ * again when a buffer is free. */
+EFL_START_TEST(evas_test_gl_drm_device_buffers_exhausted)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   unsigned int i, flips, frames, holds;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   /* Hold every frame until the canvas says it has no buffer to draw in */
+   for (i = 0; (i < 8) && (c->info->func.frame_buffer_available(c->info)); i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert_uint_eq(dc->frames, i + 1);
+        ck_assert(_kms_flip_done(EINA_FALSE));
+     }
+   holds = dc->held_count;
+   ck_assert_msg(i < 8, "the canvas never ran out of buffers");
+   ck_assert_uint_ge(holds, 1);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   /* A render that is made anyway is skipped, and nothing is taken from KMS */
+   flips = _kms.flips;
+   frames = dc->frames;
+   _device_renders(c, BLUE, YELLOW);
+   ck_assert_uint_eq(_kms.flips, flips);
+   ck_assert_uint_eq(dc->frames, frames);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   ck_assert_ptr_nonnull(_kms.current);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+
+   /* One that is given back is a buffer to draw in. It was held by KMS no
+    * more, so it goes back at once. */
+   _consumer_release_nth(dc, 0);
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+
+   /* What the skipped render changed is drawn with the one that follows */
+   evas_object_color_set(c->accent, 255, 0, 0, 255);
+   evas_render(c->evas);
+   ck_assert_uint_eq(dc->frames, frames + 1);
+   ck_assert_uint_eq(_kms.flips, flips + 1);
+   _frame_is_drawn(dc, _consumer_last(dc), BLUE, RED);
+   _newest_is_drawn(c, BLUE, RED);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   /* The damage of that frame is the whole canvas */
+   ck_assert_uint_ge(dc->damage_count, 1);
+   ck_assert_int_eq(dc->damage[0].w, c->w);
+   ck_assert_int_eq(dc->damage[0].h, c->h);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A buffer goes back to the surface when KMS is done with it and the
+ * consumer is: the one that goes first does not free it. */
+EFL_START_TEST(evas_test_gl_drm_device_two_owners)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   Evas_Engine_GL_Drm_Frame *shown;
+   unsigned int i;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   /* Everything given is held, until the canvas has no buffer to draw in */
+   for (i = 0; (i < 8) && (c->info->func.frame_buffer_available(c->info)); i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert(_kms_flip_done(EINA_FALSE));
+     }
+   ck_assert_msg(i < 8, "the canvas never ran out of buffers");
+
+   /* The consumer is done with the one that KMS shows: it is not free */
+   shown = _consumer_last(dc);
+   ck_assert_ptr_eq(shown->bo, _kms.current->bo);
+   _consumer_release_nth(dc, dc->held_count - 1);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+
+   /* The consumer is done with one that KMS does not hold: it is free */
+   _consumer_release_nth(dc, 0);
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+
+   /* Drawn in, it is held again, and KMS lets go of the one that the
+    * consumer gave back: that one is free */
+   _device_renders(c, RED, BLUE);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+
+   /* KMS lets go of one that the consumer holds: it is not free until the
+    * consumer is done too */
+   shown = _consumer_last(dc);
+   _device_renders(c, BLUE, GREEN);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   ck_assert_ptr_ne(shown->bo, _kms.current->bo);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+   _consumer_release_nth(dc, dc->held_count - 2);
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* KMS is slow and the consumer holds frames: the flips wait, the canvas
+ * keeps drawing while it has a buffer, and when it has none it draws nothing
+ * and takes nothing from KMS, instead of the buffer on screen.  It draws the
+ * delayed change once a frame is given back. */
+EFL_START_TEST(evas_test_gl_drm_device_held_slow_kms)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   Evas_Engine_GL_Drm_Frame *first;
+   unsigned int i, flips, frames;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   /* No flip completes: the first frame is on screen and pending, the
+    * ones after it wait in turn in the next slot.  All are held. */
+   for (i = 0; i < 4; i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert_uint_eq(dc->frames, i + 1);
+        ck_assert_uint_eq(_kms.panic_releases, 0);
+        _frame_is_drawn(dc, dc->held[0], COLOR(0), COLOR(1));
+     }
+   first = dc->held[0];
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+
+   /* No buffer: nothing is drawn, no flip is asked, and the frame on screen
+    * is not taken.  What waited in the next slot is given up, as a render
+    * that draws would. */
+   flips = _kms.flips;
+   frames = dc->frames;
+   _device_renders(c, BLUE, YELLOW);
+   ck_assert_uint_eq(dc->frames, frames);
+   ck_assert_uint_eq(_kms.flips, flips);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   ck_assert_ptr_nonnull(_kms.current);
+   ck_assert_ptr_null(_kms.next);
+   _frame_is_drawn(dc, first, COLOR(0), COLOR(1));
+
+   /* A frame given back is a buffer, and the change is drawn */
+   _consumer_release_nth(dc, 1);
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+   evas_object_color_set(c->accent, 255, 0, 0, 255);
+   evas_render(c->evas);
+   ck_assert_uint_eq(dc->frames, frames + 1);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   _frame_is_drawn(dc, _consumer_last(dc), BLUE, RED);
+
+   while (_kms.kernel_flips) _kms_flip_done(EINA_FALSE);
+   _newest_is_drawn(c, BLUE, RED);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   _frame_is_drawn(dc, first, COLOR(0), COLOR(1));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* The frame that waits in the next slot of a slow KMS is a buffer that the
+ * render gives up first: the canvas that asks has none, and the render that
+ * is made draws all the same, with no panic release. */
+EFL_START_TEST(evas_test_gl_drm_device_held_slow_kms_next_given_up)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   unsigned int i, frames, flips;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   for (i = 0; i < 4; i++)
+     _device_renders(c, COLOR(i), COLOR(i + 1));
+   ck_assert_uint_eq(dc->frames, 4);
+   ck_assert_ptr_nonnull(_kms.next);
+   /* Only the one that waits is given back: KMS is its only owner left */
+   _consumer_release_nth(dc, 3);
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+
+   frames = dc->frames;
+   flips = _kms.flips;
+   _device_renders(c, BLUE, YELLOW);
+   ck_assert_uint_eq(dc->frames, frames + 1);
+   ck_assert_uint_eq(_kms.flips, flips + 1);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   _frame_is_drawn(dc, _consumer_last(dc), BLUE, YELLOW);
+   _frame_is_drawn(dc, dc->held[0], COLOR(0), COLOR(1));
+
+   while (_kms.kernel_flips) _kms_flip_done(EINA_FALSE);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A buffer whose framebuffer cannot be made is drawn into and given back
+ * unseen: nothing is flipped, the consumer is given no frame, the render
+ * is reported, and the canvas goes on.  The next frame has the whole canvas
+ * as its damage here, but not because of what this case pins: a buffer that
+ * has no framebuffer yet is a new one, which Evas draws whole. */
+EFL_START_TEST(evas_test_gl_drm_device_fb_create_fails)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   unsigned int flips, i;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   _device_renders(c, RED, GREEN);
+   ck_assert_uint_eq(dc->frames, 1);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   _consumer_release_nth(dc, 0);
+
+   flips = _kms.flips;
+   _kms.fb_create_failures = 1;
+   _device_renders(c, RED, BLUE);
+   ck_assert_uint_eq(_kms.fb_create_failures, 0);
+   ck_assert_uint_eq(dc->frames, 1);
+   ck_assert_uint_eq(_kms.flips, flips);
+   /* The engine says it twice: the framebuffer, and what it was for */
+   ck_assert_uint_eq(c->warnings, 2);
+   c->warnings = 0;
+
+   _device_renders(c, RED, YELLOW);
+   ck_assert_uint_eq(dc->frames, 2);
+   ck_assert_uint_eq(dc->damage_count, 1);
+   ck_assert_int_eq(dc->damage[0].x, 0);
+   ck_assert_int_eq(dc->damage[0].y, 0);
+   ck_assert_int_eq(dc->damage[0].w, c->w);
+   ck_assert_int_eq(dc->damage[0].h, c->h);
+
+   for (i = 0; i < 6; i++)
+     {
+        ck_assert(_kms_flip_done(EINA_FALSE));
+        _consumer_release_nth(dc, dc->held_count - 1);
+        _device_renders(c, RED, COLOR(i));
+        ck_assert_uint_eq(dc->frames, 3 + i);
+     }
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   ck_assert_uint_eq(c->warnings, 0);
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A consumer that took its callbacks away while it holds frames still has
+ * them: the canvas must report that it has no buffer, so that the caller
+ * keeps what changed, and draws it once a frame is given back. */
+EFL_START_TEST(evas_test_gl_drm_device_unset_with_held)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   unsigned int i, frames, flips;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   for (i = 0; (i < 8) && (c->info->func.frame_buffer_available(c->info)); i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert(_kms_flip_done(EINA_FALSE));
+     }
+   ck_assert_msg(i < 8, "the canvas never ran out of buffers");
+
+   c->info->frame.func = NULL;
+   c->info->frame.buffer_free = NULL;
+   ck_assert(!c->info->func.frame_buffer_available(c->info));
+
+   frames = dc->frames;
+   flips = _kms.flips;
+   _device_renders(c, BLUE, YELLOW);
+   ck_assert_uint_eq(_kms.flips, flips);
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+   _consumer_release_nth(dc, 0);
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+   evas_object_color_set(c->accent, 255, 0, 0, 255);
+   evas_render(c->evas);
+   ck_assert_uint_eq(dc->frames, frames);
+   _newest_is_drawn(c, BLUE, RED);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   ck_assert_uint_eq(_kms.panic_releases, 0);
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* A canvas that is rotated gives no frame: the buffers are rotated. */
+EFL_START_TEST(evas_test_gl_drm_device_rotated_no_frames)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   unsigned int frames;
+
+   if (!c) return;
+
+   dc = _consumer_new(c);
+   _device_renders(c, RED, GREEN);
+   ck_assert_uint_eq(dc->frames, 1);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   _consumer_release_nth(dc, 0);
+
+   c->info->info.rotation = 90;
+   ck_assert(evas_engine_info_set(c->evas, (Evas_Engine_Info *)c->info));
+   _canvas_resize(c, DEVICE_CANVAS_H, DEVICE_CANVAS_W);
+   frames = dc->frames;
+   _scene_colors_set(c, GREEN, BLUE);
+   evas_render(c->evas);
+   ck_assert_uint_gt(_kms.flips, 1);
+   ck_assert_uint_eq(dc->frames, frames);
+   ck_assert_uint_eq(dc->held_count, 0);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   ck_assert(c->info->func.frame_buffer_available(c->info));
+
+   /* Upright again: frames come, and the first is a whole one */
+   c->info->info.rotation = 0;
+   ck_assert(evas_engine_info_set(c->evas, (Evas_Engine_Info *)c->info));
+   _canvas_resize(c, DEVICE_CANVAS_W, DEVICE_CANVAS_H);
+   _device_renders(c, BLUE, YELLOW);
+   ck_assert_uint_eq(dc->frames, frames + 1);
+   ck_assert_int_eq(_consumer_last(dc)->w, DEVICE_CANVAS_W);
+   ck_assert_int_eq(dc->damage[0].w, DEVICE_CANVAS_W);
+   ck_assert_int_eq(dc->damage[0].h, DEVICE_CANVAS_H);
+   _frame_is_drawn(dc, _consumer_last(dc), BLUE, YELLOW);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
+/* The buffers are told as freed when the output is resized, for every
+ * buffer a frame was given of and not for the others, before the first
+ * frame of the new size; a frame still held is released as before. */
+EFL_START_TEST(evas_test_gl_drm_device_resize_buffer_free)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Device_Consumer *dc;
+   uint64_t told[CONSUMER_FRAMES_MAX];
+   unsigned int told_count = 0, i, j, frames;
+   Evas_Engine_GL_Drm_Frame *held;
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+
+   if (!c) return;
+
+   /* Two frames of buffers that nobody was given */
+   _device_draws(c, RED, GREEN);
+   _device_draws(c, GREEN, BLUE);
+
+   dc = _consumer_new(c);
+   for (i = 0; i < 4; i++)
+     {
+        _device_renders(c, COLOR(i), COLOR(i + 1));
+        ck_assert(_kms_flip_done(EINA_FALSE));
+        _consumer_release_nth(dc, dc->held_count - 1);
+     }
+   _device_renders(c, YELLOW, RED);
+   held = _consumer_last(dc);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+   dc->held_count = 0;
+   ck_assert_uint_eq(dc->freed_count, 0);
+
+   for (i = 0; i < dc->frames; i++)
+     {
+        for (j = 0; j < told_count; j++)
+          if (told[j] == dc->ids[i]) break;
+        if (j == told_count) told[told_count++] = dc->ids[i];
+     }
+   ck_assert_uint_ge(told_count, 2);
+
+   frames = dc->frames;
+   _canvas_resize(c, DEVICE_CANVAS_W + 32, DEVICE_CANVAS_H + 24);
+   _scene_colors_set(c, BLUE, YELLOW);
+   evas_render(c->evas);
+
+   /* Each buffer of the frames given is told once, before the new frame */
+   ck_assert_uint_eq(dc->freed_count, told_count);
+   for (i = 0; i < dc->freed_count; i++)
+     {
+        ck_assert_uint_eq(dc->freed_frames[i], frames);
+        for (j = 0; j < told_count; j++)
+          if (told[j] == dc->freed[i]) break;
+        ck_assert_uint_lt(j, told_count);
+     }
+   ck_assert_uint_eq(dc->frames, frames + 1);
+   ck_assert_int_eq(_consumer_last(dc)->w, DEVICE_CANVAS_W + 32);
+   for (i = 0; i < told_count; i++)
+     ck_assert_uint_ne(_consumer_last(dc)->id, told[i]);
+
+   /* The frame held has no buffer any more, and goes back as usual */
+   ck_assert_ptr_null(held->bo);
+   ck_assert(!c->info->func.frame_dmabuf_get(held, &dmabuf));
+   ck_assert_int_eq(held->w, DEVICE_CANVAS_W);
+   dc->release(held);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+
+   _device_canvas_free(c);
+   _consumer_free(dc);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm_device(TCase *tc)
 {
@@ -1384,4 +2209,16 @@ evas_test_gl_drm_device(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_device_offscreen_other_gpu_refused);
    tcase_add_test(tc, evas_test_gl_drm_device_offscreen_not_a_node_refused);
    tcase_add_test(tc, evas_test_gl_drm_device_shared_device_lifetime);
+   tcase_add_test(tc, evas_test_gl_drm_device_no_consumer_unchanged);
+   tcase_add_test(tc, evas_test_gl_drm_device_frame_delivered);
+   tcase_add_test(tc, evas_test_gl_drm_device_first_frame_whole);
+   tcase_add_test(tc, evas_test_gl_drm_device_frame_held);
+   tcase_add_test(tc, evas_test_gl_drm_device_buffers_exhausted);
+   tcase_add_test(tc, evas_test_gl_drm_device_two_owners);
+   tcase_add_test(tc, evas_test_gl_drm_device_held_slow_kms);
+   tcase_add_test(tc, evas_test_gl_drm_device_held_slow_kms_next_given_up);
+   tcase_add_test(tc, evas_test_gl_drm_device_unset_with_held);
+   tcase_add_test(tc, evas_test_gl_drm_device_fb_create_fails);
+   tcase_add_test(tc, evas_test_gl_drm_device_rotated_no_frames);
+   tcase_add_test(tc, evas_test_gl_drm_device_resize_buffer_free);
 }

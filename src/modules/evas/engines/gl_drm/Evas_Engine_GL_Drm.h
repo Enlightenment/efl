@@ -34,7 +34,12 @@ struct _Evas_Engine_GL_Drm_Dmabuf
    /* Of every plane: the one the driver gave the buffer, or
     * DRM_FORMAT_MOD_LINEAR for a buffer made linear with no modifier to
     * choose from, for which gbm answers DRM_FORMAT_MOD_INVALID and would
-    * leave an importer to guess.  Never DRM_FORMAT_MOD_INVALID. */
+    * leave an importer to guess.  Never DRM_FORMAT_MOD_INVALID, but for a
+    * canvas with a device: its buffers are made for scanout, which no
+    * modifier is chosen for, and it is what gbm_bo_get_modifier() answers,
+    * which is DRM_FORMAT_MOD_INVALID when the driver has none to tell.  An
+    * importer then takes the layout the driver gives such a buffer, as it
+    * does a buffer of a client that gave no modifier. */
    uint64_t modifier;
    /* Of the first plane_count planes, -1 for the others.  Descriptors made
     * for this call that the caller closes.  The planes of a buffer are
@@ -57,8 +62,10 @@ struct _Evas_Engine_GL_Drm_Frame
     * the layout the driver chose among them, which may be tiled or
     * compressed and which only an import by a device that knows it, or
     * gbm_bo_map(), can read.  func.frame_dmabuf_get() reports its layout.
-    * Its rows run top to bottom.  A reader must import the dmabuf or
-    * bracket its mapping with DMA_BUF_IOCTL_SYNC to wait for the GPU.
+    * A canvas with a device has buffers made for scanout instead, of the
+    * layout the driver gives them.  Its rows run top to bottom.  A reader
+    * must import the dmabuf or bracket its mapping with DMA_BUF_IOCTL_SYNC
+    * to wait for the GPU.
     * NULL once the output that drew it has been resized or freed: the
     * buffer is gone with it. */
    struct gbm_bo *bo;
@@ -143,18 +150,24 @@ struct _Evas_Engine_Info_GL_Drm
    /* non-blocking or blocking mode */
    Evas_Engine_Render_Mode render_mode;
 
-   /* Frame delivery, used only when dev is NULL.  With a device the
-    * frames go to the output and func is never called.
+   /* Frame delivery.  A canvas with a device also presents its frames: the
+    * flip of each is asked of KMS right after func returns, so func has the
+    * frame before the screen does.  Unless noted, what follows is for both.
     *
     * func runs on the main loop, from inside the render, after the buffer
     * was swapped.  It must not render, resize or free the canvas.  The
     * frame is locked: the engine does not draw into its buffer until
     * func.frame_release() is called on it, which may be done from func or
     * later from the main loop, and must be done exactly once, before
-    * evas_shutdown().  A frame whose buffer is not valid any more because
+    * evas_shutdown().  The buffer of a canvas with a device goes back to
+    * the surface only when KMS is done with it as well, whichever comes
+    * last; a consumer that holds frames is no reason for KMS to lose the
+    * buffer it shows.  A frame whose buffer is not valid any more because
     * the output was resized or freed is still released the same way.
     * Without a func the frames are released at once and the first frame
-    * given to a func set later is a whole one.
+    * given to a func set later is a whole one.  A canvas with a device that
+    * is rotated gives no frame at all (the buffers are rotated), and the
+    * first one after it is upright again is a whole one.
     *
     * damage is what changed since the frame given to func before, in
     * canvas coordinates (origin at the top left), and does not depend on
@@ -165,7 +178,11 @@ struct _Evas_Engine_Info_GL_Drm
     *
     * The engine draws a frame only when it has a free buffer.  A consumer
     * that holds frames back long enough to hold them all makes the engine
-    * skip renders, without blocking.  Evas counts a skipped render as
+    * skip renders, without blocking.  A canvas with a device skips them
+    * only while the consumer holds a frame: it then never takes back the
+    * buffer on screen to draw in, as it does when no consumer is in the
+    * way, and what it skipped is drawn by the next render that has a buffer,
+    * as a whole frame.  Evas counts a skipped render as
     * drawn, so its changes are not drawn again by themselves: after
     * releasing a frame that followed a skipped render, the consumer has to
     * add damage (evas_damage_rectangle_add()) and render to get them.  The
@@ -200,11 +217,14 @@ struct _Evas_Engine_Info_GL_Drm
      {
         void (*frame_release)(Evas_Engine_GL_Drm_Frame *frame);
         /* EINA_TRUE when a render started now has a buffer to draw in,
-         * EINA_FALSE when the engine would skip it.  Only for a canvas with
-         * no device.  The answer changes when a render delivers a frame,
-         * when the consumer releases one and when the canvas is resized, and
-         * it tells how many buffers the engine has without assuming a
-         * number. */
+         * EINA_FALSE when the engine would skip it.  For a canvas with a
+         * device it is EINA_TRUE while the consumer holds no frame, and
+         * EINA_FALSE while KMS has not let go of a buffer that it holds and
+         * the frames held leave none: the page flip event that releases it
+         * makes it EINA_TRUE.  The answer changes when a render delivers a
+         * frame, when the consumer releases one and when the canvas is
+         * resized, and it tells how many buffers the engine has without
+         * assuming a number. */
         Eina_Bool (*frame_buffer_available)(const Evas_Engine_Info_GL_Drm *info);
         /* Exports the buffer of a frame as a dmabuf.  Fresh descriptors
          * come with each call, and they stay valid after the frame is
