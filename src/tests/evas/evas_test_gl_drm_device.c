@@ -997,6 +997,381 @@ EFL_START_TEST(evas_test_gl_drm_device_resize_kernel_hung)
 }
 EFL_END_TEST
 
+/* A canvas with no device beside the one of the device path: it draws on a
+ * render node of its own descriptor, as the canvas of
+ * ecore_evas_gl_drm_offscreen_new() does, and gets its frames from the
+ * engine. */
+typedef struct _Offscreen_Canvas Offscreen_Canvas;
+
+struct _Offscreen_Canvas
+{
+   Evas *evas;
+   Evas_Engine_Info_GL_Drm *info;
+   Evas_Object *background;
+   Evas_Engine_GL_Drm_Frame *frame;
+   unsigned int frames;
+   int w, h;
+   int fd;
+};
+
+static void
+_offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *frame,
+                    const Eina_Rectangle *damage EINA_UNUSED,
+                    unsigned int damage_count EINA_UNUSED)
+{
+   Offscreen_Canvas *oc = data;
+
+   if (oc->frame) oc->info->func.frame_release(oc->frame);
+   oc->frame = frame;
+   oc->frames++;
+}
+
+/* The node of the device canvas, opened again: a canvas of ecore_evas opens
+ * the path of the node itself, so its descriptor is not the one of the
+ * device. */
+static int
+_node_reopen(int fd)
+{
+   drmDevicePtr device;
+   int again = -1;
+
+   if (drmGetDevice2(fd, 0, &device)) return -1;
+   if (device->available_nodes & (1 << DRM_NODE_RENDER))
+     again = open(device->nodes[DRM_NODE_RENDER], O_RDWR | O_CLOEXEC);
+   drmFreeDevice(&device);
+   return again;
+}
+
+/* EINA_FALSE when the engine refuses the node, which is not an error of
+ * this function: the caller says whether it was to be. */
+static Eina_Bool
+_offscreen_canvas_open_on(Offscreen_Canvas *oc, int fd)
+{
+   int method = evas_render_method_lookup("gl_drm");
+
+   ck_assert_int_ne(method, 0);
+   oc->fd = fd;
+   oc->w = 64;
+   oc->h = 48;
+   oc->evas = evas_new();
+   evas_output_size_set(oc->evas, oc->w, oc->h);
+   evas_output_viewport_set(oc->evas, 0, 0, oc->w, oc->h);
+   evas_output_method_set(oc->evas, method);
+   oc->info = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(oc->evas);
+   ck_assert_ptr_nonnull(oc->info);
+
+   oc->info->info.dev = NULL;
+   oc->info->info.fd = fd;
+   oc->info->info.format = DRM_FORMAT_XRGB8888;
+   oc->info->info.depth = 24;
+   oc->info->info.bpp = 32;
+   oc->info->frame.func = _offscreen_frame_cb;
+   oc->info->frame.data = oc;
+   if (!evas_engine_info_set(oc->evas, (Evas_Engine_Info *)oc->info))
+     {
+        evas_free(oc->evas);
+        oc->evas = NULL;
+        return EINA_FALSE;
+     }
+
+   oc->background = evas_object_rectangle_add(oc->evas);
+   evas_object_move(oc->background, 0, 0);
+   evas_object_resize(oc->background, oc->w, oc->h);
+   evas_object_show(oc->background);
+   return EINA_TRUE;
+}
+
+static void
+_offscreen_canvas_free(Offscreen_Canvas *oc)
+{
+   if (oc->frame) oc->info->func.frame_release(oc->frame);
+   evas_free(oc->evas);
+   close(oc->fd);
+   free(oc);
+}
+
+static void
+_offscreen_color_set(Offscreen_Canvas *oc, unsigned int rgb)
+{
+   evas_object_color_set(oc->background, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff,
+                         rgb & 0xff, 255);
+}
+
+/* Draws the colour and checks that the frame that comes holds it */
+static void
+_offscreen_draws(Offscreen_Canvas *oc, unsigned int rgb)
+{
+   unsigned int frames = oc->frames;
+   uint32_t pixels[2] = { 0, 0 };
+
+   _offscreen_color_set(oc, rgb);
+   evas_render(oc->evas);
+   ck_assert_uint_eq(oc->frames, frames + 1);
+   ck_assert_ptr_nonnull(oc->frame);
+   ck_assert(oc->info->func.frame_pixels_read(oc->frame, oc->w - 1, oc->h - 1,
+                                              1, 1, pixels, sizeof(pixels)));
+   ck_assert_msg((pixels[0] & 0x00ffffff) == rgb, "pixel is %08x, expected %06x",
+                 pixels[0], rgb);
+}
+
+static Offscreen_Canvas *
+_offscreen_canvas_beside(const Device_Canvas *c)
+{
+   Offscreen_Canvas *oc = calloc(1, sizeof(Offscreen_Canvas));
+   int fd = _node_reopen(c->fd);
+
+   ck_assert_ptr_nonnull(oc);
+   ck_assert_int_ge(fd, 0);
+   ck_assert_msg(_offscreen_canvas_open_on(oc, fd),
+                 "the offscreen canvas of the node of the device is refused");
+   return oc;
+}
+
+static void
+_device_draws(Device_Canvas *c, unsigned int bg, unsigned int accent)
+{
+   _scene_colors_set(c, bg, accent);
+   evas_render(c->evas);
+   _newest_is_drawn(c, bg, accent);
+   ck_assert(_kms_flip_done(EINA_FALSE));
+}
+
+/* Draws a canvas into a buffer of the node that the consumer made: the
+ * target is of the offscreen canvas, and the device canvas goes on drawing
+ * right before and after it. */
+static void
+_offscreen_renders_into(Offscreen_Canvas *oc, unsigned int rgb)
+{
+   Evas_Engine_GL_Drm_Dmabuf dmabuf;
+   Evas_Engine_GL_Drm_Target *target;
+   struct gbm_device *gbm;
+   struct gbm_bo *bo;
+   uint32_t pixel = 0;
+   int i;
+
+   gbm = gbm_create_device(oc->fd);
+   ck_assert_ptr_nonnull(gbm);
+   bo = gbm_bo_create(gbm, oc->w, oc->h, GBM_FORMAT_XRGB8888,
+                      GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+   ck_assert_ptr_nonnull(bo);
+
+   memset(&dmabuf, 0, sizeof(dmabuf));
+   for (i = 0; i < 4; i++) dmabuf.fd[i] = -1;
+   dmabuf.modifier = DRM_FORMAT_MOD_LINEAR;
+   dmabuf.fd[0] = gbm_bo_get_fd(bo);
+   ck_assert_int_ge(dmabuf.fd[0], 0);
+   dmabuf.stride[0] = gbm_bo_get_stride(bo);
+   dmabuf.format = DRM_FORMAT_XRGB8888;
+   dmabuf.w = oc->w;
+   dmabuf.h = oc->h;
+   dmabuf.plane_count = 1;
+
+   target = oc->info->func.target_new(oc->info, &dmabuf);
+   close(dmabuf.fd[0]);
+   if (!target)
+     {
+        fprintf(stderr, "gl_drm device: no render into a target, the context "
+                "cannot import a dmabuf\n");
+        goto done;
+     }
+
+   _offscreen_color_set(oc, rgb);
+   evas_damage_rectangle_add(oc->evas, 0, 0, oc->w, oc->h);
+   ck_assert(oc->info->func.target_render_begin(oc->info, target));
+   evas_render(oc->evas);
+   ck_assert(oc->info->func.target_render_end(oc->info));
+   if (_bo_pixel_get(bo, oc->w - 1, oc->h - 1, &pixel))
+     ck_assert_msg(pixel == rgb, "pixel of the target is %06x, expected %06x",
+                   pixel, rgb);
+   oc->info->func.target_free(target);
+
+done:
+   gbm_bo_destroy(bo);
+   gbm_device_destroy(gbm);
+}
+
+/* The canvas of a node of the device's GPU is made while the device path
+ * is up, draws known content, renders into a target, and neither it nor
+ * the device canvas disturbs what the other draws. */
+EFL_START_TEST(evas_test_gl_drm_device_offscreen_beside_device)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Offscreen_Canvas *oc;
+
+   if (!c) return;
+
+   _device_draws(c, RED, GREEN);
+   oc = _offscreen_canvas_beside(c);
+
+   _offscreen_draws(oc, BLUE);
+   _device_draws(c, GREEN, BLUE);
+   _offscreen_draws(oc, YELLOW);
+   _offscreen_renders_into(oc, MAGENTA);
+   _device_draws(c, BLUE, YELLOW);
+   _offscreen_draws(oc, RED);
+
+   _offscreen_canvas_free(oc);
+   _device_draws(c, YELLOW, MAGENTA);
+   _device_canvas_free(c);
+}
+EFL_END_TEST
+
+/* Another render node is another GPU only if it is another DRM device */
+static int
+_other_gpu_node_open(int fd)
+{
+   drmDevicePtr own, devices[16];
+   int count, i, other = -1;
+
+   if (drmGetDevice2(fd, 0, &own)) return -1;
+   count = drmGetDevices2(0, devices, 16);
+   for (i = 0; i < count; i++)
+     {
+        if (!(devices[i]->available_nodes & (1 << DRM_NODE_RENDER))) continue;
+        if (drmDevicesEqual(own, devices[i])) continue;
+        other = open(devices[i]->nodes[DRM_NODE_RENDER], O_RDWR | O_CLOEXEC);
+        if (other >= 0) break;
+     }
+   if (count > 0) drmFreeDevices(devices, count);
+   drmFreeDevice(&own);
+   return other;
+}
+
+/* The engine has one gbm device and one EGL display: a node of another
+ * GPU is refused beside the device canvas, and the device canvas is not
+ * disturbed by the refusal. */
+EFL_START_TEST(evas_test_gl_drm_device_offscreen_other_gpu_refused)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Offscreen_Canvas *oc;
+   int other;
+
+   if (!c) return;
+
+   other = _other_gpu_node_open(c->fd);
+   if (other < 0)
+     {
+        fprintf(stderr, "gl_drm device: skipped, there is no other GPU\n");
+        _device_canvas_free(c);
+        return;
+     }
+
+   _device_draws(c, RED, GREEN);
+   oc = calloc(1, sizeof(Offscreen_Canvas));
+   ck_assert_ptr_nonnull(oc);
+   if (_offscreen_canvas_open_on(oc, other))
+     {
+        _offscreen_canvas_free(oc);
+        ck_abort_msg("a node of another GPU was accepted beside the device");
+     }
+   close(other);
+   free(oc);
+   /* The engine says why it refuses, as an error: the one it was to say */
+   ck_assert_uint_eq(c->warnings, 1);
+   c->warnings = 0;
+   _device_draws(c, GREEN, BLUE);
+   _device_canvas_free(c);
+}
+EFL_END_TEST
+
+/* A descriptor that is not a DRM node cannot be on the DRM device of the
+ * canvas, whatever the engine knows of it: it is refused and says so. */
+EFL_START_TEST(evas_test_gl_drm_device_offscreen_not_a_node_refused)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Offscreen_Canvas *oc;
+   int null_fd;
+
+   if (!c) return;
+
+   _device_draws(c, RED, GREEN);
+   null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+   ck_assert_int_ge(null_fd, 0);
+   oc = calloc(1, sizeof(Offscreen_Canvas));
+   ck_assert_ptr_nonnull(oc);
+   if (_offscreen_canvas_open_on(oc, null_fd))
+     {
+        _offscreen_canvas_free(oc);
+        ck_abort_msg("a descriptor that is no DRM node was accepted");
+     }
+   close(null_fd);
+   free(oc);
+   ck_assert_uint_eq(c->warnings, 1);
+   c->warnings = 0;
+   _device_draws(c, GREEN, BLUE);
+   _device_canvas_free(c);
+}
+EFL_END_TEST
+
+/* The gbm device is the one of the device canvas, whichever canvas goes
+ * first: what is left draws, and a new pair of canvases can be made when
+ * both are gone. */
+EFL_START_TEST(evas_test_gl_drm_device_shared_device_lifetime)
+{
+   Device_Canvas *c = _device_canvas_new();
+   Offscreen_Canvas *oc;
+
+   if (!c) return;
+
+   /* The device canvas goes first, with its descriptor */
+   oc = _offscreen_canvas_beside(c);
+   _device_draws(c, RED, GREEN);
+   _offscreen_draws(oc, BLUE);
+   _device_canvas_free(c);
+   _offscreen_draws(oc, GREEN);
+   _offscreen_canvas_free(oc);
+
+   /* The device canvas is gone and a canvas of a node is left: a new
+    * canvas of a device is refused, and the one left is not disturbed. */
+   c = _device_canvas_new();
+   ck_assert_ptr_nonnull(c);
+   oc = _offscreen_canvas_beside(c);
+   _device_canvas_free(c);
+   {
+      Device_Canvas *again = calloc(1, sizeof(Device_Canvas));
+      int fd = _node_reopen(oc->fd);
+
+      ck_assert_ptr_nonnull(again);
+      ck_assert_int_ge(fd, 0);
+      eina_log_print_cb_set(_log_count_cb, again);
+      ck_assert_msg(!_device_canvas_open_on(again, fd),
+                    "a canvas of a device took the gbm device of a gone one");
+      ck_assert_uint_eq(again->warnings, 1);
+      eina_log_print_cb_set(NULL, NULL);
+      close(fd);
+      free(again);
+   }
+   _offscreen_draws(oc, RED);
+   _offscreen_canvas_free(oc);
+
+   /* The offscreen canvas goes first */
+   c = _device_canvas_new();
+   ck_assert_ptr_nonnull(c);
+   oc = _offscreen_canvas_beside(c);
+   _device_draws(c, RED, GREEN);
+   _offscreen_draws(oc, BLUE);
+   _offscreen_canvas_free(oc);
+   _device_draws(c, GREEN, BLUE);
+   _device_canvas_free(c);
+
+   /* Several canvases beside the device, in a mixed order */
+   c = _device_canvas_new();
+   ck_assert_ptr_nonnull(c);
+   {
+      Offscreen_Canvas *first = _offscreen_canvas_beside(c);
+      Offscreen_Canvas *second = _offscreen_canvas_beside(c);
+
+      _offscreen_draws(first, RED);
+      _offscreen_draws(second, GREEN);
+      _offscreen_canvas_free(first);
+      _device_draws(c, BLUE, YELLOW);
+      _device_canvas_free(c);
+      _offscreen_draws(second, BLUE);
+      _offscreen_canvas_free(second);
+   }
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm_device(TCase *tc)
 {
@@ -1005,4 +1380,8 @@ evas_test_gl_drm_device(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_device_slow_kms_ticking);
    tcase_add_test(tc, evas_test_gl_drm_device_resize);
    tcase_add_test(tc, evas_test_gl_drm_device_resize_kernel_hung);
+   tcase_add_test(tc, evas_test_gl_drm_device_offscreen_beside_device);
+   tcase_add_test(tc, evas_test_gl_drm_device_offscreen_other_gpu_refused);
+   tcase_add_test(tc, evas_test_gl_drm_device_offscreen_not_a_node_refused);
+   tcase_add_test(tc, evas_test_gl_drm_device_shared_device_lifetime);
 }

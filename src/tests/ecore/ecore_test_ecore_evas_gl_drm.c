@@ -4806,6 +4806,81 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_target_node)
 }
 EFL_END_TEST
 
+static Eina_Bool
+_render_node_never_called(const Ecore_Evas *ee EINA_UNUSED, char **path EINA_UNUSED)
+{
+   abort();
+}
+
+/* The "drm" interface of an older module is a smaller structure, which has no
+ * render_node_get slot to read. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_render_node_get_old_interface)
+{
+   Ecore_Evas_Interface_Drm *iface;
+   Ecore_Evas *ee;
+   char *path = NULL;
+
+   fail_if(ecore_evas_init() == 0);
+   eina_log_domain_level_set("ecore_evas", EINA_LOG_LEVEL_WARN);
+   eina_log_print_cb_set(_log_count_cb, NULL);
+   _warnings = 0;
+   ee = ecore_evas_buffer_new(CANVAS_W, CANVAS_H);
+   fail_if(ee == NULL);
+
+   iface = calloc(1, sizeof(Ecore_Evas_Interface_Drm));
+   ck_assert_ptr_nonnull(iface);
+   iface->base.name = "drm";
+   iface->base.version = 5;
+   iface->render_node_get = _render_node_never_called;
+   ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
+
+   ck_assert(!ecore_evas_gl_drm_render_node_get(ee, &path));
+   ck_assert_ptr_null(path);
+   ck_assert_uint_eq(_warnings, 1);
+
+   ecore_evas_free(ee);
+   eina_log_print_cb_set(NULL, NULL);
+   fail_if(ecore_evas_shutdown() != 0);
+}
+EFL_END_TEST
+
+/* The render node of a canvas of a device is asked of that canvas: what
+ * is not one is refused and nothing is left in the path. A canvas of a
+ * device needs a card and the master of its seat, which a test cannot have:
+ * what it answers is not tried here. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_render_node_get_refused)
+{
+   Test_Canvas *c = _canvas_new();
+   Ecore_Evas *other;
+   char *path = NULL;
+
+   if (!c) return;
+
+   /* A canvas of a node is not the canvas of a device */
+   _warnings = 0;
+   ck_assert(!ecore_evas_gl_drm_render_node_get(c->ee, &path));
+   ck_assert_ptr_null(path);
+   ck_assert_uint_eq(_warnings, 1);
+   _warnings = 0;
+
+   other = ecore_evas_buffer_new(8, 8);
+   ck_assert_ptr_nonnull(other);
+   ck_assert(!ecore_evas_gl_drm_render_node_get(other, &path));
+   ck_assert_ptr_null(path);
+   ck_assert_uint_eq(_warnings, 1);
+   ecore_evas_free(other);
+
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert(!ecore_evas_gl_drm_render_node_get(c->ee, NULL));
+   ck_assert(!ecore_evas_gl_drm_render_node_get(NULL, &path));
+   ck_assert_ptr_null(path);
+
+   _canvas_close(c);
+   free(c);
+   ck_assert_int_eq(ecore_evas_shutdown(), 0);
+}
+EFL_END_TEST
+
 /* Another canvas of the process draws right after a render into a target,
  * and the other way round. */
 EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_render_into_other_canvas)
@@ -5299,6 +5374,8 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_refused);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_outlives);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_target_node);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_render_node_get_refused);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_render_node_get_old_interface);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_other_canvas);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_render_pre_cb);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_render_into_from_frame_cb);

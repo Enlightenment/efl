@@ -1787,8 +1787,18 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  *
  * The node is opened here and closed once the canvas is freed. A process
  * can have several of these canvases on the same node, which they share;
- * it cannot have canvases on two nodes, and the engine refuses it next to
- * the canvas of ecore_evas_gl_drm_new().
+ * it cannot have canvases on two nodes.
+ *
+ * Next to the canvas of ecore_evas_gl_drm_new() the node has to be the
+ * render node of the GPU of that canvas, which
+ * ecore_evas_gl_drm_render_node_get() tells; the node of another GPU is
+ * refused. The canvas of the device has to be made first: a canvas of a node
+ * that exists when ecore_evas_gl_drm_new() is called makes it fail. And
+ * once the canvas of the device is freed, a new one cannot be made until
+ * the canvases of this kind that were made beside it are. The canvas then draws on the
+ * GL display of the canvas of the device, which stays valid until the last
+ * of them is freed, whichever that is, and the frames of both are drawn by
+ * the same GPU.
  *
  * The frames are XRGB8888 and their rows run from the top to the bottom.
  * Their layout is the one @c modifier of
@@ -2370,6 +2380,24 @@ EAPI Eina_Bool ecore_evas_gl_drm_target_modifiers_get(const Ecore_Evas *ee, unsi
  * @since 1.30
  */
 EAPI Eina_Bool ecore_evas_gl_drm_node_get(const Ecore_Evas *ee, dev_t *node);
+
+/**
+ * @brief Tells the render node of the GPU that a canvas of a device draws on.
+ *
+ * @param ee A canvas of ecore_evas_gl_drm_new().
+ * @param path Where to put the path of the render node, such as
+ *        <tt>/dev/dri/renderD128</tt>: a string that the caller frees with
+ *        free(). It is left alone on failure.
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if @p ee is not a canvas
+ *         of ecore_evas_gl_drm_new() or if the GPU of its device has no
+ *         render node.
+ *
+ * It is the node to give to ecore_evas_gl_drm_offscreen_new() to have a
+ * canvas that draws beside @p ee, on its GPU.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_gl_drm_render_node_get(const Ecore_Evas *ee, char **path);
 
 #endif
 

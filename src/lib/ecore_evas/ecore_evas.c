@@ -4703,7 +4703,9 @@ _ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee, int version)
    Ecore_Evas_Interface_Drm *iface;
 
    iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   if ((!iface) || (iface->base.version < (unsigned int)version))
+   /* node_get is set by the canvas with no device only */
+   if ((!iface) || (iface->base.version < (unsigned int)version) ||
+       (!iface->node_get))
      {
         ERR("Ecore_Evas %p (engine: %s) was not made by "
             "ecore_evas_gl_drm_offscreen_new()", ee, ee->driver);
@@ -4891,6 +4893,25 @@ ecore_evas_gl_drm_node_get(const Ecore_Evas *ee, dev_t *node)
    if (!iface) return EINA_FALSE;
 
    return iface->node_get(ee, node);
+}
+
+EAPI Eina_Bool
+ecore_evas_gl_drm_render_node_get(const Ecore_Evas *ee, char **path)
+{
+   Ecore_Evas_Interface_Drm *iface;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(path, EINA_FALSE);
+   ECORE_EVAS_CHECK(ee, EINA_FALSE);
+
+   iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal((Ecore_Evas *)ee, "drm", 0);
+   if ((!iface) || (iface->base.version < 6) || (!iface->render_node_get))
+     {
+        ERR("Ecore_Evas %p (engine: %s) was not made by ecore_evas_gl_drm_new()",
+            ee, ee->driver);
+        return EINA_FALSE;
+     }
+
+   return iface->render_node_get(ee, path);
 }
 
 EAPI Ecore_Evas *

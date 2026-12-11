@@ -9,7 +9,12 @@
 #include <Ecore_Input_Evas.h>
 #include <Ecore_Evas.h>
 #include "ecore_evas_private.h"
+#include <dirent.h>
 #include <limits.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
 #include "ecore_evas_drm.h"
 #include <Ecore_Drm2.h>
 #include <Evas_Engine_Drm.h>
@@ -688,6 +693,61 @@ _ecore_evas_drm_interface_new(void)
    return iface;
 }
 
+/* The render node of the GPU that fd, the primary node of the device,
+ * belongs to. DRM core puts the nodes of a GPU side by side in sysfs, as
+ * .../<device>/drm/card0 and .../<device>/drm/renderD128, and the node file
+ * of a render node is the one of /dev/dri that has its device number.
+ * libdrm is not linked in, see _offscreen_node_is_render(). The link is
+ * resolved here to list the directory; evas_engine.c of gl_drm reads it
+ * as it is to compare devices, and the two are not to be mixed. */
+static Eina_Bool
+_drm_render_node_get(const Ecore_Evas *ee, char **path)
+{
+   Ecore_Evas_Engine_Drm_Data *edata = ee->engine.data;
+   char link[64], real[PATH_MAX], file[PATH_MAX + 300], node[PATH_MAX];
+   struct dirent *entry;
+   struct stat st;
+   DIR *dir;
+   int fd;
+
+   fd = ecore_drm2_device_fd_get(edata->dev);
+   if ((fd < 0) || (fstat(fd, &st) < 0)) return EINA_FALSE;
+
+   snprintf(link, sizeof(link), "/sys/dev/char/%u:%u",
+            major(st.st_rdev), minor(st.st_rdev));
+   if (!realpath(link, real)) return EINA_FALSE;
+   *strrchr(real, '/') = 0;
+
+   dir = opendir(real);
+   if (!dir) return EINA_FALSE;
+   while ((entry = readdir(dir)))
+     {
+        unsigned int maj, min;
+        FILE *f;
+        int n;
+
+        if (strncmp(entry->d_name, "renderD", strlen("renderD"))) continue;
+
+        snprintf(file, sizeof(file), "%s/%s/dev", real, entry->d_name);
+        f = fopen(file, "r");
+        if (!f) continue;
+        n = fscanf(f, "%u:%u", &maj, &min);
+        fclose(f);
+        if (n != 2) continue;
+
+        snprintf(node, sizeof(node), "/dev/dri/%s", entry->d_name);
+        if ((stat(node, &st) < 0) || (!S_ISCHR(st.st_mode)) ||
+            (st.st_rdev != makedev(maj, min)))
+          continue;
+
+        closedir(dir);
+        *path = strdup(node);
+        return !!*path;
+     }
+   closedir(dir);
+   return EINA_FALSE;
+}
+
 static Eina_Bool
 _cb_drm_event(void *data, Ecore_Fd_Handler *hdlr EINA_UNUSED)
 {
@@ -1084,6 +1144,12 @@ _ecore_evas_new_internal(const char *device, int x, int y, int w, int h, Eina_Bo
    /* if (edata->device) ee->name = strdup(edata->device); */
 
    iface = _ecore_evas_drm_interface_new();
+   if (gl)
+     {
+        /* 6 has render_node_get */
+        iface->base.version = 6;
+        iface->render_node_get = _drm_render_node_get;
+     }
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
 
    ee->x = ee->req.x = x;
@@ -2179,8 +2245,8 @@ ecore_evas_gl_drm_offscreen_new_internal(const char *render_node, int w, int h,
    iface = _ecore_evas_drm_interface_new();
    if (!iface) goto eng_err;
    /* 3 has the functions of a canvas with no device, 4 the time of a frame,
-    * 5 the targets */
-   iface->base.version = 5;
+    * 5 the targets, 6 render_node_get, which this canvas leaves NULL */
+   iface->base.version = 6;
    iface->frame_callbacks_set = _offscreen_frame_callbacks_set;
    iface->tick_callbacks_set = _offscreen_tick_callbacks_set;
    iface->tick = _offscreen_tick;

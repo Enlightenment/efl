@@ -24,6 +24,8 @@ struct _Ecore_Evas_Interface_Drm
    Eina_Bool (*target_modifiers_get)(const Ecore_Evas *ee, unsigned int format,
                                      uint64_t **modifiers, unsigned int *count);
    Eina_Bool (*node_get)(const Ecore_Evas *ee, dev_t *node);
+   /* Version 6. Only the canvas of a device has it */
+   Eina_Bool (*render_node_get)(const Ecore_Evas *ee, char **path);
 };
 
 /* What the library reads of a frame; the module that made it puts it

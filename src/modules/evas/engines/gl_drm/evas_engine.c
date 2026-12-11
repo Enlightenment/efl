@@ -9,6 +9,12 @@
 # error gl_drm should not get compiled if dlsym is not found on the system!
 #endif
 
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
+
 #define EVAS_GL_NO_GL_H_CHECK 1
 #include "Evas_GL.h"
 
@@ -33,6 +39,26 @@ static int gbm_dev_refs = 0;
 /* The node gbm_dev was created from when there was no device, -1 if it
  * came from a device */
 static int gbm_dev_fd = -1;
+/* The descriptor gbm_dev was created on when it came from a device: a copy
+ * of the one of the device, which a canvas with no device may outlive. It is
+ * the same open file description as the one of ecore_drm2, which is what
+ * keeps the GEM handles of the buffers gbm_dev makes valid for the device.
+ * While it is open the DRM master of the device is not given up with the
+ * close of the descriptor of ecore_drm2: when the canvas of the device is
+ * freed and canvases with no device remain, and the root manager of elput
+ * opened the device, the master is held until the last of them is.  With
+ * logind it is expected to be dropped on ReleaseDevice, which was not
+ * checked.  Neither elput nor ecore_drm2 drops or sets the master on a VT
+ * switch: logind does, on the file description, which the copy shares.
+ * -1 for a gbm_dev made on a node. */
+static int gbm_dev_owned_fd = -1;
+/* The canvases of a device on gbm_dev: when they are all gone the device
+ * that gbm_dev was made on is gone too, and no canvas of another device can
+ * take gbm_dev */
+static int gbm_dev_device_users = 0;
+/* The DRM device gbm_dev draws on, as _gbm_drm_device_name_get() names it,
+ * empty if that is not known */
+static char gbm_dev_name[PATH_MAX] = "";
 
 /* local function prototype types */
 typedef void *(*glsym_func_void_ptr)(void);
@@ -120,10 +146,60 @@ static const EVGL_Interface evgl_funcs =
    NULL, // native_win_surface_config_get
 };
 
+/* Names the DRM device that the node of fd is a node of. The primary node
+ * and the render node of a GPU are two nodes of one device, which sysfs
+ * tells by their parent: .../<device>/drm/card0 and .../<device>/drm/renderD128.
+ * The name is what the link /sys/dev/char/<major>:<minor> says, less its
+ * last two elements, as it reads and not resolved: it is equal for the nodes
+ * of one device and different for another, and is only good to compare.
+ * ecore_evas_drm.c resolves the same link to walk the directory instead, and
+ * the two are not to be mixed. */
+static Eina_Bool
+_gbm_drm_device_name_get(int fd, char *name, size_t size)
+{
+   char path[64], target[PATH_MAX];
+   struct stat st;
+   ssize_t len;
+   char *node, *drm;
+
+   if ((fstat(fd, &st) < 0) || (!S_ISCHR(st.st_mode))) return EINA_FALSE;
+
+   snprintf(path, sizeof(path), "/sys/dev/char/%u:%u",
+            major(st.st_rdev), minor(st.st_rdev));
+   len = readlink(path, target, sizeof(target) - 1);
+   if (len < 0) return EINA_FALSE;
+   target[len] = 0;
+
+   node = strrchr(target, '/');
+   if (!node) return EINA_FALSE;
+   *node = 0;
+   drm = strrchr(target, '/');
+   if ((!drm) || (strcmp(drm, "/drm"))) return EINA_FALSE;
+   *drm = 0;
+
+   if (strlen(target) >= size) return EINA_FALSE;
+   strcpy(name, target);
+   return EINA_TRUE;
+}
+
+/* A canvas with no device may draw on the gbm device of the canvas of a
+ * device when its node is a node of the same DRM device: the engine has one
+ * gbm device and one EGL display, and the context of the canvases is shared
+ * between them, which two displays cannot do. */
+static Eina_Bool
+_gbm_dev_is_device_of(int node_fd)
+{
+   char name[PATH_MAX];
+
+   if ((gbm_dev_fd >= 0) || (node_fd < 0) || (!gbm_dev_name[0])) return EINA_FALSE;
+   if (!_gbm_drm_device_name_get(node_fd, name, sizeof(name))) return EINA_FALSE;
+   return !strcmp(name, gbm_dev_name);
+}
+
 Eina_Bool
 eng_gbm_init(Evas_Engine_Info_GL_Drm *info)
 {
-   int fd, node_fd;
+   int fd, node_fd, owned_fd = -1;
    if (!info) return EINA_FALSE;
 
    node_fd = info->info.dev ? -1 : info->info.fd;
@@ -136,27 +212,62 @@ eng_gbm_init(Evas_Engine_Info_GL_Drm *info)
 
    if (gbm_dev)
      {
-        if (gbm_dev_fd != node_fd)
+        if (info->info.dev)
+          {
+             /* A canvas of a device draws on a gbm device made on a device,
+              * and on the one of a device that is still there: its buffers
+              * are made on the file description of that device. */
+             if (gbm_dev_fd >= 0)
+               {
+                  ERR("A canvas of a DRM device cannot draw on the gbm device "
+                      "of a node: it has to be made before the canvases of a node");
+                  return EINA_FALSE;
+               }
+             if (!gbm_dev_device_users)
+               {
+                  ERR("The DRM device of the gbm device is gone, with canvases "
+                      "of a node still on it: a canvas of a DRM device waits "
+                      "until they are freed");
+                  return EINA_FALSE;
+               }
+          }
+        else if ((gbm_dev_fd != node_fd) && (!_gbm_dev_is_device_of(node_fd)))
           {
              ERR("The gbm device is already open on another node");
              return EINA_FALSE;
           }
         info->info.gbm = gbm_dev;
         gbm_dev_refs++;
+        if (info->info.dev) gbm_dev_device_users++;
         return EINA_TRUE;
      }
 
-   if (info->info.dev) fd = ecore_drm2_device_fd_get(info->info.dev);
+   if (info->info.dev)
+     {
+        fd = ecore_drm2_device_fd_get(info->info.dev);
+        owned_fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+        if (owned_fd < 0)
+          {
+             ERR("Could not duplicate the descriptor of the DRM device");
+             return EINA_FALSE;
+          }
+        fd = owned_fd;
+     }
    else fd = info->info.fd;
 
    if (!(info->info.gbm = gbm_create_device(fd)))
      {
         ERR("Coult not create gbm device");
+        if (owned_fd >= 0) close(owned_fd);
         return EINA_FALSE;
      }
 
    gbm_dev = info->info.gbm;
    gbm_dev_fd = node_fd;
+   gbm_dev_owned_fd = owned_fd;
+   gbm_dev_device_users = info->info.dev ? 1 : 0;
+   if (!_gbm_drm_device_name_get(fd, gbm_dev_name, sizeof(gbm_dev_name)))
+     gbm_dev_name[0] = 0;
    gbm_dev_refs = 1;
    return EINA_TRUE;
 }
@@ -169,11 +280,15 @@ eng_gbm_shutdown(Evas_Engine_Info_GL_Drm *info)
    if (info->info.gbm)
      {
         gbm_dev_refs--;
+        if (info->info.dev) gbm_dev_device_users--;
         info->info.gbm = NULL;
         if (!gbm_dev_refs)
           {
              gbm_device_destroy(gbm_dev);
              gbm_dev = NULL;
+             if (gbm_dev_owned_fd >= 0) close(gbm_dev_owned_fd);
+             gbm_dev_owned_fd = -1;
+             gbm_dev_name[0] = 0;
           }
      }
 
