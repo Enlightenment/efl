@@ -4696,14 +4696,17 @@ ecore_evas_gl_drm_offscreen_new(const char *render_node, int w, int h,
 
 /* The interface of an older module is a smaller structure, or has other
  * functions in its slots, and the one of the canvas of a device has none:
- * version 3 has them, 4 the time of a frame and 5 the targets. */
+ * version 3 has them, 4 the time of a frame and 5 the targets.  The canvas
+ * of a device has the frames of version 4, the version 6 of render_node_get,
+ * and nothing of the rest: only a canvas with no device has node_get, which
+ * tells them apart. */
 static Ecore_Evas_Interface_Drm *
 _ecore_evas_gl_drm_offscreen_interface_get(Ecore_Evas *ee, int version)
 {
    Ecore_Evas_Interface_Drm *iface;
 
    iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
-   /* node_get is set by the canvas with no device only */
+   /* node_get is set by the canvas with no device only: see its slot */
    if ((!iface) || (iface->base.version < (unsigned int)version) ||
        (!iface->node_get))
      {
@@ -4725,8 +4728,14 @@ ecore_evas_gl_drm_frame_callbacks_set(Ecore_Evas *ee,
 
    ECORE_EVAS_CHECK(ee);
 
-   iface = _ecore_evas_gl_drm_offscreen_interface_get(ee, 4);
-   if (!iface) return;
+   iface = (Ecore_Evas_Interface_Drm *)_ecore_evas_interface_get_internal(ee, "drm", 0);
+   if ((!iface) || (iface->base.version < 4) || (!iface->frame_callbacks_set))
+     {
+        ERR("Ecore_Evas %p (engine: %s) was not made by "
+            "ecore_evas_gl_drm_new() or ecore_evas_gl_drm_offscreen_new()",
+            ee, ee->driver);
+        return;
+     }
 
    iface->frame_callbacks_set(ee, frame_func, free_func, data);
 }

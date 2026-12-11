@@ -1679,7 +1679,7 @@ EAPI Ecore_Evas     *ecore_evas_gl_drm_new(const char *device, unsigned int pare
 /**
  * @typedef Ecore_Evas_Gl_Drm_Frame
  * @brief A finished frame of a canvas made by
- * ecore_evas_gl_drm_offscreen_new().
+ * ecore_evas_gl_drm_offscreen_new() or ecore_evas_gl_drm_new().
  *
  * The canvas gives it to the callback set with
  * ecore_evas_gl_drm_frame_callbacks_set(). It stays the consumer's, and
@@ -1693,7 +1693,7 @@ typedef struct _Ecore_Evas_Gl_Drm_Frame Ecore_Evas_Gl_Drm_Frame;
 
 /**
  * @brief The callback that receives the frames of a canvas made by
- * ecore_evas_gl_drm_offscreen_new().
+ * ecore_evas_gl_drm_offscreen_new() or ecore_evas_gl_drm_new().
  *
  * @param data The data given to ecore_evas_gl_drm_frame_callbacks_set().
  * @param ee The canvas that drew the frame.
@@ -1718,7 +1718,7 @@ typedef void (*Ecore_Evas_Gl_Drm_Frame_Cb)(void *data, Ecore_Evas *ee,
 
 /**
  * @brief The callback that is told when a buffer of a canvas made by
- * ecore_evas_gl_drm_offscreen_new() is gone.
+ * ecore_evas_gl_drm_offscreen_new() or ecore_evas_gl_drm_new() is gone.
  *
  * @param data The data given to ecore_evas_gl_drm_frame_callbacks_set().
  * @param buffer_id The identifier of the buffer, as
@@ -1795,10 +1795,10 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * refused. The canvas of the device has to be made first: a canvas of a node
  * that exists when ecore_evas_gl_drm_new() is called makes it fail. And
  * once the canvas of the device is freed, a new one cannot be made until
- * the canvases of this kind that were made beside it are. The canvas then draws on the
- * GL display of the canvas of the device, which stays valid until the last
- * of them is freed, whichever that is, and the frames of both are drawn by
- * the same GPU.
+ * the canvases of this kind that were made beside it are freed. The canvas
+ * then draws on the GL display of the canvas of the device, which stays
+ * valid until the last of them is freed, whichever that is, and the frames
+ * of both are drawn by the same GPU.
  *
  * The frames are XRGB8888 and their rows run from the top to the bottom.
  * Their layout is the one @c modifier of
@@ -1885,9 +1885,10 @@ EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w,
 
 /**
  * @brief Sets the callbacks of the consumer of the frames of a canvas made
- * by ecore_evas_gl_drm_offscreen_new().
+ * by ecore_evas_gl_drm_offscreen_new() or ecore_evas_gl_drm_new().
  *
- * @param ee The canvas. A canvas of another engine is logged and ignored.
+ * @param ee The canvas. A canvas of another engine, and the canvas of
+ *        ecore_evas_drm_new(), are logged and ignored.
  * @param frame_func The callback that receives the frames, or @c NULL to
  *        stop receiving them.
  * @param free_func The callback that is told when a buffer is destroyed,
@@ -1910,6 +1911,38 @@ EAPI Ecore_Evas *ecore_evas_gl_drm_offscreen_new(const char *render_node, int w,
  * it knew that is still alive is freed, as if it was destroyed: see
  * #Ecore_Evas_Gl_Drm_Buffer_Free_Cb. The new one is told of the buffers it
  * gets a frame of, including a buffer the old one knew.
+ *
+ * On the canvas of ecore_evas_gl_drm_new(), which draws on a screen, the
+ * frames are the very buffers that go to the screen: each is given to the
+ * frame callback right after it is drawn, before it is shown, and shown as
+ * ever, whether or not the consumer holds it. Everything above holds, with
+ * these differences:
+ * @li The buffer goes back to the canvas when the screen is done with it
+ *     and the consumer has released the frame, whichever is last, so a frame
+ *     held for a long time never changes under the consumer, and never
+ *     takes the screen's buffer away. It also costs the canvas a buffer:
+ *     while the consumer holds as many frames as the GPU driver gives
+ *     buffers, less those the screen needs, the canvas does not render, and
+ *     waits for a page flip or for a release as described above, never
+ *     taking back the buffer on screen. A canvas with no consumer is not
+ *     affected.
+ * @li There are frames only while the canvas is not rotated
+ *     (ecore_evas_rotation_set() to something else than 0): its buffers are
+ *     rotated then and no consumer could use them as they are. The first
+ *     frame after it is upright again has the whole canvas as damage.
+ * @li The @c modifier of ecore_evas_gl_drm_frame_dmabuf_get() is the one of
+ *     the buffer, as gbm_bo_get_modifier() says, @c DRM_FORMAT_MOD_INVALID
+ *     if the driver has none to tell, and not necessarily linear: the
+ *     buffers are made for scanout.
+ * @li The frames are the size of the canvas, XRGB8888 and top to bottom,
+ *     as the others.
+ * @li The time of a frame is the one at which the canvas gave it, as
+ *     ecore_time_get() read it, and not the time of the vertical blank that
+ *     led to the render.
+ * @li ecore_evas_gl_drm_tick_callbacks_set(), ecore_evas_gl_drm_tick(),
+ *     ecore_evas_gl_drm_target_new(), ecore_evas_gl_drm_render_into() and
+ *     the rest of what is for a canvas with no device are logged and
+ *     refused: its ticks are the vertical blanks of the screen.
  *
  * @since 1.30
  */
@@ -2105,7 +2138,7 @@ typedef struct _Ecore_Evas_Gl_Drm_Dmabuf Ecore_Evas_Gl_Drm_Dmabuf;
 
 struct _Ecore_Evas_Gl_Drm_Dmabuf
 {
-   uint64_t      modifier; /**< The DRM format modifier of every plane. */
+   uint64_t      modifier; /**< The DRM format modifier of every plane, or @c DRM_FORMAT_MOD_INVALID when a buffer of ecore_evas_gl_drm_new() has none to tell. */
    int           fd[4]; /**< The descriptor of each plane. The caller owns them and closes them. */
    unsigned int  stride[4]; /**< The bytes between two rows of each plane. */
    unsigned int  offset[4]; /**< The bytes from the start of the dmabuf to each plane. */

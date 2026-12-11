@@ -74,7 +74,32 @@ typedef struct _Ecore_Evas_Engine_Drm_Data
    Eina_Bool once : 1;
    Ecore_Job *tick_job;
    Ecore_Job *focus_job;
+   /* The consumer of the frames of a canvas of gl_drm, made when the first
+    * is set, and what it needs of the canvas */
+   struct _Ecore_Evas_Gl_Drm_Offscreen_Data *frames;
 } Ecore_Evas_Engine_Drm_Data;
+
+#ifdef BUILD_ECORE_EVAS_GL_DRM
+static void _drm_frames_unthrottle(Ecore_Evas *ee);
+static void _drm_frames_free(Ecore_Evas *ee);
+static Eina_Bool _drm_prepare(Ecore_Evas *ee);
+static void _drm_frame_callbacks_set(Ecore_Evas *ee,
+                                     Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                                     Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
+                                     const void *data);
+#else
+static void
+_drm_frames_unthrottle(Ecore_Evas *ee EINA_UNUSED)
+{
+}
+
+static void
+_drm_frames_free(Ecore_Evas *ee EINA_UNUSED)
+{
+}
+
+# define _drm_prepare NULL
+#endif
 
 static int _drm_init_count = 0;
 static Eina_List *handlers;
@@ -247,6 +272,7 @@ _drm_free(Ecore_Evas *ee)
    ecore_evas_input_event_unregister(ee);
 
    edata = ee->engine.data;
+   _drm_frames_free(ee);
    canvases = eina_list_remove(canvases, ee);
    ecore_main_fd_handler_del(edata->hdlr);
    edata->hdlr = NULL;
@@ -265,6 +291,8 @@ _drm_rotation_do(Ecore_Evas *ee, int rotation, int resize)
 
    diff = ee->rotation - rotation;
    if (diff < 0) diff = -diff;
+
+   _drm_frames_unthrottle(ee);
 
 #ifdef BUILD_ECORE_EVAS_GL_DRM
    if (!strcmp(ee->driver, "gl_drm"))
@@ -471,6 +499,7 @@ _drm_resize(Ecore_Evas *ee, int w, int h)
    if ((ee->w == w) && (ee->h == h)) return;
    ee->w = w;
    ee->h = h;
+   _drm_frames_unthrottle(ee);
    evas_output_size_set(ee->evas, w, h);
    evas_output_viewport_set(ee->evas, 0, 0, w, h);
    if (ee->func.fn_resize) ee->func.fn_resize(ee);
@@ -626,6 +655,7 @@ _drm_fullscreen_set(Ecore_Evas *ee, Eina_Bool on)
    ee->req.w = ee->w;
    ee->req.h = ee->h;
    ee->prop.fullscreen = on;
+   _drm_frames_unthrottle(ee);
    evas_output_size_set(ee->evas, ee->w, ee->h);
    evas_output_viewport_set(ee->evas, 0, 0, ee->w, ee->h);
    evas_damage_rectangle_add(ee->evas, 0, 0, ee->w, ee->h);
@@ -785,6 +815,8 @@ _cb_pageflip(int fd EINA_UNUSED, unsigned int frame EINA_UNUSED,
    edata = ee->engine.data;
 
    ret = ecore_drm2_fb_flip_complete(output);
+   /* The buffer that the flip gave up may be the one the canvas waited for */
+   _drm_frames_unthrottle(ee);
 
    if (edata->ticking)
      {
@@ -1021,7 +1053,7 @@ static Ecore_Evas_Engine_Func _ecore_evas_drm_engine_func =
    NULL, //fn_callback_device_mouse_in_set
    NULL, //fn_callback_device_mouse_out_set
    NULL, //fn_pointer_device_xy_get
-   NULL, //fn_prepare
+   _drm_prepare,
    _drm_last_tick_get,
 };
 
@@ -1146,8 +1178,13 @@ _ecore_evas_new_internal(const char *device, int x, int y, int w, int h, Eina_Bo
    iface = _ecore_evas_drm_interface_new();
    if (gl)
      {
-        /* 6 has render_node_get */
+        /* 4 has the frame functions, which this canvas takes: not the ticks
+         * and the targets, which only a canvas with no device has.  6 has
+         * render_node_get */
         iface->base.version = 6;
+#ifdef BUILD_ECORE_EVAS_GL_DRM
+        iface->frame_callbacks_set = _drm_frame_callbacks_set;
+#endif
         iface->render_node_get = _drm_render_node_get;
      }
    ee->engine.ifaces = eina_list_append(ee->engine.ifaces, iface);
@@ -1432,12 +1469,29 @@ _offscreen_node_unref(void)
    _offscreen_node.fd = -1;
 }
 
+static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func;
+
+/* What the consumer of the frames of a canvas is kept in: the data of the
+ * canvas with no device, and what a canvas of a device made when it got a
+ * consumer. NULL for a canvas of a device that never had one. */
+static Ecore_Evas_Gl_Drm_Offscreen_Data *
+_frames_data_get(const Ecore_Evas *ee)
+{
+   Ecore_Evas_Engine_Drm_Data *edata;
+
+   if (ee->engine.func == &_ecore_evas_gl_drm_offscreen_engine_func)
+     return ee->engine.data;
+
+   edata = ee->engine.data;
+   return edata->frames;
+}
+
 static void
 _offscreen_unthrottle(Ecore_Evas *ee)
 {
-   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = _frames_data_get(ee);
 
-   if (!odata->throttled) return;
+   if ((!odata) || (!odata->throttled)) return;
 
    odata->throttled = EINA_FALSE;
    ee->draw_block = EINA_FALSE;
@@ -1558,7 +1612,7 @@ _offscreen_buffer_free_cb(void *data, uint64_t id)
    /* The consumer was told when the canvas was freed */
    if (!link->ee) return;
 
-   odata = link->ee->engine.data;
+   odata = _frames_data_get(link->ee);
    known = _offscreen_buffer_find(odata, id);
    if (known < 0) return;
 
@@ -1600,7 +1654,7 @@ _offscreen_frame_cb(void *data, Evas_Engine_GL_Drm_Frame *engine_frame,
         return;
      }
 
-   odata = ee->engine.data;
+   odata = _frames_data_get(ee);
 
    /* Before anything can fail: fn_prepare must see the size of the surface
     * that drew this frame. */
@@ -1662,7 +1716,7 @@ _offscreen_frame_callbacks_set(Ecore_Evas *ee,
                                Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
                                const void *data)
 {
-   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = _frames_data_get(ee);
 
    _offscreen_buffers_forget(odata);
 
@@ -1682,7 +1736,7 @@ _offscreen_frame_callbacks_set(Ecore_Evas *ee,
 static Eina_Bool
 _offscreen_prepare(Ecore_Evas *ee)
 {
-   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = ee->engine.data;
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata = _frames_data_get(ee);
 
    /* The engine learns of a resize with the render that follows it, and the
     * surface it makes then has all its buffers free, whatever the consumer
@@ -1963,6 +2017,30 @@ _offscreen_evas_changed(Ecore_Evas *ee, Eina_Bool changed EINA_UNUSED)
    odata->tick_unframed = EINA_FALSE;
 }
 
+/* The canvas goes: what it kept for the consumer of its frames goes too, and
+ * the frames that the consumer still holds are no more of a canvas. */
+static void
+_frames_free(Ecore_Evas_Gl_Drm_Offscreen_Data *odata)
+{
+   /* The Evas told of the buffers it destroyed, as it was freed with the
+    * canvas; if something still holds it, the buffers are told of now. */
+   odata->link->ee = NULL;
+   _offscreen_buffers_forget(odata);
+   if (odata->link->evas_alive)
+     {
+        /* It goes on without the canvas, and nothing is there to tell */
+        efl_event_callback_del(odata->evas, EFL_EVENT_DEL,
+                               _offscreen_evas_del_cb, odata->link);
+        odata->info->frame.func = NULL;
+        odata->info->frame.buffer_free = NULL;
+        odata->info->frame.data = NULL;
+     }
+   _offscreen_link_unref(odata->link);
+   if (odata->buffers_known) eina_inarray_free(odata->buffers_known);
+   free(odata->modifiers);
+   free(odata);
+}
+
 static void
 _offscreen_free(Ecore_Evas *ee)
 {
@@ -1976,28 +2054,15 @@ _offscreen_free(Ecore_Evas *ee)
      while (ecore_event_window_match(ee->prop.window))
        ecore_event_window_unregister(ee->prop.window);
 
-   /* The Evas told of the buffers it destroyed, as it was freed with the
-    * canvas; if something still holds it, the buffers are told of now. */
-   odata->link->ee = NULL;
-   _offscreen_buffers_forget(odata);
    if (odata->link->evas_alive)
      {
-        /* It goes on without the canvas, and nothing is there to tell */
-        efl_event_callback_del(odata->evas, EFL_EVENT_DEL,
-                               _offscreen_evas_del_cb, odata->link);
         /* Their data is the canvas, which goes with this call */
         evas_event_callback_del_full(odata->evas, EVAS_CALLBACK_RENDER_PRE,
                                      _offscreen_render_pre_cb, ee);
         evas_event_callback_del_full(odata->evas, EVAS_CALLBACK_RENDER_POST,
                                      _offscreen_render_post_cb, ee);
-        odata->info->frame.func = NULL;
-        odata->info->frame.buffer_free = NULL;
-        odata->info->frame.data = NULL;
      }
-   _offscreen_link_unref(odata->link);
-   if (odata->buffers_known) eina_inarray_free(odata->buffers_known);
-   free(odata->modifiers);
-   free(odata);
+   _frames_free(odata);
    ee->engine.data = NULL;
    _offscreen_node_unref();
    if (input_events) ecore_event_evas_shutdown();
@@ -2136,6 +2201,92 @@ _offscreen_pointer_warp(const Ecore_Evas *ee, Evas_Coord x, Evas_Coord y)
 
    ecore_event_add(ECORE_EVENT_MOUSE_MOVE, ev, NULL, NULL);
    return EINA_TRUE;
+}
+
+/* The canvas of a device gets the consumer of its frames when the first is
+ * set. It is the data of the canvas with no device, of which only what the
+ * frames need is used: the buffer is drawn in, and presented, by the
+ * canvas as ever. */
+static Ecore_Evas_Gl_Drm_Offscreen_Data *
+_drm_frames_new(Ecore_Evas *ee, Ecore_Evas_Engine_Drm_Data *edata)
+{
+   Ecore_Evas_Gl_Drm_Offscreen_Data *odata;
+   Ecore_Evas_Gl_Drm_Offscreen_Link *link;
+   Evas_Engine_Info_GL_Drm *einfo;
+
+   einfo = (Evas_Engine_Info_GL_Drm *)evas_engine_info_get(ee->evas);
+   if (!einfo) return NULL;
+
+   odata = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Data));
+   link = calloc(1, sizeof(Ecore_Evas_Gl_Drm_Offscreen_Link));
+   if ((!odata) || (!link))
+     {
+        free(odata);
+        free(link);
+        return NULL;
+     }
+
+   link->ee = ee;
+   link->refs = 1;
+   link->evas_alive = EINA_TRUE;
+   link->engine_release = einfo->func.frame_release;
+   odata->link = link;
+   odata->evas = ee->evas;
+   odata->info = einfo;
+   efl_event_callback_add(ee->evas, EFL_EVENT_DEL, _offscreen_evas_del_cb, link);
+   edata->frames = odata;
+   return odata;
+}
+
+static void
+_drm_frame_callbacks_set(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
+                         Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
+                         const void *data)
+{
+   Ecore_Evas_Engine_Drm_Data *edata = ee->engine.data;
+
+   if (!edata->frames)
+     {
+        if (!frame_func) return;
+        if (!_drm_frames_new(ee, edata))
+          {
+             ERR("Could not make what gives the frames of the canvas");
+             return;
+          }
+     }
+
+   _offscreen_frame_callbacks_set(ee, frame_func, buffer_free_func, data);
+}
+
+/* Renders only when the engine has a buffer to draw in, as the canvas with no
+ * device does.  It asks whenever the canvas ever had a consumer, as frames
+ * may still be held after the callbacks are unset; the engine answers TRUE
+ * while none is, so a canvas that holds nothing never waits. */
+static Eina_Bool
+_drm_prepare(Ecore_Evas *ee)
+{
+   Ecore_Evas_Engine_Drm_Data *edata = ee->engine.data;
+
+   if (!edata->frames) return EINA_TRUE;
+
+   return _offscreen_prepare(ee);
+}
+
+static void
+_drm_frames_unthrottle(Ecore_Evas *ee)
+{
+   _offscreen_unthrottle(ee);
+}
+
+static void
+_drm_frames_free(Ecore_Evas *ee)
+{
+   Ecore_Evas_Engine_Drm_Data *edata = ee->engine.data;
+
+   if (!edata->frames) return;
+
+   _frames_free(edata->frames);
+   edata->frames = NULL;
 }
 
 static const Ecore_Evas_Engine_Func _ecore_evas_gl_drm_offscreen_engine_func =

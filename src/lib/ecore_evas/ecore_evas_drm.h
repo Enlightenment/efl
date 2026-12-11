@@ -10,10 +10,12 @@ typedef struct _Ecore_Evas_Interface_Drm Ecore_Evas_Interface_Drm;
 struct _Ecore_Evas_Interface_Drm
 {
    Ecore_Evas_Interface base;
-   /* Only a canvas made by ecore_evas_gl_drm_offscreen_new() has it */
+   /* Only a canvas of the gl_drm engine has it, with or without a device */
    void (*frame_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Frame_Cb frame_func,
                                Ecore_Evas_Gl_Drm_Buffer_Free_Cb buffer_free_func,
                                const void *data);
+   /* The ticks, and everything below but render_node_get, are only those of a
+    * canvas made by ecore_evas_gl_drm_offscreen_new() */
    void (*tick_callbacks_set)(Ecore_Evas *ee, Ecore_Evas_Gl_Drm_Tick_Cb begin,
                               Ecore_Evas_Gl_Drm_Tick_Cb end, const void *data);
    void (*tick)(Ecore_Evas *ee, double loop_time);
@@ -23,6 +25,11 @@ struct _Ecore_Evas_Interface_Drm
                             const Eina_Rectangle *stale, unsigned int stale_count);
    Eina_Bool (*target_modifiers_get)(const Ecore_Evas *ee, unsigned int format,
                                      uint64_t **modifiers, unsigned int *count);
+   /* Its being set is what marks a canvas made by
+    * ecore_evas_gl_drm_offscreen_new(): the library refuses the functions
+    * above this one for any other, which is how the canvas of a device, whose
+    * interface is of a version that has the frame functions, is kept from
+    * them.  The canvas of a device must leave it NULL. */
    Eina_Bool (*node_get)(const Ecore_Evas *ee, dev_t *node);
    /* Version 6. Only the canvas of a device has it */
    Eina_Bool (*render_node_get)(const Ecore_Evas *ee, char **path);
