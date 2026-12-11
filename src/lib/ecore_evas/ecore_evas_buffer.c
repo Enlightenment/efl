@@ -2,6 +2,8 @@
 # include <config.h>
 #endif
 
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 #include <Evas.h>
@@ -16,6 +18,37 @@
 #include "ecore_evas_private.h"
 
 static void
+_ecore_evas_buffer_render_pre_cb(void *data, Evas *evas EINA_UNUSED,
+                                 void *event_info EINA_UNUSED)
+{
+   Ecore_Evas *ee = data;
+   Ecore_Evas_Engine_Buffer_Data *bdata = ee->engine.data;
+
+   bdata->rendering = EINA_TRUE;
+}
+
+/* After the callbacks of the application and of ecore_evas (fn_post_render):
+ * evas does not render from inside RENDER_POST either. The pre callback
+ * before theirs, for the same reason. */
+static void
+_ecore_evas_buffer_render_post_cb(void *data, Evas *evas EINA_UNUSED,
+                                  void *event_info EINA_UNUSED)
+{
+   Ecore_Evas *ee = data;
+   Ecore_Evas_Engine_Buffer_Data *bdata = ee->engine.data;
+
+   bdata->rendering = EINA_FALSE;
+}
+
+static void
+_ecore_evas_buffer_evas_del_cb(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Ecore_Evas_Engine_Buffer_Data *bdata = data;
+
+   bdata->evas_alive = EINA_FALSE;
+}
+
+static void
 _ecore_evas_buffer_free(Ecore_Evas *ee)
 {
    Ecore_Evas_Engine_Buffer_Data *bdata = ee->engine.data;
@@ -23,6 +56,16 @@ _ecore_evas_buffer_free(Ecore_Evas *ee)
    ecore_evas_input_event_unregister(ee);
 
    if (!bdata) return;
+   /* The Evas is freed before the engine is, unless something holds it */
+   if (bdata->evas_alive)
+     {
+        efl_event_callback_del(bdata->evas, EFL_EVENT_DEL,
+                               _ecore_evas_buffer_evas_del_cb, bdata);
+        evas_event_callback_del_full(bdata->evas, EVAS_CALLBACK_RENDER_PRE,
+                                     _ecore_evas_buffer_render_pre_cb, ee);
+        evas_event_callback_del_full(bdata->evas, EVAS_CALLBACK_RENDER_POST,
+                                     _ecore_evas_buffer_render_post_cb, ee);
+     }
    if (bdata->image)
      {
         Ecore_Evas *ee2;
@@ -842,6 +885,17 @@ ecore_evas_buffer_allocfunc_new(int w, int h,
      }
 
    evas_output_method_set(ee->evas, rmethod);
+   /* The guard is the first to know of a render and the last to forget it,
+    * whatever priority the callbacks of the application have. Callbacks of
+    * one priority run newest first, so one added later at SHRT_MIN still
+    * runs before the pre callback. */
+   evas_event_callback_priority_add(ee->evas, EVAS_CALLBACK_RENDER_PRE,
+                                    SHRT_MIN, _ecore_evas_buffer_render_pre_cb, ee);
+   evas_event_callback_priority_add(ee->evas, EVAS_CALLBACK_RENDER_POST,
+                                    SHRT_MAX, _ecore_evas_buffer_render_post_cb, ee);
+   bdata->evas = ee->evas;
+   efl_event_callback_add(ee->evas, EFL_EVENT_DEL, _ecore_evas_buffer_evas_del_cb, bdata);
+   bdata->evas_alive = EINA_TRUE;
 
    bdata->pixels = bdata->alloc_func(bdata->data, w * h * sizeof(int));
 
@@ -927,6 +981,69 @@ ecore_evas_buffer_pixels_get(Ecore_Evas *ee)
    ecore_evas_render(ee);
    ecore_evas_render_wait(ee);
    return bdata->pixels;
+}
+
+EAPI Eina_Bool
+ecore_evas_buffer_render_into(Ecore_Evas *ee, void *pixels, int stride,
+                              const Eina_Rectangle *stale, unsigned int stale_count)
+{
+   Ecore_Evas_Engine_Buffer_Data *bdata;
+   Evas_Engine_Info_Buffer *einfo;
+   Eina_List *updates;
+   unsigned int i;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(pixels, EINA_FALSE);
+   if (stale_count) EINA_SAFETY_ON_NULL_RETURN_VAL(stale, EINA_FALSE);
+   if (!ECORE_MAGIC_CHECK(ee, ECORE_MAGIC_EVAS))
+     {
+        ECORE_MAGIC_FAIL(ee, ECORE_MAGIC_EVAS, __func__);
+        return EINA_FALSE;
+     }
+
+   /* The canvas of ecore_evas_object_image_new() draws in an image object */
+   if (ee->engine.func != &_ecore_buffer_engine_func) return EINA_FALSE;
+   bdata = ee->engine.data;
+   if ((!bdata) || (bdata->image)) return EINA_FALSE;
+
+   if ((stride < (int)(ee->w * sizeof(int))) || (stride & 3) || (((uintptr_t)pixels) & 3))
+     return EINA_FALSE;
+   /* The engine finds a row by an int offset */
+   if (((int64_t)stride * ee->h) > INT_MAX) return EINA_FALSE;
+
+   /* A render that is not under way any more, but not finished */
+   if (ee->in_async_render) ecore_evas_render_wait(ee);
+   /* The render under way is the canvas's, and evas does not render a canvas
+    * from inside its own render */
+   if (bdata->rendering) return EINA_FALSE;
+
+   einfo = (Evas_Engine_Info_Buffer *)evas_engine_info_get(ee->evas);
+   if ((!einfo) || (!einfo->render_into.begin) || (!einfo->render_into.end))
+     return EINA_FALSE;
+   if (!einfo->render_into.begin(einfo, pixels, stride)) return EINA_FALSE;
+
+   for (i = 0; i < stale_count; i++)
+     {
+        /* In 64 bits, as a rectangle may end past what an int holds */
+        int64_t x1 = MAX((int64_t)stale[i].x, 0);
+        int64_t y1 = MAX((int64_t)stale[i].y, 0);
+        int64_t x2 = MIN((int64_t)stale[i].x + stale[i].w, (int64_t)ee->w);
+        int64_t y2 = MIN((int64_t)stale[i].y + stale[i].h, (int64_t)ee->h);
+
+        if ((stale[i].w < 1) || (stale[i].h < 1) || (x2 <= x1) || (y2 <= y1))
+          continue;
+
+        evas_damage_rectangle_add(ee->evas, x1, y1, x2 - x1, y2 - y1);
+     }
+
+   updates = evas_render_updates(ee->evas);
+   evas_render_updates_free(updates);
+   if (einfo->render_into.end(einfo)) return EINA_TRUE;
+
+   /* The output was replaced meanwhile: part of what was drawn went to the
+    * memory and the rest, with the changes the render took, to the buffer of
+    * the new output */
+   evas_damage_rectangle_add(ee->evas, 0, 0, ee->w, ee->h);
+   return EINA_FALSE;
 }
 
 EAPI Ecore_Evas *

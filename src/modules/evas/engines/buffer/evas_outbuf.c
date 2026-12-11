@@ -5,6 +5,9 @@
 #include "evas_common_private.h"
 #include "evas_engine.h"
 
+/* The outputs, to find the one of an info */
+static Eina_List *_outbufs = NULL;
+
 void
 evas_buffer_outbuf_buf_init(void)
 {
@@ -13,9 +16,120 @@ evas_buffer_outbuf_buf_init(void)
 void
 evas_buffer_outbuf_buf_free(Outbuf *buf)
 {
+   _outbufs = eina_list_remove(_outbufs, buf);
    if (buf->priv.back_buf)
      evas_cache_image_drop(&buf->priv.back_buf->cache_entry);
+   if (buf->into.back_buf)
+     evas_cache_image_drop(&buf->into.back_buf->cache_entry);
    free(buf);
+}
+
+void
+evas_buffer_outbuf_info_set(Outbuf *buf, Evas_Engine_Info_Buffer *info)
+{
+   buf->info = info;
+   _outbufs = eina_list_append(_outbufs, buf);
+}
+
+static Outbuf *
+_outbuf_of_info(const Evas_Engine_Info_Buffer *info)
+{
+   Outbuf *buf;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(_outbufs, l, buf)
+     {
+        if (buf->info == info) return buf;
+     }
+   return NULL;
+}
+
+static Eina_Bool
+_outbuf_32bpp(const Outbuf *buf)
+{
+   return (buf->depth == OUTBUF_DEPTH_ARGB_32BPP_8888_8888) ||
+     (buf->depth == OUTBUF_DEPTH_RGB_32BPP_888_8888) ||
+     (buf->depth == OUTBUF_DEPTH_BGR_32BPP_888_8888) ||
+     (buf->depth == OUTBUF_DEPTH_BGRA_32BPP_8888_8888);
+}
+
+/* The image that lets the render draw straight in dest, when the rows of dest
+ * are the rows of the image, as update_fb() makes it for the buffer of the
+ * output; NULL when they are not, and the render then draws regions in images
+ * of their own and copies them. */
+static RGBA_Image *
+_outbuf_back_buf_new(const Outbuf *buf, void *dest, unsigned int row_bytes)
+{
+   if (row_bytes != (buf->w * sizeof(DATA32))) return NULL;
+   if (buf->depth == OUTBUF_DEPTH_ARGB_32BPP_8888_8888)
+     return (RGBA_Image *) evas_cache_image_data(evas_common_image_cache_get(),
+                                                 buf->w, buf->h, dest,
+                                                 1, EVAS_COLORSPACE_ARGB8888);
+   if (buf->depth == OUTBUF_DEPTH_RGB_32BPP_888_8888)
+     return (RGBA_Image *) evas_cache_image_data(evas_common_image_cache_get(),
+                                                 buf->w, buf->h, dest,
+                                                 0, EVAS_COLORSPACE_ARGB8888);
+   return NULL;
+}
+
+/* The view of the output that the render goes by: with a render into memory
+ * of the caller under way, a copy that has its dest, row bytes and back_buf. */
+static Outbuf *
+_outbuf_view(Outbuf *buf, Outbuf *view)
+{
+   if (!buf->into.active) return buf;
+   *view = *buf;
+   view->dest = buf->into.dest;
+   view->dest_row_bytes = buf->into.row_bytes;
+   view->priv.back_buf = buf->into.back_buf;
+   return view;
+}
+
+static void
+_outbuf_into_end(Outbuf *buf)
+{
+   if (buf->into.back_buf)
+     evas_cache_image_drop(&buf->into.back_buf->cache_entry);
+   buf->into.back_buf = NULL;
+   buf->into.dest = NULL;
+   buf->into.active = 0;
+}
+
+Eina_Bool
+evas_buffer_outbuf_render_into_begin(Evas_Engine_Info_Buffer *info, void *dest, int row_bytes)
+{
+   Outbuf *buf;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(dest, EINA_FALSE);
+
+   buf = _outbuf_of_info(info);
+   if ((!buf) || (buf->into.active)) return EINA_FALSE;
+   if ((!_outbuf_32bpp(buf)) || (buf->func.switch_buffer) || (buf->func.new_update_region))
+     return EINA_FALSE;
+   if ((row_bytes < (int)(buf->w * sizeof(DATA32))) || (row_bytes & 3) ||
+       (((uintptr_t)dest) & 3))
+     return EINA_FALSE;
+
+   buf->into.dest = dest;
+   buf->into.row_bytes = row_bytes;
+   buf->into.back_buf = _outbuf_back_buf_new(buf, dest, row_bytes);
+   buf->into.active = 1;
+   return EINA_TRUE;
+}
+
+Eina_Bool
+evas_buffer_outbuf_render_into_end(Evas_Engine_Info_Buffer *info)
+{
+   Outbuf *buf;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(info, EINA_FALSE);
+
+   buf = _outbuf_of_info(info);
+   if ((!buf) || (!buf->into.active)) return EINA_FALSE;
+
+   _outbuf_into_end(buf);
+   return EINA_TRUE;
 }
 
 void
@@ -36,6 +150,24 @@ evas_buffer_outbuf_buf_update_fb(Outbuf *buf, int w, int h, Outbuf_Depth depth, 
    buf->color_key = color_key;
    buf->use_color_key = use_color_key;
    buf->first_frame = 1;
+
+   /* A render into memory of the caller that is under way draws on, with the
+    * new size, in rows that must still be as wide as the output */
+   if (buf->into.active)
+     {
+        void *into_dest = buf->into.dest;
+        unsigned int into_row_bytes = buf->into.row_bytes;
+
+        _outbuf_into_end(buf);
+        if ((_outbuf_32bpp(buf)) && (!new_update_region) && (!switch_buffer) &&
+            (into_row_bytes >= (buf->w * sizeof(DATA32))))
+          {
+             buf->into.dest = into_dest;
+             buf->into.row_bytes = into_row_bytes;
+             buf->into.back_buf = _outbuf_back_buf_new(buf, into_dest, into_row_bytes);
+             buf->into.active = 1;
+          }
+     }
 
    buf->func.new_update_region = new_update_region;
    buf->func.free_update_region = free_update_region;
@@ -95,8 +227,10 @@ evas_buffer_outbuf_buf_setup_fb(int w, int h, Outbuf_Depth depth, void *dest, in
 void *
 evas_buffer_outbuf_buf_new_region_for_update(Outbuf *buf, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch)
 {
+   Outbuf view;
    RGBA_Image *im;
 
+   buf = _outbuf_view(buf, &view);
    if (buf->priv.back_buf)
      {
 	*cx = x; *cy = y; *cw = w; *ch = h;
@@ -123,6 +257,9 @@ evas_buffer_outbuf_buf_new_region_for_update(Outbuf *buf, int x, int y, int w, i
 void
 evas_buffer_outbuf_buf_free_region_for_update(Outbuf *buf, RGBA_Image *update)
 {
+   Outbuf view;
+
+   buf = _outbuf_view(buf, &view);
    if (update != buf->priv.back_buf)
      evas_cache_image_drop(&update->cache_entry);
 }
@@ -149,6 +286,9 @@ evas_buffer_outbuf_buf_switch_buffer(Outbuf *buf, Tilebuf_Rect *surface_damage E
 void
 evas_buffer_outbuf_buf_push_updated_region(Outbuf *buf, RGBA_Image *update, int x, int y, int w, int h)
 {
+   Outbuf view;
+
+   buf = _outbuf_view(buf, &view);
    /* copy update image to out buf & convert */
    switch (buf->depth)
      {
@@ -428,10 +568,28 @@ evas_buffer_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot EINA_UNUSED, Ou
 Eina_Bool
 evas_buffer_outbuf_buf_region_first_rect(Outbuf *ob)
 {
-   Eina_Bool first_frame = ob->first_frame;
+   Eina_Bool first_frame;
+
+   /* Not drawn into the buffer of the output, whose first frame is still to
+    * come, and a render into memory of the caller does not need it: its
+    * changes and stale areas are damage already. */
+   if (ob->into.active) return 0;
+
+   first_frame = ob->first_frame;
 
    ob->first_frame = 0;
    return first_frame;
+}
+
+Eina_Bool
+evas_buffer_outbuf_canvas_alpha_get(Outbuf *buf)
+{
+   Outbuf view;
+
+   buf = _outbuf_view(buf, &view);
+   if (buf->priv.back_buf)
+     return buf->priv.back_buf->cache_entry.flags.alpha;
+   return EINA_TRUE;
 }
 
 Render_Output_Swap_Mode

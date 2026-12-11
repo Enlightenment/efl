@@ -11,6 +11,11 @@ struct _Ecore_Evas_Engine_Buffer_Data {
    void *data;
    Eina_Bool lock_data : 1;
    Eina_Bool resized : 1;
+   /* Between the RENDER_PRE and the RENDER_POST of the canvas */
+   Eina_Bool rendering : 1;
+   /* The canvas, to take its callbacks off, while it is not freed */
+   Evas *evas;
+   Eina_Bool evas_alive : 1;
 };
 
 #endif /* _ECORE_EVAS_BUFFER_PRIVATE_H_ */

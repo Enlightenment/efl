@@ -3,6 +3,7 @@
 #include "evas_common_private.h"
 
 #include "../software_generic/Evas_Engine_Software_Generic.h"
+#include "Evas_Engine_Buffer.h"
 
 /*  this thing is for eina_log */
 extern int _evas_engine_buffer_log_dom ;
@@ -56,6 +57,19 @@ struct _Outbuf
    struct {
       RGBA_Image                *back_buf;
    } priv;
+
+   /* The info that made this output, to find it again */
+   Evas_Engine_Info_Buffer      *info;
+
+   /* A render into memory of the caller (render_into_begin()): the output
+    * keeps its own dest, row bytes, back_buf and first_frame as they were,
+    * and the render reads these instead. */
+   struct {
+      void                      *dest;
+      unsigned int               row_bytes;
+      RGBA_Image                *back_buf;
+      Eina_Bool                  active : 1;
+   } into;
 };
 
 /****/
@@ -89,6 +103,10 @@ void         evas_buffer_outbuf_buf_push_updated_region    (Outbuf *buf, RGBA_Im
 void         evas_buffer_outbuf_buf_switch_buffer          (Outbuf *buf, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
 Eina_Bool    evas_buffer_outbuf_buf_region_first_rect      (Outbuf *buf);
 Render_Output_Swap_Mode evas_buffer_outbuf_buf_swap_mode_get(Outbuf *buf);
+Eina_Bool    evas_buffer_outbuf_canvas_alpha_get           (Outbuf *buf);
+void         evas_buffer_outbuf_info_set                   (Outbuf *buf, Evas_Engine_Info_Buffer *info);
+Eina_Bool    evas_buffer_outbuf_render_into_begin          (Evas_Engine_Info_Buffer *info, void *dest, int row_bytes);
+Eina_Bool    evas_buffer_outbuf_render_into_end            (Evas_Engine_Info_Buffer *info);
 int          evas_buffer_outbuf_buf_rot_get                (Outbuf *buf);
 
 #endif

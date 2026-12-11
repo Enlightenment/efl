@@ -37,6 +37,29 @@ struct _Evas_Engine_Info_Buffer
 
    /* non-blocking or blocking mode */
    Evas_Engine_Render_Mode render_mode;
+
+#ifdef EFL_BETA_API_SUPPORT
+   /* Internal: for ecore_evas_buffer_render_into(), not for other users of
+    * the engine.  The last member, and the engine makes the info itself, so
+    * a caller built without the beta API sees the same struct up to here. */
+   struct {
+      /* Makes the renders that follow draw in dest, of row_bytes bytes a row
+       * (at least 4 times the width of the output, and a multiple of 4,
+       * dest aligned to 4), until end(). The buffer of the
+       * output is left as it is, and so is what the engine knows of its own
+       * renders: the first frame it has still to draw whole, and the areas
+       * of its last renders. What the output has to redraw is not left: the
+       * renders into dest take it, and whoever draws in both adds as damage
+       * what the other took. EINA_FALSE for an output that cannot be drawn
+       * in this way: one that is not 32 bits a pixel, or that has
+       * switch_buffer or new_update_region. */
+      Eina_Bool (*begin)(Evas_Engine_Info_Buffer *info, void *dest, int row_bytes);
+      /* Ends it. EINA_FALSE if the output was replaced since
+       * begin(), whose renders after that went to its own
+       * buffer. */
+      Eina_Bool (*end)(Evas_Engine_Info_Buffer *info);
+   } render_into;
+#endif
 };
 #endif
 

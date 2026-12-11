@@ -73,6 +73,7 @@ eng_output_setup(void *engine, void *in, unsigned int w, unsigned int h)
                                         info->info.func.switch_buffer,
                                         info->info.switch_data);
    if (!ob) goto on_error;
+   evas_buffer_outbuf_info_set(ob, info);
 
    if (!evas_render_engine_software_generic_init(engine, re, ob,
                                                  evas_buffer_outbuf_buf_swap_mode_get,
@@ -103,6 +104,8 @@ eng_output_info_setup(void *info)
    Evas_Engine_Info_Buffer *einfo = info;
 
    einfo->render_mode = EVAS_RENDER_MODE_BLOCKING;
+   einfo->render_into.begin = evas_buffer_outbuf_render_into_begin;
+   einfo->render_into.end = evas_buffer_outbuf_render_into_end;
 }
 
 static void
@@ -123,8 +126,7 @@ eng_canvas_alpha_get(void *data)
    Render_Engine *re;
 
    if ((re = (Render_Engine *)data))
-     if (re->ob->priv.back_buf)
-       return re->ob->priv.back_buf->cache_entry.flags.alpha;
+     return evas_buffer_outbuf_canvas_alpha_get(re->ob);
    return EINA_TRUE;
 }
 

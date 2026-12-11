@@ -2450,6 +2450,112 @@ EAPI Ecore_Evas     *ecore_evas_buffer_allocfunc_new(int w, int h, void *(*alloc
  */
 EAPI const void     *ecore_evas_buffer_pixels_get(Ecore_Evas *ee);
 
+#ifdef EFL_BETA_API_SUPPORT
+/**
+ * @brief Renders a buffer canvas into memory that the caller gives, instead
+ *        of into its own.
+ *
+ * @param ee A canvas of ecore_evas_buffer_new() or
+ *        ecore_evas_buffer_allocfunc_new(), with or without alpha.
+ * @param pixels The memory: the rows of the canvas, top to bottom, of 32 bit
+ *        pixels in the format of the canvas's own buffer, aligned to 4 bytes.
+ *        It is the caller's, is written during this call only, and is not
+ *        kept.
+ * @param stride The bytes from the start of a row to the start of the next,
+ *        which is at least the width of the canvas times 4 and a multiple
+ *        of 4, and with the height of the canvas makes at most @c INT_MAX
+ *        bytes. The bytes of a row after its pixels are not written.
+ * @param stale The rectangles of @p pixels that do not hold what the canvas
+ *        shows, in the coordinates of the canvas with the origin at its top
+ *        left, or @c NULL if @p stale_count is 0.
+ * @param stale_count The number of rectangles of @p stale.
+ * @return @c EINA_TRUE when the canvas was rendered, or had nothing to render.
+ *         @c EINA_FALSE, with nothing drawn and nothing added to what the
+ *         canvas has to render, if an argument is not valid, if @p ee is not
+ *         a canvas of one of those two calls (the canvas of
+ *         ecore_evas_object_image_new() is not), or if a render of @p ee is
+ *         in progress (see below). It is also @c EINA_FALSE when the canvas
+ *         replaced its output (a change of its alpha does) while it
+ *         rendered: @p pixels may have been written in part, and what the
+ *         canvas changed went to its own buffer, so that the caller treats
+ *         @p pixels as stale whole. The canvas is given its whole area as
+ *         damage, so that the next render, into @p pixels or into the
+ *         canvas's own buffer, draws all of it and nothing is lost.
+ *
+ * What the canvas changed since its last render, and the rectangles of
+ * @p stale, are drawn into @p pixels, and nothing else of it is written. The
+ * parts of the canvas that no object covers are not cleared, except as said
+ * here: when the canvas has alpha, the areas that are drawn are cleared first,
+ * as they are in a render into its own buffer, and what @p pixels held there
+ * does not show through. They are cleared as well, whatever the canvas, when
+ * @p stride is not exactly 4 times its width: the engine then draws each area
+ * in an image of its own, with alpha, and copies it, so what no object covers
+ * in the areas is transparent black.
+ *
+ * @b Stale @b areas. The canvas renders on its own too, from the main loop and
+ * from ecore_evas_buffer_pixels_get(), into its own buffer. What those renders
+ * took is not drawn into @p pixels by this call: it is the changes since the
+ * last render of any kind that it draws, and the caller has to give as
+ * @p stale what those renders drew, which @p pixels has not seen. The caller
+ * either counts what the post-render callbacks report as updated, or stops
+ * those renders with ecore_evas_manual_render_set() and has the canvas render
+ * only through this call and ecore_evas_manual_render(). A block of memory
+ * that was never drawn in is stale whole.
+ *
+ * What the render does not add to the canvas is left to it: the next render
+ * of the canvas into its own buffer has to have the areas that this drew
+ * added to it as damage with evas_damage_rectangle_add(), which its own
+ * buffer has not seen. The first render of the canvas into its own buffer,
+ * when it has something to render, is whole, whatever this call drew.
+ *
+ * A rectangle of @p stale is cut to the canvas. One that is empty, or that
+ * lies wholly outside it, is ignored, and the call goes on with the others.
+ *
+ * Evas redraws in tiles of 8 by 8 pixels, and joins the areas that are near
+ * each other, as it does for every render: the areas drawn are those of
+ * the changes and of @p stale rounded up to that, and what is written in
+ * the ring that this adds is what the canvas shows there, so it is as right
+ * as what was there before. Only that content is guaranteed beyond it: the
+ * merge mode of the engine may join the areas into one box.
+ *
+ * What it is and is not of a render of the canvas: the render is the one of
+ * evas_render_updates(), so the events @c EVAS_CALLBACK_RENDER_PRE and
+ * @c EVAS_CALLBACK_RENDER_POST of the canvas are sent, and so are the other
+ * @c EVAS_CALLBACK_RENDER_* it sends, when there is something to render. The
+ * callback of ecore_evas_callback_post_render_set() runs with the last of
+ * them. The callback of ecore_evas_callback_pre_render_set() does not run,
+ * and the sub canvases of this one (the buffer canvases that draw its image
+ * objects) are not rendered first: that is what ecore_evas_render() adds to
+ * evas_render_updates(), and this call does not do it. Nor is the resize
+ * callback of ecore_evas_callback_resize_set() called for a resize that
+ * the canvas has not told of yet, which ecore_evas_render() does before
+ * it renders. The canvas is drawn whether it is shown or not, which
+ * ecore_evas_render() does not do. An asynchronous render of the canvas
+ * that is under way is waited for first. The memory is written when the
+ * call returns.
+ *
+ * Not from a render of @p ee: the call refuses, whatever is asked, from the
+ * callbacks of the @c EVAS_CALLBACK_RENDER_* events, from the post-render
+ * function and from another call to itself in them. The refusal changes
+ * nothing, and the render that was under way goes on as it would have. From
+ * what another canvas runs it works. The canvas knows of its render through
+ * callbacks of its own at the lowest priority for
+ * @c EVAS_CALLBACK_RENDER_PRE and the highest for
+ * @c EVAS_CALLBACK_RENDER_POST: Evas reserves no priority, so a
+ * @c EVAS_CALLBACK_RENDER_PRE callback that the application adds later at
+ * that very lowest priority (@c SHRT_MIN) runs before it, and is not refused.
+ *
+ * A pass that gathered updates without drawing (evas_norender_with_updates())
+ * leaves a mark that the next render takes, and a render into @p pixels that
+ * comes first takes it: the canvas's own buffer then has that area stale.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool ecore_evas_buffer_render_into(Ecore_Evas *ee, void *pixels, int stride,
+                                             const Eina_Rectangle *stale,
+                                             unsigned int stale_count);
+#endif
+
 /**
  * @brief Returns a pointer to the Ecore_Evas parent of the given Ecore_Evas.
  *
