@@ -584,11 +584,14 @@ if full_static
   endforeach
 
   #the packages whose modules are linked into the bundle
-  efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf', 'elementary']
+  efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf', 'elementary', 'emotion']
   foreach package : subprojects
     package_name = package[0]
     if package[2] and (package[1].length() == 0 or get_option(package[1][0]))
-      if not efl_static_module_packages.contains(package_name)
+      if package_name == 'ethumb'
+        message('full-static: the ethumb emotion module is not linked in')
+        continue
+      elif not efl_static_module_packages.contains(package_name)
         message('full-static: the modules of ' + package_name + ' are not linked in yet')
         continue
       endif

@@ -14,6 +14,7 @@
 #include <Ecore_Evas.h>
 #include <Ecore_IMF.h>
 #include <Elementary.h>
+#include <Emotion.h>
 
 #ifndef EFL_STATIC_LOADERS
 # define EFL_STATIC_LOADERS ""
@@ -29,6 +30,10 @@
 
 #ifndef EFL_STATIC_ELEMENTARY_MODULES
 # define EFL_STATIC_ELEMENTARY_MODULES ""
+#endif
+
+#ifndef EFL_STATIC_EMOTION_ENGINES
+# define EFL_STATIC_EMOTION_ENGINES ""
 #endif
 
 #ifndef EFL_STATIC_ECORE_EVAS_ENGINES
@@ -381,6 +386,60 @@ _check_elementary(void)
      }
 }
 
+/* an emotion engine is a module found by name when an object asks for it,
+ * and registers itself when it is loaded: the object only works when both
+ * happened, and again after emotion went through a shutdown. The plugins
+ * installed on the host are not what is tested: without any, gstreamer
+ * starts at once instead of loading every library they need */
+static void
+_check_emotion(void)
+{
+   char *engines = strdup(EFL_STATIC_EMOTION_ENGINES);
+   char *name;
+   char *save = NULL;
+   int life;
+
+   setenv("GST_PLUGIN_SYSTEM_PATH_1_0", "/nonexistent", 1);
+   setenv("GST_PLUGIN_PATH_1_0", "/nonexistent", 1);
+   setenv("GST_REGISTRY_1_0", "/nonexistent/registry.bin", 1);
+   setenv("GST_REGISTRY_FORK", "no", 1);
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+        Ecore_Evas *ee;
+        Evas_Object *unknown;
+
+        snprintf(label, sizeof(label), "emotion-init-%d", life);
+        _check(label, emotion_init() > 0);
+        ee = ecore_evas_buffer_new(64, 64);
+        for (name = strtok_r(engines, " ", &save); name; name = strtok_r(NULL, " ", &save))
+          {
+             Evas_Object *video = ee ? emotion_object_add(ecore_evas_get(ee)) : NULL;
+
+             snprintf(label, sizeof(label), "emotion-engine-%s-%d", name, life);
+             /* any visualization mode is supported by an object with an engine
+              * and by none without */
+             _check(label, video && emotion_object_init(video, name) &&
+                    emotion_object_vis_supported(video, EMOTION_VIS_NONE));
+             if (video) evas_object_del(video);
+          }
+        /* an engine that is not built in is looked up in the table, never in
+         * a module directory (the strace runner fails on any), and emotion
+         * falls back on another engine when there is one */
+        snprintf(label, sizeof(label), "emotion-unknown-%d", life);
+        unknown = ee ? emotion_object_add(ecore_evas_get(ee)) : NULL;
+        _check(label, unknown && (emotion_object_init(unknown, "no_such_engine") ==
+                                  (EFL_STATIC_EMOTION_ENGINES[0] != '\0')));
+        if (unknown) evas_object_del(unknown);
+        if (ee) ecore_evas_free(ee);
+        emotion_shutdown();
+        free(engines);
+        engines = strdup(EFL_STATIC_EMOTION_ENGINES);
+        save = NULL;
+     }
+   free(engines);
+}
+
 int
 main(void)
 {
@@ -411,6 +470,7 @@ main(void)
    _check_ecore_evas_modules();
    _check_ecore_imf();
    _check_elementary();
+   _check_emotion();
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);

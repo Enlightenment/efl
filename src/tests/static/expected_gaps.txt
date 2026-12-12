@@ -40,6 +40,13 @@ open:@PREFIX@/lib*/eeze/modules/sensor
 # Optional: what the test programs open to exercise the modules.
 ?open:@SOURCE@/src/tests/evas/images/*
 ?open:/tmp/efl-static-modules-*
+# Optional: the emotion part of the test. emotion reads its configuration
+# when installed, gstreamer is told to look in a place that does not exist
+# and glib looks at the character set tables.
+?open:@PREFIX@/share/emotion/emotion.cfg
+?open:/nonexistent*
+?open:*/charset.alias
+?open:*/gconv/gconv-modules.cache
 # Optional: the elementary part of the test reads its theme and configuration
 # from the build tree.
 ?open:@BUILD@/data/elementary/*
@@ -88,6 +95,39 @@ open:*/openssl.cnf
 ?needed:libX11.so.*
 ?needed:libX11-xcb.so.*
 ?needed:libXcursor.so.*
+# Optional: the emotion gstreamer engine links gstreamer, with -Dgstreamer.
+?needed:libglib-2.0.so.*
+?needed:libgobject-2.0.so.*
+?needed:libgstreamer-1.0.so.*
+?needed:libgstbase-1.0.so.*
+?needed:libgstvideo-1.0.so.*
+?needed:libgstpbutils-1.0.so.*
+# Optional: gstreamer depends on libdw, which loads these when the program
+# starts to be able to ask a debuginfod server.
+?open:*/libdebuginfod.so.*
+?open:*/libcurl-gnutls.so.*
+?open:*/libnghttp2.so.*
+?open:*/libidn2.so.*
+?open:*/librtmp.so.*
+?open:*/libssh.so.*
+?open:*/libpsl.so.*
+?open:*/libnettle.so.*
+?open:*/libgnutls.so.*
+?open:*/libgssapi_krb5.so.*
+?open:*/libldap-*.so.*
+?open:*/liblber-*.so.*
+?open:*/libunistring.so.*
+?open:*/libhogweed.so.*
+?open:*/libgmp.so.*
+?open:*/libp11-kit.so.*
+?open:*/libtasn1.so.*
+?open:*/libkrb5.so.*
+?open:*/libk5crypto.so.*
+?open:*/libcom_err.so.*
+?open:*/libkrb5support.so.*
+?open:*/libsasl2.so.*
+?open:*/libkeyutils.so.*
+?open:*/libresolv.so.*
 # Optional: the wayland and drm libraries are linked only with -Dwl and -Ddrm.
 ?needed:libwayland-client.so.*
 ?needed:libwayland-server.so.*

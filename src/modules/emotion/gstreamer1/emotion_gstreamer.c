@@ -4,7 +4,7 @@
 #include "emotion_gstreamer.h"
 
 int _emotion_gstreamer_log_domain = -1;
-Eina_Bool debug_fps = EINA_FALSE;
+Eina_Bool emotion_gstreamer_debug_fps = EINA_FALSE;
 
 static int _emotion_init_count = 0;
 
@@ -993,7 +993,7 @@ _img_del_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void 
    gst_buffer_unref(buffer);
 }
 
-void *
+static void *
 em_meta_artwork_get(void *video, Evas_Object *img, const char *path, Emotion_Artwork_Info type)
 {
    Emotion_Gstreamer *ev = video;
@@ -1206,7 +1206,7 @@ _vaapi_hw_decode(const gchar *n, Eina_Bool on)
 }
 
 
-Eina_Bool
+static Eina_Bool
 gstreamer_module_init(void)
 {
    GError *error;
@@ -1217,7 +1217,7 @@ gstreamer_module_init(void)
         return EINA_TRUE;
      }
 
-   if (getenv("EMOTION_FPS_DEBUG")) debug_fps = EINA_TRUE;
+   if (getenv("EMOTION_FPS_DEBUG")) emotion_gstreamer_debug_fps = EINA_TRUE;
 
    eina_threads_init();
    eina_log_threads_enable();
@@ -1238,7 +1238,7 @@ gstreamer_module_init(void)
    if (gst_plugin_register_static(GST_VERSION_MAJOR, GST_VERSION_MINOR,
                                   "emotion-sink",
                                   "video sink plugin for Emotion",
-                                  gstreamer_plugin_init,
+                                  emotion_gstreamer_plugin_init,
                                   VERSION,
                                   "LGPL",
                                   "Enlightenment",
@@ -1282,7 +1282,7 @@ gstreamer_module_init(void)
    return EINA_FALSE;
 }
 
-void
+static void
 gstreamer_module_shutdown(void)
 {
    if (_emotion_init_count > 1)
@@ -1318,12 +1318,8 @@ gstreamer_module_shutdown(void)
     * is finished with GStreamer, so it does not decide it. */
 }
 
-#ifndef EMOTION_STATIC_BUILD_GSTREAMER
-
 EINA_MODULE_INIT(gstreamer_module_init);
 EINA_MODULE_SHUTDOWN(gstreamer_module_shutdown);
-
-#endif
 
 static void
 _for_each_tag(GstTagList const* list,

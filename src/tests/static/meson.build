@@ -109,6 +109,12 @@ efl_static_elementary_modules = [
   'prefs=elm_modapi_init,elm_modapi_shutdown',
 ]
 
+#the emotion engines the build links in
+efl_static_emotion_engines = []
+if get_option('gstreamer')
+  efl_static_emotion_engines += ['gstreamer1']
+endif
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
   c_args : [
@@ -117,6 +123,7 @@ efl_static_modules = executable('efl_static_modules',
     '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
     '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
     '-DEFL_STATIC_ELEMENTARY_MODULES="' + ' '.join(efl_static_elementary_modules) + '"',
+    '-DEFL_STATIC_EMOTION_ENGINES="' + ' '.join(efl_static_emotion_engines) + '"',
     '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
     '-DELM_STATIC_DATA_DIR="' + join_paths(meson.build_root(), 'data', 'elementary') + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',

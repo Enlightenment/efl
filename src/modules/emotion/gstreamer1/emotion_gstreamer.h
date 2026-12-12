@@ -163,7 +163,7 @@ struct _Emotion_Gstreamer_Message
 };
 
 extern int _emotion_gstreamer_log_domain;
-extern Eina_Bool debug_fps;
+extern Eina_Bool emotion_gstreamer_debug_fps;
 
 #ifdef DBG
 #undef DBG
@@ -212,7 +212,7 @@ extern Eina_Bool debug_fps;
     (G_TYPE_INSTANCE_GET_CLASS((obj), \
     EMOTION_TYPE_VIDEO_SINK, EmotionVideoSinkClass))
 
-gboolean    gstreamer_plugin_init(GstPlugin *plugin);
+gboolean    emotion_gstreamer_plugin_init(GstPlugin *plugin);
 
 Emotion_Gstreamer_Buffer *emotion_gstreamer_buffer_alloc(EmotionVideoSink *sink,
                                                          GstBuffer *buffer,
@@ -241,7 +241,7 @@ struct _ColorSpace_Format_Conversion
    Eina_Bool force_height;
 };
 
-extern const ColorSpace_Format_Conversion colorspace_format_conversion[];
+extern const ColorSpace_Format_Conversion emotion_gstreamer_colorspaces[];
 
 /* From gst-plugins-base/gst/playback */
 typedef enum {

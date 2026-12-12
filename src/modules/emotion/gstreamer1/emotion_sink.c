@@ -203,17 +203,17 @@ gboolean emotion_video_sink_set_caps(GstBaseSink *bsink, GstCaps *caps)
 
       match_colormatrix = EINA_FALSE;
       if (j == 0) match_colormatrix = EINA_TRUE;
-      for (i = 0; colorspace_format_conversion[i].name; i++)
+      for (i = 0; emotion_gstreamer_colorspaces[i].name; i++)
         {
-          if ((info.finfo->format == colorspace_format_conversion[i].format)
+          if ((info.finfo->format == emotion_gstreamer_colorspaces[i].format)
               && ((!match_colormatrix) ||
-                  ((colorspace_format_conversion[i].colormatrix == GST_VIDEO_COLOR_MATRIX_UNKNOWN) ||
-                   (colorspace_format_conversion[i].colormatrix == info.colorimetry.matrix))))
+                  ((emotion_gstreamer_colorspaces[i].colormatrix == GST_VIDEO_COLOR_MATRIX_UNKNOWN) ||
+                   (emotion_gstreamer_colorspaces[i].colormatrix == info.colorimetry.matrix))))
             {
-              DBG("Found '%s'", colorspace_format_conversion[i].name);
-              priv->eformat = colorspace_format_conversion[i].eformat;
-              priv->func = colorspace_format_conversion[i].func;
-              if (colorspace_format_conversion[i].force_height)
+              DBG("Found '%s'", emotion_gstreamer_colorspaces[i].name);
+              priv->eformat = emotion_gstreamer_colorspaces[i].eformat;
+              priv->func = emotion_gstreamer_colorspaces[i].func;
+              if (emotion_gstreamer_colorspaces[i].force_height)
                 {
                   priv->eheight = (priv->eheight >> 1) << 1;
                 }
@@ -374,7 +374,7 @@ _update_emotion_fps(EmotionVideoSinkPrivate *priv)
 {
    double tim;
 
-   if (!debug_fps) return;
+   if (!emotion_gstreamer_debug_fps) return;
 
    tim = ecore_time_get();
    priv->frames++;
@@ -620,7 +620,7 @@ emotion_video_sink_class_init(EmotionVideoSinkClass* klass)
 }
 
 gboolean
-gstreamer_plugin_init (GstPlugin * plugin)
+emotion_gstreamer_plugin_init (GstPlugin * plugin)
 {
    return gst_element_register (plugin,
                                 "emotion-sink",

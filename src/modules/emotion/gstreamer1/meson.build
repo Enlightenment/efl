@@ -25,13 +25,25 @@ if cc.has_link_argument('-Wl,-z,nodelete')
   gstreamer1_link_args += '-Wl,-z,nodelete'
 endif
 
-shared_module(emotion_loader,
+mod_deps = generic_deps
+if full_static
+  #the sources of a dependency are compiled in the library that owns it
+  mod_deps = []
+  foreach dep : generic_deps
+    mod_deps += dep.partial_dependency(compile_args : true, includes : true)
+  endforeach
+  efl_one_deps += generic_deps
+  gstreamer1_link_args = []
+endif
+
+mod_target = build_target(emotion_loader,
     generic_src,
+    target_type : efl_module_type,
     include_directories : config_dir,
-    dependencies: [eina, evas, emotion, generic_deps],
-    install: true,
+    dependencies: [eina, evas, emotion, mod_deps],
+    install: not full_static,
     install_dir : mod_install_dir,
-    c_args : package_c_args,
+    c_args : mod_c_args,
     link_args : gstreamer1_link_args,
-    name_suffix : sys_mod_extension
+    name_suffix : efl_module_suffix
 )
