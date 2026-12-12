@@ -6,6 +6,11 @@ engine_src = files([
 
 engine_deps += [ecore_wl2, dependency('wayland-egl'), gl_deps]
 
+#the bundle carries the third party libraries of its modules
+if full_static
+  efl_one_deps += [dependency('wayland-egl')] + gl_deps
+endif
+
 engine_include_dir = include_directories(join_paths('..','wayland_common'))
 
 engine_mod = build_target(mod_full_name, engine_src,

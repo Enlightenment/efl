@@ -77,6 +77,11 @@ endforeach
 
 engine_deps += [gl_deps]
 
+#the bundle carries the third party libraries of its modules
+if full_static
+  efl_one_deps += gl_deps
+endif
+
 engine_include_dir = include_directories(
   join_paths('..','software_generic'),
   join_paths('..', 'gl_common'),

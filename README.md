@@ -549,9 +549,13 @@ The tools must come from the same source version: configuration stops
 when `edje_cc` does not report the version of the source tree. This
 checks the reported version string only, not the commit.
 
-The modules of evas are linked in, except its OpenGL engines. The modules
-of the other libraries are still loaded at runtime, which a full-static
-build does not support yet.
+The modules of evas, ecore_evas, ecore_imf, elementary, emotion, eeze, ecore,
+ecore_wl2 and ecore_buffer are linked in, and none of them is loaded at
+runtime. The few that are not, such as the Windows and macOS engines, the
+scim input method or the ethumb emotion module, are announced by a
+`full-static: ... not linked in` message when configuring. The third party
+libraries of the modules are listed in `efl-one.pc` like the ones of the
+libraries.
 
 The installed `efl-one.pc` is the only interface for applications: no
 per-library `.pc` file is generated in this mode, although the per-library
@@ -560,6 +564,12 @@ built nor installed, as they depend on those `.pc` files. Applications must
 use `pkg-config --static --cflags --libs efl-one`, as the third party
 libraries are in its private fields. The `efl-one-uninstalled.pc` of the
 build tree is not usable: its `Libs` point at the install libdir.
+
+`meson test efl-static-pc-consumer` stages the build into a scratch directory
+and links the test programs through its `efl-one.pc`, as an application does.
+When a third party `.pc` file lists a library whose
+development package is not installed, the test links against its runtime
+library and prints a note.
 
 The smoke test (`meson test efl-static-smoke`) lists what the bundle still
 needs from the machine in `src/tests/static/expected_gaps.txt`. It needs

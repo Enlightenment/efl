@@ -136,20 +136,22 @@ if sys_windows == false and sys_osx == false
   endif
 endif
 
+efl_static_modules_c_args = efl_static_optional_args + [
+  '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
+  '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
+  '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
+  '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
+  '-DEFL_STATIC_ELEMENTARY_MODULES="' + ' '.join(efl_static_elementary_modules) + '"',
+  '-DEFL_STATIC_EMOTION_ENGINES="' + ' '.join(efl_static_emotion_engines) + '"',
+  '-DEFL_STATIC_ECORE_SYSTEM_MODULES="' + ' '.join(efl_static_ecore_system_modules) + '"',
+  '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
+  '-DELM_STATIC_DATA_DIR="' + join_paths(meson.build_root(), 'data', 'elementary') + '"',
+  '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
+]
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
-  c_args : efl_static_optional_args + [
-    '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
-    '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
-    '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
-    '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
-    '-DEFL_STATIC_ELEMENTARY_MODULES="' + ' '.join(efl_static_elementary_modules) + '"',
-    '-DEFL_STATIC_EMOTION_ENGINES="' + ' '.join(efl_static_emotion_engines) + '"',
-    '-DEFL_STATIC_ECORE_SYSTEM_MODULES="' + ' '.join(efl_static_ecore_system_modules) + '"',
-    '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
-    '-DELM_STATIC_DATA_DIR="' + join_paths(meson.build_root(), 'data', 'elementary') + '"',
-    '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
-  ],
+  c_args : efl_static_modules_c_args,
   dependencies : [efl_one]
 )
 
@@ -174,3 +176,28 @@ test('efl-static-unique-symbols', python3,
   ],
   timeout : 120
 )
+
+#an application links the bundle through the installed efl-one.pc, which the
+#test stages from the build
+if not meson.is_cross_build()
+  efl_static_consumer_args = [
+    files('efl_static_pc_consumer.py'),
+    '--build-root', meson.build_root(),
+    '--meson', find_program('meson').full_path(),
+    '--cflag=' + efl_beta_api_arg,
+    '--program', files('efl_static_smoke.c'),
+    '--program', files('efl_static_modules.c'),
+  ]
+  foreach cc_word : meson.get_compiler('c').cmd_array()
+    efl_static_consumer_args += ['--cc', cc_word]
+  endforeach
+  foreach c_arg : efl_static_modules_c_args
+    efl_static_consumer_args += ['--cflag=' + c_arg]
+  endforeach
+
+  test('efl-static-pc-consumer', python3,
+    args : efl_static_consumer_args,
+    depends : [efl_static_smoke, efl_static_modules],
+    timeout : 120
+  )
+endif

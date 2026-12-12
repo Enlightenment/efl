@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Link the full-static test programs the way an application does, through
+the efl-one.pc of an installed EFL, and run them.
+
+The build is installed to a scratch directory, as the generated .eo.h headers
+are not tagged as development files, and pkg-config is pointed at it. Exits
+77 (skipped) without pkg-config, without a compiler or when the .pc file is
+not there.
+"""
+
+import argparse
+import glob
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+SKIP = 77
+MISSING_LIB = re.compile(r'cannot find -l([\w+.-]+)')
+
+
+def run_capture(cmd, **kwargs):
+    return subprocess.run(cmd, capture_output=True, text=True, **kwargs)
+
+
+def compiler_lib_dirs(cc):
+    """The directories the compiler's linker looks for libraries in."""
+    out = run_capture(cc + ['-print-search-dirs']).stdout
+    for line in out.splitlines():
+        if line.startswith('libraries: ='):
+            return [os.path.realpath(d)
+                    for d in line[len('libraries: ='):].split(':')
+                    if os.path.isdir(d)]
+    return []
+
+
+def link_dev_symlink(name, shim, lib_dirs):
+    """Provide lib<name>.so in shim from the runtime library, if there is one."""
+    if os.path.exists(os.path.join(shim, 'lib%s.so' % name)):
+        return False
+    for lib_dir in lib_dirs:
+        found = sorted(glob.glob('%s/lib%s.so.*' % (lib_dir, name)))
+        if found:
+            os.symlink(found[0], os.path.join(shim, 'lib%s.so' % name))
+            return True
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--build-root', required=True)
+    ap.add_argument('--meson', required=True)
+    ap.add_argument('--cc', action='append', required=True,
+                    help='one word of the compiler command, repeated')
+    ap.add_argument('--program', action='append', default=[],
+                    help='source file of a program to link and run')
+    ap.add_argument('--cflag', action='append', default=[],
+                    help='extra compiler flag, given for every program')
+    args = ap.parse_args()
+
+    #meson ends a test that times out with SIGTERM: unwind, so that the
+    #staged install is deleted
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
+
+    pkg_config = shutil.which('pkg-config')
+    if not pkg_config or not shutil.which(args.cc[0]):
+        print('pkg-config or the compiler is missing')
+        return SKIP
+
+    with tempfile.TemporaryDirectory(prefix='efl-static-consumer-') as tmp:
+        stage = os.path.join(tmp, 'stage')
+        proc = run_capture([args.meson, 'install', '-C', args.build_root,
+                            '--no-rebuild',
+                            '--destdir', stage])
+        if proc.returncode != 0:
+            print(proc.stdout + proc.stderr)
+            print('cannot stage the development files')
+            return 1
+
+        pcs = glob.glob(os.path.join(stage, '**', 'pkgconfig', 'efl-one.pc'),
+                        recursive=True)
+        if not pcs:
+            print('efl-one.pc was not installed')
+            return SKIP
+        pc_dir = os.path.dirname(pcs[0])
+        #the installed .pc files are relative to their prefix, which the
+        #staging directory sits under
+        installed_prefix = None
+        with open(pcs[0]) as f:
+            for line in f:
+                if line.startswith('prefix='):
+                    installed_prefix = line.split('=', 1)[1].strip()
+        prefix = stage + installed_prefix
+
+        env = dict(os.environ)
+        env['PKG_CONFIG_PATH'] = pc_dir
+        env.pop('PKG_CONFIG_LIBDIR', None)
+        flags = run_capture([pkg_config, '--static', '--cflags', '--libs',
+                             '--define-variable=prefix=' + prefix, 'efl-one'],
+                            env=env)
+        if flags.returncode != 0:
+            print(flags.stderr)
+            print('pkg-config cannot describe efl-one')
+            return 1
+        pc_flags = flags.stdout.split()
+
+        run_env = {'PATH': '/usr/bin:/bin', 'HOME': os.path.join(tmp, 'home'),
+                   'LANG': 'C',
+                   'ELM_DATA_DIR': os.path.join(prefix, 'share', 'elementary')}
+        os.mkdir(run_env['HOME'])
+        shim = os.path.join(tmp, 'shim')
+        os.mkdir(shim)
+        lib_dirs = compiler_lib_dirs(args.cc)
+        failed = False
+        for source in args.program:
+            name = os.path.splitext(os.path.basename(source))[0]
+            exe = os.path.join(tmp, name)
+            #the libraries go after the objects that use them
+            cmd = args.cc + ['-L' + shim, '-o', exe, source] + args.cflag \
+                + pc_flags
+            proc = run_capture(cmd)
+            missing = MISSING_LIB.search(proc.stderr)
+            while proc.returncode != 0 and missing and \
+                    link_dev_symlink(missing.group(1), shim, lib_dirs):
+                print('note: lib%s.so missing (development package not '
+                      'installed), linked against the runtime library'
+                      % missing.group(1))
+                #a third party .pc lists a library whose development package
+                #is not installed, only its runtime one
+                cmd = args.cc + ['-L' + shim, '-o', exe, source] + args.cflag \
+                    + pc_flags
+                proc = run_capture(cmd)
+                missing = MISSING_LIB.search(proc.stderr)
+            if proc.returncode != 0:
+                print(proc.stdout + proc.stderr)
+                print('%s: link through efl-one.pc failed' % name)
+                failed = True
+                continue
+            proc = run_capture([exe], env=run_env, cwd=tmp)
+            problems = [l for l in proc.stdout.splitlines()
+                        if l.startswith('check:') and not l.endswith(':ok')]
+            if proc.returncode != 0 or problems:
+                print(proc.stdout + proc.stderr)
+                print('%s: exit %d' % (name, proc.returncode))
+                failed = True
+            else:
+                print('%s: ok' % name)
+        return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

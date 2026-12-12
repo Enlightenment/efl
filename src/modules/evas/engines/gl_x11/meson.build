@@ -7,6 +7,11 @@ engine_src = files([
 
 engine_deps += [ecore_x_ext_deps, gl_deps]
 
+#the bundle carries the third party libraries of its modules
+if full_static
+  efl_one_deps += gl_deps
+endif
+
 engine_mod = build_target(mod_full_name, engine_src,
   target_type : efl_module_type,
   c_args : mod_c_args,

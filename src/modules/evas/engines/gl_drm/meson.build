@@ -7,6 +7,11 @@ engine_src = files([
 
 engine_deps += [ecore_drm2, libdrm, gl_deps, dependency('gbm')]
 
+#the bundle carries the third party libraries of its modules
+if full_static
+  efl_one_deps += [dependency('gbm')] + gl_deps
+endif
+
 engine_mod = build_target(mod_full_name, engine_src,
   target_type : efl_module_type,
   c_args : mod_c_args,
