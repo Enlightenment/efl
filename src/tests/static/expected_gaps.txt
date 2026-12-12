@@ -28,12 +28,9 @@ open:/usr/share/mime/magic
 ?check:theme
 ?check:icon
 
-# Milestone 3: the modules of the libraries other than evas are still dlopened
-# (and not built yet in full-static).
+# Milestone 3: the memory pool modules of eina are still dlopened.
 open:@PREFIX@/lib*/eina/modules/mp
 open:@BUILD@/src/tests/static/eina/modules/mp
-open:@PREFIX@/lib*/ecore/system
-open:@PREFIX@/lib*/eeze/modules/sensor
 # Optional: the window is only drawn once the theme is found, which needs the
 # theme to be installed in the prefix.
 ?check:render
@@ -140,6 +137,11 @@ open:*/openssl.cnf
 ?needed:libGL.so.*
 ?needed:libwayland-egl.so.*
 ?needed:libgbm.so.*
+
+# Optional: the upower and systemd modules of ecore talk to the system bus,
+# when there is one.
+?connect:/run/dbus/system_bus_socket
+?connect:/var/run/dbus/system_bus_socket
 
 # Milestone 5: helper daemons reached over unix sockets (efl_debugd).
 connect:@HOME@/.run/.edebug/efl_debug/0

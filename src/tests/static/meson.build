@@ -115,15 +115,31 @@ if get_option('gstreamer')
   efl_static_emotion_engines += ['gstreamer1']
 endif
 
+#the eeze sensor modules need eeze
+efl_static_eeze_args = []
+if get_option('eeze')
+  efl_static_eeze_args += ['-DEFL_STATIC_EEZE=1']
+endif
+
+#the ecore system modules the build links in
+efl_static_ecore_system_modules = []
+if sys_windows == false and sys_osx == false
+  efl_static_ecore_system_modules += ['upower']
+  if get_option('systemd')
+    efl_static_ecore_system_modules += ['systemd']
+  endif
+endif
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
-  c_args : [
+  c_args : efl_static_eeze_args + [
     '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
     '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
     '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
     '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
     '-DEFL_STATIC_ELEMENTARY_MODULES="' + ' '.join(efl_static_elementary_modules) + '"',
     '-DEFL_STATIC_EMOTION_ENGINES="' + ' '.join(efl_static_emotion_engines) + '"',
+    '-DEFL_STATIC_ECORE_SYSTEM_MODULES="' + ' '.join(efl_static_ecore_system_modules) + '"',
     '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
     '-DELM_STATIC_DATA_DIR="' + join_paths(meson.build_root(), 'data', 'elementary') + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',

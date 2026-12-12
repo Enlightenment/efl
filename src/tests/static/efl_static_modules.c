@@ -14,6 +14,10 @@
 #include <Ecore_Evas.h>
 #include <Ecore_IMF.h>
 #include <Elementary.h>
+#ifdef EFL_STATIC_EEZE
+# include <Eeze.h>
+# include <Eeze_Sensor.h>
+#endif
 #include <Emotion.h>
 
 #ifndef EFL_STATIC_LOADERS
@@ -34,6 +38,10 @@
 
 #ifndef EFL_STATIC_EMOTION_ENGINES
 # define EFL_STATIC_EMOTION_ENGINES ""
+#endif
+
+#ifndef EFL_STATIC_ECORE_SYSTEM_MODULES
+# define EFL_STATIC_ECORE_SYSTEM_MODULES ""
 #endif
 
 #ifndef EFL_STATIC_ECORE_EVAS_ENGINES
@@ -290,6 +298,56 @@ _module_resolves(const char *type, char *entry)
    return ok;
 }
 
+/* the system modules are loaded by the first ecore_init() of the program */
+static void
+_check_ecore_system(void)
+{
+   char *modules = strdup(EFL_STATIC_ECORE_SYSTEM_MODULES);
+   char *name;
+   char *save = NULL;
+
+   _log_problems = 0;
+   eina_log_print_cb_set(_log_problems_count, NULL);
+   _check("ecore-init", ecore_init() > 0);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   _check("ecore-system-modules", _log_problems == 0);
+
+   for (name = strtok_r(modules, " ", &save); name; name = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+        Eina_Module *module = eina_module_builtin_new("ecore/system", name);
+
+        snprintf(label, sizeof(label), "ecore-system-module-%s", name);
+        _check(label, !!module);
+        if (module) eina_module_free(module);
+     }
+   free(modules);
+}
+
+#ifdef EFL_STATIC_EEZE
+/* the fake sensor has the highest priority and gives a reading of every
+ * type, the udev one registers itself as well */
+static void
+_check_eeze(void)
+{
+   int life;
+
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+        Eeze_Sensor_Obj *sensor;
+
+        snprintf(label, sizeof(label), "eeze-init-%d", life);
+        _check(label, eeze_init() > 0);
+        sensor = eeze_sensor_new(EEZE_SENSOR_TYPE_ACCELEROMETER);
+        snprintf(label, sizeof(label), "eeze-sensor-%d", life);
+        _check(label, !!sensor);
+        if (sensor) eeze_sensor_free(sensor);
+        eeze_shutdown();
+     }
+}
+#endif
+
 static void
 _check_elementary_modules(void)
 {
@@ -451,6 +509,8 @@ main(void)
    char *save = NULL;
    char path[PATH_MAX];
 
+   _check_ecore_system();
+
    if (!ecore_evas_init()) return 1;
 
    _check("engine", evas_render_method_lookup("buffer") != 0);
@@ -471,6 +531,9 @@ main(void)
    _check_ecore_imf();
    _check_elementary();
    _check_emotion();
+#ifdef EFL_STATIC_EEZE
+   _check_eeze();
+#endif
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);
@@ -510,6 +573,7 @@ main(void)
    if (ee) ecore_evas_free(ee);
 
    ecore_evas_shutdown();
+   ecore_shutdown();
    eina_shutdown();
    return _failures ? 1 : 0;
 }
