@@ -585,6 +585,8 @@ if full_static
   endforeach
 
   #the packages whose modules are linked into the bundle
+  #[id, archive] of every module, for the tests
+  efl_static_module_archives = []
   efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf', 'elementary', 'emotion', 'eeze', 'ecore', 'ecore_wl2', 'ecore_buffer']
   foreach package : subprojects
     package_name = package[0]
@@ -619,6 +621,7 @@ if full_static
           builtin_module[3] ? '1' : '0', builtin_module[4] ? '1' : '0',
           builtin_module[5] ? '1' : '0')
         builtin_archives += builtin_module[6]
+        efl_static_module_archives += [[builtin_module[0], builtin_module[6]]]
         efl_one_parts += builtin_module[6]
       endforeach
       builtin_table_command = [python3, files('src/modules/efl_builtin_table.py'),

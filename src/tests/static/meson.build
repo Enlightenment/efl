@@ -177,6 +177,15 @@ test('efl-static-unique-symbols', python3,
   timeout : 120
 )
 
+efl_static_prefix_args = ['--nm', efl_nm.full_path()]
+foreach module : efl_static_module_archives
+  efl_static_prefix_args += ['--module', module[0], module[1]]
+endforeach
+test('efl-static-module-prefixes', python3,
+  args : [files('efl_static_module_prefixes.py')] + efl_static_prefix_args,
+  timeout : 120
+)
+
 #an application links the bundle through the installed efl-one.pc, which the
 #test stages from the build
 if not meson.is_cross_build()
