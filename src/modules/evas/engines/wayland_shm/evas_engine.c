@@ -4,18 +4,11 @@
 #include "evas_engine.h"
 #include "../software_generic/evas_native_common.h"
 
-#ifdef HAVE_DLSYM
-# include <dlfcn.h>
-#endif
-
 /* logging domain variable */
 int _evas_engine_way_shm_log_dom = -1;
 
 /* evas function tables - filled in later (func and parent func) */
 static Evas_Func func, pfunc;
-
-static Evas_Native_Tbm_Surface_Image_Set_Call  glsym__evas_native_tbm_surface_image_set = NULL;
-static Evas_Native_Tbm_Surface_Stride_Get_Call  glsym__evas_native_tbm_surface_stride_get = NULL;
 
 /* engine structure data */
 typedef struct _Render_Engine Render_Engine;
@@ -66,23 +59,6 @@ err:
    if (ob) eng_wl_shm_outbuf_free(ob);
    free(re);
    return NULL;
-}
-
-static void
-_symbols(void)
-{
-   static int done = 0;
-
-   if (done) return;
-
-#define LINK2GENERIC(sym) \
-   glsym_##sym = dlsym(RTLD_DEFAULT, #sym);
-
-   // Get function pointer to native_common that is now provided through the link of SW_Generic.
-   LINK2GENERIC(_evas_native_tbm_surface_image_set);
-   LINK2GENERIC(_evas_native_tbm_surface_stride_get);
-
-   done = 1;
 }
 
 /* ENGINE API FUNCTIONS WE PROVIDE */
@@ -232,7 +208,7 @@ eng_image_native_set(void *engine EINA_UNUSED, void *image, void *native)
      }
    else if (ns->type == EVAS_NATIVE_SURFACE_TBM)
      {
-        stride = glsym__evas_native_tbm_surface_stride_get(NULL, ns);
+        stride = _evas_native_tbm_surface_stride_get(NULL, ns);
         im2 = (RGBA_Image *)evas_cache_image_copied_data(evas_common_image_cache_get(),
                                                          stride, ie->h, NULL, ie->flags.alpha,
                                                          EVAS_COLORSPACE_ARGB8888);
@@ -256,7 +232,7 @@ eng_image_native_set(void *engine EINA_UNUSED, void *image, void *native)
 
    if (ns->type == EVAS_NATIVE_SURFACE_TBM)
      {
-        return glsym__evas_native_tbm_surface_image_set(NULL, im, ns);
+        return _evas_native_tbm_surface_image_set(NULL, im, ns);
      }
    else if (ns->type == EVAS_NATIVE_SURFACE_EVASGL)
      {
@@ -327,7 +303,6 @@ module_open(Evas_Module *em)
    ORD(image_native_init);
    ORD(image_native_shutdown);
 
-   _symbols();
    /* advertise our own engine functions */
    em->functions = (void *)(&func);
 

@@ -28,6 +28,7 @@ efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
   c_args : [
     '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
+    '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
   ],
   dependencies : [efl_one]
@@ -42,6 +43,15 @@ test('efl-static-modules', python3,
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),
+  ],
+  timeout : 120
+)
+
+test('efl-static-unique-symbols', python3,
+  args : [
+    files('efl_static_unique_symbols.py'),
+    '--nm', efl_nm.full_path(),
+    efl_one_lib,
   ],
   timeout : 120
 )

@@ -304,7 +304,8 @@ symbols(void)
    if (done) return;
 
 #define LINK2GENERIC(sym) \
-   gl_drm_glsym_##sym = dlsym(RTLD_DEFAULT, #sym);
+   gl_drm_glsym_##sym = _evas_module_engine_symbol_get("gl_generic", #sym); \
+   if (!gl_drm_glsym_##sym) ERR("Could not find function '%s'", #sym);
 
    // Get function pointer to evas_gl_common that is now provided through the link of GL_Generic.
    LINK2GENERIC(evas_gl_common_image_all_unload);
@@ -330,7 +331,7 @@ symbols(void)
    LINK2GENERIC(evgl_engine_shutdown);
    LINK2GENERIC(evas_gl_symbols);
 
-   LINK2GENERIC(eglGetProcAddress);
+   gl_drm_glsym_eglGetProcAddress = dlsym(RTLD_DEFAULT, "eglGetProcAddress");
    LINK2GENERIC(evas_gl_common_eglCreateImage);
    LINK2GENERIC(evas_gl_common_eglDestroyImage);
    LINK2GENERIC(evas_gl_common_image_surface_egl_image_new);

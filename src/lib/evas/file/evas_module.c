@@ -75,6 +75,9 @@ evas_module_task_unregister(void)
     free(t);
 }
 
+/* the file of each engine that was opened, by engine name */
+static Eina_Hash *_evas_engine_files = NULL;
+
 static Eina_Hash *evas_modules[6] = {
   NULL,
   NULL,
@@ -654,7 +657,16 @@ _evas_module_open(Eina_Module *en, Evas_Module_Type type, const char *name)
    em = eina_hash_find(evas_modules[type], name);
    if (em)
      {
-        if (evas_module_load(em)) return em;
+        if (evas_module_load(em))
+          {
+             if (type == EVAS_MODULE_TYPE_ENGINE)
+               {
+                  if (!_evas_engine_files)
+                    _evas_engine_files = eina_hash_string_superfast_new(NULL);
+                  eina_hash_set(_evas_engine_files, name, en);
+               }
+             return em;
+          }
      }
 
    eina_module_free(en);
@@ -864,6 +876,8 @@ evas_module_shutdown(void)
 
    eina_hash_free(evas_modules[EVAS_MODULE_TYPE_ENGINE]);
    evas_modules[EVAS_MODULE_TYPE_ENGINE] = NULL;
+   eina_hash_free(_evas_engine_files);
+   _evas_engine_files = NULL;
    eina_hash_free(evas_modules[EVAS_MODULE_TYPE_IMAGE_LOADER]);
    evas_modules[EVAS_MODULE_TYPE_IMAGE_LOADER] = NULL;
    eina_hash_free(evas_modules[EVAS_MODULE_TYPE_IMAGE_SAVER]);
@@ -910,6 +924,21 @@ _evas_module_engine_inherit(Evas_Func *funcs, char *name, size_t info)
           }
      }
    return 0;
+}
+
+/* Looks symbol up in the engine module name, which must be loaded already.
+ * This is not dlsym(RTLD_DEFAULT): a static binary has no dynamic symbol
+ * table, and a lookup limited to one module cannot bind to a symbol of
+ * another one. */
+EVAS_API void *
+_evas_module_engine_symbol_get(const char *name, const char *symbol)
+{
+   Eina_Module *en;
+
+   if (!_evas_engine_files) return NULL;
+   en = eina_hash_find(_evas_engine_files, name);
+   if (!en) return NULL;
+   return eina_module_symbol_get(en, symbol);
 }
 
 EVAS_API const char *

@@ -363,6 +363,22 @@ EFL_START_TEST(evas_norender_with_updates_keeps_damage)
 }
 EFL_END_TEST
 
+#ifdef BUILD_ENGINE_GL_GENERIC
+EFL_START_TEST(evas_render_engine_symbol_get)
+{
+   void *sym;
+
+   ck_assert_int_ne(evas_render_method_lookup("gl_generic"), 0);
+
+   sym = _evas_module_engine_symbol_get("gl_generic", "evas_gl_common_context_new");
+   fail_if(!sym);
+
+   fail_if(_evas_module_engine_symbol_get("gl_generic", "evas_gl_no_such_symbol"));
+   fail_if(_evas_module_engine_symbol_get("no_such_engine", "evas_gl_common_context_new"));
+}
+EFL_END_TEST
+#endif
+
 void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
@@ -371,4 +387,7 @@ void evas_test_render_engines(TCase *tc)
    tcase_add_test(tc, evas_render_lookup_keeps_egl_platform);
    tcase_add_test(tc, evas_render_callbacks);
    tcase_add_test(tc, evas_norender_with_updates_keeps_damage);
+#ifdef BUILD_ENGINE_GL_GENERIC
+   tcase_add_test(tc, evas_render_engine_symbol_get);
+#endif
 }

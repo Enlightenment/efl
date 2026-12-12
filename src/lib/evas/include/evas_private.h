@@ -1371,6 +1371,7 @@ EVAS_API void evas_module_task_unregister(void);
 
 // expose for use in engines
 EVAS_API int _evas_module_engine_inherit(Evas_Func *funcs, char *name, size_t info);
+EVAS_API void *_evas_module_engine_symbol_get(const char *name, const char *symbol);
 EVAS_API const char *_evas_module_libdir_get(void);
 const char *_evas_module_datadir_get(void);
 EVAS_API Eina_List *_evas_canvas_image_data_unset(Evas *eo_e);

@@ -46,8 +46,11 @@ else
   endif
 endif
 
-#the GL engines are not linked into a full-static build yet
-gl_engines = ['gl_generic', 'gl_x11', 'gl_drm', 'wayland_egl', 'gl_cocoa', 'gl_win32']
+#the GL engines a full-static build cannot link in yet
+static_unsupported_engines = ['gl_cocoa', 'gl_win32']
+
+#the GL engines a full-static build links in, for the tests
+efl_static_gl_engines = []
 
 foreach engine_conf : engines
   engine = engine_conf[0]
@@ -55,7 +58,7 @@ foreach engine_conf : engines
   if engine_conf[1].length() > 0
     build = get_option(engine_conf[1][0])
   endif
-  if build and full_static and gl_engines.contains(engine)
+  if build and full_static and static_unsupported_engines.contains(engine)
     message('full-static: the evas engine ' + engine + ' is not linked in yet')
     build = false
   endif
@@ -85,7 +88,12 @@ foreach engine_conf : engines
     subdir(engine)
 
     if full_static
-      evas_builtin_modules += [[mod_builtin_id, 'evas/engines', mod_full_name, true, true, false, engine_mod]]
+      evas_builtin_modules += [[mod_builtin_id, 'evas/engines', mod_full_name, true, true,
+                                engine == 'gl_generic', engine_mod]]
+    endif
+
+    if full_static and ['gl_x11', 'wayland_egl', 'gl_drm'].contains(engine)
+      efl_static_gl_engines += engine
     endif
 
     config_h.set('BUILD_ENGINE_'+engine.to_upper(), '1')

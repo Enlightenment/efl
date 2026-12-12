@@ -1277,7 +1277,7 @@ gl_symbols(void)
    if (done) return;
 
 #define LINK2GENERIC(sym) \
-   gl_x11_glsym_##sym = dlsym(RTLD_DEFAULT, #sym); \
+   gl_x11_glsym_##sym = _evas_module_engine_symbol_get("gl_generic", #sym); \
    if (!gl_x11_glsym_##sym) ERR("Could not find function '%s'", #sym);
 
    // Get function pointer to evas_gl_common that is now provided through the link of GL_Generic.

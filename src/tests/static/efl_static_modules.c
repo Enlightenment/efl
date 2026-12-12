@@ -17,6 +17,10 @@
 # define EFL_STATIC_LOADERS ""
 #endif
 
+#ifndef EFL_STATIC_GL_ENGINES
+# define EFL_STATIC_GL_ENGINES ""
+#endif
+
 static int _failures = 0;
 
 static void
@@ -71,6 +75,7 @@ main(void)
    Ecore_Evas *ee;
    Evas *e;
    char *loaders;
+   char *engines;
    char *name;
    char *save = NULL;
    char path[PATH_MAX];
@@ -78,6 +83,17 @@ main(void)
    if (!ecore_evas_init()) return 1;
 
    _check("engine", evas_render_method_lookup("buffer") != 0);
+
+   engines = strdup(EFL_STATIC_GL_ENGINES);
+   for (name = strtok_r(engines, " ", &save); name; name = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+
+        snprintf(label, sizeof(label), "engine-%s", name);
+        _check(label, evas_render_method_lookup(name) != 0);
+     }
+   free(engines);
+   save = NULL;
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);

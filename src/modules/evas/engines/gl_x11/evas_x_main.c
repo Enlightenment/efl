@@ -78,7 +78,7 @@ eng_gl_x11_init(void)
      return EINA_TRUE;
 
 #define LINK2GENERIC(sym) \
-   gl_x11_glsym_##sym = dlsym(RTLD_DEFAULT, #sym); \
+   gl_x11_glsym_##sym = _evas_module_engine_symbol_get("gl_generic", #sym); \
    if (!gl_x11_glsym_##sym) ERR("Could not find function '%s'", #sym);
 
    LINK2GENERIC(evas_gl_common_context_restore_set);

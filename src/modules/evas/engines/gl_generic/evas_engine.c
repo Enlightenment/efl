@@ -4269,3 +4269,45 @@ EVAS_MODULE_DEFINE(EVAS_MODULE_TYPE_ENGINE, engine, gl_generic);
 #ifndef EVAS_STATIC_BUILD_GL_COMMON
 EVAS_EINA_MODULE_DEFINE(engine, gl_generic);
 #endif
+
+/* what gl_x11, wayland_egl and gl_drm look up with
+ * _evas_module_engine_symbol_get(): a static binary has no dynamic symbol
+ * table to find them in */
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_buffer_dump),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_done),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_flush),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_free),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_new),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_newframe),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_resize),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_restore_set),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_target_surface_set),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_context_use),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_current_context_get),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_dmabuf_native_attach),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_dmabuf_native_lookup),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_dmabuf_test_image_new),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_eglCreateImage),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_eglDestroyImage),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_error_get),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_error_set),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_all_unload),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_free),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_native_disable),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_native_enable),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_new_from_data),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_ref),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_surface_egl_image_new),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_image_unref),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_common_shaders_flush),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_extension_string_check),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_preload_init),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_preload_render_lock),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_preload_render_relax),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_preload_render_unlock),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_preload_shutdown),
+                            EINA_MODULE_BUILTIN_SYMBOL(evas_gl_symbols),
+                            EINA_MODULE_BUILTIN_SYMBOL(evgl_current_native_context_get),
+                            EINA_MODULE_BUILTIN_SYMBOL(evgl_engine_shutdown),
+                            EINA_MODULE_BUILTIN_SYMBOL(evgl_native_surface_buffer_get),
+                            EINA_MODULE_BUILTIN_SYMBOL(evgl_native_surface_yinvert_get));

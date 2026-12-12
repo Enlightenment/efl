@@ -90,6 +90,13 @@ open:*/openssl.cnf
 ?needed:libwayland-server.so.*
 ?needed:libxkbcommon.so.*
 ?needed:libinput.so.*
+# Optional: the GL engines link the GL drivers, with -Dopengl and, for the
+# engines of wayland and drm, -Dwl and -Ddrm.
+?needed:libEGL.so.*
+?needed:libGLESv2.so.*
+?needed:libGL.so.*
+?needed:libwayland-egl.so.*
+?needed:libgbm.so.*
 
 # Milestone 5: helper daemons reached over unix sockets (efl_debugd).
 connect:@HOME@/.run/.edebug/efl_debug/0
