@@ -288,6 +288,26 @@ void    using_file(const char *filename, const char type);
 
 void    error_and_abort(Eet_File *ef, const char *fmt, ...);
 
+typedef enum
+{
+   EDJE_DIAG_INFO,
+   EDJE_DIAG_WARN,
+   EDJE_DIAG_ERR
+} Edje_Diag_Severity;
+
+/* Report the diagnostic code (a short string like "VEC001") at
+ * default_sev, or at the severity -W set for it. EDJE_DIAG_ERR aborts the
+ * compilation. file, part and state may be NULL; line is the line counter
+ * of the parser, one past the statement, or 0. */
+void edje_diag_emit(const char *code,
+                    Edje_Diag_Severity default_sev,
+                    const char *file, int line,
+                    const char *part, const char *state,
+                    const char *fmt, ...) EINA_PRINTF(7, 8);
+void edje_diag_severity_override(const char *code, Edje_Diag_Severity sev);
+/* Whether -W can name code. */
+Eina_Bool edje_diag_code_known(const char *code);
+
 void stack_push_quick(const char *str);
 char *stack_pop_quick(Eina_Bool check_last, Eina_Bool do_free);
 void stack_replace_quick(const char *token);
@@ -299,6 +319,15 @@ int get_param_index(char *str);
 
 void color_tree_root_free(void);
 void convert_color_code(char *str, int *r, int *g, int *b, int *a);
+
+Eina_List *edje_cc_vg_trees_steal(void);
+Eina_Hash *edje_cc_vg_desc_to_tree_get(void);
+void       edje_cc_vg_cleanup(void);
+/* The checks that need the whole file parsed, run before it is written. */
+void       edje_cc_vg_deferred_checks(void);
+
+/* Returns "?" for an unknown type. */
+const char *edje_vg_node_type_str(Edje_Vg_Node_Type type);
 
 void script_rewrite(Code *code);
 

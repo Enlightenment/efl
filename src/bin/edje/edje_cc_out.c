@@ -22,6 +22,7 @@
 #include "edje_cc.h"
 #include "edje_convert.h"
 #include "edje_multisense_convert.h"
+#include "edje_vg_tree.h"
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -1455,6 +1456,81 @@ data_write_vectors(Eet_File *ef, int *vector_num)
    eina_strbuf_free(buf);
 }
 
+/* Moves the trees collected by the parser to edje_file->vector_dir, gives
+ * each description its 1-based tree_ref and writes each tree under its own
+ * keys. Only the number of trees goes to "edje/file", so that opening the
+ * file does not decode them: the loader reads a tree when a collection that
+ * uses it is opened. */
+static void
+data_write_vectors_trees(Eet_File *ef, int *tree_num)
+{
+   Edje_Vg_Directory *vd;
+   Edje_Vg_Tree *src;
+   Eina_Hash *idx_map, *desc_map;
+   Eina_List *trees;
+   uintptr_t i;
+
+   trees = edje_cc_vg_trees_steal();
+   if (!trees) return;
+
+   vd = calloc(1, sizeof(Edje_Vg_Directory));
+   if (!vd) error_and_abort(ef, "OOM allocating Edje_Vg_Directory");
+
+   vd->trees_count = eina_list_count(trees);
+   vd->trees = calloc(vd->trees_count, sizeof(Edje_Vg_Tree *));
+   if (!vd->trees) error_and_abort(ef, "OOM allocating Edje_Vg_Directory.trees");
+
+   /* Both maps are pointer hashes: their keys are the address of a
+    * variable holding the pointer, and a tuple key points to a copy of it. */
+   idx_map = eina_hash_pointer_new(NULL);
+   if (!idx_map) error_and_abort(ef, "OOM allocating vg tree index map");
+
+   i = 0;
+   EINA_LIST_FREE(trees, src)
+     {
+        eina_hash_add(idx_map, &src, (void *)(i + 1));
+        vd->trees[i] = src;
+        i++;
+     }
+
+   desc_map = edje_cc_vg_desc_to_tree_get();
+   if (desc_map)
+     {
+        Eina_Iterator *it = eina_hash_iterator_tuple_new(desc_map);
+        Eina_Hash_Tuple *tuple;
+
+        EINA_ITERATOR_FOREACH(it, tuple)
+          {
+             Edje_Part_Description_Vector *desc =
+               *(Edje_Part_Description_Vector **)tuple->key;
+             Edje_Vg_Tree *t = (Edje_Vg_Tree *)tuple->data;
+             uintptr_t tree_ref = (uintptr_t)eina_hash_find(idx_map, &t);
+
+             if (!tree_ref)
+               error_and_abort(ef,
+                               "vg desc->tree_ref patch: tree '%s' not found "
+                               "in index map - internal consistency error; this theme may "
+                               "have been produced by an incompatible tool",
+                               t->name ? t->name : "<unnamed>");
+             desc->vg.tree_ref = (unsigned int)tree_ref;
+             /* An edje that predates trees reads this description as
+              * showing the vector image vg.id: make it name none. */
+             desc->vg.id = -1;
+          }
+        eina_iterator_free(it);
+     }
+   eina_hash_free(idx_map);
+
+   for (i = 0; i < vd->trees_count; i++)
+     {
+        if (!_edje_vg_tree_write(ef, i, vd->trees[i], compress_mode))
+          error_and_abort(ef, "Failed to write vector tree %u", (unsigned int)i);
+        (*tree_num)++;
+     }
+
+   edje_file->vector_dir = vd;
+}
+
 static void
 data_image_sets_init(void)
 {
@@ -2834,6 +2910,146 @@ data_write_color_class_register(Eet_File *ef)
    free(cc_info);
 }
 
+/* Path coordinates are not compared: they differ between states that
+ * morph into each other. */
+static Eina_Bool
+_vec_paths_topology_compatible(const Edje_Vg_Node *na, const Edje_Vg_Node *nb)
+{
+   if (na->shape.commands_count != nb->shape.commands_count) return EINA_FALSE;
+   if (!na->shape.commands_count) return EINA_TRUE;
+   return !memcmp(na->shape.commands, nb->shape.commands,
+                  na->shape.commands_count * sizeof(Efl_Gfx_Path_Command));
+}
+
+/* Emits VEC009 for each named node of na that has another type in tb, and
+ * VEC004 for each named shape whose path commands differ from tb's. One
+ * direction is enough: both mismatches are symmetric. */
+static void
+_vec_node_pair_check(const Edje_Vg_Node *na, const Edje_Vg_Tree *tb,
+                     const char *part_name,
+                     const char *state_a, const char *state_b)
+{
+   Edje_Vg_Node *nb;
+   unsigned int i;
+
+   if (!na) return;
+
+   nb = na->name ? _edje_vg_tree_node_by_name(tb, na->name) : NULL;
+   if (nb && (nb->type != na->type))
+     {
+        edje_diag_emit("VEC009", EDJE_DIAG_WARN, NULL, 0,
+                       part_name, NULL,
+                       "node \"%s\" has different types across descriptions "
+                       "\"%s\" (%s) and \"%s\" (%s) - transition will step "
+                       "instead of interpolating",
+                       na->name,
+                       state_a, edje_vg_node_type_str(na->type),
+                       state_b, edje_vg_node_type_str(nb->type));
+     }
+   else if (nb && (na->type == EDJE_VG_NODE_SHAPE) &&
+            (!_vec_paths_topology_compatible(na, nb)))
+     {
+        edje_diag_emit("VEC004", EDJE_DIAG_WARN, NULL, 0,
+                       part_name, NULL,
+                       "shape \"%s\" has topology-incompatible paths "
+                       "across descriptions \"%s\" and \"%s\" - "
+                       "transition will step instead of morphing. "
+                       "Use -W vector-topology=error to promote.",
+                       na->name, state_a, state_b);
+     }
+
+   if (na->type != EDJE_VG_NODE_CONTAINER) return;
+   for (i = 0; i < na->container.children_count; i++)
+     {
+        _vec_node_pair_check(&na->container.children[i], tb, part_name,
+                             state_a, state_b);
+     }
+}
+
+static void
+_vec_state_name_get(const Edje_Part_Description_Vector *desc, char *buf, size_t len)
+{
+   snprintf(buf, len, "%s %.2f",
+            desc->common.state.name ? desc->common.state.name : "default",
+            desc->common.state.value);
+}
+
+/* Compares the base trees of each pair of descriptions of ep: the
+ * overrides of a description are not applied. */
+static void
+_vec_part_descriptions_check(const Edje_Part *ep)
+{
+   Edje_Part_Description_Vector **descs;
+   char state_a[128], state_b[128];
+   unsigned int i, j, n;
+
+   n = 1 + ep->other.desc_count;
+   descs = alloca(n * sizeof(Edje_Part_Description_Vector *));
+   descs[0] = (Edje_Part_Description_Vector *)ep->default_desc;
+   for (i = 0; i < ep->other.desc_count; i++)
+     {
+        descs[i + 1] = (Edje_Part_Description_Vector *)ep->other.desc[i];
+     }
+
+   /* A part with a single description has nothing to compare. */
+   if (n > 1)
+     {
+        for (i = 0; i < n; i++)
+          {
+             const Edje_Part_Description_Vector *desc = descs[i];
+
+             if ((!desc->vg.set) || (desc->vg.type != EDJE_VECTOR_FILE_TYPE_LOTTIE))
+               continue;
+             _vec_state_name_get(desc, state_a, sizeof(state_a));
+             edje_diag_emit("VEC007", EDJE_DIAG_INFO, NULL, 0,
+                            ep->name, state_a,
+                            "Lottie source - topology and type checks "
+                            "(VEC004/009) are skipped for this description; "
+                            "use a vector tree for them to apply");
+          }
+     }
+
+   if (!edje_file->vector_dir) return;
+
+   for (i = 0; i < n; i++)
+     {
+        const Edje_Vg_Tree *ta = _edje_vg_desc_tree_get(edje_file->vector_dir, descs[i]);
+
+        if (!ta) continue;
+        _vec_state_name_get(descs[i], state_a, sizeof(state_a));
+
+        for (j = i + 1; j < n; j++)
+          {
+             const Edje_Vg_Tree *tb = _edje_vg_desc_tree_get(edje_file->vector_dir, descs[j]);
+
+             if (!tb) continue;
+             _vec_state_name_get(descs[j], state_b, sizeof(state_b));
+             _vec_node_pair_check(ta->root, tb, ep->name, state_a, state_b);
+          }
+     }
+}
+
+/* Needs the tree_ref of the descriptions, set by data_write_vectors_trees(). */
+static void
+data_validate_vectors(void)
+{
+   Edje_Part_Collection *pc;
+   Eina_List *l;
+   unsigned int i;
+
+   EINA_LIST_FOREACH(edje_collections, l, pc)
+     {
+        for (i = 0; i < pc->parts_count; i++)
+          {
+             Edje_Part *ep = pc->parts[i];
+
+             if (ep->type != EDJE_PART_TYPE_VECTOR) continue;
+             if (!ep->default_desc) continue;
+             _vec_part_descriptions_check(ep);
+          }
+     }
+}
+
 void
 data_write(void)
 {
@@ -2845,6 +3061,7 @@ data_write(void)
    int font_num = 0;
    int collection_num = 0;
    int vector_num = 0;
+   int tree_num = 0;
    double t;
 
    if (!edje_file)
@@ -2895,6 +3112,12 @@ data_write(void)
    t = ecore_time_get();
 
    INF("header: %3.5f", ecore_time_get() - t); t = ecore_time_get();
+   /* The tree_ref of the descriptions must be set before the groups are
+    * written. */
+   data_write_vectors_trees(ef, &tree_num);
+   INF("Wrote %i vector trees", tree_num);
+   data_validate_vectors();
+   edje_cc_vg_deferred_checks();
    data_write_groups(ef, &collection_num);
    INF("groups: %3.5f", ecore_time_get() - t); t = ecore_time_get();
    data_write_scripts(ef);
@@ -2962,6 +3185,8 @@ data_write(void)
         /* probably caught signal, exit immediately to avoid crash */
         if (pending_threads + pending_image_threads > 0) exit(-1);
      }
+
+   edje_cc_vg_cleanup();
 
    err = eet_close(ef);
    if (err)

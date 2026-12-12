@@ -20,11 +20,12 @@ edje_cc_src = [
   'edje_cc_handlers.c',
   'edje_cc_sources.c',
   'edje_cc_script.c',
-  'edje_multisense_convert.c'
+  'edje_multisense_convert.c',
+  'edje_cc_diag.c'
 ]
 
 edje_cc = executable('edje_cc',
-        edje_cc_src,
+        edje_cc_src, edje_vg_model_src,
         dependencies: [edje_bin_deps, eet, ecore_evas, ecore_file],
         install: true,
         c_args : package_c_args,

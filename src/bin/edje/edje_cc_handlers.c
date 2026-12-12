@@ -43,6 +43,7 @@
 #endif
 
 #include "edje_cc.h"
+#include "edje_vg_tree.h"
 
 /**
  * @page edcref Edje Data Collection reference
@@ -174,6 +175,185 @@ static int *anonymous_delete = NULL;
 static Edje_Part_Description_Anchors *current_anchors = NULL;
 static Eina_Bool has_relatives = EINA_FALSE;
 
+static Edje_Vg_Tree *current_vg_tree = NULL;
+static Edje_Vg_Node *current_vg_node = NULL;
+static Eina_Array *current_vg_node_stack = NULL;
+/* Parser stack depth of the block holding current_vg_node. */
+static unsigned int current_vg_node_depth = 0;
+/* Stack depth of the open description and of its inline vector{} block, 0
+ * when none is open: their nested handlers fire on every pop of their
+ * parent, and act only on the pop of their own block. */
+static unsigned int current_vg_desc_depth = 0;
+static unsigned int current_vg_inline_depth = 0;
+static Eina_Hash *toplevel_vg_trees = NULL;
+static Eina_List *all_vg_trees = NULL;
+
+/* Canvas the SVG paths are parsed with, kept until edje_cc_vg_cleanup(). */
+static Ecore_Evas *vg_path_ee = NULL;
+static Evas_Object *vg_path_obj = NULL;
+
+/* Pointer hash keyed by the description: the tree each description binds
+ * (borrowed), its own or the one of its inherit: parent. */
+static Eina_Hash *vg_desc_to_tree = NULL;
+
+/* What the description block being parsed gives the part to show: a
+ * description block names one source, a tree or a vector image, and may
+ * replace the one it inherited.  A description declared again is the
+ * same description, in a new block. */
+typedef enum
+{
+   VG_SOURCE_NONE,
+   VG_SOURCE_TREE,
+   VG_SOURCE_IMAGE
+} Vg_Source;
+static Vg_Source current_vg_block_source = VG_SOURCE_NONE;
+
+/* The description of the open inline vector{} block, until the block
+ * declares a node or a viewbox: a vector{} block that only holds frame:
+ * keeps animating the vector image of the description. */
+static Edje_Part_Description_Vector *current_vg_inline_desc = NULL;
+
+/* Color classes named by the trees and the overrides, checked once the
+ * whole file is parsed: color_classes{} may come later. */
+typedef struct
+{
+   Eina_Stringshare *name;
+   Eina_Stringshare *file;
+   int               line;
+} Vg_Class_Use;
+static Eina_List *vg_class_uses = NULL;
+
+static void _vg_class_uses_free(void);
+static void _vg_inline_tree_ensure(void);
+
+/* The override block being parsed: the property handlers write onto
+ * current_vg_node, its payload, and set the matching field_mask bit. */
+static Edje_Vg_Override *current_vg_override = NULL;
+
+#define VG_FLAG(BIT) \
+   do \
+     { \
+        if (current_vg_override) \
+          current_vg_override->field_mask |= EDJE_VG_OVR_##BIT; \
+     } \
+   while (0)
+
+/* For VEC014: the transform forms (VG_XFORM_BIT_*) used on each node since
+ * the description was entered, stored as (bits + 1). */
+static Eina_Hash *vg_xform_seen = NULL;
+
+#define VG_XFORM_BIT_DECOMPOSED 0x1
+#define VG_XFORM_BIT_MATRIX     0x2
+
+static void
+_vg_xform_track(int new_bit)
+{
+   uintptr_t encoded, prev;
+
+   if (!current_vg_node) return;
+   if (!vg_xform_seen)
+     vg_xform_seen = eina_hash_pointer_new(NULL);
+
+   encoded = (uintptr_t)eina_hash_find(vg_xform_seen, &current_vg_node);
+   prev = encoded ? (encoded - 1) : 0;
+
+   if (((prev & VG_XFORM_BIT_MATRIX) && (new_bit & VG_XFORM_BIT_DECOMPOSED)) ||
+       ((prev & VG_XFORM_BIT_DECOMPOSED) && (new_bit & VG_XFORM_BIT_MATRIX)))
+     {
+        edje_diag_emit("VEC014", EDJE_DIAG_ERR, file_in, line, NULL, NULL,
+                       "transform.matrix and decomposed transform "
+                       "(translate/rotate/scale) are mutually exclusive on "
+                       "the same node within one description");
+        /* Leave the bits alone so that the next statements on this node do
+         * not report the same conflict again. */
+        return;
+     }
+
+   eina_hash_set(vg_xform_seen, &current_vg_node,
+                 (void *)((prev | (uintptr_t)new_bit) + 1));
+}
+
+static void
+_vg_record_use(Edje_Part_Description_Vector *ed, Edje_Vg_Tree *t)
+{
+   if (!vg_desc_to_tree)
+     vg_desc_to_tree = eina_hash_pointer_new(NULL);
+   eina_hash_set(vg_desc_to_tree, &ed, t);
+}
+
+/* A freed description must not leave its address behind: the next one
+ * may be allocated at the same place. */
+static void
+_vg_desc_forget(const Edje_Part_Description_Common *ed)
+{
+   if (vg_desc_to_tree) eina_hash_del_by_key(vg_desc_to_tree, &ed);
+}
+
+/* VEC006: a description block names a single source.  what names the
+ * statement that adds source, for the message. */
+static void
+_vg_check_source(Vg_Source source, const char *what)
+{
+   if (current_vg_block_source == VG_SOURCE_NONE)
+     {
+        current_vg_block_source = source;
+        return;
+     }
+   if ((current_vg_block_source == VG_SOURCE_IMAGE) || (source == VG_SOURCE_IMAGE))
+     error_and_abort(NULL, "%s conflicts with %s on the same description (VEC006)",
+                     what, (source == VG_SOURCE_IMAGE) ?
+                     "vector.use: or an inline vector{}" : "image.normal:");
+   error_and_abort(NULL, "%s conflicts with a prior vector.use: or inline vector{} "
+                   "on the same description (VEC006)", what);
+}
+
+/* Gives the list of the trees, and the trees, to the caller. */
+Eina_List *
+edje_cc_vg_trees_steal(void)
+{
+   Eina_List *l = all_vg_trees;
+
+   all_vg_trees = NULL;
+   return l;
+}
+
+Eina_Hash *
+edje_cc_vg_desc_to_tree_get(void)
+{
+   return vg_desc_to_tree;
+}
+
+void
+edje_cc_vg_cleanup(void)
+{
+   Edje_Vg_Tree *t;
+
+   /* Only left when the compilation was aborted before the trees were
+    * written. */
+   EINA_LIST_FREE(all_vg_trees, t)
+     {
+        _edje_vg_tree_free_fields(t, EINA_TRUE);
+        free(t);
+     }
+   if (current_vg_node_stack) eina_array_free(current_vg_node_stack);
+   if (toplevel_vg_trees) eina_hash_free(toplevel_vg_trees);
+   if (vg_desc_to_tree) eina_hash_free(vg_desc_to_tree);
+   if (vg_xform_seen) eina_hash_free(vg_xform_seen);
+   _vg_class_uses_free();
+   current_vg_tree = NULL;
+   current_vg_node = NULL;
+   current_vg_node_stack = NULL;
+   toplevel_vg_trees = NULL;
+   vg_desc_to_tree = NULL;
+   vg_xform_seen = NULL;
+   if (vg_path_ee)
+     {
+        ecore_evas_free(vg_path_ee);
+        vg_path_ee = NULL;
+        vg_path_obj = NULL;
+     }
+}
+
 Eina_List *po_files;
 
 static Eina_Hash *desc_hash = NULL;
@@ -250,6 +430,49 @@ static void       ob_size_class(void);
 static void       st_size_class_name(void);
 static void       st_size_class_min(void);
 static void       st_size_class_max(void);
+
+static void       ob_vectors_vector(void);
+static void       st_vectors_vector_name(void);
+static void       st_vectors_vector_viewbox(void);
+static void       _vg_check_class_declared(const char *name);
+static void       _vg_check_shape_color(const Edje_Vg_Node *n, const char *tree_label);
+static void       _vg_check_tree_shapes_recursive(const Edje_Vg_Node *n, const char *tree_label);
+static void       _vg_tree_block_end(void);
+static void       _vg_open_node(Edje_Vg_Node_Type type);
+static void       ob_vg_shape(void);
+static void       ob_vg_container(void);
+static void       ob_vg_gradient_linear(void);
+static void       ob_vg_gradient_radial(void);
+static void       _vg_close_node(void);
+static void       st_vg_node_name(void);
+static void       st_vg_node_visible(void);
+static void       st_vg_node_color(void);
+static void       st_vg_node_color_class(void);
+static void       st_vg_node_transform_translate(void);
+static void       st_vg_node_transform_rotate(void);
+static void       st_vg_node_transform_scale(void);
+static void       st_vg_node_transform_matrix(void);
+static void       st_vg_shape_path(void);
+static void       st_vg_shape_fill_color(void);
+static void       st_vg_shape_fill_color_class(void);
+static void       st_vg_shape_fill_gradient(void);
+static void       st_vg_shape_stroke_color(void);
+static void       st_vg_shape_stroke_color_class(void);
+static void       st_vg_shape_stroke_width(void);
+static void       st_vg_shape_stroke_cap(void);
+static void       st_vg_shape_stroke_join(void);
+static void       st_vg_shape_stroke_dash(void);
+static void       st_vg_shape_fill_rule(void);
+static void       st_vg_grad_start(void);
+static void       st_vg_grad_end(void);
+static void       st_vg_grad_center(void);
+static void       st_vg_grad_focal(void);
+static void       st_vg_grad_radius(void);
+static void       st_vg_grad_spread(void);
+static void       ob_vg_grad_stop(void);
+static void       st_vg_grad_stop_offset(void);
+static void       st_vg_grad_stop_color(void);
+static void       st_vg_grad_stop_color_class(void);
 
 static void       ob_filters_filter(void);
 static void       ob_filters_filter_script(void);
@@ -490,6 +713,13 @@ static void       st_collections_group_parts_part_description_params_smart(void)
 
 /* vector part parameter */
 static void       st_collections_group_parts_part_description_vector_frame(void);
+static void       st_collections_group_parts_part_description_vector_use(void);
+static void       ob_collections_group_parts_part_description_vector(void);
+static void       _vg_inline_block_end(void);
+static void       _vg_open_override(Edje_Vg_Node_Type type);
+static void       _vg_close_block(void);
+static void       st_vg_override_target(void);
+static void       _vg_finalize_description_overrides(void);
 
 static void       ob_collections_group_programs_program(void);
 static void       st_collections_group_programs_program_name(void);
@@ -620,6 +850,60 @@ static void       _handle_vector_image(void);
   {PREFIX "filters.filter.file", st_filters_filter_file}, \
   {PREFIX "filters.filter.name", st_filters_filter_name},
 
+/* PFX is the full prefix of a node block, with its trailing dot:
+ * "vectors.vector.shape.". */
+#define VG_NODE_COMMON_STATEMENTS(PFX) \
+   {PFX "name",                st_vg_node_name},                /* dup */ \
+   {PFX "visible",             st_vg_node_visible},             /* dup */ \
+   {PFX "color",               st_vg_node_color},               /* dup */ \
+   {PFX "color_class",         st_vg_node_color_class},         /* dup */ \
+   {PFX "transform.translate", st_vg_node_transform_translate}, /* dup */ \
+   {PFX "transform.rotate",    st_vg_node_transform_rotate},    /* dup */ \
+   {PFX "transform.scale",     st_vg_node_transform_scale},     /* dup */ \
+   {PFX "transform.matrix",    st_vg_node_transform_matrix},    /* dup */
+
+/* PARENT_PFX is the full prefix of the block holding the nodes, with its
+ * trailing dot: "vectors.vector.". */
+#define VG_NODE_ALL_KINDS_STATEMENTS(PARENT_PFX) \
+   VG_NODE_COMMON_STATEMENTS(PARENT_PFX "shape.") \
+   VG_NODE_COMMON_STATEMENTS(PARENT_PFX "container.") \
+   VG_NODE_COMMON_STATEMENTS(PARENT_PFX "gradient_linear.") \
+   VG_NODE_COMMON_STATEMENTS(PARENT_PFX "gradient_radial.")
+
+#define VG_SHAPE_STATEMENTS(PFX) \
+   {PFX "path",               st_vg_shape_path},               /* dup */ \
+   {PFX "fill.color",         st_vg_shape_fill_color},         /* dup */ \
+   {PFX "fill.color_class",   st_vg_shape_fill_color_class},   /* dup */ \
+   {PFX "fill.gradient",      st_vg_shape_fill_gradient},      /* dup */ \
+   {PFX "stroke.color",       st_vg_shape_stroke_color},       /* dup */ \
+   {PFX "stroke.color_class", st_vg_shape_stroke_color_class}, /* dup */ \
+   {PFX "stroke.width",       st_vg_shape_stroke_width},       /* dup */ \
+   {PFX "stroke.cap",         st_vg_shape_stroke_cap},         /* dup */ \
+   {PFX "stroke.join",        st_vg_shape_stroke_join},        /* dup */ \
+   {PFX "stroke.dash",        st_vg_shape_stroke_dash},        /* dup */ \
+   {PFX "fill_rule",          st_vg_shape_fill_rule},          /* dup */
+
+#define VG_GRAD_LINEAR_STATEMENTS(PFX) \
+   {PFX "start",            st_vg_grad_start},            /* dup */ \
+   {PFX "end",              st_vg_grad_end},              /* dup */ \
+   {PFX "spread",           st_vg_grad_spread},           /* dup */ \
+   {PFX "stop.offset",      st_vg_grad_stop_offset},      /* dup */ \
+   {PFX "stop.color",       st_vg_grad_stop_color},       /* dup */ \
+   {PFX "stop.color_class", st_vg_grad_stop_color_class}, /* dup */
+
+#define VG_GRAD_RADIAL_STATEMENTS(PFX) \
+   {PFX "center",           st_vg_grad_center},           /* dup */ \
+   {PFX "focal",            st_vg_grad_focal},            /* dup */ \
+   {PFX "radius",           st_vg_grad_radius},           /* dup */ \
+   {PFX "spread",           st_vg_grad_spread},           /* dup */ \
+   {PFX "stop.offset",      st_vg_grad_stop_offset},      /* dup */ \
+   {PFX "stop.color",       st_vg_grad_stop_color},       /* dup */ \
+   {PFX "stop.color_class", st_vg_grad_stop_color_class}, /* dup */
+
+/* PARENT_PFX is the full prefix of a gradient block, without trailing dot. */
+#define VG_GRAD_STOP_OPENERS(PARENT_PFX) \
+   {PARENT_PFX ".stop", ob_vg_grad_stop}, /* dup */
+
 New_Statement_Handler statement_handlers[] =
 {
    {"id", st_id},
@@ -630,6 +914,24 @@ New_Statement_Handler statement_handlers[] =
    FONT_STYLE_CC_STATEMENTS("")
    TEXT_CLASS_STATEMENTS("")
    SIZE_CLASS_STATEMENTS("")
+   {"vectors.vector.name", st_vectors_vector_name},
+   {"vectors.vector.viewbox", st_vectors_vector_viewbox},
+   VG_NODE_ALL_KINDS_STATEMENTS("vectors.vector.")
+   VG_NODE_ALL_KINDS_STATEMENTS("vectors.vector.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("vectors.vector.container.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("vectors.vector.container.container.container.")
+   VG_SHAPE_STATEMENTS("vectors.vector.shape.")
+   VG_SHAPE_STATEMENTS("vectors.vector.container.shape.")
+   VG_SHAPE_STATEMENTS("vectors.vector.container.container.shape.")
+   VG_SHAPE_STATEMENTS("vectors.vector.container.container.container.shape.")
+   VG_GRAD_LINEAR_STATEMENTS("vectors.vector.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("vectors.vector.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("vectors.vector.container.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("vectors.vector.container.container.container.gradient_linear.")
+   VG_GRAD_RADIAL_STATEMENTS("vectors.vector.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("vectors.vector.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("vectors.vector.container.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("vectors.vector.container.container.container.gradient_radial.")
    {
       "data.item", st_data_item
    },
@@ -646,6 +948,24 @@ New_Statement_Handler statement_handlers[] =
    FONT_STYLE_CC_STATEMENTS("collections.")
    TEXT_CLASS_STATEMENTS("collections.")
    SIZE_CLASS_STATEMENTS("collections.")
+   {"collections.vectors.vector.name", st_vectors_vector_name}, /* dup */
+   {"collections.vectors.vector.viewbox", st_vectors_vector_viewbox}, /* dup */
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.vectors.vector.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.vectors.vector.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.vectors.vector.container.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.vectors.vector.container.container.container.")
+   VG_SHAPE_STATEMENTS("collections.vectors.vector.shape.")
+   VG_SHAPE_STATEMENTS("collections.vectors.vector.container.shape.")
+   VG_SHAPE_STATEMENTS("collections.vectors.vector.container.container.shape.")
+   VG_SHAPE_STATEMENTS("collections.vectors.vector.container.container.container.shape.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.vectors.vector.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.vectors.vector.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.vectors.vector.container.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.vectors.vector.container.container.container.gradient_linear.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.vectors.vector.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.vectors.vector.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.vectors.vector.container.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.vectors.vector.container.container.container.gradient_radial.")
    {
       "collections.base_scale", st_collections_base_scale
    },
@@ -930,6 +1250,28 @@ New_Statement_Handler statement_handlers[] =
    {"collections.group.parts.part.description.params.choice", st_collections_group_parts_part_description_params_choice},
    {"collections.group.parts.part.description.params.*", st_collections_group_parts_part_description_params_smart},
    {"collections.group.parts.part.description.vector.frame", st_collections_group_parts_part_description_vector_frame},
+   {"collections.group.parts.part.description.vector.use", st_collections_group_parts_part_description_vector_use},
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.group.parts.part.description.vector.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.group.parts.part.description.vector.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.group.parts.part.description.vector.container.container.")
+   VG_NODE_ALL_KINDS_STATEMENTS("collections.group.parts.part.description.vector.container.container.container.")
+   VG_SHAPE_STATEMENTS("collections.group.parts.part.description.vector.shape.")
+   VG_SHAPE_STATEMENTS("collections.group.parts.part.description.vector.container.shape.")
+   VG_SHAPE_STATEMENTS("collections.group.parts.part.description.vector.container.container.shape.")
+   VG_SHAPE_STATEMENTS("collections.group.parts.part.description.vector.container.container.container.shape.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.group.parts.part.description.vector.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.group.parts.part.description.vector.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.group.parts.part.description.vector.container.container.gradient_linear.")
+   VG_GRAD_LINEAR_STATEMENTS("collections.group.parts.part.description.vector.container.container.container.gradient_linear.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.group.parts.part.description.vector.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.group.parts.part.description.vector.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.group.parts.part.description.vector.container.container.gradient_radial.")
+   VG_GRAD_RADIAL_STATEMENTS("collections.group.parts.part.description.vector.container.container.container.gradient_radial.")
+   {"collections.group.parts.part.description.vector.viewbox", st_vectors_vector_viewbox},
+   {"collections.group.parts.part.description.vector.shape.target",            st_vg_override_target},
+   {"collections.group.parts.part.description.vector.container.target",        st_vg_override_target},
+   {"collections.group.parts.part.description.vector.gradient_linear.target",  st_vg_override_target},
+   {"collections.group.parts.part.description.vector.gradient_radial.target",  st_vg_override_target},
    IMAGE_STATEMENTS("collections.group.parts.part.description.")
    {
       "collections.group.parts.part.description.font", st_fonts_font
@@ -1361,6 +1703,1610 @@ st_collections_group_parts_part_description_params_smart(void)
    free(token);
 }
 
+/**
+    @page edcref
+
+    @block
+        vectors
+    @context
+    vectors {
+       vector { .. }
+       ..
+    }
+    @description
+        The "vectors" block declares named vector trees that can be referenced
+        from VECTOR part descriptions via "vector.use:". Each tree defines a
+        viewbox and a hierarchy of shape, container, and gradient nodes.
+    @endblock
+
+    @block
+        vector
+    @context
+    vectors {
+       vector {
+          name: "my_tree";
+          viewbox: 0 0 100 100;
+       }
+    }
+    @description
+        A single named vector tree. The "name" property registers the tree in
+        the global namespace; the "viewbox" property sets the SVG-style
+        coordinate origin and dimensions. The nodes of the tree are shape,
+        container, gradient_linear and gradient_radial blocks.
+    @endblock
+
+    @property
+        name
+    @parameters
+        [string]
+    @effect
+        Sets the unique name of the vector tree. Duplicate names are rejected
+        at compile time with error VEC001.
+    @endproperty
+
+    @property
+        viewbox
+    @parameters
+        [x] [y] [width] [height]
+    @effect
+        Defines the coordinate system of the vector tree, analogous to the SVG
+        viewBox attribute.  All node coordinates inside the tree are expressed
+        in this space.
+    @endproperty
+ */
+
+static void
+ob_vectors_vector(void)
+{
+   Edje_Vg_Tree *t = _edje_vg_tree_new();
+
+   if (!t) error_and_abort(NULL, "OOM building vector tree");
+   current_vg_tree = t;
+   current_vg_node = t->root;
+   current_vg_node_depth = eina_list_count(stack);
+   if (!current_vg_node_stack)
+     current_vg_node_stack = eina_array_new(8);
+   eina_array_clean(current_vg_node_stack);
+   all_vg_trees = eina_list_append(all_vg_trees, t);
+}
+
+/* VEC011, checked by edje_cc_vg_deferred_checks(). An empty name means no
+ * color class. */
+static void
+_vg_check_class_declared(const char *name)
+{
+   Vg_Class_Use *use;
+
+   if ((!name) || (!*name)) return;
+   use = calloc(1, sizeof(Vg_Class_Use));
+   if (!use) error_and_abort(NULL, "OOM recording a color class use");
+   use->name = eina_stringshare_add(name);
+   use->file = eina_stringshare_add(file_in);
+   use->line = line;
+   vg_class_uses = eina_list_append(vg_class_uses, use);
+}
+
+static void
+_vg_class_uses_free(void)
+{
+   Vg_Class_Use *use;
+
+   EINA_LIST_FREE(vg_class_uses, use)
+     {
+        eina_stringshare_del(use->name);
+        eina_stringshare_del(use->file);
+        free(use);
+     }
+}
+
+void
+edje_cc_vg_deferred_checks(void)
+{
+   Edje_Color_Class *cc;
+   Vg_Class_Use *use;
+   Eina_List *l, *ll;
+
+   EINA_LIST_FOREACH(vg_class_uses, l, use)
+     {
+        Eina_Bool declared = EINA_FALSE;
+
+        EINA_LIST_FOREACH(edje_file->color_classes, ll, cc)
+          {
+             if ((cc->name) && (!strcmp(cc->name, use->name)))
+               {
+                  declared = EINA_TRUE;
+                  break;
+               }
+          }
+        if (declared) continue;
+        edje_diag_emit("VEC011", EDJE_DIAG_WARN, use->file, use->line, NULL, NULL,
+                       "color_class '%s' is not declared in any color_classes block - "
+                       "embedding apps may register it at runtime via "
+                       "edje_color_class_set()", use->name);
+     }
+   _vg_class_uses_free();
+}
+
+/* VEC012: a fill or a stroke left to its default, opaque white, is
+ * likely not what was meant. */
+static void
+_vg_check_shape_color(const Edje_Vg_Node *n, const char *tree_label)
+{
+   Eina_Bool fill_set, stroke_set;
+
+   if ((!n) || (n->type != EDJE_VG_NODE_SHAPE)) return;
+
+   fill_set =
+     ((n->shape.fill.r != 255) || (n->shape.fill.g != 255) ||
+      (n->shape.fill.b != 255) || (n->shape.fill.a != 255)) ||
+     ((n->shape.fill.color_class) && (*n->shape.fill.color_class)) ||
+     ((n->shape.gradient_ref) && (*n->shape.gradient_ref));
+   if (!fill_set)
+     {
+        edje_diag_emit("VEC012", EDJE_DIAG_WARN, file_in, line, NULL, NULL,
+                       "shape '%s' in %s has no fill color, color_class, or gradient - "
+                       "likely produces unintended output",
+                       n->name ? n->name : "<unnamed>",
+                       tree_label);
+     }
+
+   if (n->shape.stroke_width > 0.0)
+     {
+        stroke_set =
+          ((n->shape.stroke_color.r != 255) || (n->shape.stroke_color.g != 255) ||
+           (n->shape.stroke_color.b != 255) || (n->shape.stroke_color.a != 255)) ||
+          ((n->shape.stroke_color.color_class) &&
+           (*n->shape.stroke_color.color_class));
+        if (!stroke_set)
+          {
+             edje_diag_emit("VEC012", EDJE_DIAG_WARN, file_in, line, NULL, NULL,
+                            "shape '%s' has stroke_width %.3f but no stroke color "
+                            "or color_class",
+                            n->name ? n->name : "<unnamed>",
+                            (double)n->shape.stroke_width);
+          }
+     }
+}
+
+static void
+_vg_check_tree_shapes_recursive(const Edje_Vg_Node *n,
+                                const char *tree_label)
+{
+   unsigned int i;
+
+   if (!n) return;
+   if (n->type == EDJE_VG_NODE_SHAPE)
+     _vg_check_shape_color(n, tree_label);
+   else if (n->type == EDJE_VG_NODE_CONTAINER)
+     {
+        for (i = 0; i < n->container.children_count; i++)
+          {
+             _vg_check_tree_shapes_recursive(&n->container.children[i],
+                                             tree_label);
+          }
+     }
+}
+
+static Eina_Bool
+_vg_tree_has_gradient(const Edje_Vg_Tree *t, const char *name)
+{
+   const Edje_Vg_Node *n = _edje_vg_tree_node_by_name(t, name);
+
+   return n && ((n->type == EDJE_VG_NODE_GRADIENT_LINEAR) ||
+                (n->type == EDJE_VG_NODE_GRADIENT_RADIAL));
+}
+
+/* VEC002: the fill.gradient of every shape under n names a gradient of t,
+ * declared before or after the shape. */
+static void
+_vg_check_gradient_refs(const Edje_Vg_Tree *t, const Edje_Vg_Node *n)
+{
+   unsigned int i;
+
+   if ((n->type == EDJE_VG_NODE_SHAPE) && (n->shape.gradient_ref) &&
+       (*n->shape.gradient_ref) && (!_vg_tree_has_gradient(t, n->shape.gradient_ref)))
+     error_and_abort(NULL, "shape '%s' fills with unknown gradient '%s' (VEC002)",
+                     n->name ? n->name : "<unnamed>", n->shape.gradient_ref);
+   if (n->type != EDJE_VG_NODE_CONTAINER) return;
+   for (i = 0; i < n->container.children_count; i++)
+     {
+        _vg_check_gradient_refs(t, &n->container.children[i]);
+     }
+}
+
+static void
+_vg_tree_block_end(void)
+{
+   const char *dup = NULL;
+
+   if (current_vg_tree)
+     {
+        /* The checks walk container.children, filled by the flattening. */
+        if (!_edje_vg_tree_flatten(current_vg_tree))
+          error_and_abort(NULL, "OOM flattening vector tree children");
+
+        if (!_edje_vg_tree_validate_unique_names(current_vg_tree, &dup))
+          edje_diag_emit("VEC001", EDJE_DIAG_ERR, file_in, line, NULL, NULL,
+                         "Duplicate node name '%s' in vector tree", dup);
+
+        _vg_check_tree_shapes_recursive(current_vg_tree->root,
+                                        "toplevel tree");
+        _vg_check_gradient_refs(current_vg_tree, current_vg_tree->root);
+     }
+   current_vg_tree = NULL;
+   current_vg_node = NULL;
+   if (current_vg_node_stack) eina_array_clean(current_vg_node_stack);
+}
+
+static void
+st_vectors_vector_name(void)
+{
+   char *name;
+
+   check_arg_count(1);
+   if (!current_vg_tree)
+     error_and_abort(NULL, "name: outside vectors.vector block");
+   name = parse_str(0);
+   if (!toplevel_vg_trees)
+     toplevel_vg_trees = eina_hash_string_superfast_new(NULL);
+   if (eina_hash_find(toplevel_vg_trees, name))
+     error_and_abort(NULL, "Duplicate vector tree name '%s' (VEC001)", name);
+   eina_hash_add(toplevel_vg_trees, name, current_vg_tree);
+   if (current_vg_tree->name) eina_stringshare_del(current_vg_tree->name);
+   current_vg_tree->name = eina_stringshare_add(name);
+   free(name);
+}
+
+static void
+st_vectors_vector_viewbox(void)
+{
+   check_arg_count(4);
+   _vg_inline_tree_ensure();
+   if (!current_vg_tree)
+     error_and_abort(NULL, "viewbox: outside vectors.vector block");
+   current_vg_tree->vbx = parse_float(0);
+   current_vg_tree->vby = parse_float(1);
+   current_vg_tree->vbw = parse_float(2);
+   current_vg_tree->vbh = parse_float(3);
+}
+
+/**
+    @page edcref
+
+    @block
+        shape
+    @context
+    vector {
+       shape { }
+       container {
+          shape { }
+       }
+    }
+    @description
+        A leaf node that renders a filled/stroked path. Must appear directly
+        inside a vector tree root or a container block.
+    @endblock
+
+    @block
+        container
+    @context
+    vector {
+       container {
+          shape { }
+          container { }
+          gradient_linear { }
+       }
+    }
+    @description
+        A grouping node that holds an ordered list of child nodes. Children
+        may be shapes, gradients, or nested containers. Up to four levels of
+        nesting are supported. Transform and visibility properties apply to
+        all children.
+    @endblock
+
+    @block
+        gradient_linear
+    @context
+    vector {
+       gradient_linear { }
+    }
+    @description
+        A named linear gradient node. Defines a gradient resource that can
+        be referenced by a shape's fill.gradient property. Geometry (start,
+        end) and color stops are nested inside the gradient block.
+    @endblock
+
+    @block
+        gradient_radial
+    @context
+    vector {
+       gradient_radial { }
+    }
+    @description
+        A named radial gradient node. Defines a gradient resource that can
+        be referenced by a shape's fill.gradient property. Geometry (center,
+        focal, radius) and color stops are nested inside the gradient block.
+    @endblock
+ */
+
+static void
+_vg_open_node(Edje_Vg_Node_Type type)
+{
+   Edje_Vg_Node *n;
+
+   if (!current_vg_node)
+     error_and_abort(NULL, "shape/container/gradient outside vector tree");
+   if (current_vg_node->type != EDJE_VG_NODE_CONTAINER)
+     error_and_abort(NULL, "Cannot nest a node inside a non-container");
+   n = _edje_vg_node_new(type);
+   if (!n) error_and_abort(NULL, "OOM allocating vector node");
+   _edje_vg_container_append(current_vg_node, n);
+   if (!current_vg_node_stack)
+     current_vg_node_stack = eina_array_new(8);
+   eina_array_push(current_vg_node_stack, current_vg_node);
+   current_vg_node = n;
+   current_vg_node_depth = eina_list_count(stack);
+}
+
+static void
+ob_vg_shape(void)
+{
+   _vg_inline_tree_ensure();
+   if ((current_vg_tree) && (current_vg_node))
+     _vg_open_node(EDJE_VG_NODE_SHAPE);
+   else if ((current_part) && (current_part->type == EDJE_PART_TYPE_VECTOR))
+     _vg_open_override(EDJE_VG_NODE_SHAPE);
+   else
+     error_and_abort(NULL, "shape outside vector tree or VECTOR description");
+}
+
+static void
+ob_vg_container(void)
+{
+   _vg_inline_tree_ensure();
+   if ((current_vg_tree) && (current_vg_node))
+     _vg_open_node(EDJE_VG_NODE_CONTAINER);
+   else if ((current_part) && (current_part->type == EDJE_PART_TYPE_VECTOR))
+     _vg_open_override(EDJE_VG_NODE_CONTAINER);
+   else
+     error_and_abort(NULL, "container outside vector tree or VECTOR description");
+}
+
+static void
+ob_vg_gradient_linear(void)
+{
+   _vg_inline_tree_ensure();
+   if ((current_vg_tree) && (current_vg_node))
+     _vg_open_node(EDJE_VG_NODE_GRADIENT_LINEAR);
+   else if ((current_part) && (current_part->type == EDJE_PART_TYPE_VECTOR))
+     _vg_open_override(EDJE_VG_NODE_GRADIENT_LINEAR);
+   else
+     error_and_abort(NULL, "gradient_linear outside vector tree or VECTOR description");
+}
+
+static void
+ob_vg_gradient_radial(void)
+{
+   _vg_inline_tree_ensure();
+   if ((current_vg_tree) && (current_vg_node))
+     _vg_open_node(EDJE_VG_NODE_GRADIENT_RADIAL);
+   else if ((current_part) && (current_part->type == EDJE_PART_TYPE_VECTOR))
+     _vg_open_override(EDJE_VG_NODE_GRADIENT_RADIAL);
+   else
+     error_and_abort(NULL, "gradient_radial outside vector tree or VECTOR description");
+}
+
+static void
+_vg_close_node(void)
+{
+   if ((current_vg_node_stack) && (eina_array_count(current_vg_node_stack) > 0))
+     {
+        current_vg_node = eina_array_pop(current_vg_node_stack);
+        current_vg_node_depth--;
+     }
+   else
+     current_vg_node = current_vg_tree ? current_vg_tree->root : NULL;
+}
+
+/* The override is only added to the description, or merged into the one
+ * it inherited for the same node, by st_vg_override_target(): its target
+ * is not known yet. */
+static void
+_vg_open_override(Edje_Vg_Node_Type type)
+{
+   Edje_Vg_Override *ovr;
+
+   if ((!current_part) || (current_part->type != EDJE_PART_TYPE_VECTOR))
+     error_and_abort(NULL, "vector override outside VECTOR description");
+
+   ovr = calloc(1, sizeof(Edje_Vg_Override));
+   if (!ovr) error_and_abort(NULL, "OOM allocating override");
+   ovr->expected_type = type;
+   /* The property handlers check the type of current_vg_node. */
+   ovr->payload.type = type;
+
+   current_vg_override = ovr;
+   current_vg_node = &ovr->payload;
+   current_vg_node_depth = eina_list_count(stack);
+}
+
+static void
+_vg_close_block(void)
+{
+   /* The nested handlers also fire when a statement inside a container
+    * pops: only the pop of the node's own block may close it. */
+   if (eina_list_count(stack) >= current_vg_node_depth) return;
+
+   /* The memory of the node may hold another node once it is closed. */
+   if (vg_xform_seen) eina_hash_del_by_key(vg_xform_seen, &current_vg_node);
+
+   if (current_vg_override)
+     {
+        /* Without a target, the override was never added to the
+         * description. */
+        if ((!current_vg_override->target_name) ||
+            (!*current_vg_override->target_name))
+          error_and_abort(NULL, "vector override block missing target: statement");
+        current_vg_override = NULL;
+        current_vg_node = NULL;
+     }
+   else
+     {
+        _vg_close_node();
+     }
+}
+
+const char *
+edje_vg_node_type_str(Edje_Vg_Node_Type t)
+{
+   switch (t)
+     {
+      case EDJE_VG_NODE_SHAPE:           return "shape";
+      case EDJE_VG_NODE_CONTAINER:       return "container";
+      case EDJE_VG_NODE_GRADIENT_LINEAR: return "gradient_linear";
+      case EDJE_VG_NODE_GRADIENT_RADIAL: return "gradient_radial";
+     }
+   return "?";
+}
+
+/* VEC002: each override of the description that closes must target a
+ * node of its type in the tree of the description. */
+static void
+_vg_finalize_description_overrides(void)
+{
+   Edje_Part_Description_Vector *ed;
+   Edje_Vg_Tree *base;
+   Eina_List *l;
+   Edje_Vg_Override *ovr;
+
+   if (eina_list_count(stack) >= current_vg_desc_depth) return;
+   current_vg_desc_depth = 0;
+
+   if ((!current_part) || (current_part->type != EDJE_PART_TYPE_VECTOR)) return;
+   ed = (Edje_Part_Description_Vector *)current_desc;
+   if (!ed->vg.overrides) return;
+
+   base = NULL;
+   if (vg_desc_to_tree) base = eina_hash_find(vg_desc_to_tree, &ed);
+
+   if (!base)
+     error_and_abort(NULL,
+                     "vector overrides on a description without an active vector tree (VEC002)");
+
+   EINA_LIST_FOREACH(ed->vg.overrides, l, ovr)
+     {
+        Edje_Vg_Node *node;
+
+        if ((!ovr->target_name) || (!*ovr->target_name))
+          error_and_abort(NULL, "vector override missing target: statement");
+        node = _edje_vg_tree_node_by_name(base, ovr->target_name);
+        if (!node)
+          error_and_abort(NULL,
+                          "vector override targets unknown node '%s' (VEC002)",
+                          ovr->target_name);
+        if (node->type != ovr->expected_type)
+          error_and_abort(NULL,
+                          "vector override target '%s' is type %s but override expects %s (VEC002)",
+                          ovr->target_name,
+                          edje_vg_node_type_str(node->type),
+                          edje_vg_node_type_str(ovr->expected_type));
+        if ((ovr->field_mask & EDJE_VG_OVR_FILL_GRADIENT) &&
+            (ovr->payload.shape.gradient_ref) && (*ovr->payload.shape.gradient_ref) &&
+            (!_vg_tree_has_gradient(base, ovr->payload.shape.gradient_ref)))
+          error_and_abort(NULL,
+                          "vector override of '%s' fills with unknown gradient '%s' (VEC002)",
+                          ovr->target_name, ovr->payload.shape.gradient_ref);
+     }
+}
+
+/* Copies the fields src sets onto dst, which keeps the others. */
+static void
+_vg_override_fields_merge(Edje_Vg_Override *dst, const Edje_Vg_Override *src)
+{
+   uint64_t m = src->field_mask;
+   unsigned int i;
+   size_t sz;
+
+   if (!m) return;
+
+   dst->field_mask |= m;
+
+   if (m & EDJE_VG_OVR_VISIBLE)
+     dst->payload.visible = src->payload.visible;
+
+   if (m & EDJE_VG_OVR_COLOR_RAW)
+     {
+        dst->payload.color.r = src->payload.color.r;
+        dst->payload.color.g = src->payload.color.g;
+        dst->payload.color.b = src->payload.color.b;
+        dst->payload.color.a = src->payload.color.a;
+     }
+   if (m & EDJE_VG_OVR_COLOR_CLASS)
+     eina_stringshare_replace(&dst->payload.color.color_class,
+                              src->payload.color.color_class);
+
+   if (m & EDJE_VG_OVR_TRANSFORM)
+     dst->payload.xform = src->payload.xform;
+
+   if (src->expected_type == EDJE_VG_NODE_SHAPE)
+     {
+        if (m & EDJE_VG_OVR_PATH)
+          {
+             free(dst->payload.shape.commands);
+             dst->payload.shape.commands       = NULL;
+             dst->payload.shape.commands_count = 0;
+             free(dst->payload.shape.points);
+             dst->payload.shape.points         = NULL;
+             dst->payload.shape.points_count   = 0;
+             if ((src->payload.shape.commands_count > 0) && (src->payload.shape.commands))
+               {
+                  sz = src->payload.shape.commands_count * sizeof(Efl_Gfx_Path_Command);
+                  dst->payload.shape.commands = malloc(sz);
+                  if (dst->payload.shape.commands)
+                    {
+                       memcpy(dst->payload.shape.commands,
+                              src->payload.shape.commands, sz);
+                       dst->payload.shape.commands_count =
+                          src->payload.shape.commands_count;
+                    }
+               }
+             if ((src->payload.shape.points_count > 0) && (src->payload.shape.points))
+               {
+                  sz = src->payload.shape.points_count * sizeof(double);
+                  dst->payload.shape.points = malloc(sz);
+                  if (dst->payload.shape.points)
+                    {
+                       memcpy(dst->payload.shape.points,
+                              src->payload.shape.points, sz);
+                       dst->payload.shape.points_count =
+                          src->payload.shape.points_count;
+                    }
+               }
+          }
+
+        if (m & EDJE_VG_OVR_FILL_RAW)
+          {
+             dst->payload.shape.fill.r = src->payload.shape.fill.r;
+             dst->payload.shape.fill.g = src->payload.shape.fill.g;
+             dst->payload.shape.fill.b = src->payload.shape.fill.b;
+             dst->payload.shape.fill.a = src->payload.shape.fill.a;
+          }
+
+        if (m & EDJE_VG_OVR_FILL_GRADIENT)
+          eina_stringshare_replace(&dst->payload.shape.gradient_ref,
+                                   src->payload.shape.gradient_ref);
+
+        if (m & EDJE_VG_OVR_FILL_CLASS)
+          eina_stringshare_replace(&dst->payload.shape.fill.color_class,
+                                   src->payload.shape.fill.color_class);
+
+        if (m & EDJE_VG_OVR_STROKE_RAW)
+          {
+             dst->payload.shape.stroke_color.r = src->payload.shape.stroke_color.r;
+             dst->payload.shape.stroke_color.g = src->payload.shape.stroke_color.g;
+             dst->payload.shape.stroke_color.b = src->payload.shape.stroke_color.b;
+             dst->payload.shape.stroke_color.a = src->payload.shape.stroke_color.a;
+          }
+
+        if (m & EDJE_VG_OVR_STROKE_CLASS)
+          eina_stringshare_replace(&dst->payload.shape.stroke_color.color_class,
+                                   src->payload.shape.stroke_color.color_class);
+
+        if (m & EDJE_VG_OVR_STROKE_WIDTH)
+          dst->payload.shape.stroke_width = src->payload.shape.stroke_width;
+
+        if (m & EDJE_VG_OVR_STROKE_DASH)
+          {
+             free(dst->payload.shape.stroke_dash);
+             dst->payload.shape.stroke_dash       = NULL;
+             dst->payload.shape.stroke_dash_count = 0;
+             if ((src->payload.shape.stroke_dash_count > 0) &&
+                 (src->payload.shape.stroke_dash))
+               {
+                  sz = src->payload.shape.stroke_dash_count * sizeof(double);
+                  dst->payload.shape.stroke_dash = malloc(sz);
+                  if (dst->payload.shape.stroke_dash)
+                    {
+                       memcpy(dst->payload.shape.stroke_dash,
+                              src->payload.shape.stroke_dash, sz);
+                       dst->payload.shape.stroke_dash_count =
+                          src->payload.shape.stroke_dash_count;
+                    }
+               }
+          }
+
+        if (m & EDJE_VG_OVR_STROKE_CAP)
+          dst->payload.shape.stroke_cap = src->payload.shape.stroke_cap;
+
+        if (m & EDJE_VG_OVR_STROKE_JOIN)
+          dst->payload.shape.stroke_join = src->payload.shape.stroke_join;
+
+        if (m & EDJE_VG_OVR_FILL_RULE)
+          dst->payload.shape.fill_rule = src->payload.shape.fill_rule;
+     }
+
+   if ((src->expected_type == EDJE_VG_NODE_GRADIENT_LINEAR) ||
+       (src->expected_type == EDJE_VG_NODE_GRADIENT_RADIAL))
+     {
+        if (m & EDJE_VG_OVR_GRAD_GEOM)
+          {
+             dst->payload.gradient.x0     = src->payload.gradient.x0;
+             dst->payload.gradient.y0     = src->payload.gradient.y0;
+             dst->payload.gradient.x1     = src->payload.gradient.x1;
+             dst->payload.gradient.y1     = src->payload.gradient.y1;
+             dst->payload.gradient.radius = src->payload.gradient.radius;
+          }
+
+        if (m & EDJE_VG_OVR_GRAD_SPREAD)
+          dst->payload.gradient.spread = src->payload.gradient.spread;
+
+        if (m & EDJE_VG_OVR_GRAD_STOPS)
+          {
+             if (dst->payload.gradient.stops)
+               {
+                  for (i = 0; i < dst->payload.gradient.stops_count; i++)
+                    {
+                       eina_stringshare_del(dst->payload.gradient.stops[i].color.color_class);
+                       dst->payload.gradient.stops[i].color.color_class = NULL;
+                    }
+                  free(dst->payload.gradient.stops);
+                  dst->payload.gradient.stops       = NULL;
+                  dst->payload.gradient.stops_count = 0;
+               }
+             if ((src->payload.gradient.stops_count > 0) &&
+                 (src->payload.gradient.stops))
+               {
+                  sz = src->payload.gradient.stops_count * sizeof(Edje_Vg_Stop);
+                  dst->payload.gradient.stops = malloc(sz);
+                  if (dst->payload.gradient.stops)
+                    {
+                       memcpy(dst->payload.gradient.stops,
+                              src->payload.gradient.stops, sz);
+                       dst->payload.gradient.stops_count =
+                          src->payload.gradient.stops_count;
+                       for (i = 0; i < dst->payload.gradient.stops_count; i++)
+                         {
+                            eina_stringshare_ref(dst->payload.gradient.stops[i].color.color_class);
+                         }
+                    }
+               }
+          }
+     }
+}
+
+/* An override of the same node and type the description already has,
+ * inherited or not, takes the properties of this block, written before or
+ * after its target. */
+static void
+st_vg_override_target(void)
+{
+   Edje_Part_Description_Vector *ed;
+   Edje_Vg_Override *existing;
+   const char *s;
+   Eina_List *l;
+
+   check_arg_count(1);
+   if (!current_vg_override)
+     error_and_abort(NULL, "target: outside vector override block");
+
+   s = parse_str(0);
+   ed = (Edje_Part_Description_Vector *)current_desc;
+
+   EINA_LIST_FOREACH(ed->vg.overrides, l, existing)
+     {
+        if ((existing->expected_type == current_vg_override->expected_type) &&
+            (existing->target_name) &&
+            (!strcmp(existing->target_name, s)))
+          {
+             /* The merge takes its own references: the block's are freed
+              * with it. */
+             if (current_vg_override->field_mask)
+               _vg_override_fields_merge(existing, current_vg_override);
+             _edje_vg_override_free(current_vg_override, EINA_TRUE);
+
+             current_vg_override = existing;
+             current_vg_node = &existing->payload;
+             free((char *)s);
+             return;
+          }
+     }
+
+   eina_stringshare_replace(&current_vg_override->target_name, s);
+   ed->vg.overrides = eina_list_append(ed->vg.overrides, current_vg_override);
+   free((char *)s);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    name
+ * @parameters
+ *    [string]
+ * @effect
+ *    Assigns a unique identifier string to this vector node.  The name is
+ *    used to target the node from per-description overrides and runtime
+ *    lookups.  Must be unique within the containing vector tree.
+ * @endproperty
+ */
+static void
+st_vg_node_name(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   if (!current_vg_node) error_and_abort(NULL, "name: outside node");
+   s = parse_str(0);
+   eina_stringshare_replace(&current_vg_node->name, s);
+   free(s);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    visible
+ * @parameters
+ *    [0 or 1]
+ * @effect
+ *    Controls the initial visibility of the node.  0 hides the node and
+ *    all its children; 1 (default) makes it visible.
+ * @endproperty
+ */
+static void
+st_vg_node_visible(void)
+{
+   check_arg_count(1);
+   if (!current_vg_node) error_and_abort(NULL, "visible: outside node");
+   current_vg_node->visible = parse_bool(0) ? 1 : 0;
+   VG_FLAG(VISIBLE);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    color
+ * @parameters
+ *    [red] [green] [blue] [alpha]
+ * @effect
+ *    Multiplicative RGBA color applied to this node and its subtree.
+ *    Each channel is an integer in [0, 255].  Default is 255 255 255 255
+ *    (opaque white, which leaves the colors unchanged).  The values are
+ *    not premultiplied.
+ * @endproperty
+ */
+static void
+st_vg_node_color(void)
+{
+   check_arg_count(4);
+   if (!current_vg_node) error_and_abort(NULL, "color: outside node");
+   current_vg_node->color.r = parse_int_range(0, 0, 255);
+   current_vg_node->color.g = parse_int_range(1, 0, 255);
+   current_vg_node->color.b = parse_int_range(2, 0, 255);
+   current_vg_node->color.a = parse_int_range(3, 0, 255);
+   VG_FLAG(COLOR_RAW);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    color_class
+ * @parameters
+ *    [string]
+ * @effect
+ *    Associates a color class with this node's multiplicative color slot.
+ *    When a color class is set the runtime replaces the node's base color
+ *    with the class's resolved value, enabling theme-time color overrides.
+ * @endproperty
+ */
+static void
+st_vg_node_color_class(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   if (!current_vg_node) error_and_abort(NULL, "color_class: outside node");
+   s = parse_str(0);
+   eina_stringshare_replace(&current_vg_node->color.color_class, s);
+   free(s);
+   _vg_check_class_declared(current_vg_node->color.color_class);
+   VG_FLAG(COLOR_CLASS);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    transform.translate
+ * @parameters
+ *    [x] [y]
+ * @effect
+ *    Translation component of the node's local transform, in viewbox units.
+ *    Applied after scale and rotate.  Using it with transform.matrix on
+ *    the same node in one description is an error (VEC014).
+ * @endproperty
+ */
+static void
+st_vg_node_transform_translate(void)
+{
+   check_arg_count(2);
+   if (!current_vg_node) error_and_abort(NULL, "transform.translate: outside node");
+   current_vg_node->xform.tx = parse_float(0);
+   current_vg_node->xform.ty = parse_float(1);
+   current_vg_node->xform.has_matrix = 0;
+   VG_FLAG(TRANSFORM);
+   _vg_xform_track(VG_XFORM_BIT_DECOMPOSED);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    transform.rotate
+ * @parameters
+ *    [degrees]
+ * @effect
+ *    Rotation angle in degrees (clockwise) around the node's local origin.
+ *    Using it with transform.matrix on the same node in one description
+ *    is an error (VEC014).
+ * @endproperty
+ */
+static void
+st_vg_node_transform_rotate(void)
+{
+   check_arg_count(1);
+   if (!current_vg_node) error_and_abort(NULL, "transform.rotate: outside node");
+   current_vg_node->xform.angle = parse_float(0);
+   current_vg_node->xform.has_matrix = 0;
+   VG_FLAG(TRANSFORM);
+   _vg_xform_track(VG_XFORM_BIT_DECOMPOSED);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    transform.scale
+ * @parameters
+ *    [sx] [sy]
+ * @effect
+ *    Per-axis scale factors for the node's local transform.  Default is
+ *    1.0 1.0 (identity).  Using it with transform.matrix on the same node
+ *    in one description is an error (VEC014).
+ * @endproperty
+ */
+static void
+st_vg_node_transform_scale(void)
+{
+   check_arg_count(2);
+   if (!current_vg_node) error_and_abort(NULL, "transform.scale: outside node");
+   current_vg_node->xform.sx = parse_float(0);
+   current_vg_node->xform.sy = parse_float(1);
+   current_vg_node->xform.has_matrix = 0;
+   VG_FLAG(TRANSFORM);
+   _vg_xform_track(VG_XFORM_BIT_DECOMPOSED);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    transform.matrix
+ * @parameters
+ *    [m11] [m12] [m13] [m21] [m22] [m23] [m31] [m32] [m33]
+ * @effect
+ *    Explicit row-major 3x3 affine matrix for the node's local transform,
+ *    used instead of translate, rotate and scale.  Using it with any of
+ *    them on the same node in one description is an error (VEC014).
+ * @endproperty
+ */
+static void
+st_vg_node_transform_matrix(void)
+{
+   int i;
+
+   check_arg_count(9);
+   if (!current_vg_node) error_and_abort(NULL, "transform.matrix: outside node");
+   for (i = 0; i < 9; i++)
+     {
+        current_vg_node->xform.m[i] = parse_float(i);
+     }
+   current_vg_node->xform.has_matrix = 1;
+   VG_FLAG(TRANSFORM);
+   _vg_xform_track(VG_XFORM_BIT_MATRIX);
+}
+
+#define EXPECT_SHAPE() \
+   do \
+     { \
+        if ((!current_vg_node) || (current_vg_node->type != EDJE_VG_NODE_SHAPE)) \
+          error_and_abort(NULL, "shape-only property on non-shape node"); \
+     } \
+   while (0)
+
+/* Parses svg with a shape of a buffer canvas.  The caller frees the
+ * arrays. */
+static Eina_Bool
+_svg_path_parse_to_arrays(const char *svg,
+                          Efl_Gfx_Path_Command **out_cmds,
+                          double **out_pts,
+                          unsigned int *out_nc,
+                          unsigned int *out_np)
+{
+   const Efl_Gfx_Path_Command *cmds = NULL;
+   const double *pts = NULL;
+   unsigned int nc = 0, np = 0;
+   Efl_Gfx_Path_Command *cc;
+   Efl_VG *root, *shape;
+   double *pp;
+
+   if (!vg_path_ee)
+     {
+        vg_path_ee = ecore_evas_buffer_new(1, 1);
+        if (!vg_path_ee) return EINA_FALSE;
+        vg_path_obj = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(vg_path_ee),
+                              efl_gfx_entity_geometry_set(efl_added,
+                                                          EINA_RECT(0, 0, 1, 1)));
+     }
+
+   if (!vg_path_obj) return EINA_FALSE;
+
+   root = efl_canvas_vg_object_root_node_get(vg_path_obj);
+   if (!root)
+     {
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg_path_obj);
+        efl_canvas_vg_object_root_node_set(vg_path_obj, root);
+     }
+
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   if (!shape) return EINA_FALSE;
+
+   efl_gfx_path_reset(shape);
+   efl_gfx_path_append_svg_path(shape, svg);
+
+   /* Both arrays belong to the shape. */
+   efl_gfx_path_get(shape, &cmds, &pts);
+   efl_gfx_path_length_get(shape, &nc, &np);
+
+   if ((!cmds) || (!nc))
+     {
+        efl_del(shape);
+        return EINA_FALSE;
+     }
+
+   cc = malloc(nc * sizeof(Efl_Gfx_Path_Command));
+   pp = (np > 0) ? malloc(np * sizeof(double)) : NULL;
+
+   if ((!cc) || ((np > 0) && (!pp)))
+     {
+        free(cc);
+        free(pp);
+        efl_del(shape);
+        return EINA_FALSE;
+     }
+
+   memcpy(cc, cmds, nc * sizeof(Efl_Gfx_Path_Command));
+   if (np > 0) memcpy(pp, pts, np * sizeof(double));
+
+   efl_del(shape);
+
+   *out_cmds = cc;
+   *out_pts = pp;
+   *out_nc = nc;
+   *out_np = np;
+   return EINA_TRUE;
+}
+
+/**
+ * @page edcref
+ * @property
+ *    path
+ * @parameters
+ *    [string]
+ * @effect
+ *    SVG 'd' attribute command string describing the shape's geometry.
+ *    The string is parsed at compile time into Efl_Gfx_Path_Command and
+ *    coordinate arrays; arcs become cubic curves.
+ * @endproperty
+ */
+static void
+st_vg_shape_path(void)
+{
+   Efl_Gfx_Path_Command *cmds = NULL;
+   unsigned int nc = 0, np = 0;
+   double *pts = NULL;
+   char *svg;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   svg = parse_str(0);
+
+   if (!_edje_vg_path_is_valid(svg))
+     {
+        edje_diag_emit("VEC003", EDJE_DIAG_ERR, file_in, line, NULL, NULL,
+                       "path: '%s' is not a valid SVG path command sequence", svg);
+        free(svg);
+        return;
+     }
+
+   if (!_svg_path_parse_to_arrays(svg, &cmds, &pts, &nc, &np))
+     {
+        edje_diag_emit("VEC003", EDJE_DIAG_ERR, file_in, line, NULL, NULL,
+                       "path: '%s' could not be parsed", svg);
+        free(svg);
+        return;
+     }
+
+   free(svg);
+
+   free(current_vg_node->shape.commands);
+   free(current_vg_node->shape.points);
+   current_vg_node->shape.commands       = cmds;
+   current_vg_node->shape.points         = pts;
+   current_vg_node->shape.commands_count = nc;
+   current_vg_node->shape.points_count   = np;
+
+   VG_FLAG(PATH);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    fill.color
+ * @parameters
+ *    [red] [green] [blue] [alpha]
+ * @effect
+ *    Base fill color for the shape, as non-premultiplied RGBA integers
+ *    each in [0, 255].  Default is 255 255 255 255 (opaque white).
+ * @endproperty
+ */
+static void
+st_vg_shape_fill_color(void)
+{
+   check_arg_count(4);
+   EXPECT_SHAPE();
+   current_vg_node->shape.fill.r = parse_int_range(0, 0, 255);
+   current_vg_node->shape.fill.g = parse_int_range(1, 0, 255);
+   current_vg_node->shape.fill.b = parse_int_range(2, 0, 255);
+   current_vg_node->shape.fill.a = parse_int_range(3, 0, 255);
+   VG_FLAG(FILL_RAW);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    fill.color_class
+ * @parameters
+ *    [string]
+ * @effect
+ *    Associates a color class with the shape's fill color slot.  At
+ *    runtime the resolved class value replaces the base fill color.
+ * @endproperty
+ */
+static void
+st_vg_shape_fill_color_class(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   eina_stringshare_replace(&current_vg_node->shape.fill.color_class, s);
+   free(s);
+   _vg_check_class_declared(current_vg_node->shape.fill.color_class);
+   VG_FLAG(FILL_CLASS);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    fill.gradient
+ * @parameters
+ *    [string]
+ * @effect
+ *    Names a gradient_linear or gradient_radial node of the same tree,
+ *    declared before or after the shape, whose paint is used as this
+ *    shape's fill.  An unknown name is an error (VEC002).
+ * @endproperty
+ */
+static void
+st_vg_shape_fill_gradient(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   eina_stringshare_replace(&current_vg_node->shape.gradient_ref, s);
+   free(s);
+   VG_FLAG(FILL_GRADIENT);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.color
+ * @parameters
+ *    [red] [green] [blue] [alpha]
+ * @effect
+ *    Base stroke color as non-premultiplied RGBA integers in [0, 255].
+ *    Default is 255 255 255 255 (opaque white).
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_color(void)
+{
+   check_arg_count(4);
+   EXPECT_SHAPE();
+   current_vg_node->shape.stroke_color.r = parse_int_range(0, 0, 255);
+   current_vg_node->shape.stroke_color.g = parse_int_range(1, 0, 255);
+   current_vg_node->shape.stroke_color.b = parse_int_range(2, 0, 255);
+   current_vg_node->shape.stroke_color.a = parse_int_range(3, 0, 255);
+   VG_FLAG(STROKE_RAW);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.color_class
+ * @parameters
+ *    [string]
+ * @effect
+ *    Associates a color class with the shape's stroke color slot.
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_color_class(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   eina_stringshare_replace(&current_vg_node->shape.stroke_color.color_class, s);
+   free(s);
+   _vg_check_class_declared(current_vg_node->shape.stroke_color.color_class);
+   VG_FLAG(STROKE_CLASS);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.width
+ * @parameters
+ *    [float]
+ * @effect
+ *    Width of the stroke in viewbox units.  Default is 0.0, no stroke.
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_width(void)
+{
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   current_vg_node->shape.stroke_width = parse_float(0);
+   VG_FLAG(STROKE_WIDTH);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.cap
+ * @parameters
+ *    [BUTT|ROUND|SQUARE]
+ * @effect
+ *    Line-cap style used at open path endpoints.  Default is BUTT.
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_cap(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   if (!strcmp(s, "BUTT"))
+     current_vg_node->shape.stroke_cap = EFL_GFX_CAP_BUTT;
+   else if (!strcmp(s, "ROUND"))
+     current_vg_node->shape.stroke_cap = EFL_GFX_CAP_ROUND;
+   else if (!strcmp(s, "SQUARE"))
+     current_vg_node->shape.stroke_cap = EFL_GFX_CAP_SQUARE;
+   else
+     {
+        free(s);
+        error_and_abort(NULL, "stroke.cap: unknown value (BUTT|ROUND|SQUARE)");
+     }
+   free(s);
+   VG_FLAG(STROKE_CAP);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.join
+ * @parameters
+ *    [MITER|ROUND|BEVEL]
+ * @effect
+ *    Line-join style used at path corners.  Default is MITER.
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_join(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   if (!strcmp(s, "MITER"))
+     current_vg_node->shape.stroke_join = EFL_GFX_JOIN_MITER;
+   else if (!strcmp(s, "ROUND"))
+     current_vg_node->shape.stroke_join = EFL_GFX_JOIN_ROUND;
+   else if (!strcmp(s, "BEVEL"))
+     current_vg_node->shape.stroke_join = EFL_GFX_JOIN_BEVEL;
+   else
+     {
+        free(s);
+        error_and_abort(NULL, "stroke.join: unknown value (MITER|ROUND|BEVEL)");
+     }
+   free(s);
+   VG_FLAG(STROKE_JOIN);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    stroke.dash
+ * @parameters
+ *    [len] [gap] [len gap] ...
+ * @effect
+ *    Dash pattern as one or more length/gap pairs of floats, all
+ *    space-separated.  The total argument count must be even and at
+ *    least 2.  Any previous dash pattern on the node is discarded
+ *    before the new one is installed.
+ * @endproperty
+ */
+static void
+st_vg_shape_stroke_dash(void)
+{
+   int n, i;
+
+   EXPECT_SHAPE();
+   n = get_arg_count();
+   if ((n < 2) || (n % 2))
+     error_and_abort(NULL, "stroke.dash: expected even number (>=2) of len/gap floats");
+   free(current_vg_node->shape.stroke_dash);
+   current_vg_node->shape.stroke_dash = malloc((size_t)n * sizeof(double));
+   if (!current_vg_node->shape.stroke_dash)
+     error_and_abort(NULL, "stroke.dash: allocation failed");
+   for (i = 0; i < n; i++)
+     {
+        current_vg_node->shape.stroke_dash[i] = parse_float(i);
+     }
+   current_vg_node->shape.stroke_dash_count = (unsigned int)n;
+   VG_FLAG(STROKE_DASH);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    fill_rule
+ * @parameters
+ *    [WINDING|EVEN_ODD]
+ * @effect
+ *    Fill rule governing which regions of a self-intersecting path are
+ *    painted.  WINDING uses the non-zero winding number rule; EVEN_ODD
+ *    uses the even-odd rule.  Default is WINDING.
+ * @endproperty
+ */
+static void
+st_vg_shape_fill_rule(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_SHAPE();
+   s = parse_str(0);
+   if (!strcmp(s, "WINDING"))
+     current_vg_node->shape.fill_rule = EFL_GFX_FILL_RULE_WINDING;
+   else if (!strcmp(s, "EVEN_ODD"))
+     current_vg_node->shape.fill_rule = EFL_GFX_FILL_RULE_ODD_EVEN;
+   else
+     {
+        free(s);
+        error_and_abort(NULL, "fill_rule: unknown value (WINDING|EVEN_ODD)");
+     }
+   free(s);
+   VG_FLAG(FILL_RULE);
+}
+
+#define EXPECT_GRADIENT_LINEAR() \
+   do \
+     { \
+        if ((!current_vg_node) || \
+            (current_vg_node->type != EDJE_VG_NODE_GRADIENT_LINEAR)) \
+          error_and_abort(NULL, "linear-gradient-only property on wrong node"); \
+     } \
+   while (0)
+
+#define EXPECT_GRADIENT_RADIAL() \
+   do \
+     { \
+        if ((!current_vg_node) || \
+            (current_vg_node->type != EDJE_VG_NODE_GRADIENT_RADIAL)) \
+          error_and_abort(NULL, "radial-gradient-only property on wrong node"); \
+     } \
+   while (0)
+
+#define EXPECT_GRADIENT_ANY() \
+   do \
+     { \
+        if ((!current_vg_node) || \
+            ((current_vg_node->type != EDJE_VG_NODE_GRADIENT_LINEAR) && \
+             (current_vg_node->type != EDJE_VG_NODE_GRADIENT_RADIAL))) \
+          error_and_abort(NULL, "gradient-only property on non-gradient node"); \
+     } \
+   while (0)
+
+/**
+ * @page edcref
+ * @property
+ *    start
+ * @parameters
+ *    [x] [y]
+ * @effect
+ *    Start point of a linear gradient in viewbox units.
+ *    Only valid inside a gradient_linear {} block.
+ * @endproperty
+ */
+static void
+st_vg_grad_start(void)
+{
+   check_arg_count(2);
+   EXPECT_GRADIENT_LINEAR();
+   current_vg_node->gradient.x0 = parse_float(0);
+   current_vg_node->gradient.y0 = parse_float(1);
+   VG_FLAG(GRAD_GEOM);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    end
+ * @parameters
+ *    [x] [y]
+ * @effect
+ *    End point of a linear gradient in viewbox units.
+ *    Only valid inside a gradient_linear {} block.
+ * @endproperty
+ */
+static void
+st_vg_grad_end(void)
+{
+   check_arg_count(2);
+   EXPECT_GRADIENT_LINEAR();
+   current_vg_node->gradient.x1 = parse_float(0);
+   current_vg_node->gradient.y1 = parse_float(1);
+   VG_FLAG(GRAD_GEOM);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    center
+ * @parameters
+ *    [x] [y]
+ * @effect
+ *    Center point of a radial gradient in viewbox units.
+ *    Only valid inside a gradient_radial {} block.
+ * @endproperty
+ */
+static void
+st_vg_grad_center(void)
+{
+   check_arg_count(2);
+   EXPECT_GRADIENT_RADIAL();
+   current_vg_node->gradient.x0 = parse_float(0);
+   current_vg_node->gradient.y0 = parse_float(1);
+   VG_FLAG(GRAD_GEOM);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    focal
+ * @parameters
+ *    [x] [y]
+ * @effect
+ *    Focal point of a radial gradient in viewbox units.
+ *    Only valid inside a gradient_radial {} block.
+ * @endproperty
+ */
+static void
+st_vg_grad_focal(void)
+{
+   check_arg_count(2);
+   EXPECT_GRADIENT_RADIAL();
+   current_vg_node->gradient.x1 = parse_float(0);
+   current_vg_node->gradient.y1 = parse_float(1);
+   VG_FLAG(GRAD_GEOM);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    radius
+ * @parameters
+ *    [float]
+ * @effect
+ *    Radius of a radial gradient in viewbox units.
+ *    Only valid inside a gradient_radial {} block.
+ * @endproperty
+ */
+static void
+st_vg_grad_radius(void)
+{
+   check_arg_count(1);
+   EXPECT_GRADIENT_RADIAL();
+   current_vg_node->gradient.radius = parse_float(0);
+   VG_FLAG(GRAD_GEOM);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    spread
+ * @parameters
+ *    [PAD|REFLECT|REPEAT]
+ * @effect
+ *    Spread method applied outside the gradient bounds.
+ *    PAD repeats the terminal stop color; REFLECT mirrors the gradient;
+ *    REPEAT tiles it.  Default is PAD.
+ *    Valid on both gradient_linear and gradient_radial nodes.
+ * @endproperty
+ */
+static void
+st_vg_grad_spread(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   EXPECT_GRADIENT_ANY();
+   s = parse_str(0);
+   if (!strcmp(s, "PAD"))
+     current_vg_node->gradient.spread = EFL_GFX_GRADIENT_SPREAD_PAD;
+   else if (!strcmp(s, "REFLECT"))
+     current_vg_node->gradient.spread = EFL_GFX_GRADIENT_SPREAD_REFLECT;
+   else if (!strcmp(s, "REPEAT"))
+     current_vg_node->gradient.spread = EFL_GFX_GRADIENT_SPREAD_REPEAT;
+   else
+     {
+        free(s);
+        error_and_abort(NULL, "spread: unknown value (PAD|REFLECT|REPEAT)");
+     }
+   free(s);
+   VG_FLAG(GRAD_SPREAD);
+}
+
+/**
+ * @page edcref
+ * @block
+ *    stop
+ * @context
+ *    gradient_linear, gradient_radial
+ * @description
+ *    Defines one color stop in the gradient.  Each stop {} block appends
+ *    a new entry to the gradient's stop list.  Stops are not reordered by
+ *    edje_cc; the renderer processes them in declaration order.
+ * @endblock
+ */
+/* The stop properties write onto the last stop of the gradient. */
+static void
+ob_vg_grad_stop(void)
+{
+   Edje_Vg_Stop *bigger;
+   unsigned int n;
+
+   EXPECT_GRADIENT_ANY();
+   n = current_vg_node->gradient.stops_count + 1;
+   bigger = realloc(current_vg_node->gradient.stops, n * sizeof(Edje_Vg_Stop));
+   if (!bigger) error_and_abort(NULL, "OOM growing gradient stops array");
+   memset(&bigger[n - 1], 0, sizeof(Edje_Vg_Stop));
+   bigger[n - 1].color.r = bigger[n - 1].color.g = 255;
+   bigger[n - 1].color.b = bigger[n - 1].color.a = 255;
+   current_vg_node->gradient.stops = bigger;
+   current_vg_node->gradient.stops_count = n;
+   VG_FLAG(GRAD_STOPS);
+}
+
+static Edje_Vg_Stop *
+_vg_current_stop_get(void)
+{
+   EXPECT_GRADIENT_ANY();
+   if (current_vg_node->gradient.stops_count == 0)
+     error_and_abort(NULL, "stop property used before any stop {} block");
+   return &current_vg_node->gradient.stops[current_vg_node->gradient.stops_count - 1];
+}
+
+/**
+ * @page edcref
+ * @property
+ *    offset
+ * @parameters
+ *    [float 0.0-1.0]
+ * @effect
+ *    Position of this stop along the gradient axis.  Must be in [0.0, 1.0].
+ * @endproperty
+ */
+static void
+st_vg_grad_stop_offset(void)
+{
+   check_arg_count(1);
+   _vg_current_stop_get()->offset = parse_float_range(0, 0.0, 1.0);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    color
+ * @parameters
+ *    [red] [green] [blue] [alpha]
+ * @effect
+ *    Base color of this gradient stop as non-premultiplied RGBA integers
+ *    each in [0, 255].  Default is 255 255 255 255.
+ * @endproperty
+ */
+static void
+st_vg_grad_stop_color(void)
+{
+   Edje_Vg_Stop *s;
+
+   check_arg_count(4);
+   s = _vg_current_stop_get();
+   s->color.r = parse_int_range(0, 0, 255);
+   s->color.g = parse_int_range(1, 0, 255);
+   s->color.b = parse_int_range(2, 0, 255);
+   s->color.a = parse_int_range(3, 0, 255);
+}
+
+/**
+ * @page edcref
+ * @property
+ *    color_class
+ * @parameters
+ *    [string]
+ * @effect
+ *    Associates a color class with this stop's color slot.  At runtime
+ *    the resolved class value overrides the base color.
+ * @endproperty
+ */
+static void
+st_vg_grad_stop_color_class(void)
+{
+   char *s;
+
+   check_arg_count(1);
+   s = parse_str(0);
+   eina_stringshare_replace(&_vg_current_stop_get()->color.color_class, s);
+   free(s);
+   _vg_check_class_declared(_vg_current_stop_get()->color.color_class);
+}
+
 #define PROGRAM_OBJECTS(PREFIX)                                                                           \
   {PREFIX ".program", ob_collections_group_programs_program},   /* dup */                                 \
   {PREFIX ".program.script", ob_collections_group_programs_program_script},   /* dup */                   \
@@ -1380,6 +3326,12 @@ st_collections_group_parts_part_description_params_smart(void)
   {PREFIX ".programs.script", ob_collections_group_script},   /* dup */                                   \
   {PREFIX ".script", ob_collections_group_script},   /* dup */
 
+#define VG_NODE_OPENERS(PFX) \
+   {PFX "shape",           ob_vg_shape},           /* dup */ \
+   {PFX "container",       ob_vg_container},       /* dup */ \
+   {PFX "gradient_linear", ob_vg_gradient_linear}, /* dup */ \
+   {PFX "gradient_radial", ob_vg_gradient_radial}, /* dup */
+
 New_Object_Handler object_handlers[] =
 {
    {"externals", NULL},
@@ -1393,6 +3345,21 @@ New_Object_Handler object_handlers[] =
    {"color_tree", ob_color_tree},
    {"color_classes", NULL},
    {"color_classes.color_class", ob_color_class},
+   {"vectors", NULL},
+   {"vectors.vector", ob_vectors_vector},
+   /* Containers nest up to 4 levels deep. */
+   VG_NODE_OPENERS("vectors.vector.")
+   VG_NODE_OPENERS("vectors.vector.container.")
+   VG_NODE_OPENERS("vectors.vector.container.container.")
+   VG_NODE_OPENERS("vectors.vector.container.container.container.")
+   VG_GRAD_STOP_OPENERS("vectors.vector.gradient_linear")
+   VG_GRAD_STOP_OPENERS("vectors.vector.gradient_radial")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("vectors.vector.container.container.container.gradient_radial")
    {"text_classes", NULL},
    {"text_classes.text_class", ob_text_class},
    {"size_classes", NULL},
@@ -1414,6 +3381,20 @@ New_Object_Handler object_handlers[] =
    {"collections.color_tree", ob_color_tree},   /* dup */
    {"collections.color_classes", NULL},   /* dup */
    {"collections.color_classes.color_class", ob_color_class},   /* dup */
+   {"collections.vectors", NULL},   /* dup */
+   {"collections.vectors.vector", ob_vectors_vector},   /* dup */
+   VG_NODE_OPENERS("collections.vectors.vector.")
+   VG_NODE_OPENERS("collections.vectors.vector.container.")
+   VG_NODE_OPENERS("collections.vectors.vector.container.container.")
+   VG_NODE_OPENERS("collections.vectors.vector.container.container.container.")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.vectors.vector.container.container.container.gradient_radial")
    {"collections.text_classes", NULL},
    {"collections.text_classes.text_class", ob_text_class},   /* dup */
    {"collections.size_classes", NULL},   /* dup */
@@ -1531,7 +3512,19 @@ New_Object_Handler object_handlers[] =
    {"collections.group.parts.part.description.map.zoom", NULL},
    {"collections.group.parts.part.description.perspective", NULL},
    {"collections.group.parts.part.description.params", NULL},
-   {"collections.group.parts.part.description.vector", NULL},
+   {"collections.group.parts.part.description.vector", ob_collections_group_parts_part_description_vector},
+   VG_NODE_OPENERS("collections.group.parts.part.description.vector.")
+   VG_NODE_OPENERS("collections.group.parts.part.description.vector.container.")
+   VG_NODE_OPENERS("collections.group.parts.part.description.vector.container.container.")
+   VG_NODE_OPENERS("collections.group.parts.part.description.vector.container.container.container.")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.container.gradient_radial")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.container.container.gradient_linear")
+   VG_GRAD_STOP_OPENERS("collections.group.parts.part.description.vector.container.container.container.gradient_radial")
    {"collections.group.parts.part.description.color_classes", NULL},   /* dup */
    {"collections.group.parts.part.description.color_classes.color_class", ob_color_class},   /* dup */
    {"collections.group.parts.part.description.text_classes", NULL},   /* dup */
@@ -1601,8 +3594,30 @@ New_Object_Handler object_handlers_short[] =
    {"collections.group.parts.vector", ob_collections_group_parts_part_short},
 };
 
+#define VG_NODE_NESTED_AT(PARENT) \
+   {PARENT, "shape",           NULL, _vg_close_block}, \
+   {PARENT, "container",       NULL, _vg_close_block}, \
+   {PARENT, "gradient_linear", NULL, _vg_close_block}, \
+   {PARENT, "gradient_radial", NULL, _vg_close_block},
+
 New_Nested_Handler nested_handlers[] = {
-   {"collections.group.parts", "part", NULL, edje_cc_handlers_hierarchy_pop }
+   {"collections.group.parts", "part", NULL, edje_cc_handlers_hierarchy_pop },
+   {"collections.group.parts.part", "description", NULL, _vg_finalize_description_overrides },
+   {"collections.vectors", "vector", NULL, _vg_tree_block_end },
+   {"vectors", "vector", NULL, _vg_tree_block_end },
+   VG_NODE_NESTED_AT("vectors.vector")
+   VG_NODE_NESTED_AT("vectors.vector.container")
+   VG_NODE_NESTED_AT("vectors.vector.container.container")
+   VG_NODE_NESTED_AT("vectors.vector.container.container.container")
+   VG_NODE_NESTED_AT("collections.vectors.vector")
+   VG_NODE_NESTED_AT("collections.vectors.vector.container")
+   VG_NODE_NESTED_AT("collections.vectors.vector.container.container")
+   VG_NODE_NESTED_AT("collections.vectors.vector.container.container.container")
+   {"collections.group.parts.part.description", "vector", NULL, _vg_inline_block_end },
+   VG_NODE_NESTED_AT("collections.group.parts.part.description.vector")
+   VG_NODE_NESTED_AT("collections.group.parts.part.description.vector.container")
+   VG_NODE_NESTED_AT("collections.group.parts.part.description.vector.container.container")
+   VG_NODE_NESTED_AT("collections.group.parts.part.description.vector.container.container.container")
 };
 
 New_Nested_Handler nested_handlers_short[] = {
@@ -6144,6 +8159,7 @@ _part_desc_free(Edje_Part_Collection *pc,
    if (!ed) return NULL;
 
    eina_hash_del_by_key(desc_hash, &ed);
+   _vg_desc_forget(ed);
 
    part_lookup_del(pc, &(ed->rel1.id_x));
    part_lookup_del(pc, &(ed->rel1.id_y));
@@ -8225,6 +10241,8 @@ ob_collections_group_parts_part_description(void)
 
   ed = _edje_part_description_alloc(ep->type, pc->part, ep->name);
   eina_hash_add(desc_hash, &ed, ep);
+  current_vg_desc_depth = eina_list_count(stack);
+  current_vg_block_source = VG_SOURCE_NONE;
 
   ed->rel1.id_x = -1;
   ed->rel1.id_y = -1;
@@ -8300,6 +10318,10 @@ ob_collections_group_parts_part_description(void)
   ed->minmul.have = 1;
   ed->minmul.w = FROM_DOUBLE(1.0);
   ed->minmul.h = FROM_DOUBLE(1.0);
+
+  /* VEC014 only looks at the statements of one description: one may
+   * replace the matrix it inherited with a decomposed transform. */
+  if (vg_xform_seen) eina_hash_free_buckets(vg_xform_seen);
 }
 
 static void
@@ -8589,6 +10611,29 @@ st_collections_group_parts_part_description_inherit(void)
          ied->vg.id = iparent->vg.id;
          ied->vg.type = iparent->vg.type;
          ied->vg.frame = iparent->vg.frame;
+         if (vg_desc_to_tree)
+           {
+              Edje_Vg_Tree *parent_tree = eina_hash_find(vg_desc_to_tree, &iparent);
+
+              if (parent_tree)
+                eina_hash_set(vg_desc_to_tree, &ied, parent_tree);
+           }
+
+         /* The child merges its own override blocks into its copies. */
+         ied->vg.overrides = NULL;
+         if (iparent->vg.overrides)
+           {
+              Eina_List *ol;
+              Edje_Vg_Override *p_ovr;
+
+              EINA_LIST_FOREACH(iparent->vg.overrides, ol, p_ovr)
+                {
+                   Edje_Vg_Override *c_ovr = _edje_vg_override_dup(p_ovr);
+
+                   if (c_ovr)
+                     ied->vg.overrides = eina_list_append(ied->vg.overrides, c_ovr);
+                }
+           }
          break;
       }
      }
@@ -10268,6 +12313,9 @@ st_collections_group_parts_part_description_image_normal(void)
 
    if (current_part->type == EDJE_PART_TYPE_VECTOR)
      {
+        _vg_check_source(VG_SOURCE_IMAGE, "image.normal:");
+        /* It replaces the tree the description inherited. */
+        _vg_desc_forget(current_desc);
         return _handle_vector_image();
      }
 
@@ -13584,6 +15632,151 @@ st_collections_group_parts_part_description_vector_frame(void)
    ed = (Edje_Part_Description_Vector *)current_desc;
 
    ed->vg.frame = parse_float_range(0, 0.0, 1.0);
+}
+
+/**
+    @page edcref
+
+    @property
+        vector.use
+    @parameters
+        [name]
+    @effect
+        References a tree declared in a toplevel @c vectors {} block by its
+        @c name: identifier.  The description will render using that shared
+        tree.  Mutually exclusive with an inline @c vector {} block inside the
+        same description and with @c image.normal:.
+    @since 1.30
+    @endproperty
+ */
+static void
+st_collections_group_parts_part_description_vector_use(void)
+{
+   Edje_Part_Description_Vector *ed;
+   char *name;
+   Edje_Vg_Tree *t;
+
+   check_arg_count(1);
+
+   if (current_part->type != EDJE_PART_TYPE_VECTOR)
+     {
+        ERR("parse error %s:%i. vector.use: only valid on VECTOR parts.",
+            file_in, line - 1);
+        exit(-1);
+     }
+
+   ed = (Edje_Part_Description_Vector *)current_desc;
+   _vg_check_source(VG_SOURCE_TREE, "vector.use:");
+   /* It replaces the vector image the description inherited. */
+   ed->vg.set = EINA_FALSE;
+
+   name = parse_str(0);
+
+   if (!toplevel_vg_trees)
+     error_and_abort(NULL,
+                     "vector.use: '%s' - no toplevel vectors{} block has been declared (VEC005)",
+                     name);
+   t = eina_hash_find(toplevel_vg_trees, name);
+   if (!t)
+     error_and_abort(NULL, "vector.use: unknown tree name '%s' (VEC005)", name);
+
+   /* The tree_ref is only known once the trees are written. */
+   _vg_record_use(ed, t);
+
+   free(name);
+}
+
+/**
+    @page edcref
+
+    @block
+        vector
+    @context
+        description {
+            ..
+            vector {
+                viewbox: 0 0 100 100;
+                shape { path: "M0,0 L100,0 L100,100 Z"; fill.color: 255 0 0 255; }
+            }
+        }
+    @description
+        Inline vector tree declared directly inside a description block.
+        Has the same syntax as a toplevel @c vector {} block inside @c vectors {}
+        but the tree is private to this description and not reused by others.
+        The block only becomes a tree when it declares a node or a viewbox:
+        one holding @c frame: alone keeps animating the vector image of the
+        description.  A tree is mutually exclusive with @c vector.use: and
+        @c image.normal: in the same description block.
+    @since 1.30
+    @endblock
+ */
+static void
+ob_collections_group_parts_part_description_vector(void)
+{
+   Edje_Part_Description_Vector *ed;
+
+   if (current_part->type != EDJE_PART_TYPE_VECTOR)
+     {
+        ERR("parse error %s:%i. inline vector{} only valid on VECTOR descriptions.",
+            file_in, line - 1);
+        exit(-1);
+     }
+
+   ed = (Edje_Part_Description_Vector *)current_desc;
+   current_vg_inline_desc = ed;
+   current_vg_inline_depth = eina_list_count(stack);
+}
+
+/* Make the open inline vector{} block a tree, on its first node or
+ * viewbox. */
+static void
+_vg_inline_tree_ensure(void)
+{
+   Edje_Part_Description_Vector *ed = current_vg_inline_desc;
+   Edje_Vg_Tree *t;
+
+   if ((current_vg_tree) || (!ed)) return;
+
+   _vg_check_source(VG_SOURCE_TREE, "inline vector{}");
+   ed->vg.set = EINA_FALSE;
+
+   t = _edje_vg_tree_new();
+   if (!t) error_and_abort(NULL, "OOM building inline vector tree");
+   all_vg_trees = eina_list_append(all_vg_trees, t);
+   _vg_record_use(ed, t);
+
+   current_vg_tree = t;
+   current_vg_node = t->root;
+   current_vg_node_depth = current_vg_inline_depth;
+   if (!current_vg_node_stack)
+     current_vg_node_stack = eina_array_new(8);
+   eina_array_clean(current_vg_node_stack);
+}
+
+static void
+_vg_inline_block_end(void)
+{
+   const char *dup = NULL;
+
+   if (eina_list_count(stack) >= current_vg_inline_depth) return;
+   current_vg_inline_depth = 0;
+   current_vg_inline_desc = NULL;
+   /* A block that only set frame: is not a tree. */
+   if (!current_vg_tree) return;
+
+   /* The checks walk container.children, filled by the flattening. */
+   if (!_edje_vg_tree_flatten(current_vg_tree))
+     error_and_abort(NULL, "OOM flattening inline vector tree children");
+
+   if (!_edje_vg_tree_validate_unique_names(current_vg_tree, &dup))
+     edje_diag_emit("VEC001", EDJE_DIAG_ERR, file_in, line, NULL, NULL,
+                    "Duplicate node name '%s' in inline vector tree", dup);
+
+   _vg_check_tree_shapes_recursive(current_vg_tree->root, "inline tree");
+   _vg_check_gradient_refs(current_vg_tree, current_vg_tree->root);
+   current_vg_tree = NULL;
+   current_vg_node = NULL;
+   if (current_vg_node_stack) eina_array_clean(current_vg_node_stack);
 }
 
 /** @edcsubsection{collections_group_parts_description_links,

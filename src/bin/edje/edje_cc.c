@@ -136,8 +136,79 @@ main_help(void)
       "-threads                 Compile the edje file using multiple parallel threads (by default)\n"
       "-nothreads               Compile the edje file using only the main loop\n"
       "-N                       Use the first segment of each group name as a namespace to verify parts/signals\n"
+      "-W <code>=<level>        Override severity of a numbered diagnostic (info|warn|warning|error|err)\n"
+      "                         Codes: VEC001, VEC003, VEC004, VEC007, VEC009, VEC011,\n"
+      "                         VEC012, VEC014. Aliases: vector-topology=VEC004\n"
       "-V [--version]           show program version\n"
      , progname);
+}
+
+typedef struct _Edje_Cc_Diag_Alias Edje_Cc_Diag_Alias;
+struct _Edje_Cc_Diag_Alias
+{
+   const char *name;
+   const char *code;
+};
+
+static const Edje_Cc_Diag_Alias _diag_aliases[] =
+{
+   { "vector-topology", "VEC004" },
+   { NULL, NULL }
+};
+
+/* Parse the <code>=<level> argument of -W, where <code> is a diagnostic
+ * code or one of its aliases, and record the override. Exits on error. */
+static void
+_diag_option_parse(const char *arg)
+{
+   const char *eq, *level, *code_found;
+   Edje_Diag_Severity sev;
+   char code[64];
+   size_t code_len;
+   int i;
+
+   eq = strchr(arg, '=');
+   if (!eq)
+     {
+        ERR("invalid -W argument '%s' (expected <code>=<level>)", arg);
+        exit(-1);
+     }
+   code_len = eq - arg;
+   if (code_len >= sizeof(code))
+     code_len = sizeof(code) - 1;
+   memcpy(code, arg, code_len);
+   code[code_len] = '\0';
+
+   code_found = code;
+   for (i = 0; _diag_aliases[i].name; i++)
+     {
+        if (!strcmp(code, _diag_aliases[i].name))
+          {
+             code_found = _diag_aliases[i].code;
+             break;
+          }
+     }
+
+   if (!edje_diag_code_known(code_found))
+     {
+        ERR("invalid -W code '%s' (see --help for the known codes)", code);
+        exit(-1);
+     }
+
+   level = eq + 1;
+   if (!strcmp(level, "info"))
+     sev = EDJE_DIAG_INFO;
+   else if ((!strcmp(level, "warn")) || (!strcmp(level, "warning")))
+     sev = EDJE_DIAG_WARN;
+   else if ((!strcmp(level, "error")) || (!strcmp(level, "err")))
+     sev = EDJE_DIAG_ERR;
+   else
+     {
+        ERR("invalid -W level '%s' (expected info|warn|warning|error|err)", level);
+        exit(-1);
+     }
+
+   edje_diag_severity_override(code_found, sev);
 }
 
 int
@@ -319,6 +390,22 @@ main(int argc, char **argv)
         else if (!strcmp(argv[i], "-no-warn-unused-images"))
           {
              no_warn_unused_images = 1;
+          }
+        else if (!strncmp(argv[i], "-W", 2))
+          {
+             const char *arg = argv[i] + 2;
+
+             if (!*arg)
+               {
+                  if (i + 1 >= argc)
+                    {
+                       ERR("option -W requires an argument");
+                       exit(-1);
+                    }
+                  i++;
+                  arg = argv[i];
+               }
+             _diag_option_parse(arg);
           }
         else if ((!strcmp(argv[i], "-deps")) && (i < (argc - 1)))
           {
