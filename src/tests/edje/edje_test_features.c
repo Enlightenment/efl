@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef _WIN32
 # include <evil_private.h> /* setenv realpath */
@@ -13,6 +14,8 @@
 #define EFL_CANVAS_LAYOUT_BETA
 
 #include "edje_suite.h"
+#define EDJE_EDIT_IS_UNSTABLE_AND_I_KNOW_ABOUT_IT
+#include <Edje_Edit.h>
 
 #define EVAS_DATA_DIR TESTS_SRC_DIR "/../../lib/evas"
 
@@ -131,6 +134,22 @@ EFL_START_TEST(edje_test_snapshot)
 }
 EFL_END_TEST
 
+EFL_START_TEST(edje_test_snapshot_source_generate)
+{
+   Evas *evas = _setup_evas();
+   Evas_Object *obj;
+   const char *src;
+
+   obj = edje_edit_object_add(evas);
+   fail_unless(edje_object_file_set(obj, test_layout_get("test_snapshot.edj"), "test_group"));
+
+   src = edje_edit_source_generate(obj);
+   fail_if(!src);
+   fail_if(!strstr(src, "type: SNAPSHOT;"));
+   edje_edit_string_free(src);
+}
+EFL_END_TEST
+
 EFL_START_TEST(edje_test_size_class)
 {
    int minw, minh, minw2, minh2;
@@ -221,6 +240,7 @@ void edje_test_features(TCase *tc)
    tcase_add_test(tc, edje_test_masking);
    tcase_add_test(tc, edje_test_filters);
    tcase_add_test(tc, edje_test_snapshot);
+   tcase_add_test(tc, edje_test_snapshot_source_generate);
    tcase_add_test(tc, edje_test_size_class);
    tcase_add_test(tc, edje_test_color_class);
 }
