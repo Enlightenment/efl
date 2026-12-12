@@ -151,15 +151,17 @@ static Ecore_Buffer_Backend _ecore_buffer_shm_backend = {
      NULL,
 };
 
-Eina_Bool shm_init(void)
+static Eina_Bool
+_shm_init(void)
 {
    return ecore_buffer_register(&_ecore_buffer_shm_backend);
 }
 
-void shm_shutdown(void)
+static void
+_shm_shutdown(void)
 {
    ecore_buffer_unregister(&_ecore_buffer_shm_backend);
 }
 
-EINA_MODULE_INIT(shm_init);
-EINA_MODULE_SHUTDOWN(shm_shutdown);
+EINA_MODULE_INIT(_shm_init);
+EINA_MODULE_SHUTDOWN(_shm_shutdown);

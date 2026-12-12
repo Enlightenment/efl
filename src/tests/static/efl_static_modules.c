@@ -14,6 +14,12 @@
 #include <Ecore_Evas.h>
 #include <Ecore_IMF.h>
 #include <Elementary.h>
+#ifdef EFL_STATIC_WL2
+# include <Ecore_Wl2.h>
+#endif
+#ifdef EFL_STATIC_BUFFER
+# include <Ecore_Buffer.h>
+#endif
 #ifdef EFL_STATIC_EEZE
 # include <Eeze.h>
 # include <Eeze_Sensor.h>
@@ -324,6 +330,62 @@ _check_ecore_system(void)
    free(modules);
 }
 
+#ifdef EFL_STATIC_WL2
+/* set by the dmabuf surface module when it registers itself: the only trace
+ * of it a program can see */
+extern int ecore_wl2_dmabuf_surface_id;
+
+static void
+_check_ecore_wl2(void)
+{
+   int life;
+
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+
+        ecore_wl2_dmabuf_surface_id = 0;
+        _log_problems = 0;
+        eina_log_print_cb_set(_log_problems_count, NULL);
+        snprintf(label, sizeof(label), "ecore-wl2-init-%d", life);
+        _check(label, ecore_wl2_init() > 0);
+        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        snprintf(label, sizeof(label), "ecore-wl2-modules-%d", life);
+        _check(label, (_log_problems == 0) && (ecore_wl2_dmabuf_surface_id > 0));
+        ecore_wl2_shutdown();
+     }
+}
+#endif
+
+#ifdef EFL_STATIC_BUFFER
+/* the shm backend is the module that is linked in whatever the X libraries */
+static void
+_check_ecore_buffer(void)
+{
+   int life;
+
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+        Ecore_Buffer *buffer = NULL;
+        Eina_Bool inited;
+
+        _log_problems = 0;
+        eina_log_print_cb_set(_log_problems_count, NULL);
+        inited = ecore_buffer_init();
+        snprintf(label, sizeof(label), "ecore-buffer-init-%d", life);
+        _check(label, inited);
+        if (inited)
+          buffer = ecore_buffer_new("shm", 16, 16, ECORE_BUFFER_FORMAT_ARGB8888, 0);
+        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        snprintf(label, sizeof(label), "ecore-buffer-shm-%d", life);
+        _check(label, !!buffer && (_log_problems == 0));
+        if (buffer) ecore_buffer_free(buffer);
+        if (inited) ecore_buffer_shutdown();
+     }
+}
+#endif
+
 #ifdef EFL_STATIC_EEZE
 /* the fake sensor has the highest priority and gives a reading of every
  * type, the udev one registers itself as well */
@@ -533,6 +595,12 @@ main(void)
    _check_emotion();
 #ifdef EFL_STATIC_EEZE
    _check_eeze();
+#endif
+#ifdef EFL_STATIC_WL2
+   _check_ecore_wl2();
+#endif
+#ifdef EFL_STATIC_BUFFER
+   _check_ecore_buffer();
 #endif
 
    ee = ecore_evas_buffer_new(64, 64);

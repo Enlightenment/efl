@@ -13,7 +13,7 @@
 #define MAX_BUFFERS 4
 #define QUEUE_TRIM_DURATION 100
 
-int ECORE_WL2_SURFACE_DMABUF = 0;
+int ecore_wl2_dmabuf_surface_id = 0;
 
 typedef struct _Ecore_Wl2_Dmabuf_Private
 {
@@ -254,9 +254,9 @@ static Ecore_Wl2_Surface_Interface dmabuf_smanager =
 Eina_Bool
 ecore_wl2_surface_module_dmabuf_init(void)
 {
-   ECORE_WL2_SURFACE_DMABUF = ecore_wl2_surface_manager_add(&dmabuf_smanager);
+   ecore_wl2_dmabuf_surface_id = ecore_wl2_surface_manager_add(&dmabuf_smanager);
 
-   if (ECORE_WL2_SURFACE_DMABUF < 1)
+   if (ecore_wl2_dmabuf_surface_id < 1)
      return EINA_FALSE;
 
    return EINA_TRUE;

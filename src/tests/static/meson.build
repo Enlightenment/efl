@@ -115,10 +115,16 @@ if get_option('gstreamer')
   efl_static_emotion_engines += ['gstreamer1']
 endif
 
-#the eeze sensor modules need eeze
-efl_static_eeze_args = []
+#what the libraries with modules of their own need to be there
+efl_static_optional_args = []
 if get_option('eeze')
-  efl_static_eeze_args += ['-DEFL_STATIC_EEZE=1']
+  efl_static_optional_args += ['-DEFL_STATIC_EEZE=1']
+endif
+if get_option('wl')
+  efl_static_optional_args += ['-DEFL_STATIC_WL2=1']
+endif
+if get_option('buffer')
+  efl_static_optional_args += ['-DEFL_STATIC_BUFFER=1']
 endif
 
 #the ecore system modules the build links in
@@ -132,7 +138,7 @@ endif
 
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
-  c_args : efl_static_eeze_args + [
+  c_args : efl_static_optional_args + [
     '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
     '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
     '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
