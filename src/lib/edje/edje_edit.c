@@ -11,6 +11,7 @@
 #define EFL_CANVAS_GROUP_PROTECTED
 
 #include "edje_private.h"
+#include "edje_vg_tree.h"
 
 #include "canvas/evas_canvas_eo.h"
 
@@ -103,6 +104,10 @@ struct _Edje_Edit
    Eina_Hash *program_scripts;
 
    Eina_List *errors;
+   /* Collections a tree deletion renumbered and wrote back while they were
+    * not loaded: Eet serves the copy it read before the write until the
+    * file is closed, so they stay loaded until then. */
+   Eina_List *vg_held_collections;
 
    Eina_Bool  bytecode_dirty : 1;
    Eina_Bool  embryo_source_dirty : 1;
@@ -121,11 +126,25 @@ struct _Program_Script
 };
 
 static Eina_Bool _edje_edit_edje_file_save(Eet_File *eetf, Edje_File *ef);
+static void _edje_edit_vg_unobserve(const Edje *ed);
+static void _edje_edit_vg_refresh(Evas_Object *obj, const Edje *ed);
+static void _edje_edit_vg_override_free(Edje *ed, Edje_Vg_Override *ovr);
+
+static void
+_edje_edit_vg_held_release(Edje_Edit *eed)
+{
+   Edje_Part_Collection *col;
+
+   EINA_LIST_FREE(eed->vg_held_collections, col)
+     _edje_cache_coll_unref(eed->base->file, col);
+}
 
 static void
 _edje_edit_data_clean(Edje_Edit *eed)
 {
    Edje_Edit_Script_Error *se;
+
+   _edje_edit_vg_held_release(eed);
 
    free(eed->bytecode);
    free(eed->embryo_source);
@@ -265,6 +284,10 @@ _edje_edit_efl_file_load(Eo *obj, Edje_Edit *eed)
     */
    if (!_load_scripts(obj, eed))
      return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
+   /* Every tree is listed, edited and written back, not only the trees of
+    * the group being edited. */
+   if (!_edje_vg_file_trees_load(eed->base->file))
+     return EFL_GFX_IMAGE_LOAD_ERROR_CORRUPT_FILE;
 
    return 0;
 }
@@ -272,6 +295,7 @@ _edje_edit_efl_file_load(Eo *obj, Edje_Edit *eed)
 EOLIAN static void
 _edje_edit_efl_file_unload(Eo *obj, Edje_Edit *eed)
 {
+   _edje_edit_vg_held_release(eed);
    efl_file_unload(efl_super(obj, MY_CLASS));
    _edje_edit_data_clean(eed);
 }
@@ -6271,6 +6295,16 @@ edje_edit_state_del(Evas_Object *obj, const char *part, const char *state, doubl
 
    ce = eina_hash_find(ed->file->collection, ed->group);
 
+   if (rp->part->type == EDJE_PART_TYPE_VECTOR)
+     {
+        Edje_Part_Description_Vector *vd = (Edje_Part_Description_Vector *)pd;
+        Edje_Vg_Override *ovr;
+
+        _edje_edit_vg_unobserve(ed);
+        EINA_LIST_FREE(vd->vg.overrides, ovr)
+          _edje_edit_vg_override_free(ed, ovr);
+     }
+
    for (i = 0; i < rp->part->other.desc_count; ++i)
      if (pd == rp->part->other.desc[i])
        {
@@ -6282,6 +6316,8 @@ edje_edit_state_del(Evas_Object *obj, const char *part, const char *state, doubl
        }
 
    _edje_collection_free_part_description_free(rp->part->type, pd, ce, 0);
+   /* The parts built from the description must not outlive it. */
+   if (rp->part->type == EDJE_PART_TYPE_VECTOR) _edje_edit_vg_refresh(obj, ed);
    return EINA_TRUE;
 }
 
@@ -6692,6 +6728,29 @@ _edje_edit_part_state_copy(Evas_Object *obj, const char *part, const char *part_
          Edje_Part_Description_Table *table_from = (Edje_Part_Description_Table *)pdfrom;
 
          table_to->table = table_from->table;
+         break;
+      }
+
+      case EDJE_PART_TYPE_VECTOR:
+      {
+         Edje_Part_Description_Vector *vg_to = (Edje_Part_Description_Vector *)pdto;
+         Edje_Part_Description_Vector *vg_from = (Edje_Part_Description_Vector *)pdfrom;
+         Edje_Vg_Override *ovr;
+         Eina_List *l;
+
+         _edje_edit_vg_unobserve(ed);
+         EINA_LIST_FREE(vg_to->vg.overrides, ovr)
+           _edje_edit_vg_override_free(ed, ovr);
+         vg_to->vg = vg_from->vg;
+         vg_to->vg.overrides = NULL;
+         EINA_LIST_FOREACH(vg_from->vg.overrides, l, ovr)
+           {
+              Edje_Vg_Override *copy = _edje_vg_override_dup(ovr);
+
+              if (copy) vg_to->vg.overrides = eina_list_append(vg_to->vg.overrides, copy);
+           }
+         ed->file->allocated_strings = EINA_TRUE;
+         _edje_edit_vg_refresh(obj, ed);
          break;
       }
 
@@ -12684,6 +12743,9 @@ static const char *aspect_mode[] = {"NONE", "NEITHER", "HORIZONTAL", "VERTICAL",
 static Eina_Bool
  _edje_generate_source_of_group(Edje *ed, Edje_Part_Collection_Directory_Entry *pce, Eina_Strbuf *buf);
 
+static void
+ _edje_generate_source_of_vectors_block(const Edje_File *ef, Eina_Strbuf *buf);
+
 static Eina_Bool
  _edje_generate_source_of_style(Edje *ed, const char *name, Eina_Strbuf *buf);
 
@@ -13052,6 +13114,9 @@ _edje_edit_source_generate(Evas_Object *obj, Eina_Bool without_global_data)
         eina_list_free(color_classes);
      }
 
+
+   if (!without_global_data)
+     _edje_generate_source_of_vectors_block(ed->file, buf);
 
    /* print the main code of group collections */
    if (!without_global_data) BUF_APPEND(I0 "collections {\n");
@@ -13998,6 +14063,518 @@ _edje_generate_source_state_relative(Edje *ed,
           }
         if (attr_amount > 1)
            BUF_APPEND(I5 "}\n");
+     }
+}
+
+static const char *
+_vg_cap_str(Efl_Gfx_Cap c)
+{
+   switch (c)
+     {
+      case EFL_GFX_CAP_ROUND:
+        return "ROUND";
+      case EFL_GFX_CAP_SQUARE:
+        return "SQUARE";
+      default:
+        return "BUTT";
+     }
+}
+
+static const char *
+_vg_join_str(Efl_Gfx_Join j)
+{
+   switch (j)
+     {
+      case EFL_GFX_JOIN_ROUND:
+        return "ROUND";
+      case EFL_GFX_JOIN_BEVEL:
+        return "BEVEL";
+      default:
+        return "MITER";
+     }
+}
+
+static const char *
+_vg_fill_rule_str(Efl_Gfx_Fill_Rule r)
+{
+   return (r == EFL_GFX_FILL_RULE_ODD_EVEN) ? "EVEN_ODD" : "WINDING";
+}
+
+static const char *
+_vg_spread_str(Efl_Gfx_Gradient_Spread s)
+{
+   switch (s)
+     {
+      case EFL_GFX_GRADIENT_SPREAD_REFLECT:
+        return "REFLECT";
+      case EFL_GFX_GRADIENT_SPREAD_REPEAT:
+        return "REPEAT";
+      default:
+        return "PAD";
+     }
+}
+
+static const char *
+_vg_node_keyword(Edje_Vg_Node_Type type)
+{
+   switch (type)
+     {
+      case EDJE_VG_NODE_CONTAINER:
+        return "container";
+      case EDJE_VG_NODE_GRADIENT_LINEAR:
+        return "gradient_linear";
+      case EDJE_VG_NODE_GRADIENT_RADIAL:
+        return "gradient_radial";
+      default:
+        return "shape";
+     }
+}
+
+/* Depth 0 is the depth of the nodes of a toplevel tree, indented by I2.
+ * Nodes deeper than 24 levels are not indented further. */
+static const char *
+_vg_node_indent(int depth)
+{
+   static const char spaces[] =
+      "                                                  "
+      "                                                  "
+      "                    ";
+   int len = (depth + 2) * 3;
+
+   if (len < 0) len = 0;
+   if (len > (int)(sizeof(spaces) - 1)) len = sizeof(spaces) - 1;
+   return spaces + (sizeof(spaces) - 1) - len;
+}
+
+#define VG_NUM_LEN 32
+
+/* The shortest of %.15g and %.17g that reads back as v, so that edje_cc
+ * compiles the generated source back to the same tree, with a '.' decimal
+ * separator whatever the locale. */
+static const char *
+_vg_num(char *s, double v)
+{
+   char *point;
+
+   snprintf(s, VG_NUM_LEN, "%.15g", v);
+   if (strtod(s, NULL) != v) snprintf(s, VG_NUM_LEN, "%.17g", v);
+   point = strchr(s, localeconv()->decimal_point[0]);
+   if (point) *point = '.';
+   return s;
+}
+
+/* "<indent><keyword>: <values>;" */
+static void
+_edje_vg_emit_numbers(Eina_Strbuf *buf, const char *indent, const char *keyword,
+                      const double *values, unsigned int count)
+{
+   char s[VG_NUM_LEN];
+   unsigned int i;
+
+   eina_strbuf_append_printf(buf, "%s%s:", indent, keyword);
+   for (i = 0; i < count; i++)
+     {
+        eina_strbuf_append_char(buf, ' ');
+        eina_strbuf_append(buf, _vg_num(s, values[i]));
+     }
+   eina_strbuf_append(buf, ";\n");
+}
+
+static void
+_edje_vg_emit_number(Eina_Strbuf *buf, const char *indent, const char *keyword,
+                     double value)
+{
+   _edje_vg_emit_numbers(buf, indent, keyword, &value, 1);
+}
+
+static void
+_edje_vg_emit_pair(Eina_Strbuf *buf, const char *indent, const char *keyword,
+                   double x, double y)
+{
+   double values[2] = { x, y };
+
+   _edje_vg_emit_numbers(buf, indent, keyword, values, 2);
+}
+
+static void
+_edje_vg_emit_xform(const Edje_Vg_Transform *x, Eina_Strbuf *buf, const char *indent)
+{
+   if (x->has_matrix)
+     {
+        _edje_vg_emit_numbers(buf, indent, "transform.matrix", x->m, 9);
+        return;
+     }
+   if ((x->tx != 0.0) || (x->ty != 0.0))
+     _edje_vg_emit_pair(buf, indent, "transform.translate", x->tx, x->ty);
+   if (x->angle != 0.0)
+     _edje_vg_emit_number(buf, indent, "transform.rotate", x->angle);
+   if ((x->sx != 1.0) || (x->sy != 1.0))
+     _edje_vg_emit_pair(buf, indent, "transform.scale", x->sx, x->sy);
+}
+
+/* "<sep><command><x>,<y> <x>,<y>..." */
+static void
+_edje_vg_emit_path_command(Eina_Strbuf *buf, const char *sep, char command,
+                           const double *points, unsigned int count)
+{
+   char x[VG_NUM_LEN], y[VG_NUM_LEN];
+   unsigned int i;
+
+   eina_strbuf_append_printf(buf, "%s%c", sep, command);
+   for (i = 0; i < count; i += 2)
+     {
+        eina_strbuf_append_printf(buf, "%s%s,%s", i ? " " : "",
+                                  _vg_num(x, points[i]), _vg_num(y, points[i + 1]));
+     }
+}
+
+/* Append the SVG path data of a parsed path to buf, with absolute commands
+ * only. */
+static void
+_edje_vg_path_to_svg_string(const Efl_Gfx_Path_Command *commands,
+                            const double *points,
+                            unsigned int commands_count,
+                            Eina_Strbuf *buf)
+{
+   const double *p = points;
+   unsigned int i;
+
+   if ((!commands) || (!commands_count)) return;
+
+   for (i = 0; i < commands_count; i++)
+     {
+        switch (commands[i])
+          {
+           case EFL_GFX_PATH_COMMAND_TYPE_MOVE_TO:
+             _edje_vg_emit_path_command(buf, i ? " " : "", 'M', p, 2);
+             p += 2;
+             break;
+           case EFL_GFX_PATH_COMMAND_TYPE_LINE_TO:
+             _edje_vg_emit_path_command(buf, " ", 'L', p, 2);
+             p += 2;
+             break;
+           case EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO:
+             _edje_vg_emit_path_command(buf, " ", 'C', p, 6);
+             p += 6;
+             break;
+           case EFL_GFX_PATH_COMMAND_TYPE_CLOSE:
+             eina_strbuf_append(buf, " Z");
+             break;
+           default:
+             return;
+          }
+     }
+}
+
+static void
+_edje_vg_emit_path(const Edje_Vg_Node *n, Eina_Strbuf *buf, const char *indent)
+{
+   Eina_Strbuf *path_buf;
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   path_buf = eina_strbuf_new();
+   if (!path_buf) return;
+   _edje_vg_path_to_svg_string(n->shape.commands, n->shape.points,
+                               n->shape.commands_count, path_buf);
+   BUF_APPENDF("%spath: \"%s\";\n", indent, eina_strbuf_string_get(path_buf));
+   eina_strbuf_free(path_buf);
+}
+
+static void
+_edje_vg_emit_dash(const Edje_Vg_Node *n, Eina_Strbuf *buf, const char *indent)
+{
+   _edje_vg_emit_numbers(buf, indent, "stroke.dash", n->shape.stroke_dash,
+                         n->shape.stroke_dash_count);
+}
+
+static void
+_edje_vg_emit_color(const Edje_Vg_Color_Binding *color, Eina_Strbuf *buf,
+                    const char *indent)
+{
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   BUF_APPENDF("%scolor: %d %d %d %d;\n", indent,
+               color->r, color->g, color->b, color->a);
+   if (color->color_class)
+     BUF_APPENDF("%scolor_class: \"%s\";\n", indent, color->color_class);
+}
+
+static void
+_edje_vg_emit_stops(const Edje_Vg_Node *n, Eina_Strbuf *buf,
+                    const char *indent, const char *inner)
+{
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+   unsigned int i;
+
+   if (!n->gradient.stops) return;
+   for (i = 0; i < n->gradient.stops_count; i++)
+     {
+        const Edje_Vg_Stop *st = &n->gradient.stops[i];
+
+        BUF_APPENDF("%sstop {\n", indent);
+        _edje_vg_emit_number(buf, inner, "offset", st->offset);
+        _edje_vg_emit_color(&st->color, buf, inner);
+        BUF_APPENDF("%s}\n", indent);
+     }
+}
+
+/* type is the one of the node: the payload of an override only holds the
+ * fields it sets. */
+static void
+_edje_vg_emit_gradient_geometry(const Edje_Vg_Node *n, Edje_Vg_Node_Type type,
+                                Eina_Strbuf *buf, const char *indent)
+{
+   if (type == EDJE_VG_NODE_GRADIENT_RADIAL)
+     {
+        _edje_vg_emit_pair(buf, indent, "center", n->gradient.x0, n->gradient.y0);
+        _edje_vg_emit_pair(buf, indent, "focal", n->gradient.x1, n->gradient.y1);
+        _edje_vg_emit_number(buf, indent, "radius", n->gradient.radius);
+        return;
+     }
+   _edje_vg_emit_pair(buf, indent, "start", n->gradient.x0, n->gradient.y0);
+   _edje_vg_emit_pair(buf, indent, "end", n->gradient.x1, n->gradient.y1);
+}
+
+/* White is the default color of nodes, fills and strokes. */
+static Eina_Bool
+_vg_color_is_white(const Edje_Vg_Color_Binding *color)
+{
+   return (color->r == 255) && (color->g == 255) && (color->b == 255) &&
+          (color->a == 255);
+}
+
+static void
+_edje_vg_emit_shape_node(const Edje_Vg_Node *n, Eina_Strbuf *buf,
+                         const char *inner)
+{
+   const Edje_Vg_Color_Binding *fill = &n->shape.fill;
+   const Edje_Vg_Color_Binding *stroke = &n->shape.stroke_color;
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   if ((n->shape.commands_count > 0) && (n->shape.commands))
+     _edje_vg_emit_path(n, buf, inner);
+
+   if (!_vg_color_is_white(fill))
+     BUF_APPENDF("%sfill.color: %d %d %d %d;\n", inner,
+                 fill->r, fill->g, fill->b, fill->a);
+   if (fill->color_class)
+     BUF_APPENDF("%sfill.color_class: \"%s\";\n", inner, fill->color_class);
+   if (n->shape.gradient_ref)
+     BUF_APPENDF("%sfill.gradient: \"%s\";\n", inner, n->shape.gradient_ref);
+
+   if (!_vg_color_is_white(stroke))
+     BUF_APPENDF("%sstroke.color: %d %d %d %d;\n", inner,
+                 stroke->r, stroke->g, stroke->b, stroke->a);
+   if (stroke->color_class)
+     BUF_APPENDF("%sstroke.color_class: \"%s\";\n", inner, stroke->color_class);
+   if (n->shape.stroke_width != 0.0)
+     _edje_vg_emit_number(buf, inner, "stroke.width", n->shape.stroke_width);
+   if (n->shape.stroke_cap != EFL_GFX_CAP_BUTT)
+     BUF_APPENDF("%sstroke.cap: %s;\n", inner, _vg_cap_str(n->shape.stroke_cap));
+   if (n->shape.stroke_join != EFL_GFX_JOIN_MITER)
+     BUF_APPENDF("%sstroke.join: %s;\n", inner, _vg_join_str(n->shape.stroke_join));
+   if (n->shape.stroke_dash_count > 0)
+     _edje_vg_emit_dash(n, buf, inner);
+
+   if (n->shape.fill_rule != EFL_GFX_FILL_RULE_WINDING)
+     BUF_APPENDF("%sfill_rule: %s;\n", inner, _vg_fill_rule_str(n->shape.fill_rule));
+}
+
+static void
+_edje_vg_emit_gradient_node(const Edje_Vg_Node *n, Eina_Strbuf *buf,
+                            const char *indent, const char *inner)
+{
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   if (n->gradient.spread != EFL_GFX_GRADIENT_SPREAD_PAD)
+     BUF_APPENDF("%sspread: %s;\n", indent, _vg_spread_str(n->gradient.spread));
+   _edje_vg_emit_gradient_geometry(n, n->type, buf, indent);
+   _edje_vg_emit_stops(n, buf, indent, inner);
+}
+
+/* Depth as for _vg_node_indent(). */
+static void
+_edje_vg_emit_node(const Edje_Vg_Node *n, Eina_Strbuf *buf, int depth)
+{
+   const char *indent = _vg_node_indent(depth);
+   const char *inner = _vg_node_indent(depth + 1);
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+   unsigned int i;
+
+   BUF_APPENDF("%s%s {\n", indent, _vg_node_keyword(n->type));
+   if (n->name)
+     BUF_APPENDF("%sname: \"%s\";\n", inner, n->name);
+   if (!n->visible)
+     BUF_APPENDF("%svisible: 0;\n", inner);
+   if ((!_vg_color_is_white(&n->color)) || (n->color.color_class))
+     _edje_vg_emit_color(&n->color, buf, inner);
+   _edje_vg_emit_xform(&n->xform, buf, inner);
+
+   switch (n->type)
+     {
+      case EDJE_VG_NODE_SHAPE:
+        _edje_vg_emit_shape_node(n, buf, inner);
+        break;
+      case EDJE_VG_NODE_GRADIENT_LINEAR:
+      case EDJE_VG_NODE_GRADIENT_RADIAL:
+        _edje_vg_emit_gradient_node(n, buf, inner, _vg_node_indent(depth + 2));
+        break;
+      case EDJE_VG_NODE_CONTAINER:
+        for (i = 0; i < n->container.children_count; i++)
+          {
+             _edje_vg_emit_node(&n->container.children[i], buf, depth + 1);
+          }
+        break;
+     }
+
+   BUF_APPENDF("%s}\n", indent);
+}
+
+/* The viewbox and the nodes of t, its root being implicit, at the depth of
+ * the nodes of t. */
+static void
+_edje_vg_emit_tree_body(const Edje_Vg_Tree *t, Eina_Strbuf *buf, int depth)
+{
+   double viewbox[4] = { t->vbx, t->vby, t->vbw, t->vbh };
+   unsigned int i;
+
+   _edje_vg_emit_numbers(buf, _vg_node_indent(depth), "viewbox", viewbox, 4);
+   if (!t->root) return;
+   for (i = 0; i < t->root->container.children_count; i++)
+     {
+        _edje_vg_emit_node(&t->root->container.children[i], buf, depth);
+     }
+}
+
+/* Only the fields of the override's field_mask are written. */
+static void
+_edje_vg_emit_override(const Edje_Vg_Override *ovr, Eina_Strbuf *buf)
+{
+   const Edje_Vg_Node *p = &ovr->payload;
+   uint64_t mask = ovr->field_mask;
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   BUF_APPENDF(I5 "vector.%s {\n", _vg_node_keyword(ovr->expected_type));
+   BUF_APPENDF(I6 "target: \"%s\";\n", ovr->target_name);
+
+   if (mask & EDJE_VG_OVR_VISIBLE)
+     BUF_APPENDF(I6 "visible: %d;\n", p->visible);
+   if (mask & EDJE_VG_OVR_COLOR_RAW)
+     BUF_APPENDF(I6 "color: %d %d %d %d;\n",
+                 p->color.r, p->color.g, p->color.b, p->color.a);
+   if (mask & EDJE_VG_OVR_COLOR_CLASS)
+     BUF_APPENDF(I6 "color_class: \"%s\";\n",
+                 p->color.color_class ? p->color.color_class : "");
+   if (mask & EDJE_VG_OVR_TRANSFORM)
+     _edje_vg_emit_xform(&p->xform, buf, I6);
+
+   if (ovr->expected_type == EDJE_VG_NODE_SHAPE)
+     {
+        const Edje_Vg_Color_Binding *fill = &p->shape.fill;
+        const Edje_Vg_Color_Binding *stroke = &p->shape.stroke_color;
+
+        if (mask & EDJE_VG_OVR_PATH)
+          _edje_vg_emit_path(p, buf, I6);
+        if (mask & EDJE_VG_OVR_FILL_RAW)
+          BUF_APPENDF(I6 "fill.color: %d %d %d %d;\n",
+                      fill->r, fill->g, fill->b, fill->a);
+        if (mask & EDJE_VG_OVR_FILL_CLASS)
+          BUF_APPENDF(I6 "fill.color_class: \"%s\";\n",
+                      fill->color_class ? fill->color_class : "");
+        if ((mask & EDJE_VG_OVR_FILL_GRADIENT) && (p->shape.gradient_ref))
+          BUF_APPENDF(I6 "fill.gradient: \"%s\";\n", p->shape.gradient_ref);
+        if (mask & EDJE_VG_OVR_STROKE_RAW)
+          BUF_APPENDF(I6 "stroke.color: %d %d %d %d;\n",
+                      stroke->r, stroke->g, stroke->b, stroke->a);
+        if (mask & EDJE_VG_OVR_STROKE_CLASS)
+          BUF_APPENDF(I6 "stroke.color_class: \"%s\";\n",
+                      stroke->color_class ? stroke->color_class : "");
+        if (mask & EDJE_VG_OVR_STROKE_WIDTH)
+          _edje_vg_emit_number(buf, I6, "stroke.width", p->shape.stroke_width);
+        if (mask & EDJE_VG_OVR_STROKE_CAP)
+          BUF_APPENDF(I6 "stroke.cap: %s;\n", _vg_cap_str(p->shape.stroke_cap));
+        if (mask & EDJE_VG_OVR_STROKE_JOIN)
+          BUF_APPENDF(I6 "stroke.join: %s;\n", _vg_join_str(p->shape.stroke_join));
+        if ((mask & EDJE_VG_OVR_STROKE_DASH) &&
+            (p->shape.stroke_dash) && (p->shape.stroke_dash_count > 0))
+          _edje_vg_emit_dash(p, buf, I6);
+        if (mask & EDJE_VG_OVR_FILL_RULE)
+          BUF_APPENDF(I6 "fill_rule: %s;\n", _vg_fill_rule_str(p->shape.fill_rule));
+     }
+   else if ((ovr->expected_type == EDJE_VG_NODE_GRADIENT_LINEAR) ||
+            (ovr->expected_type == EDJE_VG_NODE_GRADIENT_RADIAL))
+     {
+        if (mask & EDJE_VG_OVR_GRAD_SPREAD)
+          BUF_APPENDF(I6 "spread: %s;\n", _vg_spread_str(p->gradient.spread));
+        if (mask & EDJE_VG_OVR_GRAD_GEOM)
+          _edje_vg_emit_gradient_geometry(p, ovr->expected_type, buf, I6);
+        if (mask & EDJE_VG_OVR_GRAD_STOPS)
+          _edje_vg_emit_stops(p, buf, I6, I7);
+     }
+
+   BUF_APPEND(I5 "}\n");
+}
+
+/* The toplevel vectors {} block, holding the named trees of ef.  Unnamed
+ * trees are the inline trees of descriptions. */
+static void
+_edje_generate_source_of_vectors_block(const Edje_File *ef, Eina_Strbuf *buf)
+{
+   const Edje_Vg_Tree *t;
+   Eina_Bool any_named = EINA_FALSE;
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+   unsigned int i;
+
+   if ((!ef->vector_dir) || (!ef->vector_dir->trees_count)) return;
+
+   for (i = 0; i < ef->vector_dir->trees_count; i++)
+     {
+        if (ef->vector_dir->trees[i]->name)
+          {
+             any_named = EINA_TRUE;
+             break;
+          }
+     }
+   if (!any_named) return;
+
+   BUF_APPEND(I0 "vectors {\n");
+   for (i = 0; i < ef->vector_dir->trees_count; i++)
+     {
+        t = ef->vector_dir->trees[i];
+        if (!t->name) continue;
+        BUF_APPENDF(I1 "vector { name: \"%s\";\n", t->name);
+        _edje_vg_emit_tree_body(t, buf, 0);
+        BUF_APPEND(I1 "}\n");
+     }
+   BUF_APPEND(I0 "}\n\n");
+}
+
+static void
+_edje_generate_source_state_vector(Edje *ed,
+                                   Edje_Part_Description_Common *pd,
+                                   Eina_Strbuf *buf)
+{
+   Edje_Part_Description_Vector *vd = (Edje_Part_Description_Vector *)pd;
+   const Edje_Vg_Override *ovr;
+   const Edje_Vg_Tree *t;
+   const Eina_List *l;
+   Eina_Bool ret EINA_UNUSED = EINA_TRUE;
+
+   t = _edje_vg_desc_tree_get(ed->file->vector_dir, vd);
+   if (t && t->name)
+     {
+        BUF_APPENDF(I5 "vector.use: \"%s\";\n", t->name);
+     }
+   else if (t)
+     {
+        BUF_APPEND(I5 "vector {\n");
+        _edje_vg_emit_tree_body(t, buf, 4);
+        BUF_APPEND(I5 "}\n");
+     }
+
+   EINA_LIST_FOREACH(vd->vg.overrides, l, ovr)
+     {
+        _edje_vg_emit_override(ovr, buf);
      }
 }
 
@@ -15479,6 +16056,10 @@ _edje_generate_source_of_state(Evas_Object *obj, const char *part, const char *s
    if (rp->part->type == EDJE_PART_TYPE_IMAGE)
      _edje_generate_source_state_image(eed, obj, part, state, value, pd, inherit_pd, buf) ;
 
+   //Vector
+   if (rp->part->type == EDJE_PART_TYPE_VECTOR)
+     _edje_generate_source_state_vector(ed, pd, buf);
+
    //Proxy
    if (rp->part->type == EDJE_PART_TYPE_PROXY)
      _edje_generate_source_state_proxy(ed, pd, inherit_pd, buf);
@@ -16220,6 +16801,9 @@ _edje_generate_source(Evas_Object *obj)
           }
      }
 
+   /* Vectors */
+   _edje_generate_source_of_vectors_block(ed->file, buf);
+
    /* Styles */
    if ((ll = edje_edit_styles_list_get(obj)))
      {
@@ -16341,6 +16925,32 @@ source_edd(void)
 /////////////////////////////////////////
 
 static Eina_Bool
+_edje_edit_vector_trees_save(Eet_File *eetf, Edje_File *ef)
+{
+   unsigned int i, count = 0;
+   char buf[64];
+
+   if (ef->vector_dir) count = ef->vector_dir->trees_count;
+   for (i = 0; i < count; i++)
+     {
+        if (!_edje_vg_tree_write(eetf, i, ef->vector_dir->trees[i], 1))
+          {
+             ERR("Error. unable to write vector tree %u to \"%s\"", i, ef->path);
+             return EINA_FALSE;
+          }
+     }
+   /* Drop the keys of the trees deleted since the file was written. */
+   for (i = count; ; i++)
+     {
+        snprintf(buf, sizeof(buf), "edje/vector_paths/%u", i);
+        eet_delete(eetf, buf);
+        snprintf(buf, sizeof(buf), "edje/vector_trees/%u", i);
+        if (!eet_delete(eetf, buf)) break;
+     }
+   return EINA_TRUE;
+}
+
+static Eina_Bool
 _edje_edit_edje_file_save(Eet_File *eetf, Edje_File *ef)
 {
    /* Write Edje_File structure */
@@ -16350,7 +16960,7 @@ _edje_edit_edje_file_save(Eet_File *eetf, Edje_File *ef)
         ERR("Error. unable to write \"edje_file\" entry to \"%s\"", ef->path);
         return EINA_FALSE;
      }
-   return EINA_TRUE;
+   return _edje_edit_vector_trees_save(eetf, ef);
 }
 
 static Eina_Bool
@@ -16641,6 +17251,8 @@ edje_edit_clean_save_as(Evas_Object *obj, const char *new_file_name)
              if (!strcmp(ent[i], "edje/file")) continue;
              if (!strcmp(ent[i], "edje_sources")) continue;
              if (strstr(ent[i], "collection")) continue;
+             if (!strncmp(ent[i], "edje/vector_trees/", 18)) continue;
+             if (!strncmp(ent[i], "edje/vector_paths/", 18)) continue;
 
              data = eet_read_direct(ef, ent[i], &size);
              if (data) eet_write(ef_out, ent[i], data, size, 0);
@@ -16778,6 +17390,535 @@ edje_edit_print_internal_status(Evas_Object *obj)
 
    INF("******************  END  ************************");
  */
+}
+
+/* The index of the tree called name in the vector directory, or -1. */
+static int
+_edje_edit_vg_tree_id_find(const Edje *ed, const char *name)
+{
+   unsigned int i;
+
+   if ((!ed->file) || (!ed->file->vector_dir) || (!name)) return -1;
+   for (i = 0; i < ed->file->vector_dir->trees_count; ++i)
+     {
+        if ((ed->file->vector_dir->trees[i]->name) &&
+            (!strcmp(name, ed->file->vector_dir->trees[i]->name)))
+          return (int)i;
+     }
+   return -1;
+}
+
+static void
+_edje_edit_vg_node_strings_free(Edje *ed, Edje_Vg_Node *n)
+{
+   unsigned int i;
+
+   _edje_if_string_free(ed, &n->name);
+   _edje_if_string_free(ed, &n->color.color_class);
+   switch (n->type)
+     {
+      case EDJE_VG_NODE_SHAPE:
+        _edje_if_string_free(ed, &n->shape.fill.color_class);
+        _edje_if_string_free(ed, &n->shape.stroke_color.color_class);
+        _edje_if_string_free(ed, &n->shape.gradient_ref);
+        break;
+
+      case EDJE_VG_NODE_CONTAINER:
+        for (i = 0; i < n->container.children_count; i++)
+          {
+             _edje_edit_vg_node_strings_free(ed, &n->container.children[i]);
+          }
+        break;
+
+      case EDJE_VG_NODE_GRADIENT_LINEAR:
+      case EDJE_VG_NODE_GRADIENT_RADIAL:
+        for (i = 0; i < n->gradient.stops_count; i++)
+          {
+             _edje_if_string_free(ed, &n->gradient.stops[i].color.color_class);
+          }
+        break;
+     }
+}
+
+/* Free ovr, whose strings may be in the dictionary of the file or be
+ * stringshares, as the strings of every edited description. */
+static void
+_edje_edit_vg_override_free(Edje *ed, Edje_Vg_Override *ovr)
+{
+   _edje_if_string_free(ed, &ovr->target_name);
+   _edje_edit_vg_node_strings_free(ed, &ovr->payload);
+   _edje_vg_override_free(ovr, EINA_FALSE);
+}
+
+/* Before an edit of the trees, overrides or vector descriptions of ed's
+ * file: every object showing the file stops observing the color classes
+ * they name, so that _edje_edit_vg_refresh() can observe them again as
+ * they are after the edit. */
+static void
+_edje_edit_vg_unobserve(const Edje *ed)
+{
+   Edje *other;
+
+   EINA_INLIST_FOREACH(_edje_edjes, other)
+     {
+        if (other->file == ed->file) _edje_vg_parts_classes_observe(other, EINA_FALSE);
+     }
+}
+
+/* Trees and descriptions are shared by every object showing the file:
+ * all of them have to drop what they built from the edited ones. */
+static void
+_edje_edit_vg_refresh(Evas_Object *obj, const Edje *ed)
+{
+   Edje *other;
+
+   EINA_INLIST_FOREACH(_edje_edjes, other)
+     {
+        if (other->file != ed->file) continue;
+        _edje_vg_parts_classes_observe(other, EINA_TRUE);
+        _edje_vg_parts_invalidate(other);
+        if (other == ed) continue;
+        other->dirty = EINA_TRUE;
+        other->recalc_call = EINA_TRUE;
+#ifdef EDJE_CALC_CACHE
+        other->all_part_change = EINA_TRUE;
+#endif
+        _edje_recalc(other);
+     }
+   edje_object_calc_force(obj);
+}
+
+/* The vector description di of ep, 0 being the default one, or NULL. */
+static Edje_Part_Description_Vector *
+_edje_edit_vg_part_desc_get(const Edje_Part *ep, unsigned int di)
+{
+   Edje_Part_Description_Common *desc;
+
+   desc = (di == 0) ? ep->default_desc : ep->other.desc[di - 1];
+   return (Edje_Part_Description_Vector *)desc;
+}
+
+static Eina_Bool
+_edje_edit_vg_collection_uses_tree(const Edje_Part_Collection *col,
+                                   unsigned int tree_ref)
+{
+   Edje_Part_Description_Vector *desc;
+   unsigned int pi, di;
+
+   for (pi = 0; pi < col->parts_count; ++pi)
+     {
+        Edje_Part *ep = col->parts[pi];
+
+        if (ep->type != EDJE_PART_TYPE_VECTOR) continue;
+        for (di = 0; di < ep->other.desc_count + 1; ++di)
+          {
+             desc = _edje_edit_vg_part_desc_get(ep, di);
+             if ((desc) && (desc->vg.tree_ref == tree_ref)) return EINA_TRUE;
+          }
+     }
+   return EINA_FALSE;
+}
+
+/* Renumber the references to the trees that follow the removed one.
+ * Returns whether a reference of col changed. */
+static Eina_Bool
+_edje_edit_vg_collection_tree_refs_shift(Edje_Part_Collection *col,
+                                         unsigned int removed_ref)
+{
+   Edje_Part_Description_Vector *desc;
+   Eina_Bool renumbered = EINA_FALSE;
+   unsigned int pi, di;
+
+   for (pi = 0; pi < col->parts_count; ++pi)
+     {
+        Edje_Part *ep = col->parts[pi];
+
+        if (ep->type != EDJE_PART_TYPE_VECTOR) continue;
+        for (di = 0; di < ep->other.desc_count + 1; ++di)
+          {
+             desc = _edje_edit_vg_part_desc_get(ep, di);
+             if ((desc) && (desc->vg.tree_ref > removed_ref))
+               {
+                  desc->vg.tree_ref--;
+                  renumbered = EINA_TRUE;
+               }
+          }
+     }
+   return renumbered;
+}
+
+/* The collection of ce, opened through the cache when it is not loaded:
+ * the cache frees it with the string ownership it was read with, which a
+ * plain eet_data_read() would not give.  *transient tells whether the
+ * caller has to release it with _edje_cache_coll_unref(). */
+static Edje_Part_Collection *
+_edje_edit_vg_collection_get(Edje_File *ef,
+                             Edje_Part_Collection_Directory_Entry *ce,
+                             Eina_Bool *transient)
+{
+   *transient = !ce->ref;
+   if (ce->ref) return ce->ref;
+   return _edje_file_coll_open(ef, ce->entry);
+}
+
+EAPI Eina_List *
+edje_edit_vector_trees_list_get(Evas_Object *obj)
+{
+   Eina_List *lst = NULL;
+   unsigned int i;
+
+   GET_ED_OR_RETURN(NULL);
+   if ((!ed->file) || (!ed->file->vector_dir)) return NULL;
+
+   for (i = 0; i < ed->file->vector_dir->trees_count; ++i)
+     {
+        if (ed->file->vector_dir->trees[i]->name)
+          lst = eina_list_append(lst,
+                                 eina_stringshare_add(ed->file->vector_dir->trees[i]->name));
+     }
+   return lst;
+}
+
+EAPI Eina_Bool
+edje_edit_vector_tree_exists(Evas_Object *obj, const char *name)
+{
+   GET_EED_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(name, EINA_FALSE);
+
+   return _edje_edit_vg_tree_id_find(eed->base, name) >= 0;
+}
+
+EAPI Eina_Bool
+edje_edit_vector_tree_add(Evas_Object *obj, const char *name)
+{
+   Edje_Vg_Directory *vd;
+   Edje_Vg_Tree **tmp;
+   Edje_Vg_Tree *t;
+   unsigned int count;
+
+   GET_EED_OR_RETURN(EINA_FALSE);
+   GET_ED_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(name, EINA_FALSE);
+   if (!ed->file) return EINA_FALSE;
+
+   if (_edje_edit_vg_tree_id_find(ed, name) >= 0) return EINA_FALSE;
+
+   if (!ed->file->vector_dir)
+     {
+        ed->file->vector_dir = _alloc(sizeof(Edje_Vg_Directory));
+        if (!ed->file->vector_dir) return EINA_FALSE;
+     }
+
+   vd = ed->file->vector_dir;
+   count = vd->trees_count + 1;
+   /* A tree always has a root container, as edje_cc gives it. */
+   t = _alloc(sizeof(Edje_Vg_Tree));
+   if (!t) return EINA_FALSE;
+   t->root = _edje_vg_node_new(EDJE_VG_NODE_CONTAINER);
+   if (!t->root)
+     {
+        free(t);
+        return EINA_FALSE;
+     }
+
+   /* The observed trees are walked through vd->trees, which moves. */
+   _edje_edit_vg_unobserve(ed);
+   tmp = realloc(vd->trees, sizeof(Edje_Vg_Tree *) * count);
+   if (!tmp)
+     {
+        free(t->root);
+        free(t);
+        _edje_edit_vg_refresh(obj, ed);
+        return EINA_FALSE;
+     }
+   vd->trees = tmp;
+   _edje_if_string_replace(ed, &t->name, name);
+   vd->trees[vd->trees_count] = t;
+   vd->trees_count = count;
+
+   _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+   _edje_edit_vg_refresh(obj, ed);
+   return EINA_TRUE;
+}
+
+EAPI Eina_Bool
+edje_edit_vector_tree_del(Evas_Object *obj, const char *name)
+{
+   Edje_Part_Collection_Directory_Entry *ce;
+   Edje_Part_Collection *col;
+   Edje_Vg_Directory *vd;
+   Eina_Iterator *it;
+   Eet_File *eetf = NULL;
+   Eina_Bool transient;
+   unsigned int tree_ref;
+   int tree_idx;
+
+   GET_EED_OR_RETURN(EINA_FALSE);
+   GET_ED_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(name, EINA_FALSE);
+   if ((!ed->file) || (!ed->file->vector_dir)) return EINA_FALSE;
+
+   tree_idx = _edje_edit_vg_tree_id_find(ed, name);
+   if (tree_idx < 0) return EINA_FALSE;
+   tree_ref = (unsigned int)tree_idx + 1;
+
+   /* Groups that are not loaded are checked too: a tree they alone use
+    * must not go away. */
+   if (ed->file->collection)
+     {
+        it = eina_hash_iterator_data_new(ed->file->collection);
+        EINA_ITERATOR_FOREACH(it, ce)
+          {
+             Eina_Bool used;
+
+             col = _edje_edit_vg_collection_get(ed->file, ce, &transient);
+             if (!col) continue;
+
+             used = _edje_edit_vg_collection_uses_tree(col, tree_ref);
+             if (transient) _edje_cache_coll_unref(ed->file, col);
+             if (used)
+               {
+                  eina_iterator_free(it);
+                  return EINA_FALSE;
+               }
+          }
+        eina_iterator_free(it);
+     }
+
+   _edje_edit_vg_unobserve(ed);
+   vd = ed->file->vector_dir;
+   _edje_if_string_free(ed, &vd->trees[tree_idx]->name);
+   if (vd->trees[tree_idx]->root)
+     _edje_edit_vg_node_strings_free(ed, vd->trees[tree_idx]->root);
+   _edje_vg_tree_free_fields(vd->trees[tree_idx], EINA_FALSE);
+   free(vd->trees[tree_idx]);
+
+   if (tree_ref < vd->trees_count)
+     {
+        memmove(&vd->trees[tree_idx], &vd->trees[tree_idx + 1],
+                sizeof(Edje_Vg_Tree *) * (vd->trees_count - tree_ref));
+
+        /* As other edje_edit deletions do, the renumbered collections are
+         * written right away, with the file directory below:
+         * edje_edit_save() only writes the current group, and a group that
+         * is not open may leave the collection cache before
+         * edje_edit_save_all() runs. */
+        if (ed->file->collection)
+          {
+             it = eina_hash_iterator_data_new(ed->file->collection);
+             EINA_ITERATOR_FOREACH(it, ce)
+               {
+                  col = _edje_edit_vg_collection_get(ed->file, ce, &transient);
+                  if (!col) continue;
+
+                  if (_edje_edit_vg_collection_tree_refs_shift(col, tree_ref))
+                    {
+                       if (!eetf)
+                         eetf = _edje_edit_eet_open(ed, EET_FILE_MODE_READ_WRITE);
+                       if (eetf)
+                         _edje_edit_collection_save(eetf, col);
+                       if (transient)
+                         {
+                            eed->vg_held_collections =
+                              eina_list_append(eed->vg_held_collections, col);
+                            transient = EINA_FALSE;
+                         }
+                    }
+
+                  if (transient) _edje_cache_coll_unref(ed->file, col);
+               }
+             eina_iterator_free(it);
+          }
+     }
+
+   vd->trees_count--;
+   if (eetf)
+     {
+        _edje_edit_edje_file_save(eetf, ed->file);
+        _edje_edit_eet_close(eetf);
+     }
+   _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+   _edje_edit_vg_refresh(obj, ed);
+   return EINA_TRUE;
+}
+
+EAPI const char *
+edje_edit_state_vector_tree_get(Evas_Object *obj, const char *part,
+                                const char *state, double value)
+{
+   Edje_Part_Description_Vector *vdesc;
+   const Edje_Vg_Tree *t;
+
+   GET_PD_OR_RETURN(NULL);
+
+   if (rp->part->type != EDJE_PART_TYPE_VECTOR) return NULL;
+   vdesc = (Edje_Part_Description_Vector *)pd;
+   if (!ed->file) return NULL;
+   t = _edje_vg_desc_tree_get(ed->file->vector_dir, vdesc);
+   if (!t) return NULL;
+   return eina_stringshare_add(t->name);
+}
+
+EAPI Eina_Bool
+edje_edit_state_vector_tree_set(Evas_Object *obj, const char *part,
+                                const char *state, double value,
+                                const char *tree_name)
+{
+   Edje_Part_Description_Vector *vdesc;
+   int tid;
+
+   GET_PD_OR_RETURN(EINA_FALSE);
+
+   if (rp->part->type != EDJE_PART_TYPE_VECTOR) return EINA_FALSE;
+   vdesc = (Edje_Part_Description_Vector *)pd;
+
+   if (!tree_name)
+     {
+        _edje_edit_vg_unobserve(ed);
+        vdesc->vg.tree_ref = 0;
+        _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+        _edje_edit_vg_refresh(obj, ed);
+        return EINA_TRUE;
+     }
+
+   tid = _edje_edit_vg_tree_id_find(ed, tree_name);
+   if (tid < 0) return EINA_FALSE;
+   _edje_edit_vg_unobserve(ed);
+   vdesc->vg.tree_ref = (unsigned int)tid + 1;
+   /* As edje_cc does: no vector image for an edje that predates trees. */
+   vdesc->vg.id = -1;
+   _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+   _edje_edit_vg_refresh(obj, ed);
+   return EINA_TRUE;
+}
+
+EAPI Eina_List *
+edje_edit_state_vector_overrides_list_get(Evas_Object *obj, const char *part,
+                                          const char *state, double value)
+{
+   Edje_Part_Description_Vector *vdesc;
+   Eina_List *out = NULL, *l;
+   Edje_Vg_Override *ovr;
+
+   GET_PD_OR_RETURN(NULL);
+
+   if (rp->part->type != EDJE_PART_TYPE_VECTOR) return NULL;
+   vdesc = (Edje_Part_Description_Vector *)pd;
+
+   EINA_LIST_FOREACH(vdesc->vg.overrides, l, ovr)
+     {
+        if (ovr->target_name)
+          out = eina_list_append(out, eina_stringshare_add(ovr->target_name));
+     }
+   return out;
+}
+
+EAPI Eina_Bool
+edje_edit_state_vector_override_add(Evas_Object *obj, const char *part,
+                                    const char *state, double value,
+                                    const char *target)
+{
+   Edje_Part_Description_Vector *vdesc;
+   Eina_List *l;
+   Edje_Vg_Override *ovr;
+   Edje_Vg_Override *novr;
+
+   GET_PD_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(target, EINA_FALSE);
+
+   if (rp->part->type != EDJE_PART_TYPE_VECTOR) return EINA_FALSE;
+   vdesc = (Edje_Part_Description_Vector *)pd;
+
+   EINA_LIST_FOREACH(vdesc->vg.overrides, l, ovr)
+     {
+        if ((ovr->target_name) && (!strcmp(ovr->target_name, target)))
+          return EINA_FALSE;
+     }
+
+   novr = _alloc(sizeof(Edje_Vg_Override));
+   if (!novr) return EINA_FALSE;
+   _edje_edit_vg_unobserve(ed);
+   _edje_if_string_replace(ed, &novr->target_name, target);
+   vdesc->vg.overrides = eina_list_append(vdesc->vg.overrides, novr);
+   _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+   _edje_edit_vg_refresh(obj, ed);
+   return EINA_TRUE;
+}
+
+EAPI Eina_Bool
+edje_edit_state_vector_override_del(Evas_Object *obj, const char *part,
+                                    const char *state, double value,
+                                    const char *target)
+{
+   Edje_Part_Description_Vector *vdesc;
+   Eina_List *l;
+   Edje_Vg_Override *ovr;
+
+   GET_PD_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(target, EINA_FALSE);
+
+   if (rp->part->type != EDJE_PART_TYPE_VECTOR) return EINA_FALSE;
+   vdesc = (Edje_Part_Description_Vector *)pd;
+
+   EINA_LIST_FOREACH(vdesc->vg.overrides, l, ovr)
+     {
+        if ((!ovr->target_name) || (strcmp(ovr->target_name, target))) continue;
+
+        _edje_edit_vg_unobserve(ed);
+        vdesc->vg.overrides = eina_list_remove_list(vdesc->vg.overrides, l);
+        _edje_edit_vg_override_free(ed, ovr);
+        _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+        _edje_edit_vg_refresh(obj, ed);
+        return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+EAPI const char *
+edje_edit_vector_tree_node_color_class_get(Evas_Object *obj, const char *tree,
+                                           const char *node)
+{
+   Edje_Vg_Tree *t;
+   Edje_Vg_Node *n;
+   int tid;
+
+   GET_EED_OR_RETURN(NULL);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(tree, NULL);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(node, NULL);
+
+   tid = _edje_edit_vg_tree_id_find(eed->base, tree);
+   if (tid < 0) return NULL;
+   t = eed->base->file->vector_dir->trees[tid];
+
+   n = _edje_vg_tree_node_by_name(t, node);
+   if ((!n) || (!n->color.color_class)) return NULL;
+   return eina_stringshare_add(n->color.color_class);
+}
+
+EAPI Eina_Bool
+edje_edit_vector_tree_node_color_class_set(Evas_Object *obj, const char *tree,
+                                           const char *node, const char *class_name)
+{
+   Edje_Vg_Tree *t;
+   Edje_Vg_Node *n;
+   int tid;
+
+   GET_EED_OR_RETURN(EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(tree, EINA_FALSE);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(node, EINA_FALSE);
+
+   tid = _edje_edit_vg_tree_id_find(eed->base, tree);
+   if (tid < 0) return EINA_FALSE;
+   t = eed->base->file->vector_dir->trees[tid];
+
+   n = _edje_vg_tree_node_by_name(t, node);
+   if (!n) return EINA_FALSE;
+
+   _edje_edit_vg_unobserve(eed->base);
+   _edje_if_string_replace(eed->base, &n->color.color_class, class_name);
+   _edje_edit_flag_script_dirty(eed, EINA_TRUE);
+   _edje_edit_vg_refresh(obj, eed->base);
+   return EINA_TRUE;
 }
 
 /* Internal EO APIs and hidden overrides */

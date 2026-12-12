@@ -8946,6 +8946,305 @@ EAPI extern Eina_Error EDJE_EDIT_ERROR_GROUP_REFERENCED;
 EAPI extern Eina_Error EDJE_EDIT_ERROR_GROUP_DOES_NOT_EXIST;
 
 
+/******************************************************************************/
+/**************************   VECTOR TREE API   *******************************/
+/******************************************************************************/
+/**
+ * @name Vector Tree API
+ * Functions for editing the vector trees of a file.
+ *
+ * This API operates on the toplevel @c vectors {} block of an EDC file, which
+ * holds the named vector trees that VECTOR parts reference with the
+ * @c vector.use: statement, and on the tree bindings and overrides of the
+ * states of VECTOR parts.  It is distinct from the vector API above
+ * (edje_edit_vector_id_get(), edje_edit_vectors_list_get(), ...), which
+ * manages the SVG and Lottie files stored in the image directory.
+ *
+ * Use edje_edit_save() after any setter to persist changes to disk.
+ *
+ * See also: @ref tutorial_edje_vector_states
+ */ //@{
+
+/**
+ * @brief Returns the names of the named vector trees stored in the file.
+ *
+ * Each element of the returned list is an Eina_Stringshare string.  The list
+ * itself must be freed with edje_edit_string_list_free() when no longer needed;
+ * the individual strings are owned by the list and must not be freed separately.
+ *
+ * @param obj The Evas object representing the Edje file being edited.
+ *            Must not be @c NULL.
+ *
+ * @return A newly allocated @c Eina_List of @c Eina_Stringshare tree names on
+ *         success, or @c NULL if the file contains no named trees or on error.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_tree_exists()
+ * @see edje_edit_vector_tree_add()
+ * @see edje_edit_string_list_free()
+ */
+EAPI Eina_List *edje_edit_vector_trees_list_get(Evas_Object *obj);
+
+/**
+ * @brief Tests whether a named vector tree exists in the file.
+ *
+ * @param obj  The Evas object representing the Edje file being edited.
+ *             Must not be @c NULL.
+ * @param name The tree name to look up.  Must not be @c NULL.
+ *
+ * @return @c EINA_TRUE if a tree with that name is present in the file's
+ *         @c vectors {} directory, @c EINA_FALSE if it does not exist or
+ *         if @p obj or @p name is @c NULL.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_trees_list_get()
+ * @see edje_edit_vector_tree_add()
+ */
+EAPI Eina_Bool edje_edit_vector_tree_exists(Evas_Object *obj, const char *name);
+
+/**
+ * @brief Adds a new, empty named vector tree to the file.
+ *
+ * The new tree has no node: this API does not edit the nodes of a tree,
+ * which come from the EDC source.  The file is marked dirty; call
+ * edje_edit_save() to persist.
+ *
+ * @param obj  The Evas object representing the Edje file being edited.
+ *             Must not be @c NULL.
+ * @param name The name for the new tree.  Must not be @c NULL.  The name
+ *             must be unique; the call fails if a tree with the same name
+ *             already exists.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if a tree with @p name
+ *         already exists, if either argument is @c NULL, or on allocation
+ *         failure.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_tree_del()
+ * @see edje_edit_vector_tree_exists()
+ */
+EAPI Eina_Bool edje_edit_vector_tree_add(Evas_Object *obj, const char *name);
+
+/**
+ * @brief Removes a named vector tree from the file.
+ *
+ * The call refuses to remove a tree that is referenced by at least one
+ * part-state @c vector.use: binding, returning @c EINA_FALSE in that case
+ * to avoid leaving the file in an inconsistent state.  Use
+ * edje_edit_state_vector_tree_set() to clear all bindings first.
+ *
+ * @param obj  The Evas object representing the Edje file being edited.
+ *             Must not be @c NULL.
+ * @param name The name of the tree to remove.  Must not be @c NULL.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if the tree does not
+ *         exist, is still referenced by a part-state, either argument is
+ *         @c NULL, or an internal error occurs.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_tree_add()
+ * @see edje_edit_state_vector_tree_set()
+ */
+EAPI Eina_Bool edje_edit_vector_tree_del(Evas_Object *obj, const char *name);
+
+/**
+ * @brief Gets the named vector tree bound to a given part-state.
+ *
+ * Returns the name of the tree that the specified state will display when
+ * rendered, i.e. the argument that would appear after @c vector.use: in
+ * the EDC source.
+ *
+ * The returned string is a newly added Eina_Stringshare value.  Release it
+ * with edje_edit_string_free() when done.
+ *
+ * @param obj   The Evas object representing the Edje file being edited.
+ *              Must not be @c NULL.
+ * @param part  The name of the VECTOR part.  Must not be @c NULL.
+ * @param state The state name, without the numeric value suffix (e.g.
+ *              @c "default" rather than @c "default 0.0").  Must not be @c NULL.
+ * @param value The state value (typically @c 0.0).
+ *
+ * @return An Eina_Stringshare with the bound tree name on success; @c NULL
+ *         if no named tree is bound (the state has no @c vector.use: binding,
+ *         or shows an inline @c vector {} tree), if the part is not of type
+ *         VECTOR, or if any argument is invalid.
+ *
+ * @since 1.30
+ * @see edje_edit_state_vector_tree_set()
+ * @see edje_edit_vector_trees_list_get()
+ * @see edje_edit_string_free()
+ */
+EAPI const char *edje_edit_state_vector_tree_get(Evas_Object *obj, const char *part, const char *state, double value);
+
+/**
+ * @brief Binds a named vector tree to the given part-state.
+ *
+ * Sets the @c vector.use: binding for @p state on @p part so that the named
+ * tree is displayed when that state is active.  Pass @c NULL for @p tree_name
+ * to clear an existing binding (equivalent to removing the @c vector.use:
+ * statement from the EDC source).
+ *
+ * The file is marked dirty; call edje_edit_save() to persist the change.
+ *
+ * @param obj       The Evas object representing the Edje file being edited.
+ *                  Must not be @c NULL.
+ * @param part      The name of the VECTOR part.  Must not be @c NULL.
+ * @param state     The state name, without the numeric value suffix.
+ *                  Must not be @c NULL.
+ * @param value     The state value (typically @c 0.0).
+ * @param tree_name The name of an existing tree in the file's @c vectors {}
+ *                  directory, or @c NULL to clear the binding.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if @p part or @p state is
+ *         @c NULL, if the part is not of type VECTOR, if @p tree_name is
+ *         non-NULL but does not name an existing tree, or on internal error.
+ *
+ * @since 1.30
+ * @see edje_edit_state_vector_tree_get()
+ * @see edje_edit_vector_tree_exists()
+ */
+EAPI Eina_Bool edje_edit_state_vector_tree_set(Evas_Object *obj, const char *part, const char *state, double value, const char *tree_name);
+
+/**
+ * @brief Returns the list of override target names active on a part-state.
+ *
+ * Each entry in the list is the name of a node of the base tree that the
+ * given state overrides with a @c vector.shape {}, @c vector.container {},
+ * @c vector.gradient_linear {} or @c vector.gradient_radial {} block.  The
+ * list follows the order of the overrides in the source, overrides added
+ * with edje_edit_state_vector_override_add() coming last.
+ *
+ * Each element is an Eina_Stringshare string.  Free the list with
+ * edje_edit_string_list_free() when no longer needed.
+ *
+ * @param obj   The Evas object representing the Edje file being edited.
+ *              Must not be @c NULL.
+ * @param part  The name of the VECTOR part.  Must not be @c NULL.
+ * @param state The state name, without the numeric value suffix.
+ *              Must not be @c NULL.
+ * @param value The state value (typically @c 0.0).
+ *
+ * @return A newly allocated @c Eina_List of @c Eina_Stringshare target names
+ *         on success, or @c NULL if there are no overrides, the part/state
+ *         combination is invalid, or on error.
+ *
+ * @since 1.30
+ * @see edje_edit_state_vector_override_add()
+ * @see edje_edit_state_vector_override_del()
+ * @see edje_edit_string_list_free()
+ */
+EAPI Eina_List *edje_edit_state_vector_overrides_list_get(Evas_Object *obj, const char *part, const char *state, double value);
+
+/**
+ * @brief Adds an override entry targeting the given node name to a part-state.
+ *
+ * Creates an empty @c vector.shape {} override block for @p target on the
+ * specified part-state.  The new override sets no property: this API does
+ * not edit the properties of an override.  The file is marked dirty; call
+ * edje_edit_save() to persist.
+ *
+ * @param obj    The Evas object representing the Edje file being edited.
+ *               Must not be @c NULL.
+ * @param part   The name of the VECTOR part.  Must not be @c NULL.
+ * @param state  The state name, without the numeric value suffix.
+ *               Must not be @c NULL.
+ * @param value  The state value (typically @c 0.0).
+ * @param target The name of the shape node in the base tree to override.
+ *               Must not be @c NULL.  The call fails if an override with
+ *               the same target already exists on this state.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if an override for
+ *         @p target already exists, if any pointer argument is @c NULL,
+ *         if the part is not of type VECTOR, or on allocation failure.
+ *
+ * @since 1.30
+ * @see edje_edit_state_vector_override_del()
+ * @see edje_edit_state_vector_overrides_list_get()
+ */
+EAPI Eina_Bool edje_edit_state_vector_override_add(Evas_Object *obj, const char *part, const char *state, double value, const char *target);
+
+/**
+ * @brief Removes the override entry for the given target node from a part-state.
+ *
+ * Deletes the override block that targets @p target on the
+ * specified part-state.  The file is marked dirty; call edje_edit_save()
+ * to persist.
+ *
+ * @param obj    The Evas object representing the Edje file being edited.
+ *               Must not be @c NULL.
+ * @param part   The name of the VECTOR part.  Must not be @c NULL.
+ * @param state  The state name, without the numeric value suffix.
+ *               Must not be @c NULL.
+ * @param value  The state value (typically @c 0.0).
+ * @param target The name of the node whose override is to be removed.
+ *               Must not be @c NULL.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if no override with that
+ *         target exists on the state, if any pointer argument is @c NULL,
+ *         if the part is not of type VECTOR, or on error.
+ *
+ * @since 1.30
+ * @see edje_edit_state_vector_override_add()
+ * @see edje_edit_state_vector_overrides_list_get()
+ */
+EAPI Eina_Bool edje_edit_state_vector_override_del(Evas_Object *obj, const char *part, const char *state, double value, const char *target);
+
+/**
+ * @brief Gets the color-class binding on a node within a named toplevel tree.
+ *
+ * Returns the name of the color class bound to @p node in @p tree, i.e. the
+ * string that would appear after @c color_class: in the EDC source for that
+ * node.  This is the binding on the base tree node; to inspect override-side
+ * bindings, query the state's override list.
+ *
+ * The returned string is a newly added Eina_Stringshare value.  Release it
+ * with edje_edit_string_free() when done.
+ *
+ * @param obj  The Evas object representing the Edje file being edited.
+ *             Must not be @c NULL.
+ * @param tree The name of the toplevel vector tree.  Must not be @c NULL.
+ * @param node The name of the node within that tree.  Must not be @c NULL.
+ *
+ * @return An Eina_Stringshare with the color-class name on success; @c NULL
+ *         if no class is bound to that node, if the tree or node does not
+ *         exist, or if any argument is @c NULL.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_tree_node_color_class_set()
+ * @see edje_edit_vector_trees_list_get()
+ * @see edje_edit_string_free()
+ */
+EAPI const char *edje_edit_vector_tree_node_color_class_get(Evas_Object *obj, const char *tree, const char *node);
+
+/**
+ * @brief Sets the color-class binding on a node within a named toplevel tree.
+ *
+ * Associates @p class_name with @p node in @p tree so that the color of the
+ * node is multiplied by that color class, as set at runtime with
+ * edje_color_class_set() or edje_object_color_class_set().  Pass @c NULL for
+ * @p class_name to clear an existing binding.
+ *
+ * The file is marked dirty; call edje_edit_save() to persist the change.
+ *
+ * @param obj        The Evas object representing the Edje file being edited.
+ *                   Must not be @c NULL.
+ * @param tree       The name of the toplevel vector tree.  Must not be @c NULL.
+ * @param node       The name of the node within that tree.  Must not be @c NULL.
+ * @param class_name The color-class name to bind, or @c NULL to clear the
+ *                   existing binding.
+ *
+ * @return @c EINA_TRUE on success, @c EINA_FALSE if the tree or node does not
+ *         exist, if @p obj, @p tree, or @p node is @c NULL, or on allocation
+ *         failure.
+ *
+ * @since 1.30
+ * @see edje_edit_vector_tree_node_color_class_get()
+ * @see edje_color_class_set()
+ */
+EAPI Eina_Bool edje_edit_vector_tree_node_color_class_set(Evas_Object *obj, const char *tree, const char *node, const char *class_name);
+
+//@}
+
 #ifdef __cplusplus
 }
 #endif

@@ -246,7 +246,7 @@ _edje_part_collection_fix(Edje_Part_Collection *edc)
      eina_array_flush(&hist);
 }
 
-static Edje_Part_Collection *
+Edje_Part_Collection *
 _edje_file_coll_open(Edje_File *edf, const char *coll)
 {
    Edje_Part_Collection *edc = NULL;
