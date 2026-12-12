@@ -81,9 +81,175 @@ EFL_START_TEST(eina_module_find_test)
 }
 EFL_END_TEST
 
+static int _builtin_answer = 42;
+static int _builtin_init_count = 0;
+static int _builtin_shutdown_count = 0;
+
+static Eina_Bool
+_builtin_one_init(void)
+{
+   _builtin_init_count++;
+   return EINA_TRUE;
+}
+
+static void
+_builtin_one_shutdown(void)
+{
+   _builtin_shutdown_count++;
+}
+
+static Eina_Bool
+_builtin_two_init(void)
+{
+   return EINA_FALSE;
+}
+
+static const Eina_Module_Builtin_Symbol _builtin_one_symbols[] = {
+   { "answer", &_builtin_answer },
+   { NULL, NULL }
+};
+
+static const Eina_Module_Builtin _builtin_table[] = {
+   { "eina/test", "one", _builtin_one_init, _builtin_one_shutdown,
+     _builtin_one_symbols },
+   { "eina/test", "two", _builtin_two_init, NULL, NULL },
+   { NULL, NULL, NULL, NULL, NULL }
+};
+
+EFL_START_TEST(eina_test_module_builtin_new)
+{
+   Eina_Module *m;
+
+   eina_module_builtin_register(_builtin_table);
+
+   m = eina_module_builtin_new("eina/test", "one");
+   fail_if(!m);
+   ck_assert_str_eq(eina_module_file_get(m), "builtin:eina/test/one");
+   fail_if(!eina_module_free(m));
+
+   fail_if(eina_module_builtin_new("eina/test", "none") != NULL);
+   fail_if(eina_module_builtin_new("eina/other", "one") != NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST(eina_test_module_builtin_load)
+{
+   Eina_Module *m;
+
+   _builtin_init_count = 0;
+   _builtin_shutdown_count = 0;
+   eina_module_builtin_register(_builtin_table);
+
+   m = eina_module_builtin_new("eina/test", "one");
+   fail_if(!m);
+   fail_if(!eina_module_load(m));
+   ck_assert_int_eq(_builtin_init_count, 1);
+   fail_if(!eina_module_load(m));
+   ck_assert_int_eq(_builtin_init_count, 1);
+   fail_if(!eina_module_symbol_get(m, "answer"));
+   ck_assert_int_eq(*(int *)eina_module_symbol_get(m, "answer"), 42);
+   fail_if(eina_module_symbol_get(m, "missing") != NULL);
+
+   fail_if(eina_module_unload(m));
+   ck_assert_int_eq(_builtin_shutdown_count, 0);
+   fail_if(!eina_module_unload(m));
+   ck_assert_int_eq(_builtin_shutdown_count, 1);
+   fail_if(!eina_module_free(m));
+
+   m = eina_module_builtin_new("eina/test", "two");
+   fail_if(!m);
+   eina_error_set(0);
+   fail_if(eina_module_load(m));
+   fail_if(eina_error_get() != EINA_ERROR_MODULE_INIT_FAILED);
+   fail_if(!eina_module_free(m));
+}
+EFL_END_TEST
+
+EFL_START_TEST(eina_test_module_builtin_list)
+{
+   Eina_Array *modules;
+   Eina_Module *m;
+
+   _builtin_init_count = 0;
+   _builtin_shutdown_count = 0;
+   eina_module_builtin_register(_builtin_table);
+
+   modules = eina_module_builtin_list_get(NULL, "eina/test");
+   fail_if(!modules);
+   ck_assert_int_eq(eina_array_count(modules), 2);
+
+   eina_module_list_load(modules);
+   ck_assert_int_eq(_builtin_init_count, 1);
+
+   m = eina_module_find(modules, "one");
+   fail_if(!m);
+   ck_assert_str_eq(eina_module_file_get(m), "builtin:eina/test/one");
+   fail_if(eina_module_find(modules, "three") != NULL);
+
+   eina_module_list_unload(modules);
+   ck_assert_int_eq(_builtin_shutdown_count, 1);
+   eina_module_list_free(modules);
+   eina_array_free(modules);
+}
+EFL_END_TEST
+
+EFL_START_TEST(eina_test_module_builtin_register_twice)
+{
+   Eina_Array *modules;
+
+   eina_module_builtin_register(_builtin_table);
+   eina_module_builtin_register(_builtin_table);
+
+   modules = eina_module_builtin_list_get(NULL, "eina/test");
+   fail_if(!modules);
+   ck_assert_int_eq(eina_array_count(modules), 2);
+   eina_module_list_free(modules);
+   eina_array_free(modules);
+}
+EFL_END_TEST
+
+extern int eina_test_builtin_init_count;
+extern int eina_test_builtin_shutdown_count;
+extern int eina_test_builtin_answer;
+extern Eina_Bool _eina_module_builtin_init_eina_test_builtin(void);
+extern void _eina_module_builtin_shutdown_eina_test_builtin(void);
+extern const Eina_Module_Builtin_Symbol _eina_module_builtin_symbols_eina_test_builtin[];
+
+static const Eina_Module_Builtin _macro_table[] = {
+   { "eina/macro", "gen",
+     _eina_module_builtin_init_eina_test_builtin,
+     _eina_module_builtin_shutdown_eina_test_builtin,
+     _eina_module_builtin_symbols_eina_test_builtin },
+   { NULL, NULL, NULL, NULL, NULL }
+};
+
+EFL_START_TEST(eina_test_module_builtin_macros)
+{
+   Eina_Module *m;
+
+   eina_test_builtin_init_count = 0;
+   eina_test_builtin_shutdown_count = 0;
+   eina_module_builtin_register(_macro_table);
+
+   m = eina_module_builtin_new("eina/macro", "gen");
+   fail_if(!m);
+   fail_if(!eina_module_load(m));
+   ck_assert_int_eq(eina_test_builtin_init_count, 1);
+   fail_if(eina_module_symbol_get(m, "answer") != &eina_test_builtin_answer);
+   fail_if(!eina_module_unload(m));
+   ck_assert_int_eq(eina_test_builtin_shutdown_count, 1);
+   fail_if(!eina_module_free(m));
+}
+EFL_END_TEST
+
 void
 eina_test_module(TCase *tc)
 {
    tcase_add_test(tc, eina_module_load_unload);
    tcase_add_test(tc, eina_module_find_test);
+   tcase_add_test(tc, eina_test_module_builtin_new);
+   tcase_add_test(tc, eina_test_module_builtin_load);
+   tcase_add_test(tc, eina_test_module_builtin_list);
+   tcase_add_test(tc, eina_test_module_builtin_register_twice);
+   tcase_add_test(tc, eina_test_module_builtin_macros);
 }

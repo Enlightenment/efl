@@ -96,15 +96,97 @@ typedef void (*Eina_Module_Shutdown)(void);
  * @def EINA_MODULE_INIT
  * declares the given function as the module initializer (__eina_module_init).
  * It must be of signature #Eina_Module_Init
+ *
+ * When the module is compiled with @c -DEINA_MODULE_BUILTIN=<id>, it defines
+ * instead the function @c _eina_module_builtin_init_<id>(), calling @p f, so
+ * that it can be used in the static initializer of an #Eina_Module_Builtin.
  */
-#define EINA_MODULE_INIT(f) EXPORTAPI Eina_Module_Init __eina_module_init = &f
+#ifdef EINA_MODULE_BUILTIN
+# define EINA_MODULE_INIT_SYMBOL_(id) _eina_module_builtin_init_##id
+# define EINA_MODULE_INIT_SYMBOL(id) EINA_MODULE_INIT_SYMBOL_(id)
+# define EINA_MODULE_INIT(f) \
+   Eina_Bool EINA_MODULE_INIT_SYMBOL(EINA_MODULE_BUILTIN)(void) { return f(); } \
+   Eina_Bool EINA_MODULE_INIT_SYMBOL(EINA_MODULE_BUILTIN)(void)
+#else
+# define EINA_MODULE_INIT(f) EXPORTAPI Eina_Module_Init __eina_module_init = &f
+#endif
 
 /**
  * @def EINA_MODULE_SHUTDOWN
  * declares the given function as to be called on shutdown
  * (__eina_module_shutdown). It must be of signature #Eina_Module_Shutdown
+ *
+ * When the module is compiled with @c -DEINA_MODULE_BUILTIN=<id>, it defines
+ * instead the function @c _eina_module_builtin_shutdown_<id>(), calling
+ * @p f, so that it can be used in the static initializer of an
+ * #Eina_Module_Builtin.
  */
-#define EINA_MODULE_SHUTDOWN(f) EXPORTAPI Eina_Module_Shutdown __eina_module_shutdown = &f
+#ifdef EINA_MODULE_BUILTIN
+# define EINA_MODULE_SHUTDOWN_SYMBOL_(id) _eina_module_builtin_shutdown_##id
+# define EINA_MODULE_SHUTDOWN_SYMBOL(id) EINA_MODULE_SHUTDOWN_SYMBOL_(id)
+# define EINA_MODULE_SHUTDOWN(f) \
+   void EINA_MODULE_SHUTDOWN_SYMBOL(EINA_MODULE_BUILTIN)(void) { f(); } \
+   void EINA_MODULE_SHUTDOWN_SYMBOL(EINA_MODULE_BUILTIN)(void)
+#else
+# define EINA_MODULE_SHUTDOWN(f) EXPORTAPI Eina_Module_Shutdown __eina_module_shutdown = &f
+#endif
+
+/**
+ * @def EINA_MODULE_BUILTIN_SYMBOLS
+ * lists the symbols a module exposes through eina_module_symbol_get()
+ * when it is linked into a static EFL instead of being dlopen()ed.
+ *
+ * It is only active when the module is compiled with
+ * @c -DEINA_MODULE_BUILTIN=<id>, where it defines a table named after
+ * @c <id>. In any other build it expands to nothing, so a module can
+ * always use it. Each argument is an EINA_MODULE_BUILTIN_SYMBOL().
+ *
+ * The table is an array, so its address can be used in a static
+ * #Eina_Module_Builtin. It needs @c EFL_BETA_API_SUPPORT, like the types
+ * it uses.
+ */
+#ifdef EINA_MODULE_BUILTIN
+# define EINA_MODULE_BUILTIN_SYMBOLS_(id, ...) \
+   const Eina_Module_Builtin_Symbol _eina_module_builtin_symbols_##id[] = { __VA_ARGS__, { NULL, NULL } }
+# define EINA_MODULE_BUILTIN_SYMBOLS_ID(id, ...) EINA_MODULE_BUILTIN_SYMBOLS_(id, __VA_ARGS__)
+# define EINA_MODULE_BUILTIN_SYMBOLS(...) EINA_MODULE_BUILTIN_SYMBOLS_ID(EINA_MODULE_BUILTIN, __VA_ARGS__)
+#else
+# define EINA_MODULE_BUILTIN_SYMBOLS(...)
+#endif
+
+/**
+ * @def EINA_MODULE_BUILTIN_SYMBOL
+ * names the symbol @p sym as an entry of EINA_MODULE_BUILTIN_SYMBOLS().
+ */
+#define EINA_MODULE_BUILTIN_SYMBOL(sym) { #sym, (void *)sym }
+
+#ifdef EFL_BETA_API_SUPPORT
+/**
+ * @typedef Eina_Module_Builtin_Symbol
+ * A named symbol of a built-in module.
+ * @see Eina_Module_Builtin
+ */
+typedef struct _Eina_Module_Builtin_Symbol
+{
+   const char *name; /**< The name eina_module_symbol_get() looks up. */
+   void       *symbol; /**< The address it returns. */
+} Eina_Module_Builtin_Symbol;
+
+/**
+ * @typedef Eina_Module_Builtin
+ * Describes a module that is linked into the program instead of being
+ * found on disk, so that a static build can keep using eina_module_*().
+ * @see eina_module_builtin_register()
+ */
+typedef struct _Eina_Module_Builtin
+{
+   const char *type; /**< The module directory below the library directory, like @c "ecore_evas/engines". */
+   const char *name; /**< The module name, like @c "x". */
+   Eina_Module_Init init; /**< Called on first load, may be @c NULL. */
+   Eina_Module_Shutdown shutdown; /**< Called on last unload, may be @c NULL. */
+   const Eina_Module_Builtin_Symbol *symbols; /**< Array ended by a @c NULL name, may be @c NULL. */
+} Eina_Module_Builtin;
+#endif
 
 extern EINA_API Eina_Error EINA_ERROR_WRONG_MODULE;
 extern EINA_API Eina_Error EINA_ERROR_MODULE_INIT_FAILED;
@@ -335,6 +417,61 @@ EINA_API void
  */
 EINA_API Eina_Module *
  eina_module_find(const Eina_Array *array, const char *module) EINA_ARG_NONNULL(1, 2);
+
+#ifdef EFL_BETA_API_SUPPORT
+/**
+ * @brief Registers a table of modules linked into the program.
+ *
+ * @param[in] table An array of modules ended by an entry whose type is @c NULL.
+ *
+ * Once registered, the modules of @p table can be found with
+ * eina_module_builtin_new() and eina_module_builtin_list_get(), and
+ * loaded with eina_module_load() without any dlopen(). Registering the
+ * same table again does nothing. @p table must stay valid until Eina
+ * shuts down: a static table does.
+ *
+ * It must be called after eina_init(), from the init function of the
+ * library owning the modules and not from a constructor. All the
+ * registrations are dropped by eina_module_shutdown(), when Eina shuts
+ * down.
+ *
+ * @since 1.30
+ */
+EINA_API void
+ eina_module_builtin_register(const Eina_Module_Builtin *table) EINA_ARG_NONNULL(1);
+
+/**
+ * @brief Creates a module for a registered built-in module.
+ *
+ * @param[in] type The module directory, as its path below the library directory,
+ *                 like @c "ecore_evas/engines".
+ * @param[in] name The module name.
+ * @return A new module, or @c NULL if none is registered under these names.
+ *
+ * The caller owns the result, like with eina_module_new(): free it with
+ * eina_module_free(). Its file name is @c "builtin:<type>/<name>".
+ *
+ * @since 1.30
+ */
+EINA_API Eina_Module *
+ eina_module_builtin_new(const char *type, const char *name) EINA_WARN_UNUSED_RESULT EINA_ARG_NONNULL(1, 2);
+
+/**
+ * @brief Gets all the registered built-in modules of a type.
+ *
+ * @param[in,out] array The array to append to, or @c NULL to create one.
+ * @param[in] type The module directory, as its path below the library directory,
+ *                 like @c "ecore_evas/engines".
+ * @return The array, or @c NULL if @p array is @c NULL and it could not be created.
+ *
+ * It works like eina_module_list_get(), so the result is released with
+ * eina_module_list_free().
+ *
+ * @since 1.30
+ */
+EINA_API Eina_Array *
+ eina_module_builtin_list_get(Eina_Array *array, const char *type) EINA_ARG_NONNULL(2);
+#endif
 
 /**
  * @}

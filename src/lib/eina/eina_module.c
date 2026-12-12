@@ -40,6 +40,8 @@
 #include "eina_alloca.h"
 #include "eina_file.h"
 #include "eina_log.h"
+#include "eina_list.h"
+#include "eina_lock.h"
 
 /* undefs EINA_ARG_NONULL() so NULL checks are not compiled out! */
 #include "eina_safety_checks.h"
@@ -80,12 +82,18 @@ static int EINA_MODULE_LOG_DOM = -1;
 struct _Eina_Module
 {
    void *handle;
+   const Eina_Module_Builtin *builtin;
    int ref;
 
    Eina_Bool global;
 
    const char file[1];
 };
+
+#define EINA_MODULE_BUILTIN_PREFIX "builtin:"
+
+static Eina_Lock _builtin_lock;
+static Eina_List *_builtin_tables = NULL;
 
 typedef struct _Dir_List_Get_Cb_Data
 {
@@ -167,6 +175,65 @@ static void _dir_arch_list_cb(const char *name, const char *path, void *data)
    eina_array_push(cb_data->array, m);
 }
 
+static Eina_Module *
+_builtin_module_new(const Eina_Module_Builtin *builtin)
+{
+   Eina_Module *m;
+   size_t len;
+
+   len = sizeof(EINA_MODULE_BUILTIN_PREFIX) + strlen(builtin->type) +
+      strlen(builtin->name) + 1;
+   m = malloc(sizeof(Eina_Module) + len);
+   if (!m)
+     {
+        ERR("could not malloc(%lu)", (unsigned long)(sizeof(Eina_Module) + len));
+        return NULL;
+     }
+
+   snprintf((char *)m->file, len + 1, EINA_MODULE_BUILTIN_PREFIX "%s/%s",
+            builtin->type, builtin->name);
+   m->ref = 0;
+   m->handle = NULL;
+   m->builtin = builtin;
+   m->global = EINA_FALSE;
+   DBG("m=%p, file=%s", m, m->file);
+
+   return m;
+}
+
+static Eina_Bool
+_builtin_load(Eina_Module *m)
+{
+   if (!m->ref)
+     {
+        if (m->builtin->init && !m->builtin->init())
+          {
+             INF("init function returned false for %s", m->file);
+             eina_error_set(EINA_ERROR_MODULE_INIT_FAILED);
+             return EINA_FALSE;
+          }
+
+        DBG("successfully loaded %s", m->file);
+     }
+
+   m->ref++;
+   return EINA_TRUE;
+}
+
+static Eina_Bool
+_builtin_unload(Eina_Module *m)
+{
+   if (m->ref <= 0) return EINA_FALSE;
+
+   m->ref--;
+   if (m->ref) return EINA_FALSE;
+
+   if (m->builtin->shutdown) m->builtin->shutdown();
+
+   DBG("unloaded module %s", m->file);
+   return EINA_TRUE;
+}
+
 /**
  * @endcond
  */
@@ -210,6 +277,9 @@ eina_module_init(void)
         EINA_LOG_ERR("Could not register log domain: eina_module");
         return EINA_FALSE;
      }
+   EINA_ERROR_MODULE_INIT_FAILED =
+      eina_error_msg_static_register("Module initialization failed.");
+   eina_lock_new(&_builtin_lock);
    return EINA_TRUE;
 }
 
@@ -230,6 +300,11 @@ eina_module_shutdown(void)
    /* TODO should we store every module when "new" is called and
     * delete the list of modules here
     */
+
+   /* eina_list is shut down before eina_module: its nodes are gone with the
+    * list mempool, freeing them here would read freed memory. */
+   _builtin_tables = NULL;
+   eina_lock_free(&_builtin_lock);
 
    eina_log_domain_unregister(EINA_MODULE_LOG_DOM);
    EINA_MODULE_LOG_DOM = -1;
@@ -272,6 +347,7 @@ EINA_API Eina_Module *eina_module_new(const char *file)
    memcpy((char *)m->file, file, len + 1);
    m->ref = 0;
    m->handle = NULL;
+   m->builtin = NULL;
    m->global = EINA_FALSE;
    DBG("m=%p, file=%s", m, file);
 
@@ -284,7 +360,7 @@ EINA_API Eina_Bool eina_module_free(Eina_Module *m)
 
    DBG("m=%p, handle=%p, file=%s, refs=%d", m, m->handle, m->file, m->ref);
 
-   if (m->handle)
+   if (m->handle || (m->builtin && (m->ref > 0)))
       if (eina_module_unload(m) == EINA_FALSE)
          return EINA_FALSE;
 
@@ -300,6 +376,8 @@ EINA_API Eina_Bool eina_module_load(Eina_Module *m)
    int flag = RTLD_NOW;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(m, EINA_FALSE);
+
+   if (m->builtin) return _builtin_load(m);
 
    DBG("m=%p, handle=%p, file=%s, refs=%d", m, m->handle, m->file, m->ref);
 
@@ -342,7 +420,9 @@ loaded:
    DBG("ref %d", m->ref);
    return EINA_TRUE;
 #else
-   (void) m;
+   EINA_SAFETY_ON_NULL_RETURN_VAL(m, EINA_FALSE);
+
+   if (m->builtin) return _builtin_load(m);
    return EINA_FALSE;
 #endif
 }
@@ -354,6 +434,8 @@ EINA_API Eina_Bool eina_module_unload(Eina_Module *m)
    EINA_SAFETY_ON_NULL_RETURN_VAL(m, EINA_FALSE);
 
    DBG("m=%p, handle=%p, file=%s, refs=%d", m, m->handle, m->file, m->ref);
+
+   if (m->builtin) return _builtin_unload(m);
 
    m->ref--;
    if (!m->ref)
@@ -370,19 +452,34 @@ EINA_API Eina_Bool eina_module_unload(Eina_Module *m)
 
    return EINA_FALSE;
 #else
-   (void) m;
+   EINA_SAFETY_ON_NULL_RETURN_VAL(m, EINA_FALSE);
+
+   if (m->builtin) return _builtin_unload(m);
    return EINA_FALSE;
 #endif
 }
 
 EINA_API void *eina_module_symbol_get(const Eina_Module *m, const char *symbol)
 {
+   const Eina_Module_Builtin_Symbol *entry;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(m, NULL);
+
+   if (m->builtin)
+     {
+        EINA_SAFETY_ON_FALSE_RETURN_VAL(m->ref > 0, NULL);
+        if (!m->builtin->symbols) return NULL;
+        for (entry = m->builtin->symbols; entry->name; entry++)
+          {
+             if (!strcmp(entry->name, symbol)) return entry->symbol;
+          }
+        return NULL;
+     }
+
 #ifdef HAVE_DLOPEN
-   EINA_SAFETY_ON_NULL_RETURN_VAL(m,         NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(m->handle, NULL);
    return dlsym(m->handle, symbol);
 #else
-   (void) m;
    (void) symbol;
    return NULL;
 #endif
@@ -533,6 +630,12 @@ eina_module_find(const Eina_Array *array, const char *module)
         char *tmp;
         ssize_t len;
 
+        if (m->builtin)
+          {
+             if (!strcmp(module, m->builtin->name)) return m;
+             continue;
+          }
+
         /* basename() can modify its argument, so we first get a copie */
         /* do not use strdupa, as opensolaris does not have it */
         len = strlen(eina_module_file_get(m));
@@ -590,4 +693,72 @@ EINA_API void eina_module_list_free(Eina_Array *array)
      eina_module_free(m);
 
    eina_array_flush(array);
+}
+
+EINA_API void eina_module_builtin_register(const Eina_Module_Builtin *table)
+{
+   EINA_SAFETY_ON_NULL_RETURN(table);
+
+   eina_lock_take(&_builtin_lock);
+   if (!eina_list_data_find(_builtin_tables, table))
+      _builtin_tables = eina_list_append(_builtin_tables, table);
+   eina_lock_release(&_builtin_lock);
+}
+
+EINA_API Eina_Module *
+eina_module_builtin_new(const char *type, const char *name)
+{
+   const Eina_Module_Builtin *table;
+   const Eina_Module_Builtin *entry;
+   Eina_Module *m = NULL;
+   Eina_List *l;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(type, NULL);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(name, NULL);
+
+   eina_lock_take(&_builtin_lock);
+   EINA_LIST_FOREACH(_builtin_tables, l, table)
+     {
+        for (entry = table; entry->type; entry++)
+          {
+             if (!strcmp(entry->type, type) && !strcmp(entry->name, name))
+               {
+                  m = _builtin_module_new(entry);
+                  goto found;
+               }
+          }
+     }
+found:
+   eina_lock_release(&_builtin_lock);
+
+   return m;
+}
+
+EINA_API Eina_Array *
+eina_module_builtin_list_get(Eina_Array *array, const char *type)
+{
+   const Eina_Module_Builtin *table;
+   const Eina_Module_Builtin *entry;
+   Eina_List *l;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(type, array);
+
+   if (!array) array = eina_array_new(4);
+   if (!array) return NULL;
+
+   eina_lock_take(&_builtin_lock);
+   EINA_LIST_FOREACH(_builtin_tables, l, table)
+     {
+        for (entry = table; entry->type; entry++)
+          {
+             Eina_Module *m;
+
+             if (strcmp(entry->type, type)) continue;
+             m = _builtin_module_new(entry);
+             if (m) eina_array_push(array, m);
+          }
+     }
+   eina_lock_release(&_builtin_lock);
+
+   return array;
 }

@@ -61,11 +61,18 @@ eina_test_src = files(
 'eina_test_cpu.c',
 )
 
+eina_test_builtin_lib = static_library('eina_test_builtin',
+  'eina_test_module_builtin.c',
+  include_directories : config_dir,
+  dependencies: [eina],
+  c_args : ['-DEINA_MODULE_BUILTIN=eina_test_builtin']
+)
 
 eina_test_exe = executable('eina_suite',
   include_directories : config_dir,
   sources : eina_test_src,
   dependencies: [m, check, eina],
+  link_with : eina_test_builtin_lib,
   c_args : [
   '-DTESTS_WD="`pwd`"',
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
