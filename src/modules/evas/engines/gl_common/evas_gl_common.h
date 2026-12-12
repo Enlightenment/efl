@@ -649,7 +649,7 @@ typedef int (*Evas_GL_Common_Buffer_Dump_Call)(Evas_Engine_GL_Context *gc,const 
 typedef void (*Evas_Gl_Symbols)(void *(*GetProcAddress)(const char *sym), const char *extsn);
 typedef Eina_Bool (*Evas_Gl_Extension_String_Check)(const char *exts, const char *ext);
 
-EMODAPI void __evas_gl_err(int err, const char *file, const char *func, int line, const char *op);
+EMODAPI void evas_gl_err(int err, const char *file, const char *func, int line, const char *op);
 
 int               evas_gl_common_version_check(int *minor_version);
 void              evas_gl_common_tiling_start(Evas_Engine_GL_Context *gc,
@@ -944,7 +944,7 @@ void evas_gl_preload_pop(Evas_GL_Texture *tex);
 void evas_gl_preload_target_register(Evas_GL_Texture *tex, Eo *target);
 void evas_gl_preload_target_unregister(Evas_GL_Texture *tex, Eo *target);
 
-void pt_unref(Evas_GL_Texture_Pool *pt);
+void evas_gl_pt_unref(Evas_GL_Texture_Pool *pt);
 
 // Enable GL errors logging
 //#define GL_ERRORS 1
@@ -961,7 +961,7 @@ static inline void
 __evas_gl_errdyn(int err, const char *file, const char *func, int line, const char *op)
 {
    static void (*sym)(int,const char*,const char*,int,const char*) = NULL;
-   if (!sym) sym = dlsym(RTLD_DEFAULT, "__evas_gl_err");
+   if (!sym) sym = dlsym(RTLD_DEFAULT, "evas_gl_err");
    sym(err, file, func, line, op);
 }
 # define GLERRV(op) do { \
@@ -1074,7 +1074,7 @@ _comp_tex_sub_2d(Evas_Engine_GL_Context *gc, int x, int y, int w, int h, int fmt
 
 #endif
 
-extern Eina_Bool _need_context_restore;
-extern void _context_restore(void);
+extern Eina_Bool evas_gl_need_context_restore;
+extern void evas_gl_context_restore(void);
 
 #endif

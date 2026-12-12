@@ -2,15 +2,15 @@
 #include "../gl_common/evas_gl_define.h"
 #include <dlfcn.h>
 
-# define SET_RESTORE_CONTEXT() do { if (glsym_evas_gl_common_context_restore_set) glsym_evas_gl_common_context_restore_set(EINA_TRUE); } while(0)
+# define SET_RESTORE_CONTEXT() do { if (gl_x11_glsym_evas_gl_common_context_restore_set) gl_x11_glsym_evas_gl_common_context_restore_set(EINA_TRUE); } while(0)
 
 static Eina_TLS _outbuf_key = 0;
 static Eina_TLS _context_key = 0;
 
 typedef void (*glsym_func_void_in_bool) (Eina_Bool);
-glsym_func_void_in_bool glsym_evas_gl_common_context_restore_set = NULL;
+glsym_func_void_in_bool gl_x11_glsym_evas_gl_common_context_restore_set = NULL;
 
-Eina_Bool gles3_supported = EINA_FALSE;
+Eina_Bool gl_x11_gles3_supported = EINA_FALSE;
 
 #ifdef GL_GLES
 typedef EGLContext GLContext;
@@ -72,14 +72,14 @@ measure(int inout, const char *what)
 #endif
 
 Eina_Bool
-eng_init(void)
+eng_gl_x11_init(void)
 {
    if (initted)
      return EINA_TRUE;
 
 #define LINK2GENERIC(sym) \
-   glsym_##sym = dlsym(RTLD_DEFAULT, #sym); \
-   if (!glsym_##sym) ERR("Could not find function '%s'", #sym);
+   gl_x11_glsym_##sym = dlsym(RTLD_DEFAULT, #sym); \
+   if (!gl_x11_glsym_##sym) ERR("Could not find function '%s'", #sym);
 
    LINK2GENERIC(evas_gl_common_context_restore_set);
 
@@ -109,28 +109,28 @@ error:
 static inline Outbuf *
 _tls_outbuf_get(void)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_get(_outbuf_key);
 }
 
 static inline Eina_Bool
 _tls_outbuf_set(Outbuf *xwin)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_set(_outbuf_key, xwin);
 }
 
 static inline GLContext
 _tls_context_get(void)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_get(_context_key);
 }
 
 static inline Eina_Bool
 _tls_context_set(GLContext ctx)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_set(_context_key, ctx);
 }
 
@@ -138,14 +138,14 @@ _tls_context_set(GLContext ctx)
 static inline GLXContext
 _tls_rgba_context_get(void)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_get(_rgba_context_key);
 }
 
 static inline Eina_Bool
 _tls_rgba_context_set(GLXContext ctx)
 {
-   if (!initted) eng_init();
+   if (!initted) eng_gl_x11_init();
    return eina_tls_set(_rgba_context_key, ctx);
 }
 
@@ -192,8 +192,8 @@ _visuals_hash_index_get_from_info(Evas_Engine_Info_GL_X11 *info)
  * we ask for: with libglvnd 1.7 in the way, asking again for a display that is
  * already initialised loses the EGL_DEVICE_EXT attribute on it - the query
  * still reports success but hands back a NULL device from then on. We ask
- * twice as a matter of course, once from eng_best_visual_get() and once per
- * window from eng_window_new(), which was enough to make
+ * twice as a matter of course, once from eng_gl_x11_best_visual_get() and once per
+ * window from eng_gl_x11_window_new(), which was enough to make
  * evasglQueryDrmDevice() unable to name the GPU it renders on.
  *
  * The nodes are plain allocations, not an Eina_List: this module outlives
@@ -261,22 +261,22 @@ _x11_eglDisplayForget(EGLDisplay egldisp)
 #endif
 
 Outbuf *
-eng_window_new(Evas_Engine_Info_GL_X11 *info,
-               Display *disp,
-               Window   win,
-               int      screen,
-               Visual  *vis,
-               Colormap cmap,
-               int      depth,
-               unsigned int w,
-               unsigned int h,
-               int      indirect EINA_UNUSED,
-               int      alpha,
-               int      rot,
-               Render_Output_Swap_Mode swap_mode,
-               int depth_bits,
-               int stencil_bits,
-               int msaa_bits)
+eng_gl_x11_window_new(Evas_Engine_Info_GL_X11 *info,
+                      Display *disp,
+                      Window   win,
+                      int      screen,
+                      Visual  *vis,
+                      Colormap cmap,
+                      int      depth,
+                      unsigned int w,
+                      unsigned int h,
+                      int      indirect EINA_UNUSED,
+                      int      alpha,
+                      int      rot,
+                      Render_Output_Swap_Mode swap_mode,
+                      int depth_bits,
+                      int stencil_bits,
+                      int msaa_bits)
 {
    Outbuf *gw;
    GLContext context;
@@ -297,7 +297,7 @@ eng_window_new(Evas_Engine_Info_GL_X11 *info,
    evis = eina_hash_find(_evas_gl_visuals, &idx);
    if (!evis)
      {
-        eng_best_visual_get(info);
+        eng_gl_x11_best_visual_get(info);
         evis = eina_hash_find(_evas_gl_visuals, &idx);
         if (!evis) return NULL;
      }
@@ -332,19 +332,19 @@ eng_window_new(Evas_Engine_Info_GL_X11 *info,
    if (!gw->egl_disp)
      {
         ERR("eglGetDisplay() fail. code=%#x", eglGetError());
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    if (!eglInitialize(gw->egl_disp, &major_version, &minor_version))
      {
         ERR("eglInitialize() fail. code=%#x", eglGetError());
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    if (!eglBindAPI(EGL_OPENGL_ES_API))
      {
         ERR("eglBindAPI() fail. code=%#x", eglGetError());
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
 
@@ -359,13 +359,13 @@ eng_window_new(Evas_Engine_Info_GL_X11 *info,
         printf("surf creat fail! %x\n", err);
         ERR("eglCreateWindowSurface() fail for %#x. code=%#x",
             (unsigned int)gw->win, err);
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
 
 try_gles2:
    context_attrs[0] = EGL_CONTEXT_CLIENT_VERSION;
-   context_attrs[1] = gles3_supported ? 3 : 2;
+   context_attrs[1] = gl_x11_gles3_supported ? 3 : 2;
    context_attrs[2] = EGL_NONE;
 
    context = _tls_context_get();
@@ -374,27 +374,27 @@ try_gles2:
    if (gw->egl_context == EGL_NO_CONTEXT)
      {
         ERR("eglCreateContext() fail. code=%#x", eglGetError());
-        if (gles3_supported)
+        if (gl_x11_gles3_supported)
           {
              /* Note: this shouldn't happen */
              ERR("Trying again with an Open GL ES 2 context (fallback).");
-             gles3_supported = EINA_FALSE;
+             gl_x11_gles3_supported = EINA_FALSE;
              goto try_gles2;
           }
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    if (context == EGL_NO_CONTEXT)
      _tls_context_set(gw->egl_context);
 
    SET_RESTORE_CONTEXT();
-   if (evas_eglMakeCurrent(gw->egl_disp,
-                      gw->egl_surface,
-                      gw->egl_surface,
-                      gw->egl_context) == EGL_FALSE)
+   if (gl_x11_eglMakeCurrent(gw->egl_disp,
+                             gw->egl_surface,
+                             gw->egl_surface,
+                             gw->egl_context) == EGL_FALSE)
      {
-        ERR("evas_eglMakeCurrent() fail. code=%#x", eglGetError());
-        eng_window_free(gw);
+        ERR("gl_x11_eglMakeCurrent() fail. code=%#x", eglGetError());
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
 
@@ -429,7 +429,7 @@ try_gles2:
         WRN("Vendor: %s", (const char *)vendor);
         WRN("Renderer: %s", (const char *)renderer);
         WRN("Version: %s", (const char *)version);
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    // nvidia drivers in egl/gles mode dont need re-creating of the
@@ -461,7 +461,7 @@ try_gles2:
           {
              tmp = info->info.destination_alpha;
              info->info.destination_alpha = 0;
-             evis2 = eng_best_visual_get(info);
+             evis2 = eng_gl_x11_best_visual_get(info);
              info->info.destination_alpha = tmp;
              if (!evis2)
                {
@@ -488,7 +488,7 @@ try_gles2:
           {
              tmp = info->info.destination_alpha;
              info->info.destination_alpha = 1;
-             evis2 = eng_best_visual_get(info);
+             evis2 = eng_gl_x11_best_visual_get(info);
              info->info.destination_alpha = tmp;
              if (!evis2)
                {
@@ -511,7 +511,7 @@ try_gles2:
      {
         tmp = info->info.destination_alpha;
         info->info.destination_alpha = gw->alpha;
-        evis2 = eng_best_visual_get(info);
+        evis2 = eng_gl_x11_best_visual_get(info);
         info->info.destination_alpha = tmp;
         if (!evis2)
           {
@@ -526,7 +526,7 @@ try_gles2:
    if (!gw->glxwin)
      {
         ERR("glXCreateWindow failed.");
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
 
@@ -536,13 +536,13 @@ try_gles2:
    if (!gw->context)
      {
         ERR("Failed to create a context.");
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    if (!__glXMakeContextCurrent(gw->disp, gw->glxwin, gw->context))
      {
         ERR("glXMakeContextCurrent(%p, %p, %p, %p)\n", (void *)gw->disp, (void *)gw->glxwin, (void *)gw->win, (void *)gw->context);
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    // FIXME: move this up to context creation
@@ -635,7 +635,7 @@ try_gles2:
         WRN("Vendor: %s", (const char *)vendor);
         WRN("Renderer: %s", (const char *)renderer);
         WRN("Version: %s", (const char *)version);
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
    if (strstr((const char *)vendor, "NVIDIA"))
@@ -672,12 +672,12 @@ try_gles2:
    gw->detected.msaa = val;
 #endif
 
-   eng_gl_symbols(gw);
-   gw->gl_context = glsym_evas_gl_common_context_new();
+   eng_gl_x11_gl_symbols(gw);
+   gw->gl_context = gl_x11_glsym_evas_gl_common_context_new();
    if (!gw->gl_context)
      {
         ERR("Unable to get a new context.");
-        eng_window_free(gw);
+        eng_gl_x11_window_free(gw);
         return NULL;
      }
 #ifdef GL_GLES
@@ -688,20 +688,20 @@ try_gles2:
    glXGetFBConfigAttrib(gw->disp, evis2->config, GLX_FBCONFIG_ID, &gw->gl_context->glxcfg_rgba);
 #endif
    gw->gl_context->msaa = (Eina_Bool) !!msaa_bits;
-   eng_window_use(gw);
-   glsym_evas_gl_common_context_resize(gw->gl_context, w, h, rot);
+   eng_gl_x11_window_use(gw);
+   gl_x11_glsym_evas_gl_common_context_resize(gw->gl_context, w, h, rot);
    gw->surf = 1;
    return gw;
 }
 
 void
-eng_window_free(Outbuf *gw)
+eng_gl_x11_window_free(Outbuf *gw)
 {
    Outbuf *xwin;
    GLContext context;
    int ref = 0;
    win_count--;
-   eng_window_use(gw);
+   eng_gl_x11_window_use(gw);
 
    if (win_count == 0) evas_common_font_ext_clear();
 
@@ -712,12 +712,12 @@ eng_window_free(Outbuf *gw)
    if (gw->gl_context)
      {
         ref = gw->gl_context->references - 1;
-        glsym_evas_gl_common_context_free(gw->gl_context);
+        gl_x11_glsym_evas_gl_common_context_free(gw->gl_context);
      }
 #ifdef GL_GLES
    SET_RESTORE_CONTEXT();
-   if (!evas_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
-     ERR("evas_eglMakeCurrent() failed!");
+   if (!gl_x11_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+     ERR("gl_x11_eglMakeCurrent() failed!");
    if (gw->egl_surface != EGL_NO_SURFACE)
      eglDestroySurface(gw->egl_disp, gw->egl_surface);
    if (gw->egl_context != context)
@@ -757,12 +757,12 @@ eng_window_make_current(void *data, void *doit)
    SET_RESTORE_CONTEXT();
    if (doit)
      {
-        if (!evas_eglMakeCurrent(gw->egl_disp, gw->egl_surface, gw->egl_surface, gw->egl_context))
+        if (!gl_x11_eglMakeCurrent(gw->egl_disp, gw->egl_surface, gw->egl_surface, gw->egl_context))
           return EINA_FALSE;
      }
    else
      {
-        if (!evas_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+        if (!gl_x11_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
           return EINA_FALSE;
      }
 #else
@@ -784,21 +784,21 @@ eng_window_make_current(void *data, void *doit)
 }
 
 void
-eng_window_use(Outbuf *gw)
+eng_gl_x11_window_use(Outbuf *gw)
 {
    Eina_Bool force_use = EINA_FALSE;
    Outbuf *xwin;
 
    xwin = _tls_outbuf_get();
 
-   glsym_evas_gl_preload_render_lock(eng_window_make_current, gw);
+   gl_x11_glsym_evas_gl_preload_render_lock(eng_window_make_current, gw);
    if ((gw) && (!gw->gl_context)) return;
 
 #ifdef GL_GLES
    if (xwin)
      {
-        if ((evas_eglGetCurrentDisplay() != xwin->egl_disp) ||
-            (evas_eglGetCurrentContext() != xwin->egl_context))
+        if ((gl_x11_eglGetCurrentDisplay() != xwin->egl_disp) ||
+            (gl_x11_eglGetCurrentContext() != xwin->egl_context))
           force_use = EINA_TRUE;
      }
 #else
@@ -812,8 +812,8 @@ eng_window_use(Outbuf *gw)
      {
         if (xwin)
           {
-             glsym_evas_gl_common_context_use(xwin->gl_context);
-             glsym_evas_gl_common_context_flush(xwin->gl_context);
+             gl_x11_glsym_evas_gl_common_context_use(xwin->gl_context);
+             gl_x11_glsym_evas_gl_common_context_flush(xwin->gl_context);
           }
         _tls_outbuf_set(gw);
         if (gw)
@@ -823,12 +823,12 @@ eng_window_use(Outbuf *gw)
              if (gw->egl_surface != EGL_NO_SURFACE)
                {
                   SET_RESTORE_CONTEXT();
-                  if (evas_eglMakeCurrent(gw->egl_disp,
-                                     gw->egl_surface,
-                                     gw->egl_surface,
-                                     gw->egl_context) == EGL_FALSE)
+                  if (gl_x11_eglMakeCurrent(gw->egl_disp,
+                                            gw->egl_surface,
+                                            gw->egl_surface,
+                                            gw->egl_context) == EGL_FALSE)
                     {
-                       ERR("evas_eglMakeCurrent() failed!");
+                       ERR("gl_x11_eglMakeCurrent() failed!");
                     }
                }
 // GLX
@@ -840,11 +840,11 @@ eng_window_use(Outbuf *gw)
 #endif
           }
      }
-   if (gw) glsym_evas_gl_common_context_use(gw->gl_context);
+   if (gw) gl_x11_glsym_evas_gl_common_context_use(gw->gl_context);
 }
 
 void
-eng_window_unsurf(Outbuf *gw)
+eng_gl_x11_window_unsurf(Outbuf *gw)
 {
    if (!gw->surf) return;
    if (!getenv("EVAS_GL_WIN_RESURF")) return;
@@ -855,12 +855,12 @@ eng_window_unsurf(Outbuf *gw)
 
    xwin = _tls_outbuf_get();
    if (xwin)
-      glsym_evas_gl_common_context_flush(xwin->gl_context);
+      gl_x11_glsym_evas_gl_common_context_flush(xwin->gl_context);
    if (xwin == gw)
      {
         SET_RESTORE_CONTEXT();
-        if (!evas_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
-          ERR("evas_eglMakeCurrent() failed!");
+        if (!gl_x11_eglMakeCurrent(gw->egl_disp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+          ERR("gl_x11_eglMakeCurrent() failed!");
         if (gw->egl_surface != EGL_NO_SURFACE)
           eglDestroySurface(gw->egl_disp, gw->egl_surface);
         gw->egl_surface = EGL_NO_SURFACE;
@@ -877,7 +877,7 @@ eng_window_unsurf(Outbuf *gw)
 }
 
 void
-eng_window_resurf(Outbuf *gw)
+eng_gl_x11_window_resurf(Outbuf *gw)
 {
    if (gw->surf) return;
    if (getenv("EVAS_GL_INFO")) printf("resurf %p\n", gw);
@@ -894,12 +894,12 @@ eng_window_resurf(Outbuf *gw)
         return;
      }
    SET_RESTORE_CONTEXT();
-   if (evas_eglMakeCurrent(gw->egl_disp,
-                      gw->egl_surface,
-                      gw->egl_surface,
-                      gw->egl_context) == EGL_FALSE)
+   if (gl_x11_eglMakeCurrent(gw->egl_disp,
+                             gw->egl_surface,
+                             gw->egl_surface,
+                             gw->egl_context) == EGL_FALSE)
      {
-        ERR("evas_eglMakeCurrent() failed!");
+        ERR("gl_x11_eglMakeCurrent() failed!");
      }
 #else
    Evas_GL_X11_Visual *evis;
@@ -907,7 +907,7 @@ eng_window_resurf(Outbuf *gw)
    evis = eina_hash_find(_evas_gl_visuals, &idx);
    if (!evis)
      {
-        eng_best_visual_get(gw->info);
+        eng_gl_x11_best_visual_get(gw->info);
         evis = eina_hash_find(_evas_gl_visuals, &idx);
         if (!evis)
           {
@@ -925,7 +925,7 @@ eng_window_resurf(Outbuf *gw)
 }
 
 void *
-eng_best_visual_get(Evas_Engine_Info_GL_X11 *einfo)
+eng_gl_x11_best_visual_get(Evas_Engine_Info_GL_X11 *einfo)
 {
    Evas_GL_X11_Visual *evis;
    int alpha;
@@ -997,18 +997,18 @@ eng_best_visual_get(Evas_Engine_Info_GL_X11 *einfo)
                            ((value & EGL_WINDOW_BIT) != 0))
                          {
                             INF("OpenGL ES 3.x is supported!");
-                            gles3_supported = EINA_TRUE;
+                            gl_x11_gles3_supported = EINA_TRUE;
                             break;
                          }
                     }
                }
           }
 
-        if (gles3_supported &&
+        if (gl_x11_gles3_supported &&
             ((s = getenv("EVAS_GL_DISABLE_GLES3")) && (atoi(s) == 1)))
           {
              INF("Disabling OpenGL ES 3.x support.");
-             gles3_supported = EINA_FALSE;
+             gl_x11_gles3_supported = EINA_FALSE;
           }
      }
 
@@ -1018,7 +1018,7 @@ try_again:
    config_attrs[i++] = EGL_SURFACE_TYPE;
    config_attrs[i++] = EGL_WINDOW_BIT;
    config_attrs[i++] = EGL_RENDERABLE_TYPE;
-   if (gles3_supported)
+   if (gl_x11_gles3_supported)
      config_attrs[i++] = EGL_OPENGL_ES3_BIT_KHR;
    else
      config_attrs[i++] = EGL_OPENGL_ES2_BIT;
@@ -1060,7 +1060,7 @@ try_again:
        || (num < 1))
      {
         ERR("eglChooseConfig() can't find any configs (gles%d, alpha: %d, depth: %d, stencil: %d, msaa: %d)",
-            gles3_supported ? 3 : 2, alpha, depth_bits, stencil_bits, msaa_samples);
+            gl_x11_gles3_supported ? 3 : 2, alpha, depth_bits, stencil_bits, msaa_samples);
         if ((depth_bits > 24) || (stencil_bits > 8))
           {
              WRN("Please note that your driver might not support 32-bit depth or "
@@ -1341,7 +1341,7 @@ try_again:
 }
 
 Colormap
-eng_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo)
+eng_gl_x11_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo)
 {
    Evas_GL_X11_Visual *evis;
    int idx;
@@ -1352,7 +1352,7 @@ eng_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo)
    evis = eina_hash_find(_evas_gl_visuals, &idx);
    if (!evis)
      {
-        eng_best_visual_get(einfo);
+        eng_gl_x11_best_visual_get(einfo);
         evis = eina_hash_find(_evas_gl_visuals, &idx);
         if (!evis) return 0;
      }
@@ -1360,7 +1360,7 @@ eng_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo)
 }
 
 int
-eng_best_depth_get(Evas_Engine_Info_GL_X11 *einfo)
+eng_gl_x11_best_depth_get(Evas_Engine_Info_GL_X11 *einfo)
 {
    Evas_GL_X11_Visual *evis;
    int idx;
@@ -1371,7 +1371,7 @@ eng_best_depth_get(Evas_Engine_Info_GL_X11 *einfo)
    evis = eina_hash_find(_evas_gl_visuals, &idx);
    if (!evis)
      {
-        eng_best_visual_get(einfo);
+        eng_gl_x11_best_visual_get(einfo);
         evis = eina_hash_find(_evas_gl_visuals, &idx);
         if (!evis) return 0;
      }
@@ -1379,7 +1379,7 @@ eng_best_depth_get(Evas_Engine_Info_GL_X11 *einfo)
 }
 
 Context_3D *
-eng_gl_context_new(Outbuf *win)
+eng_gl_x11_gl_context_new(Outbuf *win)
 {
    Context_3D *ctx;
 #if GL_GLES
@@ -1392,7 +1392,7 @@ eng_gl_context_new(Outbuf *win)
    if (!ctx) return NULL;
 
 #if GL_GLES
-   if (gles3_supported)
+   if (gl_x11_gles3_supported)
      context_attrs[1] = 3;
    ctx->context = eglCreateContext(win->egl_disp, win->egl_config,
                                    win->egl_context, context_attrs);
@@ -1427,7 +1427,7 @@ error:
 }
 
 void
-eng_gl_context_free(Context_3D *ctx)
+eng_gl_x11_gl_context_free(Context_3D *ctx)
 {
 #if GL_GLES
    eglDestroyContext(ctx->display, ctx->context);
@@ -1439,14 +1439,14 @@ eng_gl_context_free(Context_3D *ctx)
 }
 
 void
-eng_gl_context_use(Context_3D *ctx)
+eng_gl_x11_gl_context_use(Context_3D *ctx)
 {
 #if GL_GLES
     SET_RESTORE_CONTEXT();
-   if (evas_eglMakeCurrent(ctx->display, ctx->surface,
-                      ctx->surface, ctx->context) == EGL_FALSE)
+   if (gl_x11_eglMakeCurrent(ctx->display, ctx->surface,
+                             ctx->surface, ctx->context) == EGL_FALSE)
      {
-        ERR("evas_eglMakeCurrent() failed.");
+        ERR("gl_x11_eglMakeCurrent() failed.");
      }
 #else
    if (!__glXMakeContextCurrent(ctx->display, ctx->glxwin, ctx->context))
@@ -1459,25 +1459,25 @@ eng_gl_context_use(Context_3D *ctx)
 }
 
 void
-eng_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth EINA_UNUSED)
+eng_gl_x11_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth EINA_UNUSED)
 {
    ob->w = w;
    ob->h = h;
    ob->rot = rot;
-   eng_window_use(ob);
-   glsym_evas_gl_common_context_resize(ob->gl_context, w, h, rot);
+   eng_gl_x11_window_use(ob);
+   gl_x11_glsym_evas_gl_common_context_resize(ob->gl_context, w, h, rot);
 }
 
 int
-eng_outbuf_get_rot(Outbuf *ob)
+eng_gl_x11_outbuf_get_rot(Outbuf *ob)
 {
    return ob->rot;
 }
 
 Render_Output_Swap_Mode
-eng_outbuf_swap_mode(Outbuf *ob)
+eng_gl_x11_outbuf_swap_mode(Outbuf *ob)
 {
-   if (ob->swap_mode == MODE_AUTO && extn_have_buffer_age)
+   if (ob->swap_mode == MODE_AUTO && gl_x11_extn_have_buffer_age)
      {
         Render_Output_Swap_Mode swap_mode;
         eina_evlog("+gl_query_surf_swap_mode", ob, 0.0, NULL);
@@ -1524,26 +1524,26 @@ eng_outbuf_swap_mode(Outbuf *ob)
 }
 
 Eina_Bool
-eng_outbuf_region_first_rect(Outbuf *ob)
+eng_gl_x11_outbuf_region_first_rect(Outbuf *ob)
 {
    ob->gl_context->preserve_bit = GL_COLOR_BUFFER_BIT0_QCOM;
 
-   glsym_evas_gl_preload_render_lock(eng_preload_make_current, ob);
+   gl_x11_glsym_evas_gl_preload_render_lock(eng_gl_x11_preload_make_current, ob);
 #ifdef GL_GLES
-   // dont need to for egl - eng_window_use() can check for other ctxt's
+   // dont need to for egl - eng_gl_x11_window_use() can check for other ctxt's
 #else
-   eng_window_use(NULL);
+   eng_gl_x11_window_use(NULL);
 #endif
-   eng_window_use(ob);
+   eng_gl_x11_window_use(ob);
    if (!_re_wincheck(ob)) return EINA_TRUE;
 
-   glsym_evas_gl_common_context_resize(ob->gl_context,
-                                 ob->w, ob->h,
-                                 ob->rot);
+   gl_x11_glsym_evas_gl_common_context_resize(ob->gl_context,
+                                              ob->w, ob->h,
+                                              ob->rot);
 
-   glsym_evas_gl_common_context_flush(ob->gl_context);
-   glsym_evas_gl_common_context_newframe(ob->gl_context);
-   if (partial_render_debug == 1)
+   gl_x11_glsym_evas_gl_common_context_flush(ob->gl_context);
+   gl_x11_glsym_evas_gl_common_context_newframe(ob->gl_context);
+   if (gl_x11_partial_render_debug == 1)
      {
         glClearColor(0.2, 0.5, 1.0, 1.0);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -1593,9 +1593,9 @@ _convert_to_glcoords(int *result, Outbuf *ob, int x, int y, int w, int h)
 }
 
 void
-eng_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
+eng_gl_x11_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 {
-   if (glsym_eglSetDamageRegionKHR)
+   if (gl_x11_glsym_eglSetDamageRegionKHR)
      {
         Tilebuf_Rect *tr;
         int *rect, *rects, count;
@@ -1608,16 +1608,16 @@ eng_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
              _convert_to_glcoords(rect, ob, tr->x, tr->y, tr->w, tr->h);
              rect += 4;
           }
-        glsym_eglSetDamageRegionKHR(ob->egl_disp, ob->egl_surface, rects, count);
+        gl_x11_glsym_eglSetDamageRegionKHR(ob->egl_disp, ob->egl_surface, rects, count);
      }
 }
 #endif
 
 void*
-eng_outbuf_new_region_for_update(Outbuf *ob,
-                                 int x, int y, int w, int h,
-                                 int *cx EINA_UNUSED, int *cy EINA_UNUSED,
-                                 int *cw EINA_UNUSED, int *ch EINA_UNUSED)
+eng_gl_x11_outbuf_new_region_for_update(Outbuf *ob,
+                                        int x, int y, int w, int h,
+                                        int *cx EINA_UNUSED, int *cy EINA_UNUSED,
+                                        int *cw EINA_UNUSED, int *ch EINA_UNUSED)
 {
    if (w == (int) ob->w && h == (int) ob->h)
      {
@@ -1635,18 +1635,19 @@ eng_outbuf_new_region_for_update(Outbuf *ob,
 }
 
 void
-eng_outbuf_push_updated_region(Outbuf *ob, RGBA_Image *update EINA_UNUSED,
-                               int x EINA_UNUSED, int y EINA_UNUSED, int w EINA_UNUSED, int h EINA_UNUSED)
+eng_gl_x11_outbuf_push_updated_region(Outbuf *ob, RGBA_Image *update EINA_UNUSED,
+                                      int x EINA_UNUSED, int y EINA_UNUSED,
+                                      int w EINA_UNUSED, int h EINA_UNUSED)
 {
    /* Is it really necessary to flush per region ? Shouldn't we be able to
       still do that for the full canvas when doing partial update */
    if (!_re_wincheck(ob)) return;
    ob->draw.drew = 1;
-   glsym_evas_gl_common_context_flush(ob->gl_context);
+   gl_x11_glsym_evas_gl_common_context_flush(ob->gl_context);
 }
 
 void
-eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode)
+eng_gl_x11_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode)
 {
    Tilebuf_Rect *rects = buffer_damage;
 
@@ -1656,24 +1657,24 @@ eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_R
    if (!ob->draw.drew) goto end;
 
    ob->draw.drew = 0;
-   eng_window_use(ob);
-   glsym_evas_gl_common_context_done(ob->gl_context);
+   eng_gl_x11_window_use(ob);
+   gl_x11_glsym_evas_gl_common_context_done(ob->gl_context);
 
    // Save contents of the framebuffer to a file
-   if (swap_buffer_debug_mode == 1)
+   if (gl_x11_swap_buffer_debug_mode == 1)
      {
-        if (swap_buffer_debug)
+        if (gl_x11_swap_buffer_debug)
           {
              char fname[100];
              int ret = 0;
              snprintf(fname, sizeof(fname), "%p", (void*)ob);
 
-             ret = glsym_evas_gl_common_buffer_dump(ob->gl_context,
-                                                    (const char*)debug_dir,
-                                                    (const char*)fname,
-                                                    ob->frame_cnt,
-                                                    NULL);
-             if (!ret) swap_buffer_debug_mode = 0;
+             ret = gl_x11_glsym_evas_gl_common_buffer_dump(ob->gl_context,
+                                                           (const char*)gl_x11_debug_dir,
+                                                           (const char*)fname,
+                                                           ob->frame_cnt,
+                                                           NULL);
+             if (!ret) gl_x11_swap_buffer_debug_mode = 0;
           }
      }
 
@@ -1684,8 +1685,8 @@ eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_R
         else eglSwapInterval(ob->egl_disp, 0);
         ob->vsync = 1;
      }
-   if ((glsym_eglSwapBuffersWithDamage) && (rects) &&
-       (ob->swap_mode != MODE_FULL) && (!partial_render_debug))
+   if ((gl_x11_glsym_eglSwapBuffersWithDamage) && (rects) &&
+       (ob->swap_mode != MODE_FULL) && (!gl_x11_partial_render_debug))
      {
         EGLint num = 0, *result = NULL, i = 0;
         Tilebuf_Rect *r;
@@ -1701,9 +1702,9 @@ eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_R
                   i += 4;
                }
              measure(0, "swap with damage");
-             glsym_eglSwapBuffersWithDamage(ob->egl_disp,
-                                            ob->egl_surface,
-                                            result, num);
+             gl_x11_glsym_eglSwapBuffersWithDamage(ob->egl_disp,
+                                                   ob->egl_surface,
+                                                   result, num);
              measure(1, "swap with damage");
           }
      }
@@ -1765,17 +1766,17 @@ eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_R
    ob->gl_context->frame_cnt++;
 
  end:
-   glsym_evas_gl_preload_render_unlock(eng_preload_make_current, ob);
+   gl_x11_glsym_evas_gl_preload_render_unlock(eng_gl_x11_preload_make_current, ob);
 }
 
 Evas_Engine_GL_Context *
-eng_outbuf_gl_context_get(Outbuf *ob)
+eng_gl_x11_outbuf_gl_context_get(Outbuf *ob)
 {
    return ob->gl_context;
 }
 
 void *
-eng_outbuf_egl_display_get(Outbuf *ob)
+eng_gl_x11_outbuf_egl_display_get(Outbuf *ob)
 {
 #ifdef GL_GLES
    return ob->egl_disp;

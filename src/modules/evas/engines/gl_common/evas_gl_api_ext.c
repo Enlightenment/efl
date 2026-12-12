@@ -13,7 +13,7 @@
 # include <sys/stat.h>
 #endif
 
-#define EVGL_FUNC_BEGIN() if (UNLIKELY(_need_context_restore)) _context_restore()
+#define EVGL_FUNC_BEGIN() if (UNLIKELY(evas_gl_need_context_restore)) evas_gl_context_restore()
 
 // list of egl extensions
 #ifdef GL_GLES
@@ -126,7 +126,7 @@ struct wl_resource;
 #undef _EVASGL_EXT_FUNCTION_DRVFUNC_PROCADDR
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define EVGL_FUNC_BEGIN() if (UNLIKELY(_need_context_restore)) _context_restore()
+#define EVGL_FUNC_BEGIN() if (UNLIKELY(evas_gl_need_context_restore)) evas_gl_context_restore()
 
 // Evas extensions from EGL extensions
 #ifdef GL_GLES

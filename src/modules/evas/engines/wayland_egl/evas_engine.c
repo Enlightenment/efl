@@ -27,42 +27,42 @@ struct _Render_Engine
    Render_Output_GL_Generic generic;
 };
 
-Evas_GL_Common_Image_Call glsym_evas_gl_common_image_ref = NULL;
-Evas_GL_Common_Image_Call glsym_evas_gl_common_image_unref = NULL;
-Evas_GL_Common_Image_Call glsym_evas_gl_common_image_free = NULL;
-Evas_GL_Common_Image_Call glsym_evas_gl_common_image_native_disable = NULL;
-Evas_GL_Common_Image_Call glsym_evas_gl_common_image_native_enable = NULL;
-Evas_GL_Common_Image_New_From_Data glsym_evas_gl_common_image_new_from_data = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_image_all_unload = NULL;
-Evas_GL_Preload glsym_evas_gl_preload_init = NULL;
-Evas_GL_Preload glsym_evas_gl_preload_shutdown = NULL;
-EVGL_Engine_Call glsym_evgl_engine_shutdown = NULL;
-EVGL_Native_Surface_Call glsym_evgl_native_surface_buffer_get = NULL;
-EVGL_Native_Surface_Yinvert_Call glsym_evgl_native_surface_yinvert_get = NULL;
-Evas_Gl_Symbols glsym_evas_gl_symbols = NULL;
+Evas_GL_Common_Image_Call wl_egl_glsym_evas_gl_common_image_ref = NULL;
+Evas_GL_Common_Image_Call wl_egl_glsym_evas_gl_common_image_unref = NULL;
+Evas_GL_Common_Image_Call wl_egl_glsym_evas_gl_common_image_free = NULL;
+Evas_GL_Common_Image_Call wl_egl_glsym_evas_gl_common_image_native_disable = NULL;
+Evas_GL_Common_Image_Call wl_egl_glsym_evas_gl_common_image_native_enable = NULL;
+Evas_GL_Common_Image_New_From_Data wl_egl_glsym_evas_gl_common_image_new_from_data = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_image_all_unload = NULL;
+Evas_GL_Preload wl_egl_glsym_evas_gl_preload_init = NULL;
+Evas_GL_Preload wl_egl_glsym_evas_gl_preload_shutdown = NULL;
+EVGL_Engine_Call wl_egl_glsym_evgl_engine_shutdown = NULL;
+EVGL_Native_Surface_Call wl_egl_glsym_evgl_native_surface_buffer_get = NULL;
+EVGL_Native_Surface_Yinvert_Call wl_egl_glsym_evgl_native_surface_yinvert_get = NULL;
+Evas_Gl_Symbols wl_egl_glsym_evas_gl_symbols = NULL;
 
-Evas_GL_Common_Context_New glsym_evas_gl_common_context_new = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_context_flush = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_context_free = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_context_use = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_context_newframe = NULL;
-Evas_GL_Common_Context_Call glsym_evas_gl_common_context_done = NULL;
-Evas_GL_Common_Context_Resize_Call glsym_evas_gl_common_context_resize = NULL;
-Evas_GL_Common_Buffer_Dump_Call glsym_evas_gl_common_buffer_dump = NULL;
-Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_lock = NULL;
-Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock = NULL;
-Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_relax = NULL;
+Evas_GL_Common_Context_New wl_egl_glsym_evas_gl_common_context_new = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_flush = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_free = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_use = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_newframe = NULL;
+Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_done = NULL;
+Evas_GL_Common_Context_Resize_Call wl_egl_glsym_evas_gl_common_context_resize = NULL;
+Evas_GL_Common_Buffer_Dump_Call wl_egl_glsym_evas_gl_common_buffer_dump = NULL;
+Evas_GL_Preload_Render_Call wl_egl_glsym_evas_gl_preload_render_lock = NULL;
+Evas_GL_Preload_Render_Call wl_egl_glsym_evas_gl_preload_render_unlock = NULL;
+Evas_GL_Preload_Render_Call wl_egl_glsym_evas_gl_preload_render_relax = NULL;
 
-void * (*glsym_eglGetProcAddress) (const char *a) = NULL;
-EGLImageKHR (*glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e) = NULL;
-int (*glsym_evas_gl_common_eglDestroyImage) (EGLDisplay a, void *b) = NULL;
-Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_test_image_new) (Evas_Engine_GL_Context *a, const Evas_Native_Surface *b, EGLDisplay c) = NULL;
-Evas_GL_Image *(*glsym_evas_gl_common_dmabuf_native_lookup) (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c) = NULL;
-Eina_Bool (*glsym_evas_gl_common_dmabuf_native_attach) (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c, EGLDisplay d) = NULL;
-void (*glsym_glEGLImageTargetTexture2DOES) (int a, void *b)  = NULL;
-unsigned int (*glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c) = NULL;
-unsigned int (*glsym_eglSetDamageRegionKHR) (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d) = NULL;
-unsigned int (*glsym_eglQueryWaylandBufferWL)(EGLDisplay a, void *b, EGLint c, EGLint *d) = NULL;
+void * (*wl_egl_glsym_eglGetProcAddress) (const char *a) = NULL;
+EGLImageKHR (*wl_egl_glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e) = NULL;
+int (*wl_egl_glsym_evas_gl_common_eglDestroyImage) (EGLDisplay a, void *b) = NULL;
+Evas_GL_Image *(*wl_egl_glsym_evas_gl_common_dmabuf_test_image_new) (Evas_Engine_GL_Context *a, const Evas_Native_Surface *b, EGLDisplay c) = NULL;
+Evas_GL_Image *(*wl_egl_glsym_evas_gl_common_dmabuf_native_lookup) (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c) = NULL;
+Eina_Bool (*wl_egl_glsym_evas_gl_common_dmabuf_native_attach) (Evas_Engine_GL_Context *a, Evas_GL_Image *b, const Evas_Native_Surface *c, EGLDisplay d) = NULL;
+void (*wl_egl_glsym_glEGLImageTargetTexture2DOES) (int a, void *b)  = NULL;
+unsigned int (*wl_egl_glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c) = NULL;
+unsigned int (*wl_egl_glsym_eglSetDamageRegionKHR) (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d) = NULL;
+unsigned int (*wl_egl_glsym_eglQueryWaylandBufferWL)(EGLDisplay a, void *b, EGLint c, EGLint *d) = NULL;
 
 /* local variables */
 static Eina_Bool initted = EINA_FALSE;
@@ -71,8 +71,8 @@ static Evas_Func func, pfunc;
 
 /* external variables */
 int _evas_engine_wl_egl_log_dom = -1;
-Eina_Bool extn_have_buffer_age = EINA_TRUE;
-Eina_Bool extn_have_y_inverted = EINA_TRUE;
+Eina_Bool wl_egl_extn_have_buffer_age = EINA_TRUE;
+Eina_Bool wl_egl_extn_have_y_inverted = EINA_TRUE;
 
 /* local functions */
 static inline Outbuf *
@@ -88,14 +88,14 @@ symbols(void)
 
    if (done) return;
 
-   /* NB: eng_window_new() sets EGL_PLATFORM itself, but only on the
+   /* NB: eng_wl_egl_window_new() sets EGL_PLATFORM itself, but only on the
     * legacy path where the EGL platform extensions are missing.  Forcing
     * it here as well would pin the whole process to the wayland platform
     * even when another engine in the same process wants gbm or x11.
     */
 
 #define LINK2GENERIC(sym) \
-   glsym_##sym = dlsym(RTLD_DEFAULT, #sym);
+   wl_egl_glsym_##sym = dlsym(RTLD_DEFAULT, #sym);
 
    // Get function pointer to evas_gl_common now provided through GL_Generic.
    LINK2GENERIC(evas_gl_common_image_all_unload);
@@ -133,15 +133,15 @@ symbols(void)
 }
 
 void
-eng_gl_symbols(EGLDisplay edsp)
+eng_wl_egl_gl_symbols(EGLDisplay edsp)
 {
    static Eina_Bool done = EINA_FALSE;
    const char *exts = NULL;
 
    if (done) return;
 #define FINDSYM(dst, sym) \
-   if (glsym_eglGetProcAddress) { \
-      if (!dst) dst = glsym_eglGetProcAddress(sym); \
+   if (wl_egl_glsym_eglGetProcAddress) { \
+      if (!dst) dst = wl_egl_glsym_eglGetProcAddress(sym); \
    } else { \
       if (!dst) dst = dlsym(RTLD_DEFAULT, sym); \
    }
@@ -150,16 +150,16 @@ eng_gl_symbols(EGLDisplay edsp)
    // FIXME: whgen above eglGetDisplay() is fixed... fix the below...
    exts = eglQueryString(edsp, EGL_EXTENSIONS);
    // Find GL extensions
-   glsym_evas_gl_symbols(glsym_eglGetProcAddress, exts);
+   wl_egl_glsym_evas_gl_symbols(wl_egl_glsym_eglGetProcAddress, exts);
 
-   FINDSYM(glsym_glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES");
+   FINDSYM(wl_egl_glsym_glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES");
 
-   FINDSYM(glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamageEXT");
-   FINDSYM(glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamageINTEL");
-   FINDSYM(glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamage");
-   FINDSYM(glsym_eglSetDamageRegionKHR, "eglSetDamageRegionKHR");
+   FINDSYM(wl_egl_glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamageEXT");
+   FINDSYM(wl_egl_glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamageINTEL");
+   FINDSYM(wl_egl_glsym_eglSwapBuffersWithDamage, "eglSwapBuffersWithDamage");
+   FINDSYM(wl_egl_glsym_eglSetDamageRegionKHR, "eglSetDamageRegionKHR");
 
-   FINDSYM(glsym_eglQueryWaylandBufferWL, "eglQueryWaylandBufferWL");
+   FINDSYM(wl_egl_glsym_eglQueryWaylandBufferWL, "eglQueryWaylandBufferWL");
 
    done = EINA_TRUE;
 }
@@ -178,22 +178,22 @@ gl_extn_veto(Render_Engine *re)
         // Disable Partial Rendering
         if ((s = getenv("EVAS_GL_PARTIAL_DISABLE")) && atoi(s))
           {
-             extn_have_buffer_age = EINA_FALSE;
-             glsym_eglSwapBuffersWithDamage = NULL;
-             glsym_eglSetDamageRegionKHR = NULL;
+             wl_egl_extn_have_buffer_age = EINA_FALSE;
+             wl_egl_glsym_eglSwapBuffersWithDamage = NULL;
+             wl_egl_glsym_eglSetDamageRegionKHR = NULL;
           }
         if (!strstr(str, "EGL_EXT_buffer_age"))
           {
              if (!strstr(str, "EGL_KHR_partial_update"))
-               extn_have_buffer_age = EINA_FALSE;
+               wl_egl_extn_have_buffer_age = EINA_FALSE;
           }
         if (!strstr(str, "EGL_KHR_partial_update"))
           {
-             glsym_eglSetDamageRegionKHR = NULL;
+             wl_egl_glsym_eglSetDamageRegionKHR = NULL;
           }
         if (!strstr(str, "EGL_NOK_texture_from_pixmap"))
           {
-             extn_have_y_inverted = EINA_FALSE;
+             wl_egl_extn_have_y_inverted = EINA_FALSE;
           }
         else
           {
@@ -212,19 +212,19 @@ gl_extn_veto(Render_Engine *re)
                  ((renderer) && (strstr((const char *)renderer, "Mesa"))) &&
                  ((renderer) && (strstr((const char *)renderer, "Intel")))
                 )
-               extn_have_y_inverted = EINA_FALSE;
+               wl_egl_extn_have_y_inverted = EINA_FALSE;
           }
         if ((!strstr(str, "EGL_EXT_swap_buffers_with_damage")) &&
             (!strstr(str, "EGL_KHR_swap_buffers_with_damage")))
           {
-             glsym_eglSwapBuffersWithDamage = NULL;
+             wl_egl_glsym_eglSwapBuffersWithDamage = NULL;
           }
      }
    else
      {
         if (getenv("EVAS_GL_INFO"))
           printf("NO EGL EXTN!\n");
-        extn_have_buffer_age = EINA_FALSE;
+        wl_egl_extn_have_buffer_age = EINA_FALSE;
      }
 }
 
@@ -235,8 +235,8 @@ _re_winfree(Render_Engine *re)
 
    if (!(ob = eng_get_ob(re))) return;
    if (!ob->surf) return;
-   glsym_evas_gl_preload_render_relax(eng_preload_make_current, ob);
-   eng_window_unsurf(ob);
+   wl_egl_glsym_evas_gl_preload_render_relax(eng_wl_egl_preload_make_current, ob);
+   eng_wl_egl_window_unsurf(ob);
 }
 
 static void *
@@ -420,7 +420,7 @@ evgl_eng_make_current(void *data, void *surface, void *ctxt, int flush)
        (eglGetCurrentSurface(EGL_READ) != surf) ||
        (eglGetCurrentSurface(EGL_DRAW) != surf))
      {
-        if (flush) eng_window_use(NULL);
+        if (flush) eng_wl_egl_window_use(NULL);
 
         ret = eglMakeCurrent(ob->egl_disp, surf, surf, ctx);
         if (!ret)
@@ -436,7 +436,7 @@ evgl_eng_make_current(void *data, void *surface, void *ctxt, int flush)
 static void *
 evgl_eng_proc_address_get(const char *name)
 {
-   if (glsym_eglGetProcAddress) return glsym_eglGetProcAddress(name);
+   if (wl_egl_glsym_eglGetProcAddress) return wl_egl_glsym_eglGetProcAddress(name);
    return dlsym(RTLD_DEFAULT, name);
 }
 
@@ -543,7 +543,7 @@ eng_output_setup(void *engine, void *info, unsigned int w, unsigned int h)
 
    swap_mode = _eng_swap_mode_get();
 
-   /* NB: eng_window_new() sets EGL_PLATFORM itself, but only on the
+   /* NB: eng_wl_egl_window_new() sets EGL_PLATFORM itself, but only on the
     * legacy path where the EGL platform extensions are missing.  Forcing
     * it here as well would pin the whole process to the wayland platform
     * even when another engine in the same process wants gbm or x11.
@@ -556,34 +556,34 @@ eng_output_setup(void *engine, void *info, unsigned int w, unsigned int h)
    /* if we have not initialize gl & evas, do it */
    if (!initted)
      {
-        glsym_evas_gl_preload_init();
+        wl_egl_glsym_evas_gl_preload_init();
      }
 
-   ob = eng_window_new(inf, w, h, swap_mode);
+   ob = eng_wl_egl_window_new(inf, w, h, swap_mode);
    if (!ob) goto ob_err;
 
    if (!evas_render_engine_gl_generic_init(engine, &re->generic, ob,
-                                           eng_outbuf_swap_mode_get,
-                                           eng_outbuf_rotation_get,
-                                           eng_outbuf_reconfigure,
-                                           eng_outbuf_region_first_rect,
-                                           eng_outbuf_damage_region_set,
-                                           eng_outbuf_update_region_new,
-                                           eng_outbuf_update_region_push,
+                                           eng_wl_egl_outbuf_swap_mode_get,
+                                           eng_wl_egl_outbuf_rotation_get,
+                                           eng_wl_egl_outbuf_reconfigure,
+                                           eng_wl_egl_outbuf_region_first_rect,
+                                           eng_wl_egl_outbuf_damage_region_set,
+                                           eng_wl_egl_outbuf_update_region_new,
+                                           eng_wl_egl_outbuf_update_region_push,
                                            NULL,
                                            NULL,
-                                           eng_outbuf_flush,
+                                           eng_wl_egl_outbuf_flush,
                                            NULL,
-                                           eng_window_free,
-                                           eng_window_use,
-                                           eng_outbuf_gl_context_get,
-                                           eng_outbuf_egl_display_get,
-                                           eng_gl_context_new,
-                                           eng_gl_context_use,
+                                           eng_wl_egl_window_free,
+                                           eng_wl_egl_window_use,
+                                           eng_wl_egl_outbuf_gl_context_get,
+                                           eng_wl_egl_outbuf_egl_display_get,
+                                           eng_wl_egl_gl_context_new,
+                                           eng_wl_egl_gl_context_use,
                                            &evgl_funcs,
                                            w, h))
      {
-        eng_window_free(ob);
+        eng_wl_egl_window_free(ob);
         goto ob_err;
      }
 
@@ -597,7 +597,7 @@ eng_output_setup(void *engine, void *info, unsigned int w, unsigned int h)
         initted = EINA_TRUE;
      }
 
-   eng_window_use(eng_get_ob(re));
+   eng_wl_egl_window_use(eng_get_ob(re));
 
    return re;
 
@@ -620,9 +620,9 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *info, unsigned int
         Render_Output_Swap_Mode swap_mode = MODE_AUTO;
 
         swap_mode = _eng_swap_mode_get();
-        ob = eng_window_new(inf, w, h, swap_mode);
+        ob = eng_wl_egl_window_new(inf, w, h, swap_mode);
         if (!ob) return 0;
-        eng_window_use(ob);
+        eng_wl_egl_window_use(ob);
         evas_render_engine_software_generic_update(&re->generic.software,
                                                    ob, w, h);
         gl_wins++;
@@ -662,24 +662,24 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *info, unsigned int
              gl_wins--;
              if (!ewd)
                {
-                  eng_window_free(ob);
+                  eng_wl_egl_window_free(ob);
                   re->generic.software.ob = NULL;
                   goto ob_err;
                }
 
              swap_mode = _eng_swap_mode_get();
-             ob = eng_window_new(inf, w, h, swap_mode);
+             ob = eng_wl_egl_window_new(inf, w, h, swap_mode);
              if (!ob) goto ob_err;
 
-             eng_window_use(ob);
+             eng_wl_egl_window_use(ob);
 
              gl_wins++;
           }
         else if ((ob->w != (int)w) || (ob->h != (int)h) ||
                  (ob->info->info.rotation != ob->rot))
           {
-             eng_outbuf_reconfigure(ob, w, h,
-                                    ob->info->info.rotation, 0);
+             eng_wl_egl_outbuf_reconfigure(ob, w, h,
+                                           ob->info->info.rotation, 0);
           }
      }
 
@@ -687,7 +687,7 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *info, unsigned int
 
    evas_render_engine_software_generic_update(&re->generic.software,
                                               ob, w, h);
-   eng_window_use(eng_get_ob(re));
+   eng_wl_egl_window_use(eng_get_ob(re));
 
    return 1;
 
@@ -713,9 +713,9 @@ eng_output_free(void *engine, void *data)
 
    if ((re = (Render_Engine *)data))
      {
-        glsym_evas_gl_preload_render_relax(eng_preload_make_current, eng_get_ob(re));
+        wl_egl_glsym_evas_gl_preload_render_relax(eng_wl_egl_preload_make_current, eng_get_ob(re));
 
-        if (gl_wins == 1) glsym_evgl_engine_shutdown(re);
+        if (gl_wins == 1) wl_egl_glsym_evgl_engine_shutdown(re);
 
         evas_render_engine_software_generic_clean(engine, &re->generic.software);
 
@@ -726,7 +726,7 @@ eng_output_free(void *engine, void *data)
 
    if ((initted == EINA_TRUE) && (gl_wins == 0))
      {
-        glsym_evas_gl_preload_shutdown();
+        wl_egl_glsym_evas_gl_preload_shutdown();
         initted = EINA_FALSE;
      }
 }
@@ -743,7 +743,7 @@ eng_output_dump(void *engine EINA_UNUSED, void *data)
    evas_common_image_image_all_unload();
    evas_common_font_font_all_unload();
    ob = eng_get_ob(re);
-   if (ob) glsym_evas_gl_common_image_all_unload(ob->gl_context);
+   if (ob) wl_egl_glsym_evas_gl_common_image_all_unload(ob->gl_context);
    _re_winfree(re);
 }
 
@@ -760,10 +760,10 @@ _native_cb_bind(void *image)
      {
         if (n->ns_data.wl_surface.surface)
           {
-             if (glsym_glEGLImageTargetTexture2DOES)
+             if (wl_egl_glsym_glEGLImageTargetTexture2DOES)
                {
-                  glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, n->ns_data.wl_surface.surface);
-                  GLERRV("glsym_glEGLImageTargetTexture2DOES");
+                  wl_egl_glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, n->ns_data.wl_surface.surface);
+                  GLERRV("wl_egl_glsym_glEGLImageTargetTexture2DOES");
                }
              else
                ERR("Try glEGLImageTargetTexture2DOES on EGL with no support");
@@ -775,19 +775,19 @@ _native_cb_bind(void *image)
      }
    else if (n->ns.type == EVAS_NATIVE_SURFACE_EVASGL)
      {
-        if (n->ns_data.evasgl.surface && glsym_evgl_native_surface_buffer_get)
+        if (n->ns_data.evasgl.surface && wl_egl_glsym_evgl_native_surface_buffer_get)
           {
              Eina_Bool is_egl_image = EINA_FALSE;
              void *surface;
 
              surface =
-               glsym_evgl_native_surface_buffer_get(n->ns_data.evasgl.surface,
-                                                    &is_egl_image);
+               wl_egl_glsym_evgl_native_surface_buffer_get(n->ns_data.evasgl.surface,
+                                                           &is_egl_image);
              if (is_egl_image)
                {
-                  if (glsym_glEGLImageTargetTexture2DOES)
+                  if (wl_egl_glsym_glEGLImageTargetTexture2DOES)
                     {
-                       glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, surface);
+                       wl_egl_glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, surface);
                        if (eglGetError() != EGL_SUCCESS)
                          ERR("glEGLImageTargetTexture2DOES() failed.");
                     }
@@ -805,9 +805,9 @@ _native_cb_bind(void *image)
 #ifdef GL_GLES
       if (n->ns_data.tbm.surface)
         {
-           if (glsym_glEGLImageTargetTexture2DOES)
+           if (wl_egl_glsym_glEGLImageTargetTexture2DOES)
               {
-                glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, n->ns_data.tbm.surface);
+                wl_egl_glsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, n->ns_data.tbm.surface);
                 if (eglGetError() != EGL_SUCCESS)
                   ERR("glEGLImageTargetTexture2DOES() failed.");
               }
@@ -864,10 +864,10 @@ _native_cb_free(void *image)
 #ifdef GL_GLES
         if (n->ns_data.wl_surface.surface)
           {
-             if (glsym_evas_gl_common_eglDestroyImage)
+             if (wl_egl_glsym_evas_gl_common_eglDestroyImage)
                {
-                  glsym_evas_gl_common_eglDestroyImage(img->native.disp,
-                                                       n->ns_data.wl_surface.surface);
+                  wl_egl_glsym_evas_gl_common_eglDestroyImage(img->native.disp,
+                                                              n->ns_data.wl_surface.surface);
                   if (eglGetError() != EGL_SUCCESS)
                     ERR("eglDestroyImage() failed.");
                }
@@ -892,10 +892,10 @@ _native_cb_free(void *image)
       if (n->ns_data.tbm.surface)
         {
            int err;
-           if (glsym_evas_gl_common_eglDestroyImage)
+           if (wl_egl_glsym_evas_gl_common_eglDestroyImage)
              {
-                glsym_evas_gl_common_eglDestroyImage(img->native.disp,
-                                                     n->ns_data.tbm.surface);
+                wl_egl_glsym_evas_gl_common_eglDestroyImage(img->native.disp,
+                                                            n->ns_data.tbm.surface);
                 if ((err = eglGetError()) != EGL_SUCCESS)
                   {
                      ERR("eglDestroyImage() failed.");
@@ -936,8 +936,8 @@ _native_cb_yinvert(void *image)
      }
    else if (n->ns.type == EVAS_NATIVE_SURFACE_EVASGL)
      {
-        if (glsym_evgl_native_surface_yinvert_get)
-          yinvert = glsym_evgl_native_surface_yinvert_get(n->ns_data.evasgl.surface);
+        if (wl_egl_glsym_evgl_native_surface_yinvert_get)
+          yinvert = wl_egl_glsym_evgl_native_surface_yinvert_get(n->ns_data.evasgl.surface);
      }
 
    return yinvert;
@@ -957,7 +957,7 @@ eng_image_native_init(void *engine EINA_UNUSED, Evas_Native_Surface_Type type)
         return 1;
 #if defined(GL_GLES) && defined(HAVE_WAYLAND)
       case EVAS_NATIVE_SURFACE_WL:
-        return (glsym_eglQueryWaylandBufferWL != NULL) ? 1 : 0;
+        return (wl_egl_glsym_eglQueryWaylandBufferWL != NULL) ? 1 : 0;
 #endif
       default:
         ERR("Native surface type %d not supported!", type);
@@ -1009,19 +1009,19 @@ eng_image_native_set(void *engine, void *image, void *native)
         if ((ns) && (ns->type == EVAS_NATIVE_SURFACE_OPENGL))
           {
              img =
-               glsym_evas_gl_common_image_new_from_data(ob->gl_context,
-                                                        ns->data.opengl.w,
-                                                        ns->data.opengl.h,
-                                                        NULL, 1,
-                                                        EVAS_COLORSPACE_ARGB8888);
+               wl_egl_glsym_evas_gl_common_image_new_from_data(ob->gl_context,
+                                                               ns->data.opengl.w,
+                                                               ns->data.opengl.h,
+                                                               NULL, 1,
+                                                               EVAS_COLORSPACE_ARGB8888);
           }
 #ifdef GL_GLES
         else if ((ns) && (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF) &&
                  (!ns->data.wl_dmabuf.resource) &&
-                 (glsym_evas_gl_common_dmabuf_test_image_new))
+                 (wl_egl_glsym_evas_gl_common_dmabuf_test_image_new))
           {
-             return glsym_evas_gl_common_dmabuf_test_image_new(ob->gl_context,
-                                                               ns, ob->egl_disp);
+             return wl_egl_glsym_evas_gl_common_dmabuf_test_image_new(ob->gl_context,
+                                                                      ns, ob->egl_disp);
           }
 #endif
         else
@@ -1078,11 +1078,11 @@ eng_image_native_set(void *engine, void *image, void *native)
          }
      }
 
-   eng_window_use(ob);
+   eng_wl_egl_window_use(ob);
 
    if (!ns)
      {
-        glsym_evas_gl_common_image_free(img);
+        wl_egl_glsym_evas_gl_common_image_free(img);
         return NULL;
      }
 
@@ -1090,10 +1090,10 @@ eng_image_native_set(void *engine, void *image, void *native)
    if (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF)
      {
 #ifdef GL_GLES
-        if (glsym_evas_gl_common_dmabuf_native_lookup)
+        if (wl_egl_glsym_evas_gl_common_dmabuf_native_lookup)
           {
-             img2 = glsym_evas_gl_common_dmabuf_native_lookup(ob->gl_context,
-                                                              img, ns);
+             img2 = wl_egl_glsym_evas_gl_common_dmabuf_native_lookup(ob->gl_context,
+                                                                     img, ns);
              if (img2) return img2;
           }
 #endif
@@ -1107,8 +1107,8 @@ eng_image_native_set(void *engine, void *image, void *native)
           {
              if((n = img2->native.data))
                {
-                  glsym_evas_gl_common_image_ref(img2);
-                  glsym_evas_gl_common_image_free(img);
+                  wl_egl_glsym_evas_gl_common_image_ref(img2);
+                  wl_egl_glsym_evas_gl_common_image_free(img);
                   return img2;
                }
           }
@@ -1122,8 +1122,8 @@ eng_image_native_set(void *engine, void *image, void *native)
           {
              if ((n = img2->native.data))
                {
-                  glsym_evas_gl_common_image_ref(img2);
-                  glsym_evas_gl_common_image_free(img);
+                  wl_egl_glsym_evas_gl_common_image_ref(img2);
+                  wl_egl_glsym_evas_gl_common_image_free(img);
                   return img2;
                }
           }
@@ -1137,8 +1137,8 @@ eng_image_native_set(void *engine, void *image, void *native)
              n = img2->native.data;
              if (n)
               {
-                 glsym_evas_gl_common_image_ref(img2);
-                 glsym_evas_gl_common_image_free(img);
+                 wl_egl_glsym_evas_gl_common_image_ref(img2);
+                 wl_egl_glsym_evas_gl_common_image_free(img);
                  return img2;
               }
          }
@@ -1152,28 +1152,28 @@ eng_image_native_set(void *engine, void *image, void *native)
             n = img2->native.data;
             if (n)
              {
-                glsym_evas_gl_common_image_ref(img2);
-                glsym_evas_gl_common_image_free(img);
+                wl_egl_glsym_evas_gl_common_image_ref(img2);
+                wl_egl_glsym_evas_gl_common_image_free(img);
                 return img2;
              }
         }
     }
 
-   img2 = glsym_evas_gl_common_image_new_from_data(ob->gl_context, img->w,
-                                                   img->h, NULL, img->alpha,
-                                                   EVAS_COLORSPACE_ARGB8888);
-   glsym_evas_gl_common_image_free(img);
+   img2 = wl_egl_glsym_evas_gl_common_image_new_from_data(ob->gl_context, img->w,
+                                                          img->h, NULL, img->alpha,
+                                                          EVAS_COLORSPACE_ARGB8888);
+   wl_egl_glsym_evas_gl_common_image_free(img);
 
    if (!(img = img2)) return NULL;
 
    if (ns->type == EVAS_NATIVE_SURFACE_WL_DMABUF)
      {
 #ifdef GL_GLES
-        if ((!glsym_evas_gl_common_dmabuf_native_attach) ||
-            (!glsym_evas_gl_common_dmabuf_native_attach(ob->gl_context, img,
-                                                        ns, ob->egl_disp)))
+        if ((!wl_egl_glsym_evas_gl_common_dmabuf_native_attach) ||
+            (!wl_egl_glsym_evas_gl_common_dmabuf_native_attach(ob->gl_context, img,
+                                                               ns, ob->egl_disp)))
           {
-             glsym_evas_gl_common_image_free(img);
+             wl_egl_glsym_evas_gl_common_image_free(img);
              return NULL;
           }
 #endif
@@ -1187,13 +1187,13 @@ eng_image_native_set(void *engine, void *image, void *native)
                   EGLAttrib attribs[3];
                   int format, yinvert = 1;
 
-                  glsym_eglQueryWaylandBufferWL(ob->egl_disp, wl_buf,
-                                                EGL_TEXTURE_FORMAT, &format);
+                  wl_egl_glsym_eglQueryWaylandBufferWL(ob->egl_disp, wl_buf,
+                                                       EGL_TEXTURE_FORMAT, &format);
                   if ((format != EGL_TEXTURE_RGB) &&
                       (format != EGL_TEXTURE_RGBA))
                     {
                        ERR("eglQueryWaylandBufferWL() %d format is not supported ", format);
-                       glsym_evas_gl_common_image_free(img);
+                       wl_egl_glsym_evas_gl_common_image_free(img);
                        free(n);
                        return NULL;
                     }
@@ -1209,26 +1209,26 @@ eng_image_native_set(void *engine, void *image, void *native)
                   attribs[2] = EGL_NONE;
 
                   memcpy(&(n->ns), ns, sizeof(Evas_Native_Surface));
-                  if (glsym_eglQueryWaylandBufferWL(ob->egl_disp, wl_buf,
-                                                    EGL_WAYLAND_Y_INVERTED_WL,
-                                                    &yinvert) == EGL_FALSE)
+                  if (wl_egl_glsym_eglQueryWaylandBufferWL(ob->egl_disp, wl_buf,
+                                                           EGL_WAYLAND_Y_INVERTED_WL,
+                                                           &yinvert) == EGL_FALSE)
                     yinvert = 1;
                   eina_hash_add(ob->gl_context->shared->native_wl_hash,
                                 &wlid, img);
 
                   n->ns_data.wl_surface.wl_buf = wl_buf;
-                  if (glsym_evas_gl_common_eglDestroyImage)
+                  if (wl_egl_glsym_evas_gl_common_eglDestroyImage)
                     n->ns_data.wl_surface.surface =
-                      glsym_evas_gl_common_eglCreateImage(ob->egl_disp,
-                                                          NULL,
-                                                          EGL_WAYLAND_BUFFER_WL,
-                                                          wl_buf, attribs);
+                      wl_egl_glsym_evas_gl_common_eglCreateImage(ob->egl_disp,
+                                                                 NULL,
+                                                                 EGL_WAYLAND_BUFFER_WL,
+                                                                 wl_buf, attribs);
                   else
                     {
                        ERR("Try eglCreateImage on EGL with no support");
                        eina_hash_del(ob->gl_context->shared->native_wl_hash,
                                      &wlid, img);
-                       glsym_evas_gl_common_image_free(img);
+                       wl_egl_glsym_evas_gl_common_image_free(img);
                        free(n);
                        return NULL;
                     }
@@ -1238,7 +1238,7 @@ eng_image_native_set(void *engine, void *image, void *native)
                        ERR("eglCreatePixmapSurface() for %p failed", wl_buf);
                        eina_hash_del(ob->gl_context->shared->native_wl_hash,
                                      &wlid, img);
-                       glsym_evas_gl_common_image_free(img);
+                       wl_egl_glsym_evas_gl_common_image_free(img);
                        free(n);
                        return NULL;
                     }
@@ -1257,7 +1257,7 @@ eng_image_native_set(void *engine, void *image, void *native)
                   img->native.target = GL_TEXTURE_2D;
                   img->native.mipmap = 0;
 
-                  glsym_evas_gl_common_image_native_enable(img);
+                  wl_egl_glsym_evas_gl_common_image_native_enable(img);
                }
           }
      }
@@ -1284,7 +1284,7 @@ eng_image_native_set(void *engine, void *image, void *native)
                   img->native.target = GL_TEXTURE_2D;
                   img->native.mipmap = 0;
 
-                  glsym_evas_gl_common_image_native_enable(img);
+                  wl_egl_glsym_evas_gl_common_image_native_enable(img);
                }
           }
      }
@@ -1311,7 +1311,7 @@ eng_image_native_set(void *engine, void *image, void *native)
                img->native.target      = GL_TEXTURE_2D;
                img->native.mipmap      = 0;
 
-               glsym_evas_gl_common_image_native_enable(img);
+               wl_egl_glsym_evas_gl_common_image_native_enable(img);
              }
          }
      }
@@ -1328,13 +1328,13 @@ eng_image_native_set(void *engine, void *image, void *native)
                memcpy(&(n->ns), ns, sizeof(Evas_Native_Surface));
                n->ns_data.tbm.buffer = buffer;
 
-               if (glsym_evas_gl_common_eglDestroyImage)
+               if (wl_egl_glsym_evas_gl_common_eglDestroyImage)
                  n->ns_data.tbm.surface =
-                   glsym_evas_gl_common_eglCreateImage(ob->egl_disp,
-                                                       EGL_NO_CONTEXT,
-                                                       EGL_NATIVE_SURFACE_TIZEN,
-                                                       (void *)buffer,
-                                                       NULL);
+                   wl_egl_glsym_evas_gl_common_eglCreateImage(ob->egl_disp,
+                                                              EGL_NO_CONTEXT,
+                                                              EGL_NATIVE_SURFACE_TIZEN,
+                                                              (void *)buffer,
+                                                              NULL);
                else
                  ERR("Try eglCreateImage on EGL with no support");
                if (!n->ns_data.tbm.surface)
@@ -1349,7 +1349,7 @@ eng_image_native_set(void *engine, void *image, void *native)
                img->native.func.free   = _native_cb_free;
                img->native.target      = GL_TEXTURE_EXTERNAL_OES;
                img->native.mipmap      = 0;
-               glsym_evas_gl_common_image_native_enable(img);
+               wl_egl_glsym_evas_gl_common_image_native_enable(img);
              }
          }
 #endif
@@ -1359,7 +1359,7 @@ eng_image_native_set(void *engine, void *image, void *native)
 }
 
 Eina_Bool
-eng_preload_make_current(void *data, void *doit)
+eng_wl_egl_preload_make_current(void *data, void *doit)
 {
    Outbuf *ob;
 

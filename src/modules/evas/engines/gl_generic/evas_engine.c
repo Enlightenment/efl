@@ -51,7 +51,7 @@ static Eina_Bool eng_gl_surface_lock(void *data, void *surface);
 static Eina_Bool eng_gl_surface_unlock(void *data, void *surface);
 static Eina_Bool eng_gl_surface_read_pixels(void *data, void *surface, int x, int y, int w, int h, Evas_Colorspace cspace, void *pixels);
 
-Eina_Bool _need_context_restore = EINA_FALSE;
+Eina_Bool evas_gl_need_context_restore = EINA_FALSE;
 
 static Render_Output_GL_Generic *
 _evgl_output_find(Render_Engine_GL_Generic *engine)
@@ -87,7 +87,7 @@ _evgl_output_find(Render_Engine_GL_Generic *engine)
 static Evas_Func func, pfunc;
 
 void
-_context_restore(void)
+evas_gl_context_restore(void)
 {
    EVGL_Resource *rsc = _evgl_tls_resource_get();
    if (rsc)
@@ -96,7 +96,7 @@ _context_restore(void)
           {
              if (rsc->stored.data)
                evgl_make_current(rsc->stored.data, rsc->stored.surface, rsc->stored.context);
-             _need_context_restore = EINA_FALSE;
+             evas_gl_need_context_restore = EINA_FALSE;
           }
      }
 }
@@ -109,7 +109,7 @@ _context_store(void *data, void *surface, void *context)
      {
         if (rsc->id == evgl_engine->main_tid)
           {
-             _need_context_restore = EINA_FALSE;
+             evas_gl_need_context_restore = EINA_FALSE;
              rsc->stored.data = data;
              rsc->stored.surface = surface;
              rsc->stored.context = context;
@@ -123,7 +123,7 @@ _context_stored_reset(void *data EINA_UNUSED, void *surface)
    EVGL_Resource *rsc = _evgl_tls_resource_get();
    if (rsc && rsc->stored.surface == surface)
      {
-        _need_context_restore = EINA_FALSE;
+        evas_gl_need_context_restore = EINA_FALSE;
         rsc->stored.data = NULL;
         rsc->stored.surface = NULL;
         rsc->stored.context = NULL;

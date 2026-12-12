@@ -1083,7 +1083,7 @@ evas_gl_texture_pool_empty(Evas_GL_Texture_Pool *pt)
 }
 
 void
-pt_unref(Evas_GL_Texture_Pool *pt)
+evas_gl_pt_unref(Evas_GL_Texture_Pool *pt)
 {
    if (!pt) return;
    pt->references--;
@@ -1538,8 +1538,8 @@ evas_gl_common_texture_update(Evas_GL_Texture *tex, RGBA_Image *im)
                 err = glGetError();
                 if (err != GL_NO_ERROR)
                   {
-                     __evas_gl_err(err, __FILE__, __func__, __LINE__,
-                                   "glCompressedTexSubImage2D");
+                     evas_gl_err(err, __FILE__, __func__, __LINE__,
+                                 "glCompressedTexSubImage2D");
 
                      // FIXME: Changing settings on the fly.
                      // The first texture will be black.
@@ -1702,7 +1702,7 @@ evas_gl_common_texture_update(Evas_GL_Texture *tex, RGBA_Image *im)
         free(async);
 
      upload:
-        pt_unref(tex->ptt);
+        evas_gl_pt_unref(tex->ptt);
         tex->ptt = NULL;
      }
 
@@ -1740,7 +1740,7 @@ evas_gl_common_texture_free(Evas_GL_Texture *tex, Eina_Bool force)
           {
             tex->gc->font_glyph_atlas_size -= tex->pt->w * tex->pt->h * 4;
           }
-        pt_unref(tex->pt);
+        evas_gl_pt_unref(tex->pt);
         tex->pt = NULL;
      }
    if (tex->pt2)
@@ -1748,7 +1748,7 @@ evas_gl_common_texture_free(Evas_GL_Texture *tex, Eina_Bool force)
         tex->pt2->allocations = eina_list_remove(tex->pt2->allocations, tex->apt);
         if (tex->apt) eina_rectangle_pool_release(tex->apt);
         tex->apt = NULL;
-        pt_unref(tex->pt2);
+        evas_gl_pt_unref(tex->pt2);
         tex->pt2 = NULL;
      }
    if (tex->ptt)
@@ -1756,14 +1756,14 @@ evas_gl_common_texture_free(Evas_GL_Texture *tex, Eina_Bool force)
         tex->ptt->allocations = eina_list_remove(tex->ptt->allocations, tex->aptt);
         if (tex->aptt) eina_rectangle_pool_release(tex->aptt);
         tex->aptt = NULL;
-        pt_unref(tex->ptt);
+        evas_gl_pt_unref(tex->ptt);
         tex->ptt = NULL;
      }
-   if (tex->ptu) pt_unref(tex->ptu);
-   if (tex->ptv) pt_unref(tex->ptv);
-   if (tex->ptuv) pt_unref(tex->ptuv);
-   if (tex->ptu2) pt_unref(tex->ptu2);
-   if (tex->ptv2) pt_unref(tex->ptv2);
+   if (tex->ptu) evas_gl_pt_unref(tex->ptu);
+   if (tex->ptv) evas_gl_pt_unref(tex->ptv);
+   if (tex->ptuv) evas_gl_pt_unref(tex->ptuv);
+   if (tex->ptu2) evas_gl_pt_unref(tex->ptu2);
+   if (tex->ptv2) evas_gl_pt_unref(tex->ptv2);
    tex->ptu = NULL;
    tex->ptv = NULL;
    tex->ptu2 = NULL;
@@ -1868,7 +1868,7 @@ evas_gl_common_texture_rgb_a_pair_new(Evas_Engine_GL_Context *gc,
                             *matching_format[lformat].format);
    if (!tex->pta)
      {
-        pt_unref(tex->pt);
+        evas_gl_pt_unref(tex->pt);
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
@@ -2033,8 +2033,8 @@ evas_gl_common_texture_yuv_new(Evas_Engine_GL_Context *gc, DATA8 **rows, unsigne
    tex->ptv = _pool_tex_new(gc,  tex->ptu->w, tex->ptu->h, lum_ifmt, lum_fmt);
    if (!tex->ptv)
      {
-        pt_unref(tex->ptu);
-        pt_unref(tex->ptu2);
+        evas_gl_pt_unref(tex->ptu);
+        evas_gl_pt_unref(tex->ptu2);
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
@@ -2046,9 +2046,9 @@ evas_gl_common_texture_yuv_new(Evas_Engine_GL_Context *gc, DATA8 **rows, unsigne
    tex->ptv2 = _pool_tex_new(gc,  tex->ptu->w, tex->ptu->h, lum_ifmt, lum_fmt);
    if (!tex->ptv2)
      {
-        pt_unref(tex->ptu);
-        pt_unref(tex->ptu2);
-        pt_unref(tex->ptv);
+        evas_gl_pt_unref(tex->ptu);
+        evas_gl_pt_unref(tex->ptu2);
+        evas_gl_pt_unref(tex->ptv);
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
@@ -2062,10 +2062,10 @@ evas_gl_common_texture_yuv_new(Evas_Engine_GL_Context *gc, DATA8 **rows, unsigne
    tex->pt = _pool_tex_new(gc, tex->ptu->w * 2, tex->ptu->h * 2, lum_ifmt, lum_fmt);
    if (!tex->pt)
      {
-        pt_unref(tex->ptu);
-        pt_unref(tex->ptu2);
-        pt_unref(tex->ptv);
-        pt_unref(tex->ptv2);
+        evas_gl_pt_unref(tex->ptu);
+        evas_gl_pt_unref(tex->ptu2);
+        evas_gl_pt_unref(tex->ptv);
+        evas_gl_pt_unref(tex->ptv2);
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
@@ -2076,11 +2076,11 @@ evas_gl_common_texture_yuv_new(Evas_Engine_GL_Context *gc, DATA8 **rows, unsigne
    tex->pt2 = _pool_tex_new(gc, tex->ptu->w * 2, tex->ptu->h * 2, lum_ifmt, lum_fmt);
    if (!tex->pt2)
      {
-        pt_unref(tex->ptu);
-        pt_unref(tex->ptu2);
-        pt_unref(tex->ptv);
-        pt_unref(tex->ptv2);
-        pt_unref(tex->pt);
+        evas_gl_pt_unref(tex->ptu);
+        evas_gl_pt_unref(tex->ptu2);
+        evas_gl_pt_unref(tex->ptv);
+        evas_gl_pt_unref(tex->ptv2);
+        evas_gl_pt_unref(tex->pt);
         evas_gl_common_texture_light_free(tex);
         return NULL;
      }
@@ -2257,10 +2257,10 @@ _evas_gl_common_texture_y2uv_new(Evas_Engine_GL_Context *gc,
    return tex;
 
  on_error:
-   pt_unref(pt[0]);
-   pt_unref(pt[1]);
-   pt_unref(ptuv[0]);
-   pt_unref(ptuv[1]);
+   evas_gl_pt_unref(pt[0]);
+   evas_gl_pt_unref(pt[1]);
+   evas_gl_pt_unref(ptuv[0]);
+   evas_gl_pt_unref(ptuv[1]);
    return NULL;
 }
 

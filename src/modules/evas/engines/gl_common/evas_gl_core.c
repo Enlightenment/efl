@@ -3290,7 +3290,7 @@ evgl_direct_partial_render_end()
 EMODAPI void
 evas_gl_common_context_restore_set(Eina_Bool enable)
 {
-   _need_context_restore = enable;
+   evas_gl_need_context_restore = enable;
 }
 
 //-----------------------------------------------------//

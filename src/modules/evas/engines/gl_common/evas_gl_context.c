@@ -433,7 +433,7 @@ static Evas_Engine_GL_Context *_evas_gl_common_context = NULL;
 static Evas_GL_Shared *shared = NULL;
 
 EMODAPI void
-__evas_gl_err(int err, const char *file, const char *func, int line, const char *op)
+evas_gl_err(int err, const char *file, const char *func, int line, const char *op)
 {
    const char *errmsg;
    char buf[32];

@@ -1162,7 +1162,7 @@ span_debug_readback(const char *label, GLuint tex_id, int px_x, int px_y)
 
         err = glGetError();
         if (err != GL_NO_ERROR)
-          __evas_gl_err(err, __FILE__, __func__, __LINE__, "glReadPixels");
+          evas_gl_err(err, __FILE__, __func__, __LINE__, "glReadPixels");
 
         fprintf(stderr, "SPAN_PROBE [%s]: tex=%u at (%d,%d) -> (%d,%d,%d,%d)\n",
                 label, tex_id, px_x, px_y,

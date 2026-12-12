@@ -100,53 +100,53 @@ struct _Context_3D
    EGLSurface surface;
 };
 
-extern Eina_Bool extn_have_buffer_age;
-extern Eina_Bool extn_have_y_inverted;
+extern Eina_Bool wl_egl_extn_have_buffer_age;
+extern Eina_Bool wl_egl_extn_have_y_inverted;
 
-extern Evas_GL_Common_Context_New glsym_evas_gl_common_context_new;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_flush;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_free;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_use;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_newframe;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_done;
-extern Evas_GL_Common_Context_Resize_Call glsym_evas_gl_common_context_resize;
-extern Evas_GL_Common_Buffer_Dump_Call glsym_evas_gl_common_buffer_dump;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_lock;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock;
+extern Evas_GL_Common_Context_New wl_egl_glsym_evas_gl_common_context_new;
+extern Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_flush;
+extern Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_free;
+extern Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_use;
+extern Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_newframe;
+extern Evas_GL_Common_Context_Call wl_egl_glsym_evas_gl_common_context_done;
+extern Evas_GL_Common_Context_Resize_Call wl_egl_glsym_evas_gl_common_context_resize;
+extern Evas_GL_Common_Buffer_Dump_Call wl_egl_glsym_evas_gl_common_buffer_dump;
+extern Evas_GL_Preload_Render_Call wl_egl_glsym_evas_gl_preload_render_lock;
+extern Evas_GL_Preload_Render_Call wl_egl_glsym_evas_gl_preload_render_unlock;
 
-extern unsigned int (*glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c);
-extern unsigned int (*glsym_eglSetDamageRegionKHR) (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
+extern unsigned int (*wl_egl_glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c);
+extern unsigned int (*wl_egl_glsym_eglSetDamageRegionKHR) (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
 
-Outbuf *eng_window_new(Evas_Engine_Info_Wayland *einfo, int w, int h, Render_Output_Swap_Mode swap_mode);
-void eng_window_free(Outbuf *gw);
-void eng_window_use(Outbuf *gw);
-void eng_window_unsurf(Outbuf *gw);
-void eng_window_resurf(Outbuf *gw);
+Outbuf *eng_wl_egl_window_new(Evas_Engine_Info_Wayland *einfo, int w, int h, Render_Output_Swap_Mode swap_mode);
+void eng_wl_egl_window_free(Outbuf *gw);
+void eng_wl_egl_window_use(Outbuf *gw);
+void eng_wl_egl_window_unsurf(Outbuf *gw);
+void eng_wl_egl_window_resurf(Outbuf *gw);
 
-void eng_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
-int eng_outbuf_rotation_get(Outbuf *ob);
-Render_Output_Swap_Mode eng_outbuf_swap_mode_get(Outbuf *ob);
-Eina_Bool eng_outbuf_region_first_rect(Outbuf *ob);
-void eng_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
-void *eng_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
-void eng_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
-void eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
+void eng_wl_egl_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
+int eng_wl_egl_outbuf_rotation_get(Outbuf *ob);
+Render_Output_Swap_Mode eng_wl_egl_outbuf_swap_mode_get(Outbuf *ob);
+Eina_Bool eng_wl_egl_outbuf_region_first_rect(Outbuf *ob);
+void eng_wl_egl_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
+void *eng_wl_egl_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
+void eng_wl_egl_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
+void eng_wl_egl_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
 
-Evas_Engine_GL_Context *eng_outbuf_gl_context_get(Outbuf *ob);
-void *eng_outbuf_egl_display_get(Outbuf *ob);
-Eina_Bool eng_preload_make_current(void *data, void *doit);
+Evas_Engine_GL_Context *eng_wl_egl_outbuf_gl_context_get(Outbuf *ob);
+void *eng_wl_egl_outbuf_egl_display_get(Outbuf *ob);
+Eina_Bool eng_wl_egl_preload_make_current(void *data, void *doit);
 
-Context_3D *eng_gl_context_new(Outbuf *win);
-void eng_gl_context_free(Context_3D *context);
-void eng_gl_context_use(Context_3D *context);
+Context_3D *eng_wl_egl_gl_context_new(Outbuf *win);
+void eng_wl_egl_gl_context_free(Context_3D *context);
+void eng_wl_egl_gl_context_use(Context_3D *context);
 
-void eng_gl_symbols(EGLDisplay disp);
+void eng_wl_egl_gl_symbols(EGLDisplay disp);
 
 static inline int
 _re_wincheck(Outbuf *ob)
 {
    if (ob->surf) return 1;
-   eng_window_resurf(ob);
+   eng_wl_egl_window_resurf(ob);
    ob->lost_back = EINA_TRUE;
    if (!ob->surf)
      ERR("Wayland EGL Engine cannot recreate window surface");

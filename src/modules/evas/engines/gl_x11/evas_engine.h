@@ -126,22 +126,22 @@ struct _Context_3D
 #endif
 };
 
-extern int extn_have_buffer_age;
-extern int partial_render_debug;
-extern int swap_buffer_debug_mode;
-extern int swap_buffer_debug;
-extern const char *debug_dir;
+extern int gl_x11_extn_have_buffer_age;
+extern int gl_x11_partial_render_debug;
+extern int gl_x11_swap_buffer_debug_mode;
+extern int gl_x11_swap_buffer_debug;
+extern const char *gl_x11_debug_dir;
 
-extern Evas_GL_Common_Context_New glsym_evas_gl_common_context_new;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_flush;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_free;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_use;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_newframe;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_done;
-extern Evas_GL_Common_Context_Resize_Call glsym_evas_gl_common_context_resize;
-extern Evas_GL_Common_Buffer_Dump_Call glsym_evas_gl_common_buffer_dump;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_lock;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock;
+extern Evas_GL_Common_Context_New gl_x11_glsym_evas_gl_common_context_new;
+extern Evas_GL_Common_Context_Call gl_x11_glsym_evas_gl_common_context_flush;
+extern Evas_GL_Common_Context_Call gl_x11_glsym_evas_gl_common_context_free;
+extern Evas_GL_Common_Context_Call gl_x11_glsym_evas_gl_common_context_use;
+extern Evas_GL_Common_Context_Call gl_x11_glsym_evas_gl_common_context_newframe;
+extern Evas_GL_Common_Context_Call gl_x11_glsym_evas_gl_common_context_done;
+extern Evas_GL_Common_Context_Resize_Call gl_x11_glsym_evas_gl_common_context_resize;
+extern Evas_GL_Common_Buffer_Dump_Call gl_x11_glsym_evas_gl_common_buffer_dump;
+extern Evas_GL_Preload_Render_Call gl_x11_glsym_evas_gl_preload_render_lock;
+extern Evas_GL_Preload_Render_Call gl_x11_glsym_evas_gl_preload_render_unlock;
 
 #ifdef GL_GLES
 
@@ -149,8 +149,8 @@ extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock;
 # define EGL_BUFFER_AGE_EXT 0x313d
 #endif
 
-extern unsigned int   (*glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c);
-extern unsigned int   (*glsym_eglSetDamageRegionKHR)  (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
+extern unsigned int   (*gl_x11_glsym_eglSwapBuffersWithDamage) (EGLDisplay a, void *b, const EGLint *d, EGLint c);
+extern unsigned int   (*gl_x11_glsym_eglSetDamageRegionKHR)  (EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
 
 #else
 
@@ -166,50 +166,50 @@ extern int      (*glsym_glXWaitVideoSync)   (int a, int b, unsigned int *c);
 
 #endif
 
-Outbuf *eng_window_new(Evas_Engine_Info_GL_X11 *info,
-                       Display *disp, Window win, int screen,
-                       Visual *vis, Colormap cmap,
-                       int depth, unsigned int w, unsigned int h, int indirect,
-                       int alpha, int rot,
-                       Render_Output_Swap_Mode swap_mode,
-                       int depth_bits, int stencil_bits, int msaa_bits);
-void      eng_window_free(Outbuf *gw);
-void      eng_window_use(Outbuf *gw);
-void      eng_window_unsurf(Outbuf *gw);
-void      eng_window_resurf(Outbuf *gw);
+Outbuf *eng_gl_x11_window_new(Evas_Engine_Info_GL_X11 *info,
+                              Display *disp, Window win, int screen,
+                              Visual *vis, Colormap cmap,
+                              int depth, unsigned int w, unsigned int h, int indirect,
+                              int alpha, int rot,
+                              Render_Output_Swap_Mode swap_mode,
+                              int depth_bits, int stencil_bits, int msaa_bits);
+void      eng_gl_x11_window_free(Outbuf *gw);
+void      eng_gl_x11_window_use(Outbuf *gw);
+void      eng_gl_x11_window_unsurf(Outbuf *gw);
+void      eng_gl_x11_window_resurf(Outbuf *gw);
 
-void     *eng_best_visual_get(Evas_Engine_Info_GL_X11 *einfo);
-Colormap  eng_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo);
-int       eng_best_depth_get(Evas_Engine_Info_GL_X11 *einfo);
+void     *eng_gl_x11_best_visual_get(Evas_Engine_Info_GL_X11 *einfo);
+Colormap  eng_gl_x11_best_colormap_get(Evas_Engine_Info_GL_X11 *einfo);
+int       eng_gl_x11_best_depth_get(Evas_Engine_Info_GL_X11 *einfo);
 
-Context_3D *eng_gl_context_new(Outbuf *win);
-void      eng_gl_context_free(Context_3D *context);
-void      eng_gl_context_use(Context_3D *context);
+Context_3D *eng_gl_x11_gl_context_new(Outbuf *win);
+void      eng_gl_x11_gl_context_free(Context_3D *context);
+void      eng_gl_x11_gl_context_use(Context_3D *context);
 
-void eng_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
-int eng_outbuf_get_rot(Outbuf *ob);
-Render_Output_Swap_Mode eng_outbuf_swap_mode(Outbuf *ob);
+void eng_gl_x11_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
+int eng_gl_x11_outbuf_get_rot(Outbuf *ob);
+Render_Output_Swap_Mode eng_gl_x11_outbuf_swap_mode(Outbuf *ob);
 #ifdef GL_GLES
-void eng_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
+void eng_gl_x11_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
 #endif
-Eina_Bool eng_outbuf_region_first_rect(Outbuf *ob);
-void *eng_outbuf_new_region_for_update(Outbuf *ob,
-                                       int x, int y, int w, int h,
-                                       int *cx, int *cy, int *cw, int *ch);
-void eng_outbuf_push_updated_region(Outbuf *ob, RGBA_Image *update,
-                                    int x, int y, int w, int h);
-void eng_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
-Evas_Engine_GL_Context *eng_outbuf_gl_context_get(Outbuf *ob);
-void *eng_outbuf_egl_display_get(Outbuf *ob);
+Eina_Bool eng_gl_x11_outbuf_region_first_rect(Outbuf *ob);
+void *eng_gl_x11_outbuf_new_region_for_update(Outbuf *ob,
+                                              int x, int y, int w, int h,
+                                              int *cx, int *cy, int *cw, int *ch);
+void eng_gl_x11_outbuf_push_updated_region(Outbuf *ob, RGBA_Image *update,
+                                           int x, int y, int w, int h);
+void eng_gl_x11_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
+Evas_Engine_GL_Context *eng_gl_x11_outbuf_gl_context_get(Outbuf *ob);
+void *eng_gl_x11_outbuf_egl_display_get(Outbuf *ob);
 
-Eina_Bool eng_preload_make_current(void *data, void *doit);
-void eng_gl_symbols(Outbuf *ob);
+Eina_Bool eng_gl_x11_preload_make_current(void *data, void *doit);
+void eng_gl_x11_gl_symbols(Outbuf *ob);
 
 static inline int
 _re_wincheck(Outbuf *ob)
 {
    if (ob->surf) return 1;
-   eng_window_resurf(ob);
+   eng_gl_x11_window_resurf(ob);
    ob->lost_back = 1;
    if (!ob->surf)
      {
@@ -219,15 +219,15 @@ _re_wincheck(Outbuf *ob)
 }
 
 #ifdef GL_GLES
-EGLBoolean evas_eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx);
-EGLContext evas_eglGetCurrentContext(void);
-EGLSurface evas_eglGetCurrentSurface(EGLint readdraw);
-EGLDisplay evas_eglGetCurrentDisplay(void);
+EGLBoolean gl_x11_eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx);
+EGLContext gl_x11_eglGetCurrentContext(void);
+EGLSurface gl_x11_eglGetCurrentSurface(EGLint readdraw);
+EGLDisplay gl_x11_eglGetCurrentDisplay(void);
 #else
 Eina_Bool __glXMakeContextCurrent(Display *disp, GLXDrawable glxwin,
                                   GLXContext context);
 #endif
 
-extern Eina_Bool gles3_supported;
+extern Eina_Bool gl_x11_gles3_supported;
 
 #endif

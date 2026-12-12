@@ -9,7 +9,7 @@
 # include <dlfcn.h>
 #endif
 
-#define EVGL_FUNC_BEGIN() if (UNLIKELY(_need_context_restore)) _context_restore()
+#define EVGL_FUNC_BEGIN() if (UNLIKELY(evas_gl_need_context_restore)) evas_gl_context_restore()
 
 #define EVGLD_FUNC_BEGIN() \
 { \
@@ -367,11 +367,11 @@ _evgl_glReleaseShaderCompiler(void)
 // returns: objc[4] (nc[4]) tranformed  (x, y, width, heigth) in gl coord
 // returns: cc[4] cliped coordinate in original coordinate
 void
-compute_gl_coordinates(int win_w, int win_h, int rot, int clip_image,
-                       int x, int y, int width, int height,
-                       int img_x, int img_y, int img_w, int img_h,
-                       int clip_x, int clip_y, int clip_w, int clip_h,
-                       int imgc[4], int objc[4], int cc[4])
+evas_gl_compute_gl_coordinates(int win_w, int win_h, int rot, int clip_image,
+                               int x, int y, int width, int height,
+                               int img_x, int img_y, int img_w, int img_h,
+                               int clip_x, int clip_y, int clip_w, int clip_h,
+                               int imgc[4], int objc[4], int cc[4])
 {
    if (rot == 0)
      {
@@ -574,15 +574,15 @@ _evgl_glClear(GLbitfield mask)
 
              if ((ctx->scissor_updated) && (ctx->scissor_enabled))
                {
-                  compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                         rsc->direct.rot, 1,
-                                         ctx->scissor_coord[0], ctx->scissor_coord[1],
-                                         ctx->scissor_coord[2], ctx->scissor_coord[3],
-                                         rsc->direct.img.x, rsc->direct.img.y,
-                                         rsc->direct.img.w, rsc->direct.img.h,
-                                         rsc->direct.clip.x, rsc->direct.clip.y,
-                                         rsc->direct.clip.w, rsc->direct.clip.h,
-                                         oc, nc, cc);
+                  evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                 rsc->direct.rot, 1,
+                                                 ctx->scissor_coord[0], ctx->scissor_coord[1],
+                                                 ctx->scissor_coord[2], ctx->scissor_coord[3],
+                                                 rsc->direct.img.x, rsc->direct.img.y,
+                                                 rsc->direct.img.w, rsc->direct.img.h,
+                                                 rsc->direct.clip.x, rsc->direct.clip.y,
+                                                 rsc->direct.clip.w, rsc->direct.clip.h,
+                                                 oc, nc, cc);
 
                   RECTS_CLIP_TO_RECT(nc[0], nc[1], nc[2], nc[3], cc[0], cc[1], cc[2], cc[3]);
                   glScissor(nc[0], nc[1], nc[2], nc[3]);
@@ -590,14 +590,14 @@ _evgl_glClear(GLbitfield mask)
                }
              else
                {
-                  compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                         rsc->direct.rot, 0,
-                                         0, 0, 0, 0,
-                                         rsc->direct.img.x, rsc->direct.img.y,
-                                         rsc->direct.img.w, rsc->direct.img.h,
-                                         rsc->direct.clip.x, rsc->direct.clip.y,
-                                         rsc->direct.clip.w, rsc->direct.clip.h,
-                                         oc, nc, cc);
+                  evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                 rsc->direct.rot, 0,
+                                                 0, 0, 0, 0,
+                                                 rsc->direct.img.x, rsc->direct.img.y,
+                                                 rsc->direct.img.w, rsc->direct.img.h,
+                                                 rsc->direct.clip.x, rsc->direct.clip.y,
+                                                 rsc->direct.clip.w, rsc->direct.clip.h,
+                                                 oc, nc, cc);
                   glScissor(cc[0], cc[1], cc[2], cc[3]);
                }
 
@@ -652,27 +652,27 @@ _evgl_glEnable(GLenum cap)
                        // Direct rendering to canvas
                        if (!ctx->scissor_updated)
                          {
-                            compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                                   rsc->direct.rot, 0,
-                                                   0, 0, 0, 0,
-                                                   rsc->direct.img.x, rsc->direct.img.y,
-                                                   rsc->direct.img.w, rsc->direct.img.h,
-                                                   rsc->direct.clip.x, rsc->direct.clip.y,
-                                                   rsc->direct.clip.w, rsc->direct.clip.h,
-                                                   oc, nc, cc);
+                            evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                           rsc->direct.rot, 0,
+                                                           0, 0, 0, 0,
+                                                           rsc->direct.img.x, rsc->direct.img.y,
+                                                           rsc->direct.img.w, rsc->direct.img.h,
+                                                           rsc->direct.clip.x, rsc->direct.clip.y,
+                                                           rsc->direct.clip.w, rsc->direct.clip.h,
+                                                           oc, nc, cc);
                             glScissor(cc[0], cc[1], cc[2], cc[3]);
                          }
                        else
                          {
-                            compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                                   rsc->direct.rot, 1,
-                                                   ctx->scissor_coord[0], ctx->scissor_coord[1],
-                                                   ctx->scissor_coord[2], ctx->scissor_coord[3],
-                                                   rsc->direct.img.x, rsc->direct.img.y,
-                                                   rsc->direct.img.w, rsc->direct.img.h,
-                                                   rsc->direct.clip.x, rsc->direct.clip.y,
-                                                   rsc->direct.clip.w, rsc->direct.clip.h,
-                                                   oc, nc, cc);
+                            evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                           rsc->direct.rot, 1,
+                                                           ctx->scissor_coord[0], ctx->scissor_coord[1],
+                                                           ctx->scissor_coord[2], ctx->scissor_coord[3],
+                                                           rsc->direct.img.x, rsc->direct.img.y,
+                                                           rsc->direct.img.w, rsc->direct.img.h,
+                                                           rsc->direct.clip.x, rsc->direct.clip.y,
+                                                           rsc->direct.clip.w, rsc->direct.clip.h,
+                                                           oc, nc, cc);
                             glScissor(nc[0], nc[1], nc[2], nc[3]);
                          }
                        ctx->direct_scissor = 1;
@@ -724,14 +724,14 @@ _evgl_glDisable(GLenum cap)
 
                   if (rsc)
                     {
-                       compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                              rsc->direct.rot, 1,
-                                              0, 0, rsc->direct.img.w, rsc->direct.img.h,
-                                              rsc->direct.img.x, rsc->direct.img.y,
-                                              rsc->direct.img.w, rsc->direct.img.h,
-                                              rsc->direct.clip.x, rsc->direct.clip.y,
-                                              rsc->direct.clip.w, rsc->direct.clip.h,
-                                              oc, nc, cc);
+                       evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                      rsc->direct.rot, 1,
+                                                      0, 0, rsc->direct.img.w, rsc->direct.img.h,
+                                                      rsc->direct.img.x, rsc->direct.img.y,
+                                                      rsc->direct.img.w, rsc->direct.img.h,
+                                                      rsc->direct.clip.x, rsc->direct.clip.y,
+                                                      rsc->direct.clip.w, rsc->direct.clip.h,
+                                                      oc, nc, cc);
 
                        RECTS_CLIP_TO_RECT(nc[0], nc[1], nc[2], nc[3], cc[0], cc[1], cc[2], cc[3]);
                        glScissor(nc[0], nc[1], nc[2], nc[3]);
@@ -1543,14 +1543,14 @@ _evgl_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum forma
         if ((!(rsc->current_ctx->current_fbo) && rsc->current_ctx->version == EVAS_GL_GLES_2_X) ||
             (!(rsc->current_ctx->current_read_fbo) && rsc->current_ctx->version == EVAS_GL_GLES_3_X))
           {
-             compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                    rsc->direct.rot, 1,
-                                    x, y, width, height,
-                                    rsc->direct.img.x, rsc->direct.img.y,
-                                    rsc->direct.img.w, rsc->direct.img.h,
-                                    rsc->direct.clip.x, rsc->direct.clip.y,
-                                    rsc->direct.clip.w, rsc->direct.clip.h,
-                                    oc, nc, cc);
+             evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                            rsc->direct.rot, 1,
+                                            x, y, width, height,
+                                            rsc->direct.img.x, rsc->direct.img.y,
+                                            rsc->direct.img.w, rsc->direct.img.h,
+                                            rsc->direct.clip.x, rsc->direct.clip.y,
+                                            rsc->direct.clip.w, rsc->direct.clip.h,
+                                            oc, nc, cc);
              glReadPixels(nc[0], nc[1], nc[2], nc[3], format, type, pixels);
           }
         else
@@ -1602,14 +1602,14 @@ _evgl_glScissor(GLint x, GLint y, GLsizei width, GLsizei height)
                   glDisable(GL_SCISSOR_TEST);
                }
 
-             compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                    rsc->direct.rot, 1,
-                                    x, y, width, height,
-                                    rsc->direct.img.x, rsc->direct.img.y,
-                                    rsc->direct.img.w, rsc->direct.img.h,
-                                    rsc->direct.clip.x, rsc->direct.clip.y,
-                                    rsc->direct.clip.w, rsc->direct.clip.h,
-                                    oc, nc, cc);
+             evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                            rsc->direct.rot, 1,
+                                            x, y, width, height,
+                                            rsc->direct.img.x, rsc->direct.img.y,
+                                            rsc->direct.img.w, rsc->direct.img.h,
+                                            rsc->direct.clip.x, rsc->direct.clip.y,
+                                            rsc->direct.clip.w, rsc->direct.clip.h,
+                                            oc, nc, cc);
 
              // Keep a copy of the original coordinates
              ctx->scissor_coord[0] = x;
@@ -1693,15 +1693,15 @@ _evgl_glViewport(GLint x, GLint y, GLsizei width, GLsizei height)
              if ((ctx->scissor_updated) && (ctx->scissor_enabled))
                {
                   // Recompute the scissor coordinates
-                  compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                         rsc->direct.rot, 1,
-                                         ctx->scissor_coord[0], ctx->scissor_coord[1],
-                                         ctx->scissor_coord[2], ctx->scissor_coord[3],
-                                         rsc->direct.img.x, rsc->direct.img.y,
-                                         rsc->direct.img.w, rsc->direct.img.h,
-                                         rsc->direct.clip.x, rsc->direct.clip.y,
-                                         rsc->direct.clip.w, rsc->direct.clip.h,
-                                         oc, nc, cc);
+                  evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                 rsc->direct.rot, 1,
+                                                 ctx->scissor_coord[0], ctx->scissor_coord[1],
+                                                 ctx->scissor_coord[2], ctx->scissor_coord[3],
+                                                 rsc->direct.img.x, rsc->direct.img.y,
+                                                 rsc->direct.img.w, rsc->direct.img.h,
+                                                 rsc->direct.clip.x, rsc->direct.clip.y,
+                                                 rsc->direct.clip.w, rsc->direct.clip.h,
+                                                 oc, nc, cc);
 
                   RECTS_CLIP_TO_RECT(nc[0], nc[1], nc[2], nc[3], cc[0], cc[1], cc[2], cc[3]);
                   glScissor(nc[0], nc[1], nc[2], nc[3]);
@@ -1709,27 +1709,27 @@ _evgl_glViewport(GLint x, GLint y, GLsizei width, GLsizei height)
                   ctx->direct_scissor = 0;
 
                   // Compute the viewport coordinate
-                  compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                         rsc->direct.rot, 0,
-                                         x, y, width, height,
-                                         rsc->direct.img.x, rsc->direct.img.y,
-                                         rsc->direct.img.w, rsc->direct.img.h,
-                                         rsc->direct.clip.x, rsc->direct.clip.y,
-                                         rsc->direct.clip.w, rsc->direct.clip.h,
-                                         oc, nc, cc);
+                  evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                 rsc->direct.rot, 0,
+                                                 x, y, width, height,
+                                                 rsc->direct.img.x, rsc->direct.img.y,
+                                                 rsc->direct.img.w, rsc->direct.img.h,
+                                                 rsc->direct.clip.x, rsc->direct.clip.y,
+                                                 rsc->direct.clip.w, rsc->direct.clip.h,
+                                                 oc, nc, cc);
                   glViewport(nc[0], nc[1], nc[2], nc[3]);
                }
              else
                {
 
-                  compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
-                                         rsc->direct.rot, 0,
-                                         x, y, width, height,
-                                         rsc->direct.img.x, rsc->direct.img.y,
-                                         rsc->direct.img.w, rsc->direct.img.h,
-                                         rsc->direct.clip.x, rsc->direct.clip.y,
-                                         rsc->direct.clip.w, rsc->direct.clip.h,
-                                         oc, nc, cc);
+                  evas_gl_compute_gl_coordinates(rsc->direct.win_w, rsc->direct.win_h,
+                                                 rsc->direct.rot, 0,
+                                                 x, y, width, height,
+                                                 rsc->direct.img.x, rsc->direct.img.y,
+                                                 rsc->direct.img.w, rsc->direct.img.h,
+                                                 rsc->direct.clip.x, rsc->direct.clip.y,
+                                                 rsc->direct.clip.w, rsc->direct.clip.h,
+                                                 oc, nc, cc);
                   glScissor(cc[0], cc[1], cc[2], cc[3]);
 
                   glViewport(nc[0], nc[1], nc[2], nc[3]);

@@ -27,8 +27,8 @@
 # include "../gl_generic/Evas_Engine_GL_Generic.h"
 
 extern int _evas_engine_gl_drm_log_dom;
-extern int _extn_have_buffer_age;
-extern int _extn_have_context_priority;
+extern int gl_drm_extn_have_buffer_age;
+extern int gl_drm_extn_have_context_priority;
 
 # ifdef ERR
 #  undef ERR
@@ -55,24 +55,24 @@ extern int _extn_have_context_priority;
 # endif
 # define CRI(...) EINA_LOG_DOM_CRIT(_evas_engine_gl_drm_log_dom, __VA_ARGS__)
 
-extern Evas_GL_Common_Context_New glsym_evas_gl_common_context_new;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_flush;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_free;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_use;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_newframe;
-extern Evas_GL_Common_Context_Call glsym_evas_gl_common_context_done;
-extern Evas_GL_Common_Context_Resize_Call glsym_evas_gl_common_context_resize;
-extern Evas_GL_Common_Buffer_Dump_Call glsym_evas_gl_common_buffer_dump;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_lock;
-extern Evas_GL_Preload_Render_Call glsym_evas_gl_preload_render_unlock;
-extern Evas_Gl_Symbols glsym_evas_gl_symbols;
-extern void * (*glsym_eglGetProcAddress) (const char *a);
-extern Evas_Gl_Extension_String_Check _ckext;
-extern EGLImageKHR (*glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e);
-extern int (*glsym_evas_gl_common_eglDestroyImage)(EGLDisplay a, void *b);
-extern Evas_GL_Common_Image_Call glsym_evas_gl_common_image_free;
-extern Evas_GL_Image *(*glsym_evas_gl_common_image_surface_egl_image_new)(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image);
-extern void (*glsym_evas_gl_common_context_target_surface_set)(Evas_Engine_GL_Context *gc, Evas_GL_Image *surface);
+extern Evas_GL_Common_Context_New gl_drm_glsym_evas_gl_common_context_new;
+extern Evas_GL_Common_Context_Call gl_drm_glsym_evas_gl_common_context_flush;
+extern Evas_GL_Common_Context_Call gl_drm_glsym_evas_gl_common_context_free;
+extern Evas_GL_Common_Context_Call gl_drm_glsym_evas_gl_common_context_use;
+extern Evas_GL_Common_Context_Call gl_drm_glsym_evas_gl_common_context_newframe;
+extern Evas_GL_Common_Context_Call gl_drm_glsym_evas_gl_common_context_done;
+extern Evas_GL_Common_Context_Resize_Call gl_drm_glsym_evas_gl_common_context_resize;
+extern Evas_GL_Common_Buffer_Dump_Call gl_drm_glsym_evas_gl_common_buffer_dump;
+extern Evas_GL_Preload_Render_Call gl_drm_glsym_evas_gl_preload_render_lock;
+extern Evas_GL_Preload_Render_Call gl_drm_glsym_evas_gl_preload_render_unlock;
+extern Evas_Gl_Symbols gl_drm_glsym_evas_gl_symbols;
+extern void * (*gl_drm_glsym_eglGetProcAddress) (const char *a);
+extern Evas_Gl_Extension_String_Check gl_drm_ckext;
+extern EGLImageKHR (*gl_drm_glsym_evas_gl_common_eglCreateImage)(EGLDisplay a, EGLContext b, EGLenum c, EGLClientBuffer d, const EGLAttrib *e);
+extern int (*gl_drm_glsym_evas_gl_common_eglDestroyImage)(EGLDisplay a, void *b);
+extern Evas_GL_Common_Image_Call gl_drm_glsym_evas_gl_common_image_free;
+extern Evas_GL_Image *(*gl_drm_glsym_evas_gl_common_image_surface_egl_image_new)(Evas_Engine_GL_Context *gc, unsigned int w, unsigned int h, void *image);
+extern void (*gl_drm_glsym_evas_gl_common_context_target_surface_set)(Evas_Engine_GL_Context *gc, Evas_GL_Image *surface);
 
 typedef struct _Outbuf_Target Outbuf_Target;
 typedef struct _Render_Engine Render_Engine;
@@ -161,51 +161,50 @@ struct _Outbuf
    Eina_Bool frame_gap : 1;
 };
 
-Eina_Bool eng_gbm_init(Evas_Engine_Info_GL_Drm *info);
-Eina_Bool eng_gbm_shutdown(Evas_Engine_Info_GL_Drm *info);
+Eina_Bool eng_gl_drm_gbm_init(Evas_Engine_Info_GL_Drm *info);
+Eina_Bool eng_gl_drm_gbm_shutdown(Evas_Engine_Info_GL_Drm *info);
 
-Outbuf *evas_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_Mode swap_mode);
-void evas_outbuf_free(Outbuf *ob);
-void evas_outbuf_use(Outbuf *ob);
-void evas_outbuf_resurf(Outbuf *ob);
-void evas_outbuf_unsurf(Outbuf *ob);
-void evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
-Render_Output_Swap_Mode evas_outbuf_buffer_state_get(Outbuf *ob);
-int evas_outbuf_rot_get(Outbuf *ob);
-Eina_Bool evas_outbuf_update_region_first_rect(Outbuf *ob);
-void *evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
-void evas_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
-void evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
-void evas_outbuf_release_fb(void *, void *);
-void evas_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *frame);
-Eina_Bool evas_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info);
-Eina_Bool evas_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
-                                       Evas_Engine_GL_Drm_Dmabuf *dmabuf);
-Eina_Bool evas_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame,
-                                        int x, int y, int w, int h,
-                                        void *pixels, int stride);
-Evas_Engine_GL_Drm_Target *evas_outbuf_target_new(Evas_Engine_Info_GL_Drm *info,
-                                                  const Evas_Engine_GL_Drm_Dmabuf *dmabuf);
-void evas_outbuf_target_free(Evas_Engine_GL_Drm_Target *target);
-Eina_Bool evas_outbuf_target_render_begin(Evas_Engine_Info_GL_Drm *info,
-                                          Evas_Engine_GL_Drm_Target *target);
-Eina_Bool evas_outbuf_target_render_end(Evas_Engine_Info_GL_Drm *info);
-Eina_Bool evas_outbuf_target_modifiers_get(Evas_Engine_Info_GL_Drm *info, unsigned int format,
-                                           uint64_t **modifiers, unsigned int *count);
-void evas_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
+Outbuf *eng_gl_drm_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output_Swap_Mode swap_mode);
+void eng_gl_drm_outbuf_free(Outbuf *ob);
+void eng_gl_drm_outbuf_use(Outbuf *ob);
+void eng_gl_drm_outbuf_resurf(Outbuf *ob);
+void eng_gl_drm_outbuf_unsurf(Outbuf *ob);
+void eng_gl_drm_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth);
+Render_Output_Swap_Mode eng_gl_drm_outbuf_buffer_state_get(Outbuf *ob);
+int eng_gl_drm_outbuf_rot_get(Outbuf *ob);
+Eina_Bool eng_gl_drm_outbuf_update_region_first_rect(Outbuf *ob);
+void *eng_gl_drm_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
+void eng_gl_drm_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
+void eng_gl_drm_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
+void eng_gl_drm_outbuf_frame_release(Evas_Engine_GL_Drm_Frame *frame);
+Eina_Bool eng_gl_drm_outbuf_frame_buffer_available(const Evas_Engine_Info_GL_Drm *info);
+Eina_Bool eng_gl_drm_outbuf_frame_dmabuf_get(const Evas_Engine_GL_Drm_Frame *frame,
+                                             Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+Eina_Bool eng_gl_drm_outbuf_frame_pixels_read(const Evas_Engine_GL_Drm_Frame *frame,
+                                              int x, int y, int w, int h,
+                                              void *pixels, int stride);
+Evas_Engine_GL_Drm_Target *eng_gl_drm_outbuf_target_new(Evas_Engine_Info_GL_Drm *info,
+                                                        const Evas_Engine_GL_Drm_Dmabuf *dmabuf);
+void eng_gl_drm_outbuf_target_free(Evas_Engine_GL_Drm_Target *target);
+Eina_Bool eng_gl_drm_outbuf_target_render_begin(Evas_Engine_Info_GL_Drm *info,
+                                                Evas_Engine_GL_Drm_Target *target);
+Eina_Bool eng_gl_drm_outbuf_target_render_end(Evas_Engine_Info_GL_Drm *info);
+Eina_Bool eng_gl_drm_outbuf_target_modifiers_get(Evas_Engine_Info_GL_Drm *info, unsigned int format,
+                                                 uint64_t **modifiers, unsigned int *count);
+void eng_gl_drm_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
 
-Evas_Engine_GL_Context* evas_outbuf_gl_context_get(Outbuf *ob);
-void *evas_outbuf_egl_display_get(Outbuf *ob);
-Context_3D *evas_outbuf_gl_context_new(Outbuf *ob);
-void evas_outbuf_gl_context_use(Context_3D *ctx);
+Evas_Engine_GL_Context* eng_gl_drm_outbuf_gl_context_get(Outbuf *ob);
+void *eng_gl_drm_outbuf_egl_display_get(Outbuf *ob);
+Context_3D *eng_gl_drm_outbuf_gl_context_new(Outbuf *ob);
+void eng_gl_drm_outbuf_gl_context_use(Context_3D *ctx);
 
-void eng_egl_symbols(EGLDisplay edsp);
+void eng_gl_drm_egl_symbols(EGLDisplay edsp);
 
 static inline Eina_Bool
 _re_wincheck(Outbuf *ob)
 {
    if (ob->surf) return EINA_TRUE;
-   evas_outbuf_resurf(ob);
+   eng_gl_drm_outbuf_resurf(ob);
    ob->lost_back = 1;
    if (!ob->surf) ERR("GL engine can't re-create window surface!");
    return EINA_FALSE;
@@ -217,7 +216,7 @@ eng_get_ob(Render_Engine *re)
    return re->generic.software.ob;
 }
 
-extern unsigned int (*glsym_eglSwapBuffersWithDamage)(EGLDisplay a, void *b, const EGLint *d, EGLint c);
-extern unsigned int (*glsym_eglSetDamageRegionKHR)(EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
+extern unsigned int (*gl_drm_glsym_eglSwapBuffersWithDamage)(EGLDisplay a, void *b, const EGLint *d, EGLint c);
+extern unsigned int (*gl_drm_glsym_eglSetDamageRegionKHR)(EGLDisplay a, EGLSurface b, EGLint *c, EGLint d);
 
 #endif
