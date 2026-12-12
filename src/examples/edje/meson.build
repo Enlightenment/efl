@@ -45,6 +45,7 @@ edc_files = [
   'toggle_using_filter.edc',
   'multisense.edc',
   'center_zoom.edc',
+  'vector_states.edc',
 ]
 
 if (get_option('physics'))
@@ -119,6 +120,7 @@ edje_examples = [
   'edje-signals-messages',
   'edje-swallow',
   'edje-swallow2',
+  'edje-vector-states',
   'edje-table',
   'edje-text',
   'edje-textblock-hyphenation',
