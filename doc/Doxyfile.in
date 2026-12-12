@@ -608,6 +608,7 @@ INPUT                  = @top_srcdir@/src/lib \
                          @srcdir@/eldbus_examples.dox \
                          @srcdir@/ephysics_examples.dox \
                          @srcdir@/edje_examples.dox \
+                         @srcdir@/edje_vector_states.dox \
                          @top_srcdir@/src/bin/edje/edje_cc_handlers.c \
                          @srcdir@/emotion_examples.dox \
                          @srcdir@/elementary_examples.dox

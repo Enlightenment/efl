@@ -1,0 +1,264 @@
+/**
+ * @page tutorial_edje_vector_states Edje Vector State Animation
+ *
+ * @section edje_vg_intro Introduction
+ *
+ * Edje vector state animation lets a theme describe vector content
+ * directly in its EDC file and morph that content smoothly between the
+ * states of a VECTOR part, without bitmap frames, external image files or
+ * C code.
+ *
+ * Three pieces work together:
+ *
+ * -# @b Vector @b trees.  A @c vectors {} block holds named trees of
+ *    vector nodes: shapes, linear and radial gradients, and containers
+ *    grouping other nodes.  Each tree is stored once in the compiled
+ *    @c .edj and can be used by any number of VECTOR parts.  A description
+ *    can also declare a private tree in an inline @c vector {} block.
+ * -# @b Per-state @b overrides.  A description of a VECTOR part can hold
+ *    @c vector.shape {}, @c vector.container {}, @c vector.gradient_linear {}
+ *    and @c vector.gradient_radial {} blocks.  Each one names a node of the
+ *    tree with @c target: and replaces, in that state only, the properties
+ *    it sets.  Properties it does not set keep the value of the tree.
+ * -# @b Transitions.  During a transition between two states, the nodes of
+ *    both trees are paired by name and type, and their properties are
+ *    interpolated: path points, colors, stroke width and dashes,
+ *    transforms, gradient geometry and stops, and the viewbox.
+ *
+ * @section edje_vg_why Why use it?
+ *
+ * @li The whole look lives in the EDC file: changing shapes or colors on
+ *    hover, focus or press needs no C code.
+ * @li Vector content scales to any size without artifacts.
+ * @li Fill, stroke, node and gradient stop colors can be bound to a
+ *    @c color_class, so an application retints the part at runtime with
+ *    edje_object_color_class_set(), as it does for text and image parts.
+ * @li The Efl_VG objects of a part are kept from frame to frame: a frame
+ *    of a transition, or a color class change, only writes the properties
+ *    that change.
+ *
+ * @section edje_vg_edc EDC walkthrough
+ *
+ * The example lives in @c src/examples/edje/vector_states.edc.  The
+ * sections below follow that file; long paths are shortened.
+ *
+ * @subsection edje_vg_edc_colorclasses Color classes
+ *
+ * @code
+ * color_classes {
+ *    color_class { name: "logo_fill";    color:  80 140 255 255; }
+ *    color_class { name: "logo_hover";   color: 255 200  80 255; }
+ *    color_class { name: "logo_outline"; color:  20  20  20 255; }
+ * }
+ * @endcode
+ *
+ * The color of a binding is multiplied by its color class, so the
+ * application can retint the logo with edje_object_color_class_set()
+ * without rebuilding the theme.
+ *
+ * @subsection edje_vg_edc_tree Vector tree
+ *
+ * @code
+ * vectors {
+ *    vector { name: "logo_glyph";
+ *       viewbox: 0 0 100 100;
+ *       gradient_linear { name: "body_grad";
+ *          start: 50 0;
+ *          end:   50 100;
+ *          spread: PAD;
+ *          stop { offset: 0.0; color_class: "logo_fill";    }
+ *          stop { offset: 1.0; color_class: "logo_outline"; }
+ *       }
+ *       shape { name: "body";
+ *          path: "M12,0 L50,0 C63,0 75,0 88,0 ... C0,0 0,0 12,0 Z";
+ *          fill.gradient: "body_grad";
+ *          stroke.color_class: "logo_outline";
+ *          stroke.width: 2;
+ *       }
+ *    }
+ * }
+ * @endcode
+ *
+ * The tree @c "logo_glyph" holds a vertical gradient and a rounded square
+ * filled with it.  The gradient is a node of the tree too: a shape uses it
+ * by name with @c fill.gradient:.
+ *
+ * Paths use the SVG path syntax.  They are parsed by @c edje_cc, arcs
+ * becoming cubic curves, and stored as the commands the renderer takes.
+ * Shape properties use the dotted form (@c fill.color_class:,
+ * @c stroke.width:), there is no @c fill {} or @c stroke {} block.
+ *
+ * A path only morphs into a path with the same command sequence.  The
+ * square is therefore drawn with the commands of the logo of the hover
+ * state, M + 2 L + 13 C + Z: its straight edges are cubic curves whose
+ * control points lie on the edge.
+ *
+ * The viewbox is mapped onto the part as an SVG file is by default: scaled
+ * to fit, keeping its aspect ratio, and centered.
+ *
+ * @subsection edje_vg_edc_part VECTOR part and its states
+ *
+ * @code
+ * part { name: "logo"; type: VECTOR;
+ *    description { state: "default" 0.0;
+ *       rel1.relative: 0.0 0.0;
+ *       rel2.relative: 1.0 1.0;
+ *       vector.use: "logo_glyph";
+ *    }
+ *    description { state: "hover" 0.0;
+ *       inherit: "default" 0.0;
+ *       vector.shape {
+ *          target: "body";
+ *          path: "M30.17,42.65 L75.78,73.10 C77.67,71.14 ... 30.17,42.65 Z";
+ *          stroke.width: 4;
+ *       }
+ *       vector.gradient_linear {
+ *          target: "body_grad";
+ *          start: 0  50;
+ *          end:   100 50;
+ *          stop { offset: 0.0; color_class: "logo_hover";   }
+ *          stop { offset: 1.0; color_class: "logo_outline"; }
+ *       }
+ *    }
+ * }
+ * @endcode
+ *
+ * @c vector.use: binds the @c default description to the tree.  The
+ * @c hover description inherits the tree and adds two overrides:
+ *
+ * -# @c vector.shape gives @c "body" the Enlightenment logo as path, with
+ *    the same command sequence as the square, and a wider stroke.  Its
+ *    stroke color class is kept from the tree.
+ * -# @c vector.gradient_linear turns @c "body_grad" horizontal and leads it
+ *    with @c logo_hover.  The @c stop blocks of an override replace all the
+ *    stops of the gradient.
+ *
+ * A description that inherits another one also inherits its overrides;
+ * its own overrides of the same node are merged on top of them.  The
+ * target of an override must exist in the tree of the description and
+ * have the type of the block.
+ *
+ * @subsection edje_vg_edc_programs Programs
+ *
+ * @code
+ * programs {
+ *    program { signal: "mouse,in"; source: "logo";
+ *       action: STATE_SET "hover" 0.0;
+ *       target: "logo";
+ *       transition: SINUSOIDAL 0.3;
+ *    }
+ *    program { signal: "mouse,out"; source: "logo";
+ *       action: STATE_SET "default" 0.0;
+ *       target: "logo";
+ *       transition: SINUSOIDAL 0.3;
+ *    }
+ * }
+ * @endcode
+ *
+ * Mouse in and out of the part run a 0.3 second transition between the
+ * two states.  The path points, stroke width, gradient end points and stop
+ * colors are interpolated at each frame.
+ *
+ * @subsection edje_vg_edc_lerp What is interpolated
+ *
+ * Nodes are paired by name and type between the two states; a node with
+ * no counterpart shows its values in the target state for the whole
+ * transition.  For a pair:
+ *
+ * @li colors, color classes applied, are blended channel by channel;
+ * @li a path is interpolated point by point when both sides have the same
+ *     command sequence;
+ * @li dashes are interpolated when both sides have as many, gradient stops
+ *     likewise;
+ * @li transforms are interpolated as translation, rotation (the shortest
+ *     way) and scale, or element by element when either side is given as
+ *     a matrix;
+ * @li what can not be blended switches at the half-way point: stroke caps
+ *     and joins, fill rules, gradient spreads, the gradient a shape fills
+ *     with, paths of different commands, dashes and stops of different
+ *     counts;
+ * @li a node visible in either state stays visible until the end of the
+ *     transition, where it takes the visibility of the target state.
+ *
+ * @section edje_vg_c C program
+ *
+ * @c src/examples/edje/edje-vector-states.c shows the @c "ui/logo" group
+ * of @c vector_states.edj in a 400x400 window and prints a line for each
+ * transition:
+ *
+ * @code
+ * edje_obj = edje_object_add(evas);
+ * edje_object_file_set(edje_obj, edje_file, "ui/logo");
+ *
+ * edje_object_signal_callback_add(edje_obj, "mouse,in",  "logo", _on_hover_in,  NULL);
+ * edje_object_signal_callback_add(edje_obj, "mouse,out", "logo", _on_hover_out, NULL);
+ * @endcode
+ *
+ * Retinting at runtime:
+ *
+ * @code
+ * edje_object_color_class_set(edje_obj, "logo_fill",
+ *                             255, 80, 80, 255,
+ *                             0, 0, 0, 0,
+ *                             0, 0, 0, 0);
+ * @endcode
+ *
+ * To build and run it:
+ *
+ * @verbatim
+ * edje_cc src/examples/edje/vector_states.edc vector_states.edj
+ * gcc -o edje-vector-states src/examples/edje/edje-vector-states.c \
+ *     `pkg-config --cflags --libs evas ecore ecore-evas edje`
+ * ./edje-vector-states
+ * @endverbatim
+ *
+ * @section edje_vg_edit Editing with Edje_Edit
+ *
+ * Editors can inspect and change vector trees and overrides:
+ *
+ * - edje_edit_vector_trees_list_get(), edje_edit_vector_tree_exists(): the trees
+ *   of the file.
+ * - edje_edit_vector_tree_add(), edje_edit_vector_tree_del(): add or remove a tree.
+ * - edje_edit_state_vector_tree_get(),
+ *   edje_edit_state_vector_tree_set(): the tree a state is bound to.
+ * - edje_edit_state_vector_overrides_list_get(): the targets of the
+ *   overrides of a state.
+ * - edje_edit_state_vector_override_add(),
+ *   edje_edit_state_vector_override_del(): add or remove an override.
+ * - edje_edit_vector_tree_node_color_class_get(),
+ *   edje_edit_vector_tree_node_color_class_set(): the color class of a node.
+ *
+ * Changes show on the edit object at once; edje_edit_save() writes them,
+ * with EDC source that @c edje_cc compiles back.
+ *
+ * @section edje_vg_diagnostics Compile time diagnostics
+ *
+ * @c edje_cc reports authoring mistakes in VECTOR parts with numbered
+ * diagnostics.  The severity of VEC001 (duplicate node name), VEC003,
+ * VEC004, VEC007, VEC009, VEC011, VEC012 and VEC014 can be changed on the
+ * command line with @c -W, and @c vector-topology is an alias of VEC004.
+ * An unknown code is refused.  Infos are only shown when the log domain of
+ * edje_cc is set to the info level, with @c EINA_LOG_LEVELS=edje_cc:3:
+ *
+ * @verbatim
+ * edje_cc -W VEC004=error -W VEC011=info my_theme.edc
+ * @endverbatim
+ *
+ * | Code   | Default | Condition                                                   |
+ * |--------|---------|-------------------------------------------------------------|
+ * | VEC001 | error   | Duplicate tree name, or duplicate node name in a tree       |
+ * | VEC002 | error   | Override without a tree, with an unknown or mistyped target, or fill.gradient: naming no gradient of the tree |
+ * | VEC003 | error   | Invalid path                                                |
+ * | VEC004 | warning | Shapes of the same name have different path commands in the trees of two states |
+ * | VEC005 | error   | vector.use: names an undeclared tree                        |
+ * | VEC006 | error   | vector.use:, an inline vector {} tree and image.normal: mixed in one description block |
+ * | VEC007 | info    | Lottie file in a multi-state part: VEC004 and VEC009 are not checked |
+ * | VEC009 | warning | Nodes of the same name have different types in the trees of two states |
+ * | VEC011 | warning | color_class not declared in the file                        |
+ * | VEC012 | warning | Shape with no fill, or with a stroke width but no stroke color |
+ * | VEC014 | error   | transform.matrix and decomposed transforms on one node      |
+ *
+ * VEC004 and VEC009 compare the trees bound to the states; paths set by
+ * overrides are not checked, so a mismatch there only shows at runtime,
+ * as a path that does not morph.
+ */
