@@ -13,6 +13,29 @@ static Elm_Theme *theme_default = NULL;
 
 static Eina_List *themes = NULL;
 
+#ifdef ELM_EMBEDDED_THEME
+/* The compiled default theme. It is defined by the assembly source written
+ * by embedded_theme/embed_theme.py and built into the separate bundle part
+ * efl_one_part_elementary_theme (src/lib/elementary/embedded_theme/). */
+extern const unsigned char _elm_theme_embedded[] __attribute__((visibility("hidden")));
+extern const unsigned char _elm_theme_embedded_end[] __attribute__((visibility("hidden")));
+
+static Eina_File *_elm_theme_embedded_file = NULL;
+
+/* The virtual file is shared by every user of the theme, never copied. */
+static Eina_File *
+_elm_theme_embedded_open(void)
+{
+   if (!_elm_theme_embedded_file)
+     _elm_theme_embedded_file = eina_file_virtualize("elementary:themes/default.edj",
+                                                     _elm_theme_embedded,
+                                                     _elm_theme_embedded_end - _elm_theme_embedded,
+                                                     EINA_FALSE);
+   if (!_elm_theme_embedded_file) return NULL;
+   return eina_file_dup(_elm_theme_embedded_file);
+}
+#endif
+
 static Eina_File *
 _elm_theme_find_try(Elm_Theme *th, Elm_Theme_File *etf, const char *group, Eina_Bool force)
 {
@@ -103,6 +126,9 @@ _elm_theme_file_item_add(Eina_Inlist **files, const char *item, Eina_Bool prepen
    Eina_Strbuf *buf = NULL;
    Eina_File *f = NULL;
    const char *home;
+#ifdef ELM_EMBEDDED_THEME
+   Eina_Bool in_home = EINA_FALSE;
+#endif
 
    home = eina_environment_home_get();
    buf = eina_strbuf_new();
@@ -127,6 +153,9 @@ _elm_theme_file_item_add(Eina_Inlist **files, const char *item, Eina_Bool prepen
                                   "%s/"ELEMENTARY_BASE_DIR"/themes/%s.edj",
                                   home, item);
         f = eina_file_open(eina_strbuf_string_get(buf), EINA_FALSE);
+#ifdef ELM_EMBEDDED_THEME
+        in_home = !!f;
+#endif
         _elm_theme_item_finalize(files, item, f, prepend, istheme);
 
         eina_strbuf_reset(buf);
@@ -135,6 +164,10 @@ _elm_theme_file_item_add(Eina_Inlist **files, const char *item, Eina_Bool prepen
                                   "%s/themes/%s.edj",
                                   _elm_data_dir, item);
         f = eina_file_open(eina_strbuf_string_get(buf), EINA_FALSE);
+#ifdef ELM_EMBEDDED_THEME
+        if (!f && !in_home && istheme && !strcmp(item, "default"))
+          f = _elm_theme_embedded_open();
+#endif
         /* Finalize will be done by the common one */
      }
 
@@ -518,6 +551,13 @@ _elm_theme_shutdown(void)
          */
         efl_del(th->eo_theme);
      }
+#ifdef ELM_EMBEDDED_THEME
+   if (_elm_theme_embedded_file)
+     {
+        eina_file_close(_elm_theme_embedded_file);
+        _elm_theme_embedded_file = NULL;
+     }
+#endif
 }
 
 

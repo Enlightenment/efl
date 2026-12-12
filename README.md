@@ -560,6 +560,18 @@ web backend, fails instead of loading whatever is installed. The third party
 libraries of the modules are listed in `efl-one.pc` like the ones of the
 libraries.
 
+The default Elementary theme is compiled into the bundle (`-Dembed-theme`,
+enabled by default in this mode, ELF only) and is used when no `default`
+theme is found on disk. A `default.edj` in `~/.elementary/themes` or in the
+Elementary data directory still wins. The theme is built by the in-tree
+`edje_cc` and is shared, not copied, when it is opened.
+Mind that when the compiled-in theme is used, `elm_theme_group_path_find()`
+returns `elementary:themes/default.edj`: the name of a file that only exists
+in memory, which `edje_object_file_set()` cannot open. The theme listing
+functions (`elm_theme_list_item_path_get()`,
+`elm_theme_name_available_list_new()`) look at the disk only and do not
+report it.
+
 The installed `efl-one.pc` is the only interface for applications: no
 per-library `.pc` file is generated in this mode, although the per-library
 archives are still installed. The per-library CMake config files are neither

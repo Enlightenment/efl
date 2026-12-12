@@ -19,18 +19,15 @@
 # show up as unexpected, and an installed EFL makes more files resolve.
 
 # Milestone 2: theme, config and data compiled into or found beside the binary.
+# The theme is looked up on disk before the compiled-in one is used.
 open:@PREFIX@/share/elementary/config/*
 open:@PREFIX@/share/elementary/themes/default.edj
 # Looked up in both the prefix and /usr, which is the same entry for prefix /usr.
 open:@PREFIX@/share/mime/magic
 open:/usr/share/mime/magic
-# Optional: they pass when the prefix holds an installed theme and icons.
-?check:theme
-?check:icon
-
-# Optional: the window is only drawn once the theme is found, which needs the
-# theme to be installed in the prefix.
-?check:render
+# Optional: once text is drawn, fontconfig scans the font directory of the
+# prefix, when the host configuration lists it.
+?open:@PREFIX@/share/fonts
 # Optional: what the test programs open to exercise the modules.
 ?open:@SOURCE@/src/tests/evas/images/*
 ?open:/tmp/efl-static-modules-*

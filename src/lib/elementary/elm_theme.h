@@ -544,6 +544,14 @@ EAPI const char      *elm_theme_data_get(Elm_Theme *th, const char *key);
  *
  * If group is NULL, then nothing can be looked up.
  *
+ * @note In a full-static build with the default theme compiled in, the path
+ * can be "elementary:themes/default.edj". That is the name of a file that
+ * only exists in memory, not a path: it cannot be given to
+ * edje_object_file_set(). The theme reports it only when no default theme
+ * is installed. elm_theme_list_item_path_get() and
+ * elm_theme_name_available_list_new() look at the disk only and do not
+ * report the compiled-in theme.
+ *
  * @since 1.8
  * @ingroup Elm_Theme
  */

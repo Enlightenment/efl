@@ -96,6 +96,18 @@ else
    elm_theme_sound_args = ['-DTHEME_NO_SOUNDS']
 endif
 
+#the default elementary theme compiled into the binary as the fallback
+embed_theme = (get_option('embed-theme').enabled() or
+               (get_option('embed-theme').auto() and full_static))
+if embed_theme
+  if not full_static
+    error('embed-theme needs full-static for now')
+  endif
+  if sys_windows or sys_osx
+    error('embed-theme is ELF only for now')
+  endif
+endif
+
 #local paths
 local_lib = join_paths('src', 'lib')
 local_bin = join_paths('src', 'bin')
@@ -729,6 +741,11 @@ foreach package : subprojects
     ]
     if (package[4] and package_name != 'eolian')
        subdir(join_paths(local_bin, package_name))
+    endif
+    #edje_cc is the first thing that can compile the theme, and elementary
+    #is linked by what comes after it
+    if embed_theme and package_name == 'edje'
+      subdir(join_paths('src', 'lib', 'elementary', 'embedded_theme'))
     endif
     if (package[5] and not full_static)
        subdir(join_paths(local_benchmark, package_name))

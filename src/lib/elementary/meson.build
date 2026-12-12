@@ -1042,6 +1042,10 @@ c = configure_file(
   install_dir : dir_package_include,
   configuration: elm_options)
 
+if embed_theme
+  package_c_args += ['-DELM_EMBEDDED_THEME=1']
+endif
+
 # Save in extra variable here to pass to edje_external
 elm_package_c_args =  package_c_args
 

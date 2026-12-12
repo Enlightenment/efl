@@ -371,6 +371,12 @@ option('theme-sounds',
   description : 'Include sounds in the Elementary theme'
 )
 
+option('embed-theme',
+  type : 'feature',
+  value : 'auto',
+  description : 'Compile the default Elementary theme into the binary, used when no theme is found on disk (auto: enabled by full-static, ELF only)'
+)
+
 option('install-eo-files',
   type: 'boolean',
   value: true,

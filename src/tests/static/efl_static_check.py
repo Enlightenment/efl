@@ -31,7 +31,9 @@ LOADER_SONAME = re.compile(r'^ld-linux')
 OPTIONAL_LIB = re.compile(r'^lib(GL|EGL|GLES|GLX|gbm|drm)')
 ALLOWED_PREFIXES = ('/proc/', '/sys/', '/dev/', '/etc/fonts/',
                     '/usr/share/fonts/', '/usr/local/share/fonts/',
-                    '/var/cache/fontconfig/')
+                    '/usr/share/fontconfig/', '/var/cache/fontconfig/')
+# the font directories themselves, opened without a trailing slash
+ALLOWED_PATHS = ('/usr/share/fonts', '/usr/local/share/fonts')
 SYSCALL_PATH = re.compile(r'\b(?:open|openat|execve)\((?:AT_FDCWD, )?"([^"]*)"')
 SYSCALL_STAT = re.compile(r'\b(?:newfstatat|statx|fstatat64|stat|lstat|stat64|lstat64|'
                           r'access|faccessat2?)\((?:AT_FDCWD, |\d+, )?"([^"]*)"')
@@ -124,6 +126,8 @@ def path_allowed(kind, path, norm, sonames):
         return True
     if path.startswith(ALLOWED_PREFIXES):
         return True
+    if path in ALLOWED_PATHS:
+        return True
     if (kind == 'open') and norm.startswith('@HOME@/'):
         return True
     base = os.path.basename(path)
@@ -155,7 +159,8 @@ def gap_matches(event, gap, prefix):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--binary', required=True)
-    ap.add_argument('--gaps', required=True)
+    ap.add_argument('--gaps', required=True, action='append',
+                    help='a gaps file, may be given several times')
     ap.add_argument('--build-root', required=True)
     ap.add_argument('--source-root', required=True)
     ap.add_argument('--prefix', required=True)
@@ -229,7 +234,7 @@ def run(args, home):
         if m:
             events.append('check:' + m.group(1))
 
-    gaps = read_gaps(args.gaps)
+    gaps = [g for path in args.gaps for g in read_gaps(path)]
     seen = []
     for e in events:
         if e not in seen:

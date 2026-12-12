@@ -1,0 +1,8 @@
+# More gaps of a build with -Dembed-theme=disabled, added to expected_gaps.txt.
+# Optional: they pass when the prefix holds an installed theme and icons.
+?check:theme
+?check:icon
+
+# Optional: the window is only drawn once the theme is found, which needs the
+# theme to be installed in the prefix.
+?check:render

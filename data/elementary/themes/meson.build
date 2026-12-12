@@ -24,6 +24,7 @@ foreach edc_file : edc_files
     install_dir : join_paths(dir_data, 'elementary', 'themes'),
    )
 endforeach
+elm_default_theme = elm_themes[0]
 
 install_subdir('fdo',
   install_dir : join_paths(dir_data, 'icons', 'Enlightenment-X'),

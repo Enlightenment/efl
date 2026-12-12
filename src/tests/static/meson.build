@@ -3,11 +3,17 @@ efl_static_smoke = executable('efl_static_smoke',
   dependencies : [efl_one]
 )
 
+#without the compiled-in theme the window needs one installed in the prefix
+efl_static_smoke_gaps = ['--gaps', files('expected_gaps.txt')]
+if not embed_theme
+  efl_static_smoke_gaps += ['--gaps', files('expected_gaps_no_theme.txt')]
+endif
+
 test('efl-static-smoke', python3,
   args : [
     files('efl_static_check.py'),
     '--binary', efl_static_smoke,
-    '--gaps', files('expected_gaps.txt'),
+  ] + efl_static_smoke_gaps + [
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),
@@ -181,6 +187,21 @@ test('efl-static-modules', python3,
   ],
   timeout : 120
 )
+
+#the default theme is compiled in: found when nothing is installed, and the
+#theme of the user is preferred
+if embed_theme
+  efl_static_theme = executable('efl_static_theme',
+    'efl_static_theme.c',
+    dependencies : [efl_one]
+  )
+  foreach theme_case : ['embedded', 'home', 'installed']
+    test('efl-static-theme-' + theme_case, efl_static_theme,
+      args : [theme_case, elm_default_theme],
+      timeout : 60
+    )
+  endforeach
+endif
 
 test('efl-static-unique-symbols', python3,
   args : [
