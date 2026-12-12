@@ -47,7 +47,7 @@ extern int _elm_prefs_log_dom;
      return obj;                                                           \
   }                                                                        \
                                                                            \
-  const Elm_Prefs_Item_Iface prefs_##_w_name##_impl =                      \
+  const Elm_Prefs_Item_Iface elm_prefs_##_w_name##_impl =                  \
   {                                                                        \
      .abi_version = ELM_PREFS_ITEM_IFACE_ABI_VERSION,                      \
      .add = _prefs_##_w_name##_add,                                        \
@@ -86,7 +86,7 @@ extern int _elm_prefs_log_dom;
      return obj;                                             \
   }                                                          \
                                                              \
-  const Elm_Prefs_Page_Iface prefs_##_w_name##_impl =        \
+  const Elm_Prefs_Page_Iface elm_prefs_##_w_name##_impl =    \
   {                                                          \
      .abi_version = ELM_PREFS_PAGE_IFACE_ABI_VERSION,        \
      .add = _prefs_##_w_name##_add,                          \

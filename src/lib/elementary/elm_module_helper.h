@@ -29,4 +29,14 @@
 # define EMODAPI_WEAK
 #endif
 
+#ifdef EINA_MODULE_BUILTIN
+/* every module defines these two and a static EFL links them all together:
+ * the table of EINA_MODULE_BUILTIN_SYMBOLS() keeps the names elementary
+ * looks for */
+# define ELM_MODAPI_NAME_(name, id) name##_##id
+# define ELM_MODAPI_NAME(name, id) ELM_MODAPI_NAME_(name, id)
+# define elm_modapi_init ELM_MODAPI_NAME(_elm_modapi_init, EINA_MODULE_BUILTIN)
+# define elm_modapi_shutdown ELM_MODAPI_NAME(_elm_modapi_shutdown, EINA_MODULE_BUILTIN)
+#endif
+
 #endif

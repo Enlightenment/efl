@@ -12,7 +12,7 @@
 
 /* including declaration of each prefs item implementation iface struct */
 #define PREFS_ADD(w_name) \
-  extern const Elm_Prefs_Item_Iface prefs_##w_name##_impl;
+  extern const Elm_Prefs_Item_Iface elm_prefs_##w_name##_impl;
 
 #include "item_widgets.inc"
 
@@ -24,7 +24,7 @@ int _elm_prefs_log_dom = -1;
 static Elm_Prefs_Item_Iface_Info _elm_prefs_item_widgets[] =
 {
 #define PREFS_ADD(w_name) \
-  {"elm/" #w_name, &prefs_##w_name##_impl},
+  {"elm/" #w_name, &elm_prefs_##w_name##_impl},
 
 #include "item_widgets.inc"
 
@@ -34,7 +34,7 @@ static Elm_Prefs_Item_Iface_Info _elm_prefs_item_widgets[] =
 
 /* including declaration of each prefs page implementation iface struct */
 #define PREFS_ADD(w_name) \
-  extern const Elm_Prefs_Page_Iface prefs_##w_name##_impl;
+  extern const Elm_Prefs_Page_Iface elm_prefs_##w_name##_impl;
 
 #include "page_widgets.inc"
 
@@ -44,7 +44,7 @@ static Elm_Prefs_Item_Iface_Info _elm_prefs_item_widgets[] =
 static Elm_Prefs_Page_Iface_Info _elm_prefs_page_widgets[] =
 {
 #define PREFS_ADD(w_name) \
-  {"elm/" #w_name, &prefs_##w_name##_impl},
+  {"elm/" #w_name, &elm_prefs_##w_name##_impl},
 
 #include "page_widgets.inc"
 
@@ -290,3 +290,6 @@ elm_modapi_shutdown(void *m EINA_UNUSED)
 
    return 1; // succeed always
 }
+
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(elm_modapi_init),
+                            EINA_MODULE_BUILTIN_SYMBOL(elm_modapi_shutdown));

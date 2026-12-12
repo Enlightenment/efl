@@ -40,6 +40,9 @@ open:@PREFIX@/lib*/eeze/modules/sensor
 # Optional: what the test programs open to exercise the modules.
 ?open:@SOURCE@/src/tests/evas/images/*
 ?open:/tmp/efl-static-modules-*
+# Optional: the elementary part of the test reads its theme and configuration
+# from the build tree.
+?open:@BUILD@/data/elementary/*
 
 # Milestone 4: third party libraries are shared libraries. The libraries they
 # pull in are covered by the runner (ldd closure); only dlopened ones need open: gaps.

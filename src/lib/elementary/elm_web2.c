@@ -227,6 +227,15 @@ _elm_web_class_constructor(Efl_Class *klass)
 # define EFL_SHARED_EXTENSION ".so"
 #endif
 
+#ifdef ELEMENTARY_BUILTIN_MODULES
+/* No web engine is linked into a full-static EFL, and none is looked for on
+ * the disk. */
+Eina_Bool
+_elm_web_init(const char *engine EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
+#else
 Eina_Bool
 _elm_web_init(const char *engine)
 {
@@ -277,6 +286,7 @@ _elm_web_init(const char *engine)
    if (!ewm.class_get) return EINA_FALSE;
    return EINA_TRUE;
 }
+#endif
 
 #undef ELM_WEB_CLASS
 #define ELM_WEB_CLASS elm_web_class_get()

@@ -13,6 +13,7 @@
 #include <Ecore.h>
 #include <Ecore_Evas.h>
 #include <Ecore_IMF.h>
+#include <Elementary.h>
 
 #ifndef EFL_STATIC_LOADERS
 # define EFL_STATIC_LOADERS ""
@@ -24,6 +25,10 @@
 
 #ifndef EFL_STATIC_ECORE_IMF_MODULES
 # define EFL_STATIC_ECORE_IMF_MODULES ""
+#endif
+
+#ifndef EFL_STATIC_ELEMENTARY_MODULES
+# define EFL_STATIC_ELEMENTARY_MODULES ""
 #endif
 
 #ifndef EFL_STATIC_ECORE_EVAS_ENGINES
@@ -241,6 +246,141 @@ _check_ecore_imf(void)
    free(modules);
 }
 
+static unsigned int _log_problems = 0;
+
+static void
+_log_problems_count(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+                    const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                    int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+                    void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   if (level <= EINA_LOG_LEVEL_WARN) _log_problems++;
+}
+
+/* entry is <name>=<symbol>,<symbol>...: the module is found, loads, and
+ * gives every symbol elementary looks up in it */
+static Eina_Bool
+_module_resolves(const char *type, char *entry)
+{
+   Eina_Module *module;
+   char *name = entry;
+   char *symbols = strchr(entry, '=');
+   char *symbol;
+   char *save = NULL;
+   Eina_Bool ok = EINA_TRUE;
+
+   *symbols++ = '\0';
+   module = eina_module_builtin_new(type, name);
+   if (!module) return EINA_FALSE;
+   if (!eina_module_load(module))
+     {
+        eina_module_free(module);
+        return EINA_FALSE;
+     }
+   for (symbol = strtok_r(symbols, ",", &save); symbol; symbol = strtok_r(NULL, ",", &save))
+     {
+        if (!eina_module_symbol_get(module, symbol)) ok = EINA_FALSE;
+     }
+   eina_module_free(module);
+   return ok;
+}
+
+static void
+_check_elementary_modules(void)
+{
+   char *entries = strdup(EFL_STATIC_ELEMENTARY_MODULES);
+   char *entry;
+   char *save = NULL;
+
+   for (entry = strtok_r(entries, " ", &save); entry; entry = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+        char *equal = strchr(entry, '=');
+
+        snprintf(label, sizeof(label), "elementary-module-%.*s", (int)(equal - entry), entry);
+        _check(label, _module_resolves("elementary/modules", entry));
+     }
+   free(entries);
+}
+
+static unsigned int _log_unexpected_errors = 0;
+
+/* The errors elementary logs on its own, whatever the modules: they are
+ * checked by name so that any other one fails the test.
+ * - efreetd is not started, as nothing is installed (milestone 6)
+ * - a second ecore_evas_init() registers the eina_content conversions again
+ *   ("already possible"), a bug of eina_content
+ * - a second elm_init() sets the command line of ecore again, which
+ *   efl_core_command_line refuses ("pd->filled is true") */
+static Eina_Bool
+_log_is_known_error(const Eina_Log_Domain *d, const char *fnc)
+{
+   if (!strcmp(d->name, "efreet_cache") && !strcmp(fnc, "_ipc_launch")) return EINA_TRUE;
+   if (!strcmp(d->name, "eina_abstract_content") &&
+       !strcmp(fnc, "eina_content_converter_conversion_register"))
+     return EINA_TRUE;
+   return !strcmp(d->name, "eina_safety") &&
+     !strcmp(fnc, "_efl_core_command_line_command_array_set");
+}
+
+static void
+_log_elementary_count(const Eina_Log_Domain *d, Eina_Log_Level level,
+                      const char *file, const char *fnc, int line,
+                      const char *fmt, void *data, va_list args)
+{
+   if (level <= EINA_LOG_LEVEL_WARN) _log_problems++;
+   if ((level <= EINA_LOG_LEVEL_ERR) && !_log_is_known_error(d, fnc))
+     {
+        _log_unexpected_errors++;
+        eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
+     }
+}
+
+/* the modules are registered by elm_init(). The theme and the configuration
+ * come from the build tree, as nothing is installed in the test prefix. The
+ * access module is loaded by the first thing said in access mode, the
+ * prefs module by elm_init(): each life of elementary finds them again */
+static void
+_check_elementary(void)
+{
+   int life;
+
+   setenv("ELM_ENGINE", "buffer", 1);
+   setenv("ELM_MODULES", "prefs>prefs_iface:access_output>access/api", 1);
+   setenv("ELM_DATA_DIR", ELM_STATIC_DATA_DIR, 1);
+
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+        Evas_Object *win;
+        Evas_Object *prefs;
+
+        _log_unexpected_errors = 0;
+        eina_log_print_cb_set(_log_elementary_count, NULL);
+        snprintf(label, sizeof(label), "elementary-init-%d", life);
+        _check(label, elm_init(0, NULL) > 0);
+        if (life == 0) _check_elementary_modules();
+
+        win = elm_win_add(NULL, "static", ELM_WIN_BASIC);
+        prefs = win ? elm_prefs_add(win) : NULL;
+        snprintf(label, sizeof(label), "elementary-prefs-%d", life);
+        _check(label, !!prefs);
+
+        _log_problems = 0;
+        elm_config_access_set(EINA_TRUE);
+        elm_access_say(NULL);
+        elm_config_access_set(EINA_FALSE);
+        snprintf(label, sizeof(label), "elementary-access-%d", life);
+        _check(label, _log_problems == 0);
+
+        if (win) evas_object_del(win);
+        elm_shutdown();
+        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        snprintf(label, sizeof(label), "elementary-errors-%d", life);
+        _check(label, _log_unexpected_errors == 0);
+     }
+}
+
 int
 main(void)
 {
@@ -270,6 +410,7 @@ main(void)
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
    _check_ecore_imf();
+   _check_elementary();
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);

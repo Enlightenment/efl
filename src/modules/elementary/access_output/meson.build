@@ -2,11 +2,12 @@ src = files([
   'mod.c',
 ])
 
-shared_module(mod,
+mod_target = build_target(mod,
     src,
-    c_args : package_c_args,
+    target_type : efl_module_type,
+    c_args : mod_c_args,
     dependencies: [elementary],
-    install: true,
+    install: not full_static,
     install_dir : mod_install_dir,
-    name_suffix : sys_mod_extension
+    name_suffix : efl_module_suffix
 )

@@ -102,6 +102,13 @@ if get_option('wl')
   efl_static_ecore_imf_modules += ['wayland']
 endif
 
+#the elementary modules and what elementary looks up in each: <name>=<symbol>,...
+efl_static_elementary_modules = [
+  'access_output=elm_modapi_init,elm_modapi_shutdown,out_read,out_read_done,'
+    + 'out_cancel,out_done_callback_set',
+  'prefs=elm_modapi_init,elm_modapi_shutdown',
+]
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
   c_args : [
@@ -109,7 +116,9 @@ efl_static_modules = executable('efl_static_modules',
     '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
     '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
     '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
+    '-DEFL_STATIC_ELEMENTARY_MODULES="' + ' '.join(efl_static_elementary_modules) + '"',
     '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
+    '-DELM_STATIC_DATA_DIR="' + join_paths(meson.build_root(), 'data', 'elementary') + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
   ],
   dependencies : [efl_one]

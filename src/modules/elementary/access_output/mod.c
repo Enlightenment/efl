@@ -11,6 +11,14 @@ export ELM_MODULES="access_output>access/api"
 export ELM_ACCESS_MODE=1
  */
 
+/* A built-in module is reached through its symbol table only: nothing needs
+ * the names to be exported. */
+#ifdef EINA_MODULE_BUILTIN
+# define ACCESS_OUTPUT_API static
+#else
+# define ACCESS_OUTPUT_API EMODAPI
+#endif
+
 static void (*cb_func) (void *data);
 static void *cb_data;
 static Ecore_Exe *espeak = NULL;
@@ -61,7 +69,7 @@ elm_modapi_shutdown(void *m EINA_UNUSED)
 }
 
 // module fucns for the specific module type
-EMODAPI void
+ACCESS_OUTPUT_API void
 out_read(const char *txt)
 {
    if (!tmpf)
@@ -76,7 +84,7 @@ out_read(const char *txt)
    if (write(tmpfd, txt, strlen(txt)) < 0) perror("write to tmpfile (espeak)");
 }
 
-EMODAPI void
+ACCESS_OUTPUT_API void
 out_read_done(void)
 {
    char buf[PATH_MAX];
@@ -99,7 +107,7 @@ out_read_done(void)
      }
 }
 
-EMODAPI void
+ACCESS_OUTPUT_API void
 out_cancel(void)
 {
    if (espeak)
@@ -117,7 +125,7 @@ out_cancel(void)
      }
 }
 
-EMODAPI void
+ACCESS_OUTPUT_API void
 out_done_callback_set(void (*func) (void *data), const void *data)
 {
    cb_func = func;
@@ -137,3 +145,10 @@ _module_shutdown(void)
 
 EINA_MODULE_INIT(_module_init);
 EINA_MODULE_SHUTDOWN(_module_shutdown);
+
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(elm_modapi_init),
+                            EINA_MODULE_BUILTIN_SYMBOL(elm_modapi_shutdown),
+                            EINA_MODULE_BUILTIN_SYMBOL(out_read),
+                            EINA_MODULE_BUILTIN_SYMBOL(out_read_done),
+                            EINA_MODULE_BUILTIN_SYMBOL(out_cancel),
+                            EINA_MODULE_BUILTIN_SYMBOL(out_done_callback_set));

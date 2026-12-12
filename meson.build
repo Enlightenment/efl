@@ -584,7 +584,7 @@ if full_static
   endforeach
 
   #the packages whose modules are linked into the bundle
-  efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf']
+  efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf', 'elementary']
   foreach package : subprojects
     package_name = package[0]
     if package[2] and (package[1].length() == 0 or get_option(package[1][0]))
