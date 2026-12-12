@@ -154,8 +154,14 @@ edje_src = files([
   'edje_part_table.c',
   'edje_part_box.c',
   'edje_part_text.c',
-  'edje_part_invalid.c'
+  'edje_part_invalid.c',
+  'edje_vg_tree.c'
 ])
+
+# Compiled into libedje and into the tools that write or copy vector trees,
+# so that they do not need it exported.
+edje_vg_model_src = files('edje_vg_model.c')
+edje_src += edje_vg_model_src
 
 edje_lib = library('edje',
     edje_src, pub_eo_file_target, priv_eo_file_target,

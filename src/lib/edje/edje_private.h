@@ -531,12 +531,15 @@ typedef struct Edje_Image_Hash
    int id;
 } Edje_Image_Hash;
 
+typedef struct _Edje_Vg_Directory Edje_Vg_Directory;
+
 struct _Edje_File
 {
    const char                     *path;
 
    Edje_External_Directory        *external_dir;
    Edje_Image_Directory           *image_dir;
+   Edje_Vg_Directory              *vector_dir;
    Edje_Model_Directory           *model_dir;
    Edje_Sound_Directory           *sound_dir;
    Edje_Vibration_Directory       *vibration_dir;
@@ -687,6 +690,124 @@ struct _Edje_Vector_Directory_Entry
    const char *entry; /* the nominal name of the vector image - if any */
    int   id; /* the id no. of the image */
    Edje_Vector_File_Type type;
+};
+
+/* Vector trees, as edje_cc parses them and as they are stored in an .edj.
+ * The ownership of their strings is described in edje_vg_tree.h.  The
+ * fields that only hold 0 or 1 are plain bytes, not bitfields, so that Eet
+ * can describe them. */
+typedef struct _Edje_Vg_Color_Binding   Edje_Vg_Color_Binding;
+typedef struct _Edje_Vg_Stop            Edje_Vg_Stop;
+typedef struct _Edje_Vg_Node            Edje_Vg_Node;
+typedef struct _Edje_Vg_Tree            Edje_Vg_Tree;
+typedef struct _Edje_Vg_Override        Edje_Vg_Override;
+
+typedef enum {
+   EDJE_VG_NODE_SHAPE           = 0,
+   EDJE_VG_NODE_CONTAINER       = 1,
+   EDJE_VG_NODE_GRADIENT_LINEAR = 2,
+   EDJE_VG_NODE_GRADIENT_RADIAL = 3,
+} Edje_Vg_Node_Type;
+
+struct _Edje_Vg_Color_Binding {
+   const char    *color_class;  /* NULL or "" when there is no class */
+   unsigned char  r, g, b, a;   /* not premultiplied */
+};
+
+struct _Edje_Vg_Stop {
+   double                offset;
+   Edje_Vg_Color_Binding color;
+};
+
+/* A decomposed transform, or the 3x3 matrix m when has_matrix is set. */
+typedef struct {
+   double        tx, ty;
+   double        angle;         /* degrees */
+   double        sx, sy;
+   double        m[9];          /* row-major */
+   unsigned char has_matrix;
+} Edje_Vg_Transform;
+
+/* Only the payload of its type is valid. */
+struct _Edje_Vg_Node {
+   const char           *name;       /* may be NULL */
+   Edje_Vg_Color_Binding color;      /* multiplies the color of the node */
+   Edje_Vg_Transform     xform;
+
+   struct {
+      Efl_Gfx_Path_Command  *commands;        /* END-terminated */
+      double                *points;          /* coordinate pairs */
+      double                *stroke_dash;     /* alternating length and gap */
+      const char            *gradient_ref;    /* fill.gradient name; may be NULL */
+      double                 stroke_width;
+      Edje_Vg_Color_Binding  fill;
+      Edje_Vg_Color_Binding  stroke_color;
+      unsigned int           commands_count;
+      unsigned int           points_count;
+      unsigned int           stroke_dash_count;
+      Efl_Gfx_Cap            stroke_cap;
+      Efl_Gfx_Join           stroke_join;
+      Efl_Gfx_Fill_Rule      fill_rule;
+   } shape;
+
+   struct {
+      Edje_Vg_Node *children;         /* inline array */
+      Eina_List    *children_pending; /* only while edje_cc parses, not stored */
+      unsigned int  children_count;
+   } container;
+
+   struct {
+      Edje_Vg_Stop            *stops;
+      double                   x0, y0, x1, y1; /* linear: start and end, radial: center and focal */
+      double                   radius;         /* radial only */
+      unsigned int             stops_count;
+      Efl_Gfx_Gradient_Spread  spread;
+      unsigned char            is_radial;
+   } gradient;
+
+   Edje_Vg_Node_Type     type;
+   unsigned char         visible;
+};
+
+struct _Edje_Vg_Tree {
+   const char   *name;                /* NULL for an inline tree */
+   Edje_Vg_Node *root;                /* always a CONTAINER */
+   double        vbx, vby, vbw, vbh;  /* viewbox */
+};
+
+/* The fields an override sets.  Stored in .edj files: never renumber. */
+#define EDJE_VG_OVR_VISIBLE        (1ULL << 0)
+#define EDJE_VG_OVR_COLOR_RAW      (1ULL << 1)
+#define EDJE_VG_OVR_COLOR_CLASS    (1ULL << 2)
+#define EDJE_VG_OVR_TRANSFORM      (1ULL << 3)
+#define EDJE_VG_OVR_PATH           (1ULL << 4)
+#define EDJE_VG_OVR_FILL_RAW       (1ULL << 5)
+#define EDJE_VG_OVR_FILL_CLASS     (1ULL << 6)
+#define EDJE_VG_OVR_STROKE_RAW     (1ULL << 7)
+#define EDJE_VG_OVR_STROKE_CLASS   (1ULL << 8)
+#define EDJE_VG_OVR_STROKE_WIDTH   (1ULL << 9)
+#define EDJE_VG_OVR_STROKE_DASH    (1ULL << 10)
+#define EDJE_VG_OVR_STROKE_CAP     (1ULL << 11)
+#define EDJE_VG_OVR_STROKE_JOIN    (1ULL << 12)
+#define EDJE_VG_OVR_FILL_RULE      (1ULL << 13)
+#define EDJE_VG_OVR_GRAD_GEOM      (1ULL << 14)
+#define EDJE_VG_OVR_GRAD_SPREAD    (1ULL << 15)
+#define EDJE_VG_OVR_GRAD_STOPS     (1ULL << 16)
+#define EDJE_VG_OVR_FILL_GRADIENT  (1ULL << 17)
+
+struct _Edje_Vg_Override {
+   const char         *target_name;
+   uint64_t            field_mask;
+   Edje_Vg_Node        payload;        /* only the field_mask fields are valid */
+   Edje_Vg_Node_Type   expected_type;
+};
+
+/* Only trees_count is stored in "edje/file".  Tree i is stored on its own
+ * in the "edje/vector_trees/<i>" key and decoded when a collection that
+ * uses it is opened: trees[i] is NULL until then. */
+struct _Edje_Vg_Directory {
+   Edje_Vg_Tree **trees;        /* indexed by tree_ref - 1 */
+   unsigned int   trees_count;
 };
 
 struct _Edje_Image_Directory_Entry
@@ -1491,6 +1612,11 @@ struct _Edje_Part_Description_Spec_Svg
    Eina_Bool             set; /* if vg condition it's content */
    Edje_Vector_File_Type type;
    double                frame;
+   Eina_List            *overrides; /* of Edje_Vg_Override *, in source order */
+   /* 1 + the index of the tree in vector_dir->trees.  0 when the state
+    * shows the SVG or Lottie file of id instead, as in a file written
+    * before vector trees existed. */
+   unsigned int          tree_ref;
 };
 
 struct _Edje_Part_Description_Image
@@ -1894,11 +2020,54 @@ struct _Edje_Real_Part_Swallow
    } swallow_params; // 28 // FIXME: only if type SWALLOW
 };
 
+/* Per-description vector state.  A slot holds the description's base tree
+   with its overrides applied (working_tree, class bindings kept), the
+   pre-order list of its nodes and the colors of their bindings with color
+   classes resolved.  The slot whose tree is on screen also owns the live
+   Efl_VG tree (root) and each node's live object (nodes[].vg); during a
+   transition it is the target description's slot and nodes[].peer names
+   the same node in the other slot.
+   desc_key and base are borrowed and only compared: the base tree lives in
+   ed->file, which outlives the part. */
+typedef struct _Edje_Vg_Live_Node Edje_Vg_Live_Node;
+typedef struct _Edje_Vg_Cache_Slot Edje_Vg_Cache_Slot;
+
+struct _Edje_Vg_Live_Node
+{
+   const Edje_Vg_Node *node;
+   Efl_VG             *vg;
+   Efl_VG             *fill;         /* gradient of a shape, borrowed */
+   Efl_VG             *peer_fill;    /* gradient of this slot the peer uses */
+   unsigned int        colors;       /* first resolved color of this node */
+   unsigned int        peer;         /* 1 + index in the peer slot, 0 if none */
+   unsigned short      lerp;         /* properties that differ from the peer */
+   Eina_Bool           colors_dirty : 1;
+};
+
+struct _Edje_Vg_Cache_Slot
+{
+   const void               *desc_key;
+   const Edje_Vg_Tree       *base;
+   Edje_Vg_Tree             *working_tree;
+   Edje_Vg_Live_Node        *nodes;
+   Edje_Color               *colors;
+   Efl_VG                   *root;
+   const Edje_Vg_Cache_Slot *peer;
+   unsigned int              nodes_count;
+   unsigned int              colors_count;
+   Eina_Bool                 has_classes : 1;
+   Eina_Bool                 colors_dirty : 1;
+   Eina_Bool                 lerped : 1;
+};
+
 struct _Edje_Real_Part_Vector
 {
    Eo        *anim;
    Eina_File *lottie_virtual_file;
    char      *lottie_data;
+   void      *scratch;      /* per frame path, dash and stop buffer */
+   size_t     scratch_size;
+   Edje_Vg_Cache_Slot slots[2];
    int        start_frame;
    int        current_id;
    Eina_Bool  backward : 1;
@@ -2340,6 +2509,9 @@ EAPI void _edje_edd_shutdown(void);
 EAPI extern Eet_Data_Descriptor *_edje_edd_edje_file;
 EAPI extern Eet_Data_Descriptor *_edje_edd_edje_part_collection;
 EAPI extern Eet_Data_Descriptor *_edje_edd_edje_color_class_info;
+/* Trees are stored in their own keys, out of edje/file: the tools that
+ * write or copy them encode them with the descriptor edje reads them with. */
+EAPI extern Eet_Data_Descriptor *_edje_edd_edje_vg_tree;
 
 extern Eina_Inlist     *_edje_edjes;
 
@@ -2548,6 +2720,13 @@ Edje_Real_Part   *_edje_real_part_recursive_get(Edje **ed, const char *part);
 // The color_class has to be a pointer to an Eet owned string.
 Edje_Color_Class *_edje_color_class_recursive_find(const Edje *ed, const char *color_class);
 void              _edje_color_class_on_del(Edje *ed, Edje_Part *ep);
+void              _edje_vg_color_class_on_del(Edje *ed, Edje_Part *ep);
+/* Start or stop observing the color classes the trees and overrides of the
+ * vector parts of ed name, around an edit of them. */
+void              _edje_vg_parts_classes_observe(Edje *ed, Eina_Bool observe);
+/* Re-resolve the colors bound to color_class (every class when NULL) in
+   ed's VECTOR parts; the next recalc pushes those that changed. */
+void              _edje_vg_color_class_changed(const Edje *ed, const char *color_class);
 void              _edje_color_class_hash_free(void);
 
 const char       * _edje_find_alias(Eina_Hash *aliased, char *src, int *length);

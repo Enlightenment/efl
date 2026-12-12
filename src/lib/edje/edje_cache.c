@@ -1,4 +1,5 @@
 #include "edje_private.h"
+#include "edje_vg_tree.h"
 
 Eina_Hash *_edje_file_hash = NULL;
 Eina_Hash *_edje_id_hash = NULL;
@@ -287,6 +288,8 @@ _edje_file_coll_open(Edje_File *edf, const char *coll)
 
    edc->references = 1;
    edc->part = ce->entry;
+
+   _edje_vg_collection_trees_load(edf, edc);
 
    /* For Edje file build with Edje 1.0 */
    if (edf->version <= 3 && edf->minor <= 1)

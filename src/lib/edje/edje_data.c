@@ -80,7 +80,23 @@ Eet_Data_Descriptor *_edje_edd_edje_filter = NULL;
 Eet_Data_Descriptor *_edje_edd_edje_filter_directory = NULL;
 Eet_Data_Descriptor *_edje_edd_edje_part_description_vector = NULL;
 Eet_Data_Descriptor *_edje_edd_edje_part_description_vector_pointer = NULL;
-
+Eet_Data_Descriptor *_edje_edd_edje_vg_stop = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_transform_identity = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_transform_trs = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_transform_matrix = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_transform = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node_shape = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node_shape_stroked = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node_container = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node_gradient = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node_variant = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_override_shape = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_override_variant = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_override_node = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_node = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_tree = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_override = NULL;
+Eet_Data_Descriptor *_edje_edd_edje_vg_directory = NULL;
 
 /* allocate a description struct.
  * this initializes clip_to_id as this field will not be present in most
@@ -204,6 +220,133 @@ _edje_description_variant_type_set(const char *type, void *data, Eina_Bool unkno
    return EINA_FALSE;
 }
 
+static const struct {
+   Edje_Vg_Node_Type type;
+   const char *name;
+} vg_node_type_names[] = {
+   { EDJE_VG_NODE_SHAPE, "shape" },
+   { EDJE_VG_NODE_CONTAINER, "container" },
+   { EDJE_VG_NODE_GRADIENT_LINEAR, "gradient_linear" },
+   { EDJE_VG_NODE_GRADIENT_RADIAL, "gradient_radial" }
+};
+
+static const char *
+_edje_vg_node_type_get(const void *data, Eina_Bool *unknow EINA_UNUSED)
+{
+   const Edje_Vg_Node_Type *type = data;
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(vg_node_type_names); i++)
+     {
+        if (*type == vg_node_type_names[i].type)
+          return vg_node_type_names[i].name;
+     }
+   return NULL;
+}
+
+static Eina_Bool
+_edje_vg_node_type_set(const char *name, void *data, Eina_Bool unknow EINA_UNUSED)
+{
+   Edje_Vg_Node_Type *type = data;
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(vg_node_type_names); i++)
+     {
+        if (!strcmp(name, vg_node_type_names[i].name))
+          {
+             *type = vg_node_type_names[i].type;
+             return EINA_TRUE;
+          }
+     }
+   return EINA_FALSE;
+}
+
+/* The stroke of a shape is only stored when it is not the default one. */
+static Eina_Bool
+_edje_vg_shape_stroked(const Edje_Vg_Node *n)
+{
+   const Edje_Vg_Color_Binding *c = &n->shape.stroke_color;
+
+   return (n->shape.stroke_width != 0.0) || (n->shape.stroke_dash_count) ||
+          (n->shape.stroke_cap != EFL_GFX_CAP_BUTT) ||
+          (n->shape.stroke_join != EFL_GFX_JOIN_MITER) ||
+          (c->color_class) ||
+          (c->r != 255) || (c->g != 255) || (c->b != 255) || (c->a != 255);
+}
+
+/* data points to the type field of the node. */
+static Edje_Vg_Node *
+_edje_vg_tree_node_from_type(const void *data)
+{
+   return (Edje_Vg_Node *)((char *)data - offsetof(Edje_Vg_Node, type));
+}
+
+static const char *
+_edje_vg_tree_node_type_get(const void *data, Eina_Bool *unknow)
+{
+   const Edje_Vg_Node *n = _edje_vg_tree_node_from_type(data);
+
+   if ((n->type == EDJE_VG_NODE_SHAPE) && (_edje_vg_shape_stroked(n)))
+     return "shape_stroked";
+   return _edje_vg_node_type_get(data, unknow);
+}
+
+/* Called once the stored fields are decoded: a shape stored without its
+ * stroke gets the default one, as _edje_vg_node_new() gives it. */
+static Eina_Bool
+_edje_vg_tree_node_type_set(const char *name, void *data, Eina_Bool unknow)
+{
+   Edje_Vg_Node *n = _edje_vg_tree_node_from_type(data);
+
+   if (!strcmp(name, "shape_stroked"))
+     {
+        n->type = EDJE_VG_NODE_SHAPE;
+        return EINA_TRUE;
+     }
+   if (!_edje_vg_node_type_set(name, data, unknow)) return EINA_FALSE;
+   if (n->type == EDJE_VG_NODE_SHAPE)
+     {
+        n->shape.stroke_color.r = n->shape.stroke_color.g = 255;
+        n->shape.stroke_color.b = n->shape.stroke_color.a = 255;
+        n->shape.stroke_cap = EFL_GFX_CAP_BUTT;
+        n->shape.stroke_join = EFL_GFX_JOIN_MITER;
+     }
+   return EINA_TRUE;
+}
+
+/* data points to the has_matrix field of the transform. */
+static Edje_Vg_Transform *
+_edje_vg_transform_from_type(const void *data)
+{
+   return (Edje_Vg_Transform *)((char *)data - offsetof(Edje_Vg_Transform, has_matrix));
+}
+
+static const char *
+_edje_vg_transform_type_get(const void *data, Eina_Bool *unknow EINA_UNUSED)
+{
+   const Edje_Vg_Transform *xf = _edje_vg_transform_from_type(data);
+
+   if (xf->has_matrix) return "matrix";
+   if ((xf->tx == 0.0) && (xf->ty == 0.0) && (xf->angle == 0.0) &&
+       (xf->sx == 1.0) && (xf->sy == 1.0))
+     return "identity";
+   return "trs";
+}
+
+/* Called once the stored fields are decoded: the decomposed form of a
+ * matrix transform is left as the identity, as the parser leaves it. */
+static Eina_Bool
+_edje_vg_transform_type_set(const char *name, void *data, Eina_Bool unknow EINA_UNUSED)
+{
+   Edje_Vg_Transform *xf = _edje_vg_transform_from_type(data);
+
+   if (!strcmp(name, "trs")) return EINA_TRUE;
+   xf->tx = xf->ty = xf->angle = 0.0;
+   xf->sx = xf->sy = 1.0;
+   xf->has_matrix = !strcmp(name, "matrix");
+   return EINA_TRUE;
+}
+
 size_t  _edje_data_string_mapping_size = 0;
 void   *_edje_data_string_mapping = NULL;
 
@@ -308,6 +451,24 @@ _edje_edd_shutdown(void)
    FREED(_edje_edd_edje_map_colors);
    FREED(_edje_edd_edje_map_colors_pointer);
    FREED(_edje_edd_edje_color_tree_node);
+
+   FREED(_edje_edd_edje_vg_directory);
+   FREED(_edje_edd_edje_vg_override);
+   FREED(_edje_edd_edje_vg_tree);
+   FREED(_edje_edd_edje_vg_override_node);
+   FREED(_edje_edd_edje_vg_override_variant);
+   FREED(_edje_edd_edje_vg_override_shape);
+   FREED(_edje_edd_edje_vg_node);
+   FREED(_edje_edd_edje_vg_node_variant);
+   FREED(_edje_edd_edje_vg_node_gradient);
+   FREED(_edje_edd_edje_vg_node_container);
+   FREED(_edje_edd_edje_vg_node_shape_stroked);
+   FREED(_edje_edd_edje_vg_node_shape);
+   FREED(_edje_edd_edje_vg_transform);
+   FREED(_edje_edd_edje_vg_transform_matrix);
+   FREED(_edje_edd_edje_vg_transform_trs);
+   FREED(_edje_edd_edje_vg_transform_identity);
+   FREED(_edje_edd_edje_vg_stop);
 
    FREED(_edje_edd_edje_file);
    FREED(_edje_edd_edje_part_collection);
@@ -487,6 +648,166 @@ _edje_edd_init(void)
    _edje_edd_edje_filter_directory = eet_data_descriptor_file_new(&eddc);
    EET_DATA_DESCRIPTOR_ADD_VAR_ARRAY(_edje_edd_edje_filter_directory, Edje_Gfx_Filter_Directory, "filters", filters, _edje_edd_edje_filter);
 
+#define EDJE_VG_ADD_BINDING(Edd, Type, Name, Member)                                                \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, Name ".r", Member.r, EET_T_UCHAR);                      \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, Name ".g", Member.g, EET_T_UCHAR);                      \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, Name ".b", Member.b, EET_T_UCHAR);                      \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, Name ".a", Member.a, EET_T_UCHAR);                      \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, Name ".color_class", Member.color_class, EET_T_STRING)
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Stop);
+   _edje_edd_edje_vg_stop = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_stop, Edje_Vg_Stop, "offset", offset, EET_T_DOUBLE);
+   EDJE_VG_ADD_BINDING(_edje_edd_edje_vg_stop, Edje_Vg_Stop, "color", color);
+
+   /* A transform is stored in the form it was written in, decomposed or as
+    * a matrix, and not at all when it is the identity. */
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Transform);
+   _edje_edd_edje_vg_transform_trs = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_transform_trs, Edje_Vg_Transform, "tx", tx, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_transform_trs, Edje_Vg_Transform, "ty", ty, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_transform_trs, Edje_Vg_Transform, "angle", angle, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_transform_trs, Edje_Vg_Transform, "sx", sx, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_transform_trs, Edje_Vg_Transform, "sy", sy, EET_T_DOUBLE);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Transform);
+   _edje_edd_edje_vg_transform_matrix = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_ARRAY(_edje_edd_edje_vg_transform_matrix, Edje_Vg_Transform, "m", m, EET_T_DOUBLE);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Transform);
+   _edje_edd_edje_vg_transform_identity = eet_data_descriptor_file_new(&eddc);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Transform);
+   eddc.func.type_get = _edje_vg_transform_type_get;
+   eddc.func.type_set = _edje_vg_transform_type_set;
+   _edje_edd_edje_vg_transform = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_transform, "identity", _edje_edd_edje_vg_transform_identity);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_transform, "trs", _edje_edd_edje_vg_transform_trs);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_transform, "matrix", _edje_edd_edje_vg_transform_matrix);
+
+   /* A node only stores the payload of its type: the node descriptor is a
+    * union over one descriptor per type, each holding the common fields. */
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_node = eet_data_descriptor_file_new(&eddc);
+
+#define EDJE_VG_NODE_COMMON(Edd)                                                                     \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "name", name, EET_T_STRING);                    \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "visible", visible, EET_T_UCHAR);               \
+   EDJE_VG_ADD_BINDING(Edd, Edje_Vg_Node, "color", color);                                           \
+   EET_DATA_DESCRIPTOR_ADD_UNION(Edd, Edje_Vg_Node, "xform", xform, xform.has_matrix,               \
+                                 _edje_edd_edje_vg_transform)
+
+#define EDJE_VG_NODE_SHAPE_FILL(Edd)                                                                 \
+   EDJE_VG_ADD_BINDING(Edd, Edje_Vg_Node, "fill", shape.fill);                                       \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "gradient_ref", shape.gradient_ref, EET_T_STRING); \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "fill_rule", shape.fill_rule, EET_T_INT)
+
+#define EDJE_VG_NODE_SHAPE_STROKE(Edd)                                                               \
+   EDJE_VG_ADD_BINDING(Edd, Edje_Vg_Node, "stroke", shape.stroke_color);                             \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "stroke_width", shape.stroke_width, EET_T_DOUBLE); \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "stroke_cap", shape.stroke_cap, EET_T_INT);     \
+   EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Edje_Vg_Node, "stroke_join", shape.stroke_join, EET_T_INT);   \
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(Edd, Edje_Vg_Node, "stroke_dash", shape.stroke_dash, EET_T_DOUBLE)
+
+#define EDJE_VG_NODE_SHAPE_STYLE(Edd) \
+   EDJE_VG_NODE_SHAPE_FILL(Edd);      \
+   EDJE_VG_NODE_SHAPE_STROKE(Edd)
+
+   /* The path of a tree shape is stored with the paths of the whole tree,
+    * as raw arrays, by _edje_vg_tree_write(): only its size is here. */
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_node_shape = eet_data_descriptor_file_new(&eddc);
+   EDJE_VG_NODE_COMMON(_edje_edd_edje_vg_node_shape);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_shape, Edje_Vg_Node, "commands_count", shape.commands_count, EET_T_UINT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_shape, Edje_Vg_Node, "points_count", shape.points_count, EET_T_UINT);
+   EDJE_VG_NODE_SHAPE_FILL(_edje_edd_edje_vg_node_shape);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_node_shape_stroked = eet_data_descriptor_file_new(&eddc);
+   EDJE_VG_NODE_COMMON(_edje_edd_edje_vg_node_shape_stroked);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_shape_stroked, Edje_Vg_Node, "commands_count", shape.commands_count, EET_T_UINT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_shape_stroked, Edje_Vg_Node, "points_count", shape.points_count, EET_T_UINT);
+   EDJE_VG_NODE_SHAPE_STYLE(_edje_edd_edje_vg_node_shape_stroked);
+
+   /* The path of an override is stored in the override. */
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_override_shape = eet_data_descriptor_file_new(&eddc);
+   EDJE_VG_NODE_COMMON(_edje_edd_edje_vg_override_shape);
+   /* The commands are stored as EET_T_UINT: an enum of another size, as
+    * with -fshort-enums, would silently corrupt them. */
+   _Static_assert(sizeof(Efl_Gfx_Path_Command) == sizeof(unsigned int),
+                  "Edje VG Eet descriptor assumes Efl_Gfx_Path_Command is uint-sized");
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(_edje_edd_edje_vg_override_shape, Edje_Vg_Node, "commands", shape.commands, EET_T_UINT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(_edje_edd_edje_vg_override_shape, Edje_Vg_Node, "points", shape.points, EET_T_DOUBLE);
+   EDJE_VG_NODE_SHAPE_STYLE(_edje_edd_edje_vg_override_shape);
+
+   /* container.children_pending only exists while edje_cc parses. */
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_node_container = eet_data_descriptor_file_new(&eddc);
+   EDJE_VG_NODE_COMMON(_edje_edd_edje_vg_node_container);
+   EET_DATA_DESCRIPTOR_ADD_VAR_ARRAY(_edje_edd_edje_vg_node_container, Edje_Vg_Node, "children", container.children, _edje_edd_edje_vg_node);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_node_gradient = eet_data_descriptor_file_new(&eddc);
+   EDJE_VG_NODE_COMMON(_edje_edd_edje_vg_node_gradient);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "spread", gradient.spread, EET_T_INT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "x0", gradient.x0, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "y0", gradient.y0, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "x1", gradient.x1, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "y1", gradient.y1, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "radius", gradient.radius, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "is_radial", gradient.is_radial, EET_T_UCHAR);
+   EET_DATA_DESCRIPTOR_ADD_VAR_ARRAY(_edje_edd_edje_vg_node_gradient, Edje_Vg_Node, "stops", gradient.stops, _edje_edd_edje_vg_stop);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   eddc.func.type_get = _edje_vg_tree_node_type_get;
+   eddc.func.type_set = _edje_vg_tree_node_type_set;
+   _edje_edd_edje_vg_node_variant = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_node_variant, "shape", _edje_edd_edje_vg_node_shape);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_node_variant, "shape_stroked", _edje_edd_edje_vg_node_shape_stroked);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_node_variant, "container", _edje_edd_edje_vg_node_container);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_node_variant, "gradient_linear", _edje_edd_edje_vg_node_gradient);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_node_variant, "gradient_radial", _edje_edd_edje_vg_node_gradient);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   eddc.func.type_get = _edje_vg_node_type_get;
+   eddc.func.type_set = _edje_vg_node_type_set;
+   _edje_edd_edje_vg_override_variant = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_override_variant, "shape", _edje_edd_edje_vg_override_shape);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_override_variant, "container", _edje_edd_edje_vg_node_container);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_override_variant, "gradient_linear", _edje_edd_edje_vg_node_gradient);
+   EET_DATA_DESCRIPTOR_ADD_MAPPING(_edje_edd_edje_vg_override_variant, "gradient_radial", _edje_edd_edje_vg_node_gradient);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Node);
+   _edje_edd_edje_vg_override_node = eet_data_descriptor_file_new(&eddc);
+
+   eet_data_descriptor_element_add(_edje_edd_edje_vg_node, "node", EET_T_UNKNOW, EET_G_UNION,
+                                   0, offsetof(Edje_Vg_Node, type),
+                                   NULL, _edje_edd_edje_vg_node_variant);
+   eet_data_descriptor_element_add(_edje_edd_edje_vg_override_node, "node", EET_T_UNKNOW, EET_G_UNION,
+                                   0, offsetof(Edje_Vg_Node, type),
+                                   NULL, _edje_edd_edje_vg_override_variant);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Tree);
+   _edje_edd_edje_vg_tree = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "name", name, EET_T_STRING);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "vbx", vbx, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "vby", vby, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "vbw", vbw, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "vbh", vbh, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_vg_tree, Edje_Vg_Tree, "root", root, _edje_edd_edje_vg_node);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Override);
+   _edje_edd_edje_vg_override = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_override, Edje_Vg_Override, "target_name", target_name, EET_T_STRING);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_override, Edje_Vg_Override, "expected_type", expected_type, EET_T_INT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_override, Edje_Vg_Override, "field_mask", field_mask, EET_T_ULONG_LONG);
+   EET_DATA_DESCRIPTOR_ADD_SUB_NESTED(_edje_edd_edje_vg_override, Edje_Vg_Override, "payload", payload, _edje_edd_edje_vg_override_node);
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Vg_Directory);
+   _edje_edd_edje_vg_directory = eet_data_descriptor_file_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_vg_directory, Edje_Vg_Directory, "trees_count", trees_count, EET_T_UINT);
+
    /* collection directory */
    EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Part_Collection_Directory_Entry);
    _edje_edd_edje_part_collection_directory_entry =
@@ -587,6 +908,7 @@ _edje_edd_init(void)
    EET_DATA_DESCRIPTOR_ADD_VAR_ARRAY_STRING(_edje_edd_edje_file, Edje_File, "requires", requires);
    EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "external_dir", external_dir, _edje_edd_edje_external_directory);
    EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "image_dir", image_dir, _edje_edd_edje_image_directory);
+   EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "vector_dir", vector_dir, _edje_edd_edje_vg_directory);
    EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "model_dir", model_dir, _edje_edd_edje_model_directory);
    EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "sound_dir", sound_dir, _edje_edd_edje_sound_directory);
    EET_DATA_DESCRIPTOR_ADD_SUB(_edje_edd_edje_file, Edje_File, "mo_dir", mo_dir, _edje_edd_edje_mo_directory);
@@ -931,6 +1253,8 @@ _edje_edd_init(void)
    EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_part_description_vector, Edje_Part_Description_Vector, "vg.set", vg.set, EET_T_UCHAR);
    EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_part_description_vector, Edje_Part_Description_Vector, "vg.type", vg.type, EET_T_INT);
    EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_part_description_vector, Edje_Part_Description_Vector, "vg.frame", vg.frame, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(_edje_edd_edje_part_description_vector, Edje_Part_Description_Vector, "vg.tree_ref", vg.tree_ref, EET_T_UINT);
+   EET_DATA_DESCRIPTOR_ADD_LIST(_edje_edd_edje_part_description_vector, Edje_Part_Description_Vector, "vg.overrides", vg.overrides, _edje_edd_edje_vg_override);
 
 
    EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Edje_Part_Description_Common);

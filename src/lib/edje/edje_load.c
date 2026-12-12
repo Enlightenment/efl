@@ -1,4 +1,5 @@
 #include "edje_private.h"
+#include "edje_vg_tree.h"
 
 typedef struct _Edje_Table_Items Edje_Table_Items;
 struct _Edje_Table_Items
@@ -733,6 +734,88 @@ _edje_devices_add(Edje *ed, Evas *tev)
      efl_event_callback_array_add(tev, edje_device_callbacks(), ed);
 }
 
+/* Observers are reference counted: a class named twice is added twice, and
+ * deleted twice by the same walk in _vg_unregister_desc_classes(). */
+static void
+_vg_register_class_cb(const char *name, void *data)
+{
+   Edje *ed = data;
+
+   efl_observable_observer_add(_edje_color_class_member, name, ed->obj);
+}
+
+static void
+_vg_register_desc_classes(Edje *ed, Edje_Part_Description_Vector *vd)
+{
+   const Edje_Vg_Tree *tree;
+
+   tree = _edje_vg_desc_tree_get(ed->file->vector_dir, vd);
+   if (!tree) return;
+
+   _edje_vg_tree_for_each_class_name(tree, _vg_register_class_cb, ed);
+   _edje_vg_overrides_for_each_class_name(vd->vg.overrides, _vg_register_class_cb, ed);
+}
+
+static void
+_vg_unregister_class_cb(const char *name, void *data)
+{
+   Edje *ed = data;
+
+   efl_observable_observer_del(_edje_color_class_member, name, ed->obj);
+}
+
+static void
+_vg_unregister_desc_classes(Edje *ed, Edje_Part_Description_Vector *vd)
+{
+   const Edje_Vg_Tree *tree;
+
+   tree = _edje_vg_desc_tree_get(ed->file->vector_dir, vd);
+   if (!tree) return;
+
+   _edje_vg_tree_for_each_class_name(tree, _vg_unregister_class_cb, ed);
+   _edje_vg_overrides_for_each_class_name(vd->vg.overrides, _vg_unregister_class_cb, ed);
+}
+
+void
+_edje_vg_color_class_on_del(Edje *ed, Edje_Part *ep)
+{
+   unsigned int k;
+
+   if (ep->type != EDJE_PART_TYPE_VECTOR) return;
+   if ((!ed->file) || (!ed->file->vector_dir)) return;
+
+   _vg_unregister_desc_classes(ed, (Edje_Part_Description_Vector *)ep->default_desc);
+   for (k = 0; k < ep->other.desc_count; k++)
+     {
+        _vg_unregister_desc_classes(ed, (Edje_Part_Description_Vector *)ep->other.desc[k]);
+     }
+}
+
+void
+_edje_vg_parts_classes_observe(Edje *ed, Eina_Bool observe)
+{
+   unsigned int i, k;
+
+   if ((!ed->collection) || (!ed->file) || (!ed->file->vector_dir)) return;
+
+   for (i = 0; i < ed->collection->parts_count; ++i)
+     {
+        Edje_Part *ep = ed->collection->parts[i];
+
+        if (ep->type != EDJE_PART_TYPE_VECTOR) continue;
+        if (!observe)
+          {
+             _edje_vg_color_class_on_del(ed, ep);
+             continue;
+          }
+        _vg_register_desc_classes(ed, (Edje_Part_Description_Vector *)ep->default_desc);
+        for (k = 0; k < ep->other.desc_count; k++)
+          {
+             _vg_register_desc_classes(ed, (Edje_Part_Description_Vector *)ep->other.desc[k]);
+          }
+     }
+}
+
 static inline void
 _edje_process_colorclass(Edje *ed)
 {
@@ -757,6 +840,16 @@ _edje_process_colorclass(Edje *ed)
 
              if (desc->color_class)
                efl_observable_observer_add(_edje_color_class_member, desc->color_class, ed->obj);
+          }
+
+        /* Vector parts also observe the classes their trees and overrides name. */
+        if ((ep->type == EDJE_PART_TYPE_VECTOR) && (ed->file->vector_dir))
+          {
+             _vg_register_desc_classes(ed, (Edje_Part_Description_Vector *)ep->default_desc);
+             for (k = 0; k < ep->other.desc_count; k++)
+               {
+                  _vg_register_desc_classes(ed, (Edje_Part_Description_Vector *)ep->other.desc[k]);
+               }
           }
      }
 }
@@ -2029,6 +2122,8 @@ _edje_file_del(Edje *ed)
                   if (rp->typedata.vector->lottie_data)
                     free(rp->typedata.vector->lottie_data);
 
+                  _edje_vg_part_free(rp->typedata.vector);
+
                   free(rp->typedata.vector);
                   rp->typedata.vector = NULL;
                }
@@ -2212,6 +2307,7 @@ _edje_file_free(Edje_File *edf)
         free(edf->image_dir->vectors);
         free(edf->image_dir);
      }
+   _edje_vg_file_trees_free(edf);
    if (edf->sound_dir)
      {
         unsigned int i;
@@ -2507,6 +2603,19 @@ _edje_collection_free_part_description_clean(int type, Edje_Part_Description_Com
              eina_stringshare_del(text->text.style.str);
              eina_stringshare_del(text->text.font.str);
           }
+        break;
+
+      case EDJE_PART_TYPE_VECTOR:
+        {
+           Edje_Part_Description_Vector *svg;
+           Edje_Vg_Override *ovr;
+
+           svg = (Edje_Part_Description_Vector *)desc;
+           EINA_LIST_FREE(svg->vg.overrides, ovr)
+             {
+                _edje_vg_override_free(ovr, free_strings);
+             }
+        }
         break;
      }
 }

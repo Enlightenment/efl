@@ -496,6 +496,9 @@ _efl_canvas_layout_efl_observer_update(Eo *obj EINA_UNUSED, Edje *ed, Efl_Object
    ed->dirty = EINA_TRUE;
    ed->recalc_call = EINA_TRUE;
 
+   if (obs == _edje_color_class_member)
+     _edje_vg_color_class_changed(ed, key);
+
    if ((obs == _edje_color_class_member) || (obs == _edje_size_class_member))
      {
 #ifdef EDJE_CALC_CACHE

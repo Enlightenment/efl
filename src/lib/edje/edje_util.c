@@ -944,6 +944,7 @@ _efl_canvas_layout_efl_gfx_color_class_color_class_set(Eo *obj EINA_UNUSED, Edje
                efl_gfx_color_class_set(rp->typedata.swallow->swallowed_object,
                                        color_class, layer, r, g, b, a);
           }
+        _edje_vg_color_class_changed(ed, color_class);
 
         _edje_recalc(ed);
         _edje_emit(ed, "color_class,set", color_class);
@@ -1017,6 +1018,7 @@ _efl_canvas_layout_efl_gfx_color_class_color_class_del(Eo *obj EINA_UNUSED, Edje
             (rp->typedata.swallow->swallowed_object))
           efl_gfx_color_class_del(rp->typedata.swallow->swallowed_object, color_class);
      }
+   _edje_vg_color_class_changed(ed, color_class);
 
    ed->dirty = EINA_TRUE;
    ed->recalc_call = EINA_TRUE;
@@ -1061,6 +1063,7 @@ _efl_canvas_layout_efl_gfx_color_class_color_class_clear(Eo *obj EINA_UNUSED, Ed
             (rp->typedata.swallow->swallowed_object))
           efl_gfx_color_class_clear(rp->typedata.swallow->swallowed_object);
      }
+   _edje_vg_color_class_changed(ed, NULL);
 
    ed->dirty = EINA_TRUE;
    ed->recalc_call = EINA_TRUE;
@@ -5958,6 +5961,8 @@ _edje_color_class_on_del(Edje *ed, Edje_Part *ep)
    for (i = 0; i < ep->other.desc_count; ++i)
      if (ep->other.desc[i]->color_class)
        efl_observable_observer_del(_edje_color_class_member, ep->other.desc[i]->color_class, ed->obj);
+
+   _edje_vg_color_class_on_del(ed, ep);
 }
 
 Edje_Text_Class *

@@ -1,6 +1,7 @@
 #define EFL_GFX_HINT_PROTECTED
 
 #include "edje_private.h"
+#include "edje_vg_tree.h"
 
 #include "../evas/canvas/evas_table_eo.h"
 
@@ -3269,6 +3270,21 @@ _edje_vector_recalc_apply(Edje *ed, Edje_Real_Part *ep, Edje_Calc_Params *p3 EIN
 
    evas_object_geometry_get(ep->object, NULL, NULL, &w, &h);
    if( (w == 0) || (h == 0)) return;
+
+   /* A vector tree, from vector.use or an inline vector {} block.  Without
+      one, the state shows the SVG or Lottie file of vg.id. */
+   if (chosen_desc->vg.tree_ref)
+     {
+        const Edje_Part_Description_Vector *next_desc = NULL;
+
+        if (ep->param2 && NEQ(pos, ZERO))
+          next_desc = (Edje_Part_Description_Vector *)ep->param2->description;
+        if (!_edje_vg_part_apply(ed, ep, chosen_desc, next_desc, TO_DOUBLE(pos)))
+          ERR("Failed to show vector tree_ref %u (%u trees)",
+              chosen_desc->vg.tree_ref,
+              ed->file->vector_dir ? ed->file->vector_dir->trees_count : 0);
+        return;
+     }
 
    snprintf(src_key, sizeof(src_key), "edje/vectors/%i", chosen_desc->vg.id);
 
