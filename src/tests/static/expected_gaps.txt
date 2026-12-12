@@ -18,11 +18,6 @@
 # show up as unexpected, and an installed EFL makes more files resolve.
 
 # Milestone 2: theme, config and data compiled into or found beside the binary.
-# BUG, not expected behaviour: eina_prefix_data_get() (elm_main.c, elm_quicklaunch_init)
-# returns NULL and the NULL is formatted into the path as "(null)", a path
-# relative to the working directory, which the runner sets to the build root.
-# To be fixed separately.
-open:@BUILD@/(null)/themes/default.edj
 open:@PREFIX@/share/elementary/config/*
 open:@PREFIX@/share/elementary/themes/default.edj
 open:/tmp/elementary_config*

@@ -793,8 +793,6 @@ elm_quicklaunch_init(int    argc EINA_UNUSED,
 
    EINA_SAFETY_ON_FALSE_GOTO(ecore_file_init(), fail_ecore_file);
 
-   _elm_theme_init();
-
    _elm_exit_handler =
      ecore_event_handler_add(ECORE_EVENT_SIGNAL_EXIT, _elm_signal_exit, NULL);
 
@@ -821,6 +819,8 @@ elm_quicklaunch_init(int    argc EINA_UNUSED,
    if (!_elm_data_dir) _elm_data_dir = eina_stringshare_add("/");
    if (!_elm_lib_dir) _elm_lib_dir = eina_stringshare_add("/");
    if (!_property_style_ss) _property_style_ss = eina_stringshare_add("style");
+
+   _elm_theme_init();
 
    efl_event_callback_add(efl_main_loop_get(), EFL_LOOP_EVENT_IDLE_EXIT, _postpone_cb, NULL);
 
