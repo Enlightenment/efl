@@ -16,6 +16,9 @@ static const Efl_Test_Case etc[] = {
   { "Swallow", edje_test_swallow },
   { "Text", edje_test_text },
   { "Edje Text", edje_test_text },
+  { "Vector States", edje_test_vector_states },
+  { "Edit Vector", edje_test_edit_vector },
+  { "Vector Behaviour", edje_test_vector_behaviour },
   { NULL, NULL }
 };
 

@@ -20,6 +20,9 @@ edc_files = [
   'test_virtual_file.edc',
   'test_virtual_font_a.edc',
   'test_virtual_font_b.edc',
+  'test_vector_states.edc',
+  'test_vector_legacy.edc',
+  'test_vector_behaviour.edc',
 ]
 
 themes = []

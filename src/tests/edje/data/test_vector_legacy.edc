@@ -1,0 +1,28 @@
+images {
+   vector: "../../evas/images/vg_quarter_square.svg";
+}
+collections {
+   vectors {
+      vector { name: "tile";
+         viewbox: 0 0 100 100;
+         shape { name: "body";
+            path: "M0,0 L100,0 L100,100 L0,100 Z";
+            fill.color: 200 0 0 255;
+         }
+      }
+   }
+   group { name: "ui/tree";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile";
+         }
+      } }
+   }
+   group { name: "ui/legacy";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            image.normal: "../../evas/images/vg_quarter_square.svg";
+         }
+      } }
+   }
+}

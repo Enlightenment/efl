@@ -1,0 +1,405 @@
+collections {
+   color_classes {
+      color_class { name: "vg_accent"; color: 80 140 255 255; }
+      color_class { name: "vg_outline"; color: 30 30 30 255; }
+   }
+   vectors {
+      vector { name: "tile_a";
+         viewbox: 0 0 100 100;
+         shape { name: "body";
+            path: "M0,0 L100,0 L100,100 L0,100 Z";
+            fill.color: 200 0 0 255;
+         }
+      }
+      vector { name: "tile_b";
+         viewbox: 0 0 50 50;
+         shape { name: "body";
+            path: "M0,0 L50,50 L50,0 Z";
+            fill.color: 0 200 0 255;
+         }
+      }
+      /* fill and stroke bound to color classes */
+      vector { name: "tile_classed"; viewbox: 0 0 100 100;
+         shape { name: "body";
+            path: "M0,0 L100,0 L100,100 L0,100 Z";
+            fill.color_class: "vg_accent";
+            stroke.color_class: "vg_outline";
+            stroke.width: 2;
+         }
+      }
+      /* The same two shapes in the opposite order, with paths of a
+       * different topology: only matching by name pairs them right. */
+      vector { name: "tile_order_a"; viewbox: 0 0 100 100;
+         shape { name: "left";
+            path: "M0,0 L40,0 L40,40 Z";
+            fill.color: 200 0 0 255;
+         }
+         shape { name: "right";
+            path: "M60,0 L100,0 L100,40 L60,40 Z";
+            fill.color: 0 0 200 255;
+         }
+      }
+      vector { name: "tile_order_b"; viewbox: 0 0 100 100;
+         shape { name: "right";
+            path: "M60,60 L100,60 L100,100 L60,100 Z";
+            fill.color: 0 200 0 255;
+         }
+         shape { name: "left";
+            path: "M0,60 L40,60 L40,100 Z";
+            fill.color: 0 0 0 255;
+         }
+      }
+      /* Not used by any group: a named gradient filling a shape. */
+      vector { name: "tile_gradient"; viewbox: 0 0 100 100;
+         gradient_linear { name: "grad";
+            start: 0 0;
+            end: 100 0;
+            stop { offset: 0.0; color: 255 0 0 255; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         shape { name: "body";
+            path: "M0,0 L100,0 L100,100 L0,100 Z";
+            fill.gradient: "grad";
+            color_class: "vg_accent";
+         }
+      }
+      /* Three levels of containers, each moving what it holds. */
+      vector { name: "tile_nested"; viewbox: 0 0 100 100;
+         container { name: "outer";
+            transform.translate: 50 0;
+            shape { name: "a";
+               path: "M0,0 L10,0 L10,10 L0,10 Z";
+               fill.color: 200 0 0 255;
+            }
+            container { name: "inner";
+               transform.translate: 0 50;
+               shape { name: "b";
+                  path: "M0,0 L10,0 L10,10 L0,10 Z";
+                  fill.color: 0 200 0 255;
+               }
+               container { name: "deep";
+                  transform.scale: 2 2;
+                  shape { name: "c";
+                     path: "M10,10 L20,10 L20,20 L10,20 Z";
+                     fill.color: 0 0 200 255;
+                  }
+               }
+            }
+         }
+      }
+      /* One node for each form a node is stored in. */
+      vector { name: "tile_forms"; viewbox: 0 0 100 100;
+         gradient_radial { name: "rad";
+            center: 50 50;
+            focal: 40.123456789 45;
+            radius: 30.000001;
+            spread: REFLECT;
+            stop { offset: 0.0; color: 255 255 0 255; }
+            stop { offset: 0.3333333333; color: 255 0 255 255; }
+            stop { offset: 1.0; color_class: "vg_accent"; }
+         }
+         shape { name: "matrix";
+            path: "M0,0 L10.123456789012,0 L10,10 Z";
+            fill.gradient: "rad";
+            transform.matrix: 2 0 5.1234567  0 3 7  0 0 1;
+         }
+         shape { name: "trs";
+            path: "M0,0 C10,0 10,10 0,10 Z";
+            fill.color: 0 200 0 255;
+            stroke.color: 0 0 0 255;
+            stroke.width: 2.1234567;
+            stroke.dash: 4.1234567 2;
+            stroke.cap: ROUND;
+            stroke.join: BEVEL;
+            fill_rule: EVEN_ODD;
+            transform.translate: 5 6;
+            transform.rotate: 30.1234567;
+            transform.scale: 2 3;
+         }
+         shape { name: "hidden";
+            visible: 0;
+            path: "M0,0 L1,1";
+            fill.color: 1 2 3 4;
+         }
+         shape { name: "clear";
+            path: "M0,0 L1,1";
+            fill.color: 0 0 0 0;
+         }
+      }
+      /* Both forms of transforms, and the viewbox, moved by a transition. */
+      vector { name: "tile_xform_a"; viewbox: 0 0 100 100;
+         shape { name: "trs";
+            path: "M0,0 L10,0 L10,10 Z";
+            fill.color: 200 0 0 255;
+            transform.rotate: 350;
+         }
+         shape { name: "matrix";
+            path: "M0,0 L10,0 L10,10 Z";
+            fill.color: 0 200 0 255;
+            transform.matrix: 2 0 10  0 2 20  0 0 1;
+         }
+      }
+      vector { name: "tile_xform_b"; viewbox: 50 50 200 200;
+         shape { name: "trs";
+            path: "M0,0 L10,0 L10,10 Z";
+            fill.color: 200 0 0 255;
+            transform.translate: 100 200;
+            transform.rotate: 10;
+            transform.scale: 2 2;
+         }
+         shape { name: "matrix";
+            path: "M0,0 L10,0 L10,10 Z";
+            fill.color: 0 200 0 255;
+            transform.translate: 30 40;
+         }
+      }
+   }
+   group { name: "ui/box_xform";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_xform_a";
+         }
+         description { state: "active" 0.0;
+            vector.use: "tile_xform_b";
+         }
+      } }
+      programs {
+         program { signal: "test,activate"; source: "test";
+            action: STATE_SET "active" 0.0;
+            target: "vg";
+            transition: LINEAR 1.0;
+         }
+      }
+   }
+   /* tile_gradient is left unused, for the edit tests to delete it. */
+   group { name: "ui/box_gradient";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector { viewbox: 0 0 100 100;
+               gradient_linear { name: "grad";
+                  start: 0 0;
+                  end: 100 0;
+                  stop { offset: 0.0; color: 255 0 0 255; }
+                  stop { offset: 1.0; color: 0 0 255 255; }
+               }
+               shape { name: "body";
+                  path: "M0,0 L100,0 L100,100 L0,100 Z";
+                  fill.gradient: "grad";
+               }
+            }
+         }
+      } }
+   }
+   group { name: "ui/box_forms";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_forms";
+         }
+      } }
+   }
+   group { name: "ui/box_nested";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_nested";
+         }
+      } }
+   }
+   group { name: "ui/box_a";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+         }
+      } }
+   }
+   group { name: "ui/box_b";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_b";
+         }
+      } }
+   }
+   group { name: "ui/box_c";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector { viewbox: 0 0 25 25;
+               shape { name: "tiny"; path: "M0,0 L25,25"; fill.color: 0 0 200 255; }
+            }
+         }
+      } }
+   }
+   /* tile_a, with the fill and stroke of "body" overridden in "hover". */
+   group { name: "ui/box_a_hover";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+         }
+         description { state: "hover" 0.0;
+            inherit: "default" 0.0;
+            vector.shape {
+               target: "body";
+               fill.color: 200 200 0 255;
+               stroke.color: 30 30 30 255;
+               stroke.width: 4;
+            }
+         }
+         description { state: "hidden" 0.0;
+            inherit: "default" 0.0;
+            vector.shape { target: "body";
+               visible: 0;
+            }
+         }
+      } }
+      programs {
+         program { signal: "test,hover"; source: "test";
+            action: STATE_SET "hover" 0.0;
+            target: "vg";
+         }
+         program { signal: "test,hide"; source: "test";
+            action: STATE_SET "hidden" 0.0;
+            target: "vg";
+         }
+         program { signal: "test,default"; source: "test";
+            action: STATE_SET "default" 0.0;
+            target: "vg";
+         }
+      }
+   }
+   /* Two descriptions differing only in stroke.width, 2 then 10. */
+   group { name: "ui/box_a_transition";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+            vector.shape { target: "body";
+               stroke.width: 2;
+            }
+         }
+         description { state: "active" 0.0;
+            inherit: "default" 0.0;
+            vector.shape { target: "body";
+               stroke.width: 10;
+            }
+         }
+      } }
+      programs {
+         program { signal: "test,activate"; source: "test";
+            action: STATE_SET "active" 0.0;
+            target: "vg";
+            transition: LINEAR 1.0;
+         }
+      }
+   }
+   /* Transition between trees holding the same shapes in another order. */
+   group { name: "ui/box_order";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_order_a";
+         }
+         description { state: "active" 0.0;
+            vector.use: "tile_order_b";
+         }
+      } }
+      programs {
+         program { signal: "test,activate"; source: "test";
+            action: STATE_SET "active" 0.0;
+            target: "vg";
+            transition: LINEAR 1.0;
+         }
+      }
+   }
+   /* Class bound stroke on both sides of a transition. */
+   group { name: "ui/box_classed_transition";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_classed";
+         }
+         description { state: "active" 0.0;
+            inherit: "default" 0.0;
+            vector.shape { target: "body";
+               stroke.width: 6;
+            }
+         }
+      } }
+      programs {
+         program { signal: "test,activate"; source: "test";
+            action: STATE_SET "active" 0.0;
+            target: "vg";
+            transition: LINEAR 1.0;
+         }
+         program { signal: "test,reset"; source: "test";
+            action: STATE_SET "default" 0.0;
+            target: "vg";
+         }
+      }
+   }
+   /* A description that inherits a tree, then binds its own. */
+   group { name: "ui/box_inherit_use";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+         }
+         description { state: "alt" 0.0;
+            inherit: "default" 0.0;
+            vector.use: "tile_classed";
+         }
+      } }
+   }
+   /* A description that replaces the path of tile_a's "body". */
+   group { name: "ui/box_path_override";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+            vector.shape { target: "body";
+               path: "M0,0 L50,0 L50,50 L0,50 Z";
+            }
+         }
+      } }
+   }
+   group { name: "ui/box_classed";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_classed";
+         }
+      } }
+   }
+   /* "raw" clears the color class of the stroke and gives it a color. */
+   group { name: "ui/box_class_clear";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_classed";
+         }
+         description { state: "raw" 0.0;
+            inherit: "default" 0.0;
+            vector.shape { target: "body";
+               stroke.color_class: "";
+               stroke.color: 100 200 50 255;
+            }
+         }
+      } }
+      programs {
+         program { signal: "test,raw"; source: "test";
+            action: STATE_SET "raw" 0.0;
+            target: "vg";
+         }
+      }
+   }
+   /* "active" inherits the override of "body" and adds a field to it. */
+   group { name: "ui/box_inherit_merge";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "tile_a";
+            vector.shape {
+               target: "body";
+               visible: 1;
+               stroke.width: 2;
+            }
+         }
+         description { state: "active" 0.0;
+            inherit: "default" 0.0;
+            vector.shape {
+               target: "body";
+               fill.color: 200 200 0 255;
+            }
+         }
+      } }
+   }
+}
