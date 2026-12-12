@@ -21,7 +21,6 @@
 # Milestone 2: theme, config and data compiled into or found beside the binary.
 open:@PREFIX@/share/elementary/config/*
 open:@PREFIX@/share/elementary/themes/default.edj
-open:/tmp/elementary_config*
 # Looked up in both the prefix and /usr, which is the same entry for prefix /usr.
 open:@PREFIX@/share/mime/magic
 open:/usr/share/mime/magic

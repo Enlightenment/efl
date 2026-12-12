@@ -2105,20 +2105,15 @@ _config_system_load(void)
 
    if (!cfg)
      {
-        Eina_Tmpstr* tmp;
+        void *blob;
+        int size;
+
         ERR("System loading config failed! Check your setup! Falling back to compile time defaults");
-        EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_file_mkstemp("elementary_configXXXXXX", &tmp), NULL);
-        ef = eet_open(tmp, EET_FILE_MODE_WRITE);
-        EINA_SAFETY_ON_FALSE_RETURN_VAL(eet_data_undump(ef, "config", embedded_config, strlen(embedded_config)-1, EINA_FALSE), NULL);
-        eet_close(ef);
-        ef = eet_open(tmp, EET_FILE_MODE_READ);
-        if (!ef)
-          {
-             ERR("Failed to load a fallback config file.");
-             return NULL;
-          }
-        cfg = eet_data_read(ef, _config_edd, "config");
-        eet_close(ef);
+        blob = eet_data_text_undump(embedded_config, strlen(embedded_config) - 1, &size);
+        EINA_SAFETY_ON_NULL_RETURN_VAL(blob, NULL);
+        cfg = eet_data_descriptor_decode(_config_edd, blob, size);
+        free(blob);
+        if (!cfg) ERR("Failed to load a fallback config.");
      }
 
    return cfg;
