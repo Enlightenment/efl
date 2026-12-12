@@ -16,3 +16,15 @@ ecore_evas_wayland_shm_new_internal(const char *disp_name, Ecore_Window parent, 
 }
 
 #endif
+
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+#ifdef BUILD_ECORE_EVAS_WAYLAND_EGL
+# define ECORE_EVAS_WAYLAND_EGL_SYMBOLS \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_wayland_egl_new_internal)
+#else
+# define ECORE_EVAS_WAYLAND_EGL_SYMBOLS
+#endif
+
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_wayland_shm_new_internal)
+                            ECORE_EVAS_WAYLAND_EGL_SYMBOLS);

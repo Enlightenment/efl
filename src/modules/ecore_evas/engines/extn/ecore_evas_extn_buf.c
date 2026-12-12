@@ -16,8 +16,8 @@ struct _Extnbuf
 
 // "owner" creates/frees the bufs, clients just open existing ones
 Extnbuf *
-_extnbuf_new(const char *base, int id, Eina_Bool sys, int num,
-             int w, int h, Eina_Bool owner)
+_ecore_evas_extn_buf_new(const char *base, int id, Eina_Bool sys, int num,
+                         int w, int h, Eina_Bool owner)
 {
    Extnbuf *b;
    char file[PATH_MAX];
@@ -72,14 +72,14 @@ _extnbuf_new(const char *base, int id, Eina_Bool sys, int num,
    return b;
 err:
    eina_tmpstr_del(tmp);
-   _extnbuf_free(b);
+   _ecore_evas_extn_buf_free(b);
    return NULL;
 }
 
 void
-_extnbuf_free(Extnbuf *b)
+_ecore_evas_extn_buf_free(Extnbuf *b)
 {
-   if (b->have_lock) _extnbuf_unlock(b);
+   if (b->have_lock) _ecore_evas_extn_buf_unlock(b);
 
    if (b->am_owner)
      {
@@ -108,7 +108,7 @@ _extnbuf_free(Extnbuf *b)
 
 // both ends can lock or unlock a buf
 void *
-_extnbuf_data_get(Extnbuf *b, int *w, int *h, int *stride)
+_ecore_evas_extn_buf_data_get(Extnbuf *b, int *w, int *h, int *stride)
 {
    if (w) *w = b->w;
    if (h) *h = b->h;
@@ -117,7 +117,7 @@ _extnbuf_data_get(Extnbuf *b, int *w, int *h, int *stride)
 }
 
 void *
-_extnbuf_lock(Extnbuf *b, int *w, int *h, int *stride)
+_ecore_evas_extn_buf_lock(Extnbuf *b, int *w, int *h, int *stride)
 {
    if (!b) return NULL;
    if (!b->have_lock)
@@ -138,11 +138,11 @@ _extnbuf_lock(Extnbuf *b, int *w, int *h, int *stride)
           }
         b->have_lock = EINA_TRUE;
      }
-   return _extnbuf_data_get(b, w, h, stride);
+   return _ecore_evas_extn_buf_data_get(b, w, h, stride);
 }
 
 void
-_extnbuf_unlock(Extnbuf *b)
+_ecore_evas_extn_buf_unlock(Extnbuf *b)
 {
    if (!b || !b->have_lock) return;
    if (b->lockfd >= 0)
@@ -163,13 +163,13 @@ _extnbuf_unlock(Extnbuf *b)
 }
 
 const char *
-_extnbuf_lock_file_get(const Extnbuf *b)
+_ecore_evas_extn_buf_lock_file_get(const Extnbuf *b)
 {
    return b->lock;
 }
 
 Eina_Bool
-_extnbuf_lock_file_set(Extnbuf *b, const char *file)
+_ecore_evas_extn_buf_lock_file_set(Extnbuf *b, const char *file)
 {
    if (b->am_owner) return EINA_FALSE;
    if (b->lock) eina_stringshare_del(b->lock);
@@ -194,7 +194,7 @@ err:
 }
 
 Eina_Bool
-_extnbuf_lock_get(const Extnbuf *b)
+_ecore_evas_extn_buf_lock_get(const Extnbuf *b)
 {
    return b->have_lock;
 }

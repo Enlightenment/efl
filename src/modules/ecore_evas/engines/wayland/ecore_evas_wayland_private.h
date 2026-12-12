@@ -129,4 +129,8 @@ struct _Ecore_Evas_Engine_Wl_Data
  */
 Ecore_Evas *_ecore_evas_wl_common_new_internal(const char *disp_name, Ecore_Window parent, int x, int y, int w, int h, Eina_Bool frame, const int *opt, const char *engine_name);
 
+#ifdef BUILD_ECORE_EVAS_WAYLAND_EGL
+EMODAPI Ecore_Evas *ecore_evas_wayland_egl_new_internal(const char *disp_name, Ecore_Window parent, int x, int y, int w, int h, Eina_Bool frame, const int *opt);
+#endif
+
 #endif /* _ECORE_EVAS_WAYLAND_PRIVATE_H_ */

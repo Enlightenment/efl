@@ -866,3 +866,8 @@ ecore_evas_vnc_server_pointer_xy_get(const Evas_Object *snapshot,
 
 EINA_MODULE_INIT(_ecore_evas_vnc_server_init);
 EINA_MODULE_SHUTDOWN(_ecore_evas_vnc_server_shutdown);
+
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_vnc_server_new),
+                            EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_vnc_server_pointer_xy_get));

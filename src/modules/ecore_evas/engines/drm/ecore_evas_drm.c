@@ -2470,3 +2470,16 @@ eng_err:
 }
 
 #endif
+
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+#ifdef BUILD_ECORE_EVAS_GL_DRM
+# define ECORE_EVAS_DRM_GL_SYMBOLS \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_gl_drm_new_internal) \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_gl_drm_offscreen_new_internal)
+#else
+# define ECORE_EVAS_DRM_GL_SYMBOLS
+#endif
+
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_drm_new_internal)
+                            ECORE_EVAS_DRM_GL_SYMBOLS);

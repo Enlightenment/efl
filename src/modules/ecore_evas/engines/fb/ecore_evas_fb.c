@@ -648,3 +648,7 @@ ecore_evas_fb_new_internal(const char *disp_name, int rotation, int w, int h)
 
    return ee;
 }
+
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_fb_new_internal));

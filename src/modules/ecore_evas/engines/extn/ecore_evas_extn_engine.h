@@ -43,15 +43,15 @@
 
 typedef struct _Extnbuf Extnbuf;
 
-Extnbuf    *_extnbuf_new(const char *base, int id, Eina_Bool sys, int num,
-                         int w, int h, Eina_Bool owner);
-void        _extnbuf_free(Extnbuf *b);
-void       *_extnbuf_data_get(Extnbuf *b, int *w, int *h, int *stride);
-void       *_extnbuf_lock(Extnbuf *b, int *w, int *h, int *stride);
-void        _extnbuf_unlock(Extnbuf *b);
-const char *_extnbuf_lock_file_get(const Extnbuf *b);
-Eina_Bool   _extnbuf_lock_file_set(Extnbuf *b, const char *file);
-Eina_Bool   _extnbuf_lock_get(const Extnbuf *b);
+Extnbuf    *_ecore_evas_extn_buf_new(const char *base, int id, Eina_Bool sys, int num,
+                                     int w, int h, Eina_Bool owner);
+void        _ecore_evas_extn_buf_free(Extnbuf *b);
+void       *_ecore_evas_extn_buf_data_get(Extnbuf *b, int *w, int *h, int *stride);
+void       *_ecore_evas_extn_buf_lock(Extnbuf *b, int *w, int *h, int *stride);
+void        _ecore_evas_extn_buf_unlock(Extnbuf *b);
+const char *_ecore_evas_extn_buf_lock_file_get(const Extnbuf *b);
+Eina_Bool   _ecore_evas_extn_buf_lock_file_set(Extnbuf *b, const char *file);
+Eina_Bool   _ecore_evas_extn_buf_lock_get(const Extnbuf *b);
 
 // procotol version - change this as needed
 #define MAJOR 0x2011

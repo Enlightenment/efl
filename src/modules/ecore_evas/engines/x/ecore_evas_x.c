@@ -6410,3 +6410,17 @@ _ecore_evas_x_interface_gl_x11_new(void)
 }
 #endif
 
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+#ifdef BUILD_ECORE_EVAS_OPENGL_X11
+# define ECORE_EVAS_X_GL_SYMBOLS \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_gl_x11_new_internal) \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_gl_x11_options_new_internal) \
+   , EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_gl_x11_pixmap_new_internal)
+#else
+# define ECORE_EVAS_X_GL_SYMBOLS
+#endif
+
+EINA_MODULE_BUILTIN_SYMBOLS(EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_software_x11_new_internal),
+                            EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_software_x11_pixmap_new_internal)
+                            ECORE_EVAS_X_GL_SYMBOLS);

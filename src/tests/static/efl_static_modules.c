@@ -21,6 +21,14 @@
 # define EFL_STATIC_GL_ENGINES ""
 #endif
 
+#ifndef EFL_STATIC_ECORE_EVAS_ENGINES
+# define EFL_STATIC_ECORE_EVAS_ENGINES ""
+#endif
+
+#ifndef EFL_STATIC_ECORE_EVAS_MODULES
+# define EFL_STATIC_ECORE_EVAS_MODULES ""
+#endif
+
 static int _failures = 0;
 
 static void
@@ -69,6 +77,108 @@ _eet_image_loads(Evas *e)
    return ok;
 }
 
+static Eina_Bool
+_engine_listed(const Eina_List *engines, const char *name)
+{
+   const Eina_List *l;
+   const char *engine;
+
+   EINA_LIST_FOREACH(engines, l, engine)
+     {
+        if (!strcmp(engine, name)) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+static Ecore_Evas_Engine_Type
+_engine_type_get(const char *name)
+{
+   if (!strcmp(name, "software_x11")) return ECORE_EVAS_ENGINE_SOFTWARE_XLIB;
+   if (!strcmp(name, "opengl_x11")) return ECORE_EVAS_ENGINE_OPENGL_X11;
+   if (!strcmp(name, "wayland_shm")) return ECORE_EVAS_ENGINE_WAYLAND_SHM;
+   if (!strcmp(name, "wayland_egl")) return ECORE_EVAS_ENGINE_WAYLAND_EGL;
+   if (!strcmp(name, "drm")) return ECORE_EVAS_ENGINE_DRM;
+   if (!strcmp(name, "gl_drm")) return ECORE_EVAS_ENGINE_OPENGL_DRM;
+   if (!strcmp(name, "fb")) return ECORE_EVAS_ENGINE_SOFTWARE_FB;
+   return ECORE_EVAS_ENGINE_SOFTWARE_BUFFER;
+}
+
+static void
+_check_ecore_evas_engines(void)
+{
+   Eina_List *engines = ecore_evas_engines_get();
+   char *names = strdup(EFL_STATIC_ECORE_EVAS_ENGINES);
+   char *name;
+   char *save = NULL;
+
+   for (name = strtok_r(names, " ", &save); name; name = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+
+        if (!strcmp(name, "extn"))
+          {
+             /* not an engine ecore_evas_engines_get() lists: ask the module */
+             Ecore_Evas *socket = ecore_evas_extn_socket_new(64, 64);
+
+             _check("ecore-evas-extn", !!socket);
+             if (socket) ecore_evas_free(socket);
+             continue;
+          }
+        snprintf(label, sizeof(label), "ecore-evas-engine-%s", name);
+        _check(label, _engine_listed(engines, name));
+        snprintf(label, sizeof(label), "ecore-evas-supported-%s", name);
+        _check(label, !!ecore_evas_engine_type_supported_get(_engine_type_get(name)));
+     }
+   free(names);
+   ecore_evas_engines_free(engines);
+}
+
+/* entry is <dir>=<symbol>,<symbol>...: the module is found, loads, and
+ * gives every symbol ecore_evas looks up in it */
+static Eina_Bool
+_ecore_evas_module_resolves(char *entry)
+{
+   Eina_Module *module;
+   char *dir = entry;
+   char *symbols = strchr(entry, '=');
+   char *symbol;
+   char *save = NULL;
+   Eina_Bool ok = EINA_TRUE;
+
+   *symbols++ = '\0';
+   module = eina_module_builtin_new("ecore_evas/engines", dir);
+   if (!module) return EINA_FALSE;
+   if (!eina_module_load(module))
+     {
+        eina_module_free(module);
+        return EINA_FALSE;
+     }
+   for (symbol = strtok_r(symbols, ",", &save); symbol; symbol = strtok_r(NULL, ",", &save))
+     {
+        if (!eina_module_symbol_get(module, symbol)) ok = EINA_FALSE;
+     }
+   eina_module_free(module);
+   return ok;
+}
+
+static void
+_check_ecore_evas_modules(void)
+{
+   char *entries = strdup(EFL_STATIC_ECORE_EVAS_MODULES);
+   char *entry;
+   char *save = NULL;
+
+   for (entry = strtok_r(entries, " ", &save); entry; entry = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+        char *equal = strchr(entry, '=');
+
+        snprintf(label, sizeof(label), "ecore-evas-module-%.*s", (int)(equal - entry), entry);
+        _check(label, _ecore_evas_module_resolves(entry));
+     }
+   free(entries);
+}
+
 int
 main(void)
 {
@@ -94,6 +204,9 @@ main(void)
      }
    free(engines);
    save = NULL;
+
+   _check_ecore_evas_engines();
+   _check_ecore_evas_modules();
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);

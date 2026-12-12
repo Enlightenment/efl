@@ -97,7 +97,7 @@ _ecore_evas_extn_plug_render_pre(void *data, Evas *e EINA_UNUSED, void *event_in
    if (!bdata) return;
    extn = bdata->data;
    if (!extn) return;
-   bdata->pixels = _extnbuf_lock(extn->b[extn->cur_b].buf, NULL, NULL, NULL);
+   bdata->pixels = _ecore_evas_extn_buf_lock(extn->b[extn->cur_b].buf, NULL, NULL, NULL);
 }
 
 static void
@@ -112,11 +112,11 @@ _ecore_evas_extn_plug_render_post(void *data, Evas *e EINA_UNUSED, void *event_i
    if (!bdata) return;
    extn = bdata->data;
    if (!extn) return;
-   _extnbuf_unlock(extn->b[extn->cur_b].buf);
+   _ecore_evas_extn_buf_unlock(extn->b[extn->cur_b].buf);
    if (extn->b[extn->cur_b].obuf)
      {
-        _extnbuf_unlock(extn->b[extn->cur_b].obuf);
-        _extnbuf_free(extn->b[extn->cur_b].obuf);
+        _ecore_evas_extn_buf_unlock(extn->b[extn->cur_b].obuf);
+        _ecore_evas_extn_buf_free(extn->b[extn->cur_b].obuf);
         extn->b[extn->cur_b].obuf = NULL;
      }
 }
@@ -189,8 +189,8 @@ _ecore_evas_extn_free(Ecore_Evas *ee)
         bdata->pixels = NULL;
         for (i = 0; i < NBUF; i++)
           {
-             if (extn->b[i].buf) _extnbuf_free(extn->b[i].buf);
-             if (extn->b[i].obuf) _extnbuf_free(extn->b[i].obuf);
+             if (extn->b[i].buf) _ecore_evas_extn_buf_free(extn->b[i].buf);
+             if (extn->b[i].obuf) _ecore_evas_extn_buf_free(extn->b[i].obuf);
              if (extn->b[i].base) eina_stringshare_del(extn->b[i].base);
              if (extn->b[i].lock) eina_stringshare_del(extn->b[i].lock);
              extn->b[i].buf = NULL;
@@ -973,8 +973,8 @@ _ipc_server_del(void *data, int type EINA_UNUSED, void *event)
 
    for (i = 0; i < NBUF; i++)
      {
-        if (extn->b[i].buf) _extnbuf_free(extn->b[i].buf);
-        if (extn->b[i].obuf) _extnbuf_free(extn->b[i].obuf);
+        if (extn->b[i].buf) _ecore_evas_extn_buf_free(extn->b[i].buf);
+        if (extn->b[i].obuf) _ecore_evas_extn_buf_free(extn->b[i].obuf);
         if (extn->b[i].base) eina_stringshare_del(extn->b[i].base);
         if (extn->b[i].lock) eina_stringshare_del(extn->b[i].lock);
         extn->b[i].buf = NULL;
@@ -1031,7 +1031,7 @@ _ipc_server_data(void *data, int type EINA_UNUSED, void *event)
                * So should check file lock also. */
               if ((n >= 0) && (n < NBUF))
                 {
-                   if (extn->b[n].buf && (!_extnbuf_lock_file_get(extn->b[n].buf)))
+                   if (extn->b[n].buf && (!_ecore_evas_extn_buf_lock_file_get(extn->b[n].buf)))
                      {
                         EINA_LIST_FREE(extn->file.updates, ipc)
                           {
@@ -1057,12 +1057,12 @@ _ipc_server_data(void *data, int type EINA_UNUSED, void *event)
                    pn = extn->cur_b;
                    extn->cur_b = n;
 
-                   if (extn->b[pn].buf) _extnbuf_unlock(extn->b[pn].buf);
+                   if (extn->b[pn].buf) _ecore_evas_extn_buf_unlock(extn->b[pn].buf);
 
                    evas_object_image_colorspace_set(bdata->image, EVAS_COLORSPACE_ARGB8888);
                    if (extn->b[n].buf)
                      {
-                        data2 = _extnbuf_data_get(extn->b[n].buf, &w, &h, NULL);
+                        data2 = _ecore_evas_extn_buf_data_get(extn->b[n].buf, &w, &h, NULL);
                         bdata->pixels = data2;
                         evas_object_image_alpha_set(bdata->image,
                                                     extn->b[n].alpha);
@@ -1130,24 +1130,24 @@ _ipc_server_data(void *data, int type EINA_UNUSED, void *event)
                    extn->b[n].sys = e->ref_to;
                    if (extn->b[n].buf)
                      {
-                        if (_extnbuf_lock_get(extn->b[n].buf))
+                        if (_ecore_evas_extn_buf_lock_get(extn->b[n].buf))
                           {
                              if (extn->b[n].obuf) ERR("obuf is non-null");
                              extn->b[n].obuf = extn->b[n].buf;
                           }
                         else
-                          _extnbuf_free(extn->b[n].buf);
+                          _ecore_evas_extn_buf_free(extn->b[n].buf);
                      }
-                   extn->b[n].buf = _extnbuf_new(extn->b[n].base,
-                                                 extn->b[n].id,
-                                                 extn->b[n].sys,
-                                                 extn->b[n].num,
-                                                 extn->b[n].w,
-                                                 extn->b[n].h,
-                                                 EINA_FALSE);
+                   extn->b[n].buf = _ecore_evas_extn_buf_new(extn->b[n].base,
+                                                             extn->b[n].id,
+                                                             extn->b[n].sys,
+                                                             extn->b[n].num,
+                                                             extn->b[n].w,
+                                                             extn->b[n].h,
+                                                             EINA_FALSE);
                    if ((extn->b[n].buf) && (extn->b[n].lock))
-                     _extnbuf_lock_file_set(extn->b[n].buf,
-                                            extn->b[n].lock);
+                     _ecore_evas_extn_buf_lock_file_set(extn->b[n].buf,
+                                                        extn->b[n].lock);
                 }
            }
          break;
@@ -1383,8 +1383,8 @@ _ecore_evas_socket_resize(Ecore_Evas *ee, int w, int h)
 
         for (i = 0; i < NBUF; i++)
           {
-             if (extn->b[i].buf) _extnbuf_free(extn->b[i].buf);
-             if (extn->b[i].obuf) _extnbuf_free(extn->b[i].obuf);
+             if (extn->b[i].buf) _ecore_evas_extn_buf_free(extn->b[i].buf);
+             if (extn->b[i].obuf) _ecore_evas_extn_buf_free(extn->b[i].obuf);
              if (extn->b[i].base) eina_stringshare_del(extn->b[i].base);
              if (extn->b[i].lock) eina_stringshare_del(extn->b[i].lock);
              extn->b[i].buf = NULL;
@@ -1397,9 +1397,9 @@ _ecore_evas_socket_resize(Ecore_Evas *ee, int w, int h)
           {
              do
                {
-                  extn->b[i].buf = _extnbuf_new(extn->svc.name, extn->svc.num,
-                                                extn->svc.sys, last_try,
-                                                ee->w, ee->h, EINA_TRUE);
+                  extn->b[i].buf = _ecore_evas_extn_buf_new(extn->svc.name, extn->svc.num,
+                                                            extn->svc.sys, last_try,
+                                                            ee->w, ee->h, EINA_TRUE);
                   if (extn->b[i].buf) extn->b[i].num = last_try;
                   last_try++;
                   if (last_try > 1024) break;
@@ -1409,8 +1409,8 @@ _ecore_evas_socket_resize(Ecore_Evas *ee, int w, int h)
           }
 
         if (extn->b[extn->cur_b].buf)
-          bdata->pixels = _extnbuf_data_get(extn->b[extn->cur_b].buf,
-                                            NULL, NULL, &stride);
+          bdata->pixels = _ecore_evas_extn_buf_data_get(extn->b[extn->cur_b].buf,
+                                                        NULL, NULL, &stride);
         einfo = (Evas_Engine_Info_Buffer *)evas_engine_info_get(ee->evas);
         if (einfo)
           {
@@ -1448,7 +1448,7 @@ _ecore_evas_socket_resize(Ecore_Evas *ee, int w, int h)
                                              extn->svc.num, extn->b[i].num, i,
                                              extn->svc.name,
                                              strlen(extn->svc.name) + 1);
-                       lock = _extnbuf_lock_file_get(extn->b[i].buf);
+                       lock = _ecore_evas_extn_buf_lock_file_get(extn->b[i].buf);
                        ecore_ipc_client_send(client, MAJOR, OP_SHM_REF1,
                                              ee->w, ee->h, i,
                                              lock, strlen(lock) + 1);
@@ -1504,8 +1504,8 @@ _ecore_evas_socket_switch(void *data, void *dest_buf EINA_UNUSED)
    extn->prev_b = extn->cur_b;
    extn->cur_b++;
    if (extn->cur_b >= NBUF) extn->cur_b = 0;
-   bdata->pixels = _extnbuf_data_get(extn->b[extn->cur_b].buf,
-                                     NULL, NULL, NULL);
+   bdata->pixels = _ecore_evas_extn_buf_data_get(extn->b[extn->cur_b].buf,
+                                                 NULL, NULL, NULL);
    return bdata->pixels;
 }
 
@@ -1521,7 +1521,7 @@ _ecore_evas_extn_socket_prepare(Ecore_Evas *ee)
 
    if (extn->b[extn->cur_b].buf)
      {
-        pixels = _extnbuf_lock(extn->b[extn->cur_b].buf, NULL, NULL, NULL);
+        pixels = _ecore_evas_extn_buf_lock(extn->b[extn->cur_b].buf, NULL, NULL, NULL);
         if (pixels)
           {
              bdata->pixels = pixels;
@@ -1544,7 +1544,7 @@ _ecore_evas_ews_update_image(void *data, Evas *e EINA_UNUSED, void *event_info)
    int prev_b;
 
    prev_b = extn->prev_b;
-   _extnbuf_unlock(extn->b[prev_b].buf);
+   _ecore_evas_extn_buf_unlock(extn->b[prev_b].buf);
 
    if (post->updated_area)
      {
@@ -1601,7 +1601,7 @@ _ipc_client_add(void *data, int type EINA_UNUSED, void *event)
                               extn->svc.num, extn->b[i].num, i,
                               extn->svc.name,
                               strlen(extn->svc.name) + 1);
-        lock = _extnbuf_lock_file_get(extn->b[i].buf);
+        lock = _ecore_evas_extn_buf_lock_file_get(extn->b[i].buf);
         ecore_ipc_client_send(e->client, MAJOR, OP_SHM_REF1,
                               ee->w, ee->h, i,
                               lock, strlen(lock) + 1);
@@ -1956,7 +1956,7 @@ _ecore_evas_extn_socket_alpha_set(Ecore_Evas *ee, int alpha)
                                         extn->svc.num, extn->b[i].num, i,
                                         extn->svc.name,
                                         strlen(extn->svc.name) + 1);
-                  lock = _extnbuf_lock_file_get(extn->b[i].buf);
+                  lock = _ecore_evas_extn_buf_lock_file_get(extn->b[i].buf);
                   ecore_ipc_client_send(client, MAJOR, OP_SHM_REF1,
                                         ee->w, ee->h, i,
                                         lock, strlen(lock) + 1);
@@ -2243,9 +2243,9 @@ _ecore_evas_extn_socket_listen(Ecore_Evas *ee, const char *svcname, int svcnum, 
           {
              do
                {
-                  extn->b[i].buf = _extnbuf_new(extn->svc.name, extn->svc.num,
-                                                extn->svc.sys, last_try,
-                                                ee->w, ee->h, EINA_TRUE);
+                  extn->b[i].buf = _ecore_evas_extn_buf_new(extn->svc.name, extn->svc.num,
+                                                            extn->svc.sys, last_try,
+                                                            ee->w, ee->h, EINA_TRUE);
                   if (extn->b[i].buf) extn->b[i].num = last_try;
                   last_try++;
                   if (last_try > 1024) break;
@@ -2255,8 +2255,8 @@ _ecore_evas_extn_socket_listen(Ecore_Evas *ee, const char *svcname, int svcnum, 
           }
 
         if (extn->b[extn->cur_b].buf)
-          bdata->pixels = _extnbuf_data_get(extn->b[extn->cur_b].buf,
-                                            NULL, NULL, NULL);
+          bdata->pixels = _ecore_evas_extn_buf_data_get(extn->b[extn->cur_b].buf,
+                                                        NULL, NULL, NULL);
         else
           {
              eina_stringshare_del(extn->svc.name);
@@ -2273,8 +2273,8 @@ _ecore_evas_extn_socket_listen(Ecore_Evas *ee, const char *svcname, int svcnum, 
           {
              for (i = 0; i < NBUF; i++)
                {
-                  if (extn->b[i].buf) _extnbuf_free(extn->b[i].buf);
-                  if (extn->b[i].obuf) _extnbuf_free(extn->b[i].obuf);
+                  if (extn->b[i].buf) _ecore_evas_extn_buf_free(extn->b[i].buf);
+                  if (extn->b[i].obuf) _ecore_evas_extn_buf_free(extn->b[i].obuf);
                   if (extn->b[i].base) eina_stringshare_del(extn->b[i].base);
                   if (extn->b[i].lock) eina_stringshare_del(extn->b[i].lock);
                   extn->b[i].buf = NULL;
@@ -2335,3 +2335,11 @@ ecore_evas_extn_socket_events_block_get_internal(Ecore_Evas *ee)
 
 EINA_MODULE_INIT(_ecore_evas_extn_module_init);
 EINA_MODULE_SHUTDOWN(_ecore_evas_extn_module_shutdown);
+
+/* what ecore_evas looks up in this module: a static binary has no dynamic
+ * symbol table to find them in */
+EINA_MODULE_BUILTIN_SYMBOLS(
+   EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_extn_socket_new_internal),
+   EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_extn_socket_events_block_set_internal),
+   EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_extn_socket_events_block_get_internal),
+   EINA_MODULE_BUILTIN_SYMBOL(ecore_evas_extn_plug_new_internal));

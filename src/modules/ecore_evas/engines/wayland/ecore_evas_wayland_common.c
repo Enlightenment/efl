@@ -14,7 +14,7 @@ EMODAPI extern void _evas_canvas_image_data_regenerate(Eina_List *list);
 static const char *interface_wl_name = "wayland";
 static const int interface_wl_version = 1;
 
-Eina_List *ee_list;
+static Eina_List *ee_list;
 
 /* local structure for evas devices with IDs */
 typedef struct _EE_Wl_Device EE_Wl_Device;

@@ -24,10 +24,77 @@ foreach loader : ['png', 'jpeg', 'gif', 'webp', 'eet']
   endif
 endforeach
 
+#the ecore_evas engines the build links in, under the names
+#ecore_evas_engines_get() gives them
+efl_static_ecore_evas_engines = []
+if get_option('x11')
+  efl_static_ecore_evas_engines += ['software_x11']
+  if get_option('opengl') != 'none'
+    efl_static_ecore_evas_engines += ['opengl_x11']
+  endif
+endif
+if get_option('wl')
+  efl_static_ecore_evas_engines += ['wayland_shm']
+  if get_option('opengl') == 'es-egl'
+    efl_static_ecore_evas_engines += ['wayland_egl']
+  endif
+endif
+if get_option('drm')
+  efl_static_ecore_evas_engines += ['drm']
+  if get_option('opengl') != 'none'
+    efl_static_ecore_evas_engines += ['gl_drm']
+  endif
+endif
+if get_option('fb')
+  efl_static_ecore_evas_engines += ['fb']
+endif
+if sys_windows == false
+  efl_static_ecore_evas_engines += ['extn']
+endif
+
+#the ecore_evas modules and what ecore_evas.c looks up in each: <dir>=<symbol>,...
+efl_static_ecore_evas_modules = []
+if get_option('x11')
+  x_symbols = ['ecore_evas_software_x11_new_internal',
+               'ecore_evas_software_x11_pixmap_new_internal']
+  if get_option('opengl') != 'none'
+    x_symbols += ['ecore_evas_gl_x11_new_internal',
+                  'ecore_evas_gl_x11_options_new_internal',
+                  'ecore_evas_gl_x11_pixmap_new_internal']
+  endif
+  efl_static_ecore_evas_modules += ['x=' + ','.join(x_symbols)]
+endif
+if get_option('wl')
+  wl_symbols = ['ecore_evas_wayland_shm_new_internal']
+  if get_option('opengl') == 'es-egl'
+    wl_symbols += ['ecore_evas_wayland_egl_new_internal']
+  endif
+  efl_static_ecore_evas_modules += ['wayland=' + ','.join(wl_symbols)]
+endif
+if get_option('drm')
+  drm_symbols = ['ecore_evas_drm_new_internal']
+  if get_option('opengl') != 'none'
+    drm_symbols += ['ecore_evas_gl_drm_new_internal',
+                    'ecore_evas_gl_drm_offscreen_new_internal']
+  endif
+  efl_static_ecore_evas_modules += ['drm=' + ','.join(drm_symbols)]
+endif
+if get_option('fb')
+  efl_static_ecore_evas_modules += ['fb=ecore_evas_fb_new_internal']
+endif
+if sys_windows == false
+  efl_static_ecore_evas_modules += ['extn=ecore_evas_extn_socket_new_internal,'
+    + 'ecore_evas_extn_socket_events_block_set_internal,'
+    + 'ecore_evas_extn_socket_events_block_get_internal,'
+    + 'ecore_evas_extn_plug_new_internal']
+endif
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
   c_args : [
     '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
+    '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
+    '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
     '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
   ],
