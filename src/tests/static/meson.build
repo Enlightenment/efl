@@ -89,12 +89,26 @@ if sys_windows == false
     + 'ecore_evas_extn_plug_new_internal']
 endif
 
+#the input method modules the build links in
+efl_static_ecore_imf_modules = []
+if get_option('x11')
+  foreach imf_module : ['xim', 'ibus']
+    if not get_option('ecore-imf-loaders-disabler').contains(imf_module)
+      efl_static_ecore_imf_modules += [imf_module]
+    endif
+  endforeach
+endif
+if get_option('wl')
+  efl_static_ecore_imf_modules += ['wayland']
+endif
+
 efl_static_modules = executable('efl_static_modules',
   'efl_static_modules.c',
   c_args : [
     '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
     '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
     '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
+    '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',
     '-DEFL_STATIC_GL_ENGINES="' + ' '.join(efl_static_gl_engines) + '"',
     '-DTESTS_ROOT_DIR="' + meson.source_root() + '"',
   ],

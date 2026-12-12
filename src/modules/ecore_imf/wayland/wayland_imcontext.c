@@ -729,7 +729,7 @@ static const struct zwp_text_input_v1_listener text_input_listener =
 };
 
 void
-wayland_im_context_add(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_add(Ecore_IMF_Context *ctx)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -745,7 +745,7 @@ wayland_im_context_add(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_del(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_del(Ecore_IMF_Context *ctx)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -768,7 +768,7 @@ wayland_im_context_del(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_reset(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_reset(Ecore_IMF_Context *ctx)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -784,7 +784,7 @@ wayland_im_context_reset(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_focus_in(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_focus_in(Ecore_IMF_Context *ctx)
 {
    EINA_LOG_DOM_INFO(_ecore_imf_wayland_log_dom, "focus-in");
 
@@ -796,7 +796,7 @@ wayland_im_context_focus_in(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_focus_out(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_focus_out(Ecore_IMF_Context *ctx)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -817,8 +817,8 @@ wayland_im_context_focus_out(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_preedit_string_get(Ecore_IMF_Context *ctx,
-                                      char **str, int *cursor_pos)
+ecore_imf_wayland_im_context_preedit_string_get(Ecore_IMF_Context *ctx,
+                                                char **str, int *cursor_pos)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -834,10 +834,10 @@ wayland_im_context_preedit_string_get(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_preedit_string_with_attributes_get(Ecore_IMF_Context *ctx,
-                                                      char **str,
-                                                      Eina_List **attrs,
-                                                      int *cursor_pos)
+ecore_imf_wayland_im_context_preedit_string_with_attributes_get(Ecore_IMF_Context *ctx,
+                                                                char **str,
+                                                                Eina_List **attrs,
+                                                                int *cursor_pos)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -869,7 +869,7 @@ wayland_im_context_preedit_string_with_attributes_get(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_cursor_position_set(Ecore_IMF_Context *ctx, int cursor_pos)
+ecore_imf_wayland_im_context_cursor_position_set(Ecore_IMF_Context *ctx, int cursor_pos)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -881,13 +881,13 @@ wayland_im_context_cursor_position_set(Ecore_IMF_Context *ctx, int cursor_pos)
 }
 
 void
-wayland_im_context_use_preedit_set(Ecore_IMF_Context *ctx EINA_UNUSED,
-                                   Eina_Bool use_preedit EINA_UNUSED)
+ecore_imf_wayland_im_context_use_preedit_set(Ecore_IMF_Context *ctx EINA_UNUSED,
+                                             Eina_Bool use_preedit EINA_UNUSED)
 {
 }
 
 void
-wayland_im_context_client_window_set(Ecore_IMF_Context *ctx, void *window)
+ecore_imf_wayland_im_context_client_window_set(Ecore_IMF_Context *ctx, void *window)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -900,7 +900,7 @@ wayland_im_context_client_window_set(Ecore_IMF_Context *ctx, void *window)
 }
 
 void
-wayland_im_context_client_canvas_set(Ecore_IMF_Context *ctx, void *canvas)
+ecore_imf_wayland_im_context_client_canvas_set(Ecore_IMF_Context *ctx, void *canvas)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -911,7 +911,7 @@ wayland_im_context_client_canvas_set(Ecore_IMF_Context *ctx, void *canvas)
 }
 
 void
-wayland_im_context_show(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_show(Ecore_IMF_Context *ctx)
 {
    EINA_LOG_DOM_INFO(_ecore_imf_wayland_log_dom, "context_show");
 
@@ -919,7 +919,7 @@ wayland_im_context_show(Ecore_IMF_Context *ctx)
 }
 
 void
-wayland_im_context_hide(Ecore_IMF_Context *ctx)
+ecore_imf_wayland_im_context_hide(Ecore_IMF_Context *ctx)
 {
    EINA_LOG_DOM_INFO(_ecore_imf_wayland_log_dom, "context_hide");
 
@@ -927,9 +927,9 @@ wayland_im_context_hide(Ecore_IMF_Context *ctx)
 }
 
 Eina_Bool
-wayland_im_context_filter_event(Ecore_IMF_Context *ctx,
-                                Ecore_IMF_Event_Type type,
-                                Ecore_IMF_Event *event EINA_UNUSED)
+ecore_imf_wayland_im_context_filter_event(Ecore_IMF_Context *ctx,
+                                          Ecore_IMF_Event_Type type,
+                                          Ecore_IMF_Event *event EINA_UNUSED)
 {
 
    if (type == ECORE_IMF_EVENT_MOUSE_UP)
@@ -942,7 +942,9 @@ wayland_im_context_filter_event(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_cursor_location_set(Ecore_IMF_Context *ctx, int x, int y, int width, int height)
+ecore_imf_wayland_im_context_cursor_location_set(Ecore_IMF_Context *ctx,
+                                                 int x, int y,
+                                                 int width, int height)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -964,8 +966,8 @@ wayland_im_context_cursor_location_set(Ecore_IMF_Context *ctx, int x, int y, int
 }
 
 void
-wayland_im_context_autocapital_type_set(Ecore_IMF_Context *ctx,
-                                        Ecore_IMF_Autocapital_Type autocapital_type)
+ecore_imf_wayland_im_context_autocapital_type_set(Ecore_IMF_Context *ctx,
+                                                  Ecore_IMF_Autocapital_Type autocapital_type)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -982,7 +984,8 @@ wayland_im_context_autocapital_type_set(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_input_panel_layout_set(Ecore_IMF_Context *ctx, Ecore_IMF_Input_Panel_Layout layout)
+ecore_imf_wayland_im_context_input_panel_layout_set(Ecore_IMF_Context *ctx,
+                                                    Ecore_IMF_Input_Panel_Layout layout)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1024,8 +1027,8 @@ wayland_im_context_input_panel_layout_set(Ecore_IMF_Context *ctx, Ecore_IMF_Inpu
 }
 
 void
-wayland_im_context_input_mode_set(Ecore_IMF_Context *ctx,
-                                  Ecore_IMF_Input_Mode input_mode)
+ecore_imf_wayland_im_context_input_mode_set(Ecore_IMF_Context *ctx,
+                                            Ecore_IMF_Input_Mode input_mode)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1036,8 +1039,8 @@ wayland_im_context_input_mode_set(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_input_hint_set(Ecore_IMF_Context *ctx,
-                                  Ecore_IMF_Input_Hints input_hints)
+ecore_imf_wayland_im_context_input_hint_set(Ecore_IMF_Context *ctx,
+                                            Ecore_IMF_Input_Hints input_hints)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1058,8 +1061,8 @@ wayland_im_context_input_hint_set(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_input_panel_language_set(Ecore_IMF_Context *ctx,
-                                            Ecore_IMF_Input_Panel_Lang lang)
+ecore_imf_wayland_im_context_input_panel_language_set(Ecore_IMF_Context *ctx,
+                                                      Ecore_IMF_Input_Panel_Lang lang)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1070,8 +1073,8 @@ wayland_im_context_input_panel_language_set(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_input_panel_language_locale_get(Ecore_IMF_Context *ctx,
-                                                   char **locale)
+ecore_imf_wayland_im_context_input_panel_language_locale_get(Ecore_IMF_Context *ctx,
+                                                             char **locale)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1080,8 +1083,8 @@ wayland_im_context_input_panel_language_locale_get(Ecore_IMF_Context *ctx,
 }
 
 void
-wayland_im_context_prediction_allow_set(Ecore_IMF_Context *ctx,
-                                        Eina_Bool prediction)
+ecore_imf_wayland_im_context_prediction_allow_set(Ecore_IMF_Context *ctx,
+                                                  Eina_Bool prediction)
 {
    WaylandIMContext *imcontext = (WaylandIMContext *)ecore_imf_context_data_get(ctx);
 
@@ -1092,7 +1095,7 @@ wayland_im_context_prediction_allow_set(Ecore_IMF_Context *ctx,
 }
 
 WaylandIMContext *
-wayland_im_context_new(struct zwp_text_input_manager_v1 *text_input_manager)
+ecore_imf_wayland_im_context_new(struct zwp_text_input_manager_v1 *text_input_manager)
 {
    WaylandIMContext *context = calloc(1, sizeof(WaylandIMContext));
    if (context)

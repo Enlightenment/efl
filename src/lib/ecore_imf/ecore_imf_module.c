@@ -14,7 +14,9 @@
 #include "Ecore_IMF.h"
 #include "ecore_imf_private.h"
 
-#include "../../static_libs/buildsystem/buildsystem.h"
+#ifndef ECORE_IMF_BUILTIN_MODULES
+# include "../../static_libs/buildsystem/buildsystem.h"
+#endif
 
 static void _ecore_imf_module_free(Ecore_IMF_Module *module);
 static int _ecore_imf_modules_exists(const char *ctx_id);
@@ -27,7 +29,24 @@ typedef struct _Ecore_IMF_Selector
 
 static Eina_Hash *modules = NULL;
 static Eina_Array *module_list = NULL;
+#ifndef ECORE_IMF_BUILTIN_MODULES
 static Eina_Prefix *pfx = NULL;
+#endif
+
+static Eina_Module *
+_ecore_imf_module_new(const char *name)
+{
+#ifdef ECORE_IMF_BUILTIN_MODULES
+   return eina_module_builtin_new("ecore_imf/modules", name);
+#else
+   char buf[PATH_MAX];
+
+   snprintf(buf, sizeof(buf),
+            "%s/ecore_imf/modules/%s/%s/module" SHARED_LIB_SUFFIX,
+            eina_prefix_lib_get(pfx), name, MODULE_ARCH);
+   return eina_module_new(buf);
+#endif
+}
 
 void
 ecore_imf_module_init(void)
@@ -48,13 +67,17 @@ ecore_imf_module_init(void)
       NULL
    };
    const char *env;
+#ifdef ECORE_IMF_BUILTIN_MODULES
+   eina_module_builtin_register(_ecore_imf_builtin_modules);
+#else
    char buf[PATH_MAX] = "";
 
    pfx = eina_prefix_new(NULL, ecore_imf_init,
                          "ECORE_IMF", "ecore_imf", "checkme",
                          PACKAGE_BIN_DIR, PACKAGE_LIB_DIR,
                          PACKAGE_DATA_DIR, PACKAGE_DATA_DIR);
-#ifdef NEED_RUN_IN_TREE
+#endif
+#if defined(NEED_RUN_IN_TREE) && !defined(ECORE_IMF_BUILTIN_MODULES)
 #if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
    if (getuid() == geteuid())
 #endif
@@ -116,12 +139,8 @@ ecore_imf_module_init(void)
           }
         if (ok)
           {
-             Eina_Module *m;
+             Eina_Module *m = _ecore_imf_module_new(env);
 
-             snprintf(buf, sizeof(buf),
-                      "%s/ecore_imf/modules/%s/%s/module" SHARED_LIB_SUFFIX,
-                      eina_prefix_lib_get(pfx), env, MODULE_ARCH);
-             m = eina_module_new(buf);
              if (m)
                {
                   module_list = eina_array_new(1);
@@ -137,11 +156,7 @@ ecore_imf_module_init(void)
 
         for (itr = built_modules; *itr != NULL; itr++)
           {
-             snprintf(buf, sizeof(buf),
-                      "%s/ecore_imf/modules/%s/%s/module" SHARED_LIB_SUFFIX,
-                      eina_prefix_lib_get(pfx), *itr, MODULE_ARCH);
-
-             m = eina_module_new(buf);
+             m = _ecore_imf_module_new(*itr);
              if (m)
                {
                   module_list = eina_array_new(1);
@@ -174,8 +189,10 @@ ecore_imf_module_shutdown(void)
         module_list = NULL;
      }
 
+#ifndef ECORE_IMF_BUILTIN_MODULES
    eina_prefix_free(pfx);
    pfx = NULL;
+#endif
 }
 
 static Eina_Bool

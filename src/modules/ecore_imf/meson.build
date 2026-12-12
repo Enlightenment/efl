@@ -14,15 +14,29 @@ foreach mod_name : mods
   mod_src = []
   mod_deps = []
 
-  if loader_disabler.contains(mod_name) == false
+  if full_static and (mod_name == 'scim')
+    #its C++ objects and libscim run their constructors when the program
+    #starts, in every program: they read the scim configuration files
+    message('full-static: the scim input method is not linked in')
+  elif loader_disabler.contains(mod_name) == false
     if mod_name == 'ibus'
       if get_option('glib') == false
         error('Need glib enabled if ibus is enabled')
       endif
     endif
     mod_install_dir =  join_paths(dir_package_modules, mod_name, version_name)
+    mod_builtin_id = 'ecore_imf_' + mod_name
+    mod_c_args = []
+    if full_static
+      mod_c_args += ['-DEINA_MODULE_BUILTIN=' + mod_builtin_id]
+    endif
     subdir(mod_name)
-    module_files += join_paths(mod_install_dir, 'lib'+mod_name+'.'+sys_mod_extension)
+    if full_static
+      ecore_imf_builtin_modules += [[mod_builtin_id, 'ecore_imf/modules', mod_name, true, true, false,
+                                     mod_target]]
+    else
+      module_files += join_paths(mod_install_dir, 'lib'+mod_name+'.'+sys_mod_extension)
+    endif
     config_h.set('BUILD_ECORE_IMF_'+mod_name.to_upper(), '1')
   endif
 endforeach

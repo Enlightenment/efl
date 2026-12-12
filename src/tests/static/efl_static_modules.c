@@ -12,6 +12,7 @@
 #include <Evas.h>
 #include <Ecore.h>
 #include <Ecore_Evas.h>
+#include <Ecore_IMF.h>
 
 #ifndef EFL_STATIC_LOADERS
 # define EFL_STATIC_LOADERS ""
@@ -19,6 +20,10 @@
 
 #ifndef EFL_STATIC_GL_ENGINES
 # define EFL_STATIC_GL_ENGINES ""
+#endif
+
+#ifndef EFL_STATIC_ECORE_IMF_MODULES
+# define EFL_STATIC_ECORE_IMF_MODULES ""
 #endif
 
 #ifndef EFL_STATIC_ECORE_EVAS_ENGINES
@@ -179,6 +184,63 @@ _check_ecore_evas_modules(void)
    free(entries);
 }
 
+static Eina_Bool
+_imf_id_listed(const char *id)
+{
+   Eina_List *ids = ecore_imf_context_available_ids_get();
+   Eina_List *l;
+   const char *listed;
+   Eina_Bool found = EINA_FALSE;
+
+   EINA_LIST_FOREACH(ids, l, listed)
+     {
+        if (!strcmp(listed, id)) found = EINA_TRUE;
+     }
+   eina_list_free(ids);
+   return found;
+}
+
+/* a module whose init needs the display of its kind is only registered
+ * when it is there: the X one only looks at DISPLAY, the Wayland one
+ * connects, so the modules are also checked for being linked in */
+static void
+_check_ecore_imf(void)
+{
+   char *modules = strdup(EFL_STATIC_ECORE_IMF_MODULES);
+   char *name;
+   char *save = NULL;
+   Eina_Bool xim = !!strstr(EFL_STATIC_ECORE_IMF_MODULES, "xim");
+   Eina_Bool fake_display = (xim && !getenv("DISPLAY"));
+   int life;
+
+   if (fake_display) setenv("DISPLAY", ":0", 1);
+   for (life = 0; life < 2; life++)
+     {
+        char label[64];
+
+        snprintf(label, sizeof(label), "ecore-imf-init-%d", life);
+        _check(label, ecore_imf_init() > 0);
+        if (xim)
+          {
+             snprintf(label, sizeof(label), "ecore-imf-xim-%d", life);
+             _check(label, _imf_id_listed("xim"));
+          }
+        ecore_imf_shutdown();
+     }
+   if (fake_display) unsetenv("DISPLAY");
+
+   for (name = strtok_r(modules, " ", &save); name; name = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+        Eina_Module *module = eina_module_builtin_new("ecore_imf/modules", name);
+
+        snprintf(label, sizeof(label), "ecore-imf-module-%s", name);
+        _check(label, !!module);
+        if (module) eina_module_free(module);
+     }
+   free(modules);
+}
+
 int
 main(void)
 {
@@ -207,6 +269,7 @@ main(void)
 
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
+   _check_ecore_imf();
 
    ee = ecore_evas_buffer_new(64, 64);
    _check("canvas", !!ee);

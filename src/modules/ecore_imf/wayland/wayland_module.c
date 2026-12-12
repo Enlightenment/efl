@@ -33,7 +33,7 @@
 #include "text-input-unstable-v1-client-protocol.h"
 
 int _ecore_imf_wayland_log_dom = -1;
-Ecore_Wl2_Display *ewd;
+Ecore_Wl2_Display *ecore_imf_wayland_display;
 
 static const Ecore_IMF_Context_Info wayland_im_info =
 {
@@ -46,30 +46,31 @@ static const Ecore_IMF_Context_Info wayland_im_info =
 
 static Ecore_IMF_Context_Class wayland_imf_class =
 {
-   wayland_im_context_add,                    /* add */
-   wayland_im_context_del,                    /* del */
-   wayland_im_context_client_window_set,      /* client_window_set */
-   wayland_im_context_client_canvas_set,      /* client_canvas_set */
-   wayland_im_context_show,                   /* show */
-   wayland_im_context_hide,                   /* hide */
-   wayland_im_context_preedit_string_get,     /* get_preedit_string */
-   wayland_im_context_focus_in,               /* focus_in */
-   wayland_im_context_focus_out,              /* focus_out */
-   wayland_im_context_reset,                  /* reset */
-   wayland_im_context_cursor_position_set,    /* cursor_position_set */
-   wayland_im_context_use_preedit_set,        /* use_preedit_set */
-   wayland_im_context_input_mode_set,         /* input_mode_set */
-   wayland_im_context_filter_event,           /* filter_event */
-   wayland_im_context_preedit_string_with_attributes_get, /* preedit_string_with_attribute_get */
-   wayland_im_context_prediction_allow_set,   /* prediction_allow_set */
-   wayland_im_context_autocapital_type_set,   /* autocapital_type_set */
+   ecore_imf_wayland_im_context_add,                    /* add */
+   ecore_imf_wayland_im_context_del,                    /* del */
+   ecore_imf_wayland_im_context_client_window_set,      /* client_window_set */
+   ecore_imf_wayland_im_context_client_canvas_set,      /* client_canvas_set */
+   ecore_imf_wayland_im_context_show,                   /* show */
+   ecore_imf_wayland_im_context_hide,                   /* hide */
+   ecore_imf_wayland_im_context_preedit_string_get,     /* get_preedit_string */
+   ecore_imf_wayland_im_context_focus_in,               /* focus_in */
+   ecore_imf_wayland_im_context_focus_out,              /* focus_out */
+   ecore_imf_wayland_im_context_reset,                  /* reset */
+   ecore_imf_wayland_im_context_cursor_position_set,    /* cursor_position_set */
+   ecore_imf_wayland_im_context_use_preedit_set,        /* use_preedit_set */
+   ecore_imf_wayland_im_context_input_mode_set,         /* input_mode_set */
+   ecore_imf_wayland_im_context_filter_event,           /* filter_event */
+   /* preedit_string_with_attribute_get */
+   ecore_imf_wayland_im_context_preedit_string_with_attributes_get,
+   ecore_imf_wayland_im_context_prediction_allow_set,   /* prediction_allow_set */
+   ecore_imf_wayland_im_context_autocapital_type_set,   /* autocapital_type_set */
    NULL,                                      /* control panel show */
    NULL,                                      /* control panel hide */
-   wayland_im_context_input_panel_layout_set, /* input_panel_layout_set */
+   ecore_imf_wayland_im_context_input_panel_layout_set, /* input_panel_layout_set */
    NULL,                                      /* input_panel_layout_get, */
-   wayland_im_context_input_panel_language_set,/* input_panel_language_set, */
+   ecore_imf_wayland_im_context_input_panel_language_set,/* input_panel_language_set, */
    NULL,                                      /* input_panel_language_get, */
-   wayland_im_context_cursor_location_set,    /* cursor_location_set */
+   ecore_imf_wayland_im_context_cursor_location_set,    /* cursor_location_set */
    NULL,                                      /* input_panel_imdata_set */
    NULL,                                      /* input_panel_imdata_get */
    NULL,                                      /* input_panel_return_key_type_set */
@@ -79,9 +80,10 @@ static Ecore_IMF_Context_Class wayland_imf_class =
    NULL,                                      /* input_panel_state_get */
    NULL,                                      /* input_panel_event_callback_add */
    NULL,                                      /* input_panel_event_callback_del */
-   wayland_im_context_input_panel_language_locale_get, /* input_panel_language_locale_get */
+   /* input_panel_language_locale_get */
+   ecore_imf_wayland_im_context_input_panel_language_locale_get,
    NULL,                                      /* candidate_window_geometry_get */
-   wayland_im_context_input_hint_set,         /* input_hint_set */
+   ecore_imf_wayland_im_context_input_hint_set,         /* input_hint_set */
    NULL,                                      /* bidi_direction_set */
    NULL,                                      /* keyboard_mode_get */
    NULL,                                      /* prediction_hint_set */
@@ -107,13 +109,13 @@ im_module_create()
      {
         Eina_Iterator *itr;
 
-        itr = ecore_wl2_display_globals_get(ewd);
+        itr = ecore_wl2_display_globals_get(ecore_imf_wayland_display);
         if (itr)
           {
              Ecore_Wl2_Global *global;
              struct wl_registry *registry;
 
-             registry = ecore_wl2_display_registry_get(ewd);
+             registry = ecore_wl2_display_registry_get(ecore_imf_wayland_display);
              EINA_ITERATOR_FOREACH(itr, global)
                {
                   if (!strcmp(global->interface, "zwp_text_input_manager_v1"))
@@ -133,7 +135,7 @@ im_module_create()
           return NULL;
      }
 
-   ctxd = wayland_im_context_new(text_input_manager);
+   ctxd = ecore_imf_wayland_im_context_new(text_input_manager);
    if (!ctxd) return NULL;
 
    ctx = ecore_imf_context_new(&wayland_imf_class);
@@ -165,8 +167,8 @@ im_module_init(void)
    if (!ecore_wl2_init())
      return EINA_FALSE;
 
-   ewd = ecore_wl2_display_connect(NULL);
-   if (!ewd) goto err;
+   ecore_imf_wayland_display = ecore_wl2_display_connect(NULL);
+   if (!ecore_imf_wayland_display) goto err;
 
    ecore_imf_module_register(&wayland_im_info, im_module_create,
                              im_module_exit);
@@ -183,7 +185,7 @@ static void
 im_module_shutdown(void)
 {
    EINA_LOG_DOM_INFO(_ecore_imf_wayland_log_dom, "im module shutdown");
-   ecore_wl2_display_disconnect(ewd);
+   ecore_wl2_display_disconnect(ecore_imf_wayland_display);
    ecore_wl2_shutdown();
 }
 
