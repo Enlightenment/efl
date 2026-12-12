@@ -173,7 +173,9 @@ eina_mempool_unregister(Eina_Mempool_Backend *be)
 Eina_Bool
 eina_mempool_init(void)
 {
+#ifndef EFL_STATIC
    char *path;
+#endif
 
    _eina_mempool_log_dom = eina_log_domain_register("eina_mempool",
                                                     EINA_LOG_COLOR_DEFAULT);
@@ -185,6 +187,7 @@ eina_mempool_init(void)
 
    _backends = eina_hash_string_superfast_new(NULL);
 
+#ifndef EFL_STATIC
    /* dynamic backends */
    _modules = eina_module_arch_list_get(NULL,
                                         PACKAGE_LIB_DIR "/eina/modules/mp",
@@ -207,6 +210,7 @@ eina_mempool_init(void)
    // wrong. load the module we need WHEN we need it (by name etc. etc.
    // from api).
    eina_module_list_load(_modules);
+#endif
 
    /* builtin backends */
 #ifdef EINA_STATIC_BUILD_CHAINED_POOL
@@ -241,10 +245,12 @@ eina_mempool_shutdown(void)
 #ifdef EINA_STATIC_BUILD_PASS_THROUGH
    pass_through_shutdown();
 #endif
+#ifndef EFL_STATIC
    /* dynamic backends */
    eina_module_list_free(_modules);
    if (_modules)
       eina_array_free(_modules);
+#endif
 
    if (_backends)
       eina_hash_free(_backends);

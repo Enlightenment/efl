@@ -28,9 +28,6 @@ open:/usr/share/mime/magic
 ?check:theme
 ?check:icon
 
-# Milestone 3: the memory pool modules of eina are still dlopened.
-open:@PREFIX@/lib*/eina/modules/mp
-open:@BUILD@/src/tests/static/eina/modules/mp
 # Optional: the window is only drawn once the theme is found, which needs the
 # theme to be installed in the prefix.
 ?check:render
