@@ -551,6 +551,16 @@ EINA_API Eina_File *eina_file_open(const char *name, Eina_Bool shared) EINA_WARN
  * @param[in] copy #EINA_TRUE if the data must be copied
  * @return #Eina_File handle to the file
  *
+ * @note If @p copy is #EINA_FALSE, @p data is not copied and must stay valid
+ *       until the last reference to the file is closed: this includes the
+ *       references taken by eina_file_dup(), which shares the file and never
+ *       copies the data. Some of those references are not visible to the
+ *       caller: the edje file cache, the eet reader cache and the evas image
+ *       cache keep duplicates after the objects that used the file are gone.
+ *       Use @p copy = #EINA_TRUE unless the data lives until the libraries
+ *       shut down (static or read-only data), or flush those caches
+ *       (edje_file_cache_flush(), eet_clearcache()) before freeing the data.
+ *
  * @since 1.8
  */
 EINA_API Eina_File *
@@ -586,6 +596,11 @@ EINA_API Eina_Bool eina_file_refresh(Eina_File *file);
  * @return #Eina_File handle of the duplicated file
  *
  * @note Opens a file in read-only mode.
+ * @note This takes a reference on @p file and returns it, also for a virtual
+ *       file. The data of a virtual file created without copy (see
+ *       eina_file_virtualize()) is shared, not copied, and must stay valid
+ *       until every duplicate has been closed, including those held by the
+ *       edje, eet and evas caches: use a copy, or static data, there.
  *
  * @since 1.8
  */

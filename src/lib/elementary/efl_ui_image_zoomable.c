@@ -2234,7 +2234,7 @@ _efl_ui_image_zoomable_remote_copier_done(void *data, const Efl_Event *event EIN
    f = eina_file_virtualize(url,
                             eina_binbuf_string_get(sd->remote.binbuf),
                             eina_binbuf_length_get(sd->remote.binbuf),
-                            EINA_FALSE);
+                            EINA_TRUE);
    efl_file_mmap_set(obj, f);
    eina_file_close(f);
    ret = _internal_file_set(obj, sd, &ret);

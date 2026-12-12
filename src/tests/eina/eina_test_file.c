@@ -486,6 +486,38 @@ EFL_START_TEST(eina_test_file_virtualize)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eina_test_file_virtualize_dup_shares)
+{
+   Eina_File *f;
+   Eina_File *g;
+   const void *map;
+   size_t len = strlen(virtual_file_data);
+   Eina_Bool copy;
+
+   for (copy = EINA_FALSE; copy <= EINA_TRUE; copy++)
+     {
+        f = eina_file_virtualize("shared", virtual_file_data, len, copy);
+        ck_assert_ptr_ne(f, NULL);
+
+        g = eina_file_dup(f);
+        ck_assert_ptr_eq(g, f);
+
+        map = eina_file_map_all(g, EINA_FILE_POPULATE);
+        ck_assert_ptr_ne(map, NULL);
+        if (!copy) ck_assert_ptr_eq(map, virtual_file_data);
+
+        eina_file_close(f);
+
+        map = eina_file_map_all(g, EINA_FILE_POPULATE);
+        ck_assert_ptr_ne(map, NULL);
+        ck_assert_int_eq(memcmp(map, virtual_file_data, len), 0);
+        eina_file_map_free(g, (void *)map);
+
+        eina_file_close(g);
+     }
+}
+EFL_END_TEST
+
 static void *
 _eina_test_file_thread(void *data EINA_UNUSED, Eina_Thread t EINA_UNUSED)
 {
@@ -947,6 +979,7 @@ eina_test_file(TCase *tc)
    tcase_add_test(tc, eina_file_ls_simple);
    tcase_add_test(tc, eina_file_map_new_test);
    tcase_add_test(tc, eina_test_file_virtualize);
+   tcase_add_test(tc, eina_test_file_virtualize_dup_shares);
    tcase_add_test(tc, eina_test_file_thread);
    tcase_add_test(tc, eina_test_file_path);
 #ifdef XATTR_TEST_DIR
