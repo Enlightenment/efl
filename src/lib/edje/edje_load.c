@@ -2538,6 +2538,7 @@ case EDJE_PART_TYPE_##Type: eina_mempool_free(ce->mp->mp.Type, Desc); \
         FREE_POOL(EXTERNAL, ce, desc);
         FREE_POOL(SNAPSHOT, ce, desc);
         FREE_POOL(SPACER, ce, desc);
+        FREE_POOL(VECTOR, ce, desc);
      }
 }
 
