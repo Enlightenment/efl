@@ -1032,6 +1032,9 @@ if get_option('cocoa')
   elementary_src += files('elm_cocoa_menu.c')
 endif
 
+#elm_config.c includes it: the efl-one part is built from elementary_src too
+elementary_src += embed_config
+
 if sys_windows == true
   config_h.set('HAVE_ELEMENTARY_WIN32', '1')
   elementary_deps += ecore_win32
@@ -1050,7 +1053,7 @@ endif
 elm_package_c_args =  package_c_args
 
 elementary_lib = library('elementary',
-    elementary_src, pub_eo_file_target, priv_eo_file_target, c, embed_config,
+    elementary_src, pub_eo_file_target, priv_eo_file_target, c,
     dependencies: elementary_pub_deps + elementary_deps + elementary_ext_deps,
     include_directories : config_dir + [include_directories('.')] + [include_directories(join_paths('..', '..', '..'))],
     install: true,
