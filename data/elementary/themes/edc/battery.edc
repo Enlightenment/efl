@@ -125,13 +125,17 @@ group { name: "e/modules/battery/main";
          script { run_prog_later(PROGRAM:"ac_on"); }
       }
       program { name: "ac_on";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "synth-worble-up" 1.0 ALERT;
+         #endif
       }
       program { signal: "e,state,ac,off"; source: "e";
          script { run_prog_later(PROGRAM:"ac_off"); }
       }
       program { name: "ac_off";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "synth-worble-dn" 1.0 ALERT;
+         #endif
       }
       program { signal: "e,state,charging"; source: "e";
          action: STATE_SET "charging" 0.0;

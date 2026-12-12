@@ -14,7 +14,7 @@ foreach edc_file : edc_files
     output : '@BASENAME@.edj',
     command : edje_cc_exe + [ '-beta', '-fastdecomp',
               '-deps', '@DEPFILE@',
-              '-sd', join_paths(meson.current_source_dir(), 'snd'),
+              elm_theme_sound_args,
               '-id', elm_themes_image_include,
               '-id', join_paths(meson.current_source_dir(), 'fdo'),
               '-fd', join_paths(meson.current_source_dir(), 'fnt'),

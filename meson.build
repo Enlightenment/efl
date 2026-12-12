@@ -88,6 +88,14 @@ dir_data      = join_paths(dir_prefix, get_option('datadir'))
 dir_include   = join_paths(dir_prefix, get_option('includedir'))
 dir_lib       = join_paths(dir_prefix, get_option('libdir'))
 
+#elementary theme sound arguments, shared by every edje_cc run of the theme
+if get_option('theme-sounds')
+   elm_theme_sound_args = ['-sd', join_paths(meson.project_source_root(),
+                                             'data', 'elementary', 'themes', 'snd')]
+else
+   elm_theme_sound_args = ['-DTHEME_NO_SOUNDS']
+endif
+
 #local paths
 local_lib = join_paths('src', 'lib')
 local_bin = join_paths('src', 'bin')

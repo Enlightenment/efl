@@ -11,7 +11,9 @@ data.item: "efl_theme_base" "dark";
 
 collections {
 
+#ifndef THEME_NO_SOUNDS
 #include "snd.edc"
+#endif
 #include "ic.edc"
 
 #include "fonts.edc"

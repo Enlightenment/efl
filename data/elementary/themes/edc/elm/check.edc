@@ -205,10 +205,14 @@ group { name: "elm/check/base/default";
          target: "ck_check";
       }
       program { name: "snd-check-on";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "wood-tap1" 1.0 INPUT;
+         #endif
       }
       program { name: "snd-check-off";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "wood-tap2" 1.0 INPUT;
+         #endif
       }
       program { signal: "mouse,down,1"; source: "event";
          action: SIGNAL_EMIT "elm,action,press" "elm";

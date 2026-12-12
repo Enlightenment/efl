@@ -654,19 +654,29 @@ group { name: "elm/entry/base/default";
          }
       }
       program { name: "key-down1";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap1" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down2";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap2" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down3";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap3" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down4";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap4" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down5";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap5" 1.0 INPUT;
+         #endif
       }
    }
 }
@@ -1201,19 +1211,29 @@ group { name: "elm/efl_ui_text/base/default";
          }
       }
       program { name: "key-down1";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap1" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down2";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap2" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down3";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap3" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down4";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap4" 1.0 INPUT;
+         #endif
       }
       program { name: "key-down5";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "key-tap5" 1.0 INPUT;
+         #endif
       }
    }
 }

@@ -134,7 +134,9 @@ group { name: "e/init/splash";
          after: "ready";
       }
       program { signal: "show"; source: "";
+         #ifndef THEME_NO_SOUNDS
          action: PLAY_SAMPLE "splash" 1.0 EFFECT;
+         #endif
       }
       program { name: "ready";
          script {

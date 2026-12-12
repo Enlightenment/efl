@@ -365,6 +365,12 @@ option('elementary-base-dir',
   description : 'The name of the directory for user supplied elementary data files like themes, config files'
 )
 
+option('theme-sounds',
+  type : 'boolean',
+  value : true,
+  description : 'Include sounds in the Elementary theme'
+)
+
 option('install-eo-files',
   type: 'boolean',
   value: true,
