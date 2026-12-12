@@ -9,6 +9,7 @@
 #define EFL_CANVAS_LAYOUT_BETA
 
 #include "edje_suite.h"
+#include <Ecore_Evas.h>
 #ifdef _WIN32
 # include <windows.h>
 #endif
@@ -293,6 +294,199 @@ EFL_START_TEST(edje_test_part_caching)
 }
 EFL_END_TEST
 
+static const Eina_File *
+_virtual_edj_open(const char *name, void **data)
+{
+   Eina_File *file;
+   Eina_File *virtual_file;
+   void *map;
+   size_t size;
+
+   file = eina_file_open(test_layout_get(name), EINA_FALSE);
+   fail_if(!file);
+   size = eina_file_size_get(file);
+   map = eina_file_map_all(file, EINA_FILE_SEQUENTIAL);
+   fail_if(!map);
+   *data = malloc(size);
+   fail_if(!*data);
+   memcpy(*data, map, size);
+   eina_file_map_free(file, map);
+   eina_file_close(file);
+
+   virtual_file = eina_file_virtualize("edje-test-virtual.edj", *data, size, EINA_FALSE);
+   fail_if(!virtual_file);
+   return virtual_file;
+}
+
+/* The data of a virtual file must stay valid until everything that
+ * references the file is gone, and the edje and eet caches keep it. */
+static void
+_virtual_edj_close(const Eina_File *file, void *data)
+{
+   edje_file_cache_flush();
+   eet_clearcache();
+   eina_file_close((Eina_File *)file);
+   free(data);
+}
+
+static Evas_Object *
+_virtual_edj_object_add(Evas *evas, const Eina_File *file, const char *group)
+{
+   Evas_Object *obj;
+
+   obj = edje_object_add(evas);
+   fail_unless(edje_object_mmap_set(obj, file, group));
+   ck_assert_int_eq(edje_object_load_error_get(obj), EDJE_LOAD_ERROR_NONE);
+   evas_object_resize(obj, 300, 300);
+   evas_object_show(obj);
+   return obj;
+}
+
+/* Counts the edje objects that edje created inside parent. */
+static unsigned int
+_virtual_edj_sub_objects_check(Evas_Object *parent)
+{
+   Eina_List *objs, *l;
+   Evas_Object *o;
+   unsigned int count = 0;
+
+   objs = evas_object_smart_members_get(parent);
+   EINA_LIST_FOREACH(objs, l, o)
+     {
+        const char *group = NULL;
+
+        if (!efl_isa(o, EFL_CANVAS_LAYOUT_CLASS)) continue;
+        edje_object_file_get(o, NULL, &group);
+        ck_assert_str_eq(group, "sub");
+        ck_assert_int_eq(edje_object_load_error_get(o), EDJE_LOAD_ERROR_NONE);
+        count++;
+     }
+   eina_list_free(objs);
+   return count;
+}
+
+/* Counts the images that edje created inside parent, which must have loaded. */
+static unsigned int
+_virtual_edj_image_objects_check(Evas_Object *parent)
+{
+   Eina_List *objs, *l;
+   Evas_Object *o;
+   unsigned int count = 0;
+
+   objs = evas_object_smart_members_get(parent);
+   EINA_LIST_FOREACH(objs, l, o)
+     {
+        int w = 0, h = 0;
+
+        if (strcmp(evas_object_type_get(o), "image")) continue;
+        ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_NONE);
+        evas_object_image_size_get(o, &w, &h);
+        ck_assert_int_gt(w, 0);
+        ck_assert_int_gt(h, 0);
+        count++;
+     }
+   eina_list_free(objs);
+   return count;
+}
+
+EFL_START_TEST(edje_test_virtual_file_entry)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file;
+   Evas_Object *obj;
+   void *data;
+
+   file = _virtual_edj_open("test_virtual_file.edj", &data);
+   obj = _virtual_edj_object_add(evas, file, "entry");
+
+   /* cursor_bg, cursor_fg and the cursor_fg2 proxy */
+   evas_render(evas);
+   ck_assert_uint_eq(_virtual_edj_sub_objects_check(obj), 3);
+
+   /* selection and anchor objects come on top of the cursor ones */
+   edje_object_part_text_set(obj, "text", "hello <a href=x>anchored</a> world");
+   evas_render(evas);
+   edje_object_part_text_select_all(obj, "text");
+   evas_render(evas);
+   ck_assert_uint_gt(_virtual_edj_sub_objects_check(obj), 3);
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_virtual_file_vector)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file;
+   Evas_Object *obj;
+   const Evas_Object *vg;
+   void *data;
+
+   file = _virtual_edj_open("test_virtual_file.edj", &data);
+   obj = _virtual_edj_object_add(evas, file, "vector");
+   evas_render(evas);
+
+   vg = edje_object_part_object_get(obj, "vg");
+   fail_if(!vg);
+   fail_unless(efl_file_loaded_get(vg));
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_virtual_file_embryo)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file;
+   Evas_Object *obj, *content;
+   const char *group = NULL;
+   void *data;
+
+   file = _virtual_edj_open("test_virtual_file.edj", &data);
+   obj = _virtual_edj_object_add(evas, file, "embryo");
+
+   edje_object_signal_emit(obj, "go", "");
+   edje_object_message_signal_process(obj);
+
+   content = edje_object_part_swallow_get(obj, "swallow");
+   fail_if(!content);
+   edje_object_file_get(content, NULL, &group);
+   ck_assert_str_eq(group, "sub");
+   ck_assert_int_eq(edje_object_load_error_get(content), EDJE_LOAD_ERROR_NONE);
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_virtual_file_lua)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file;
+   Evas_Object *obj;
+   void *data;
+
+   file = _virtual_edj_open("test_virtual_file.edj", &data);
+   obj = _virtual_edj_object_add(evas, file, "lua");
+   evas_render(evas);
+   ck_assert_uint_eq(_virtual_edj_sub_objects_check(obj), 1);
+   ck_assert_uint_eq(_virtual_edj_image_objects_check(obj), 1);
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
 void edje_test_edje(TCase *tc)
 {
    tcase_add_test(tc, edje_test_edje_init);
@@ -305,4 +499,8 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_access);
    tcase_add_test(tc, edje_test_combine_keywords);
    tcase_add_test(tc, edje_test_part_caching);
+   tcase_add_test(tc, edje_test_virtual_file_entry);
+   tcase_add_test(tc, edje_test_virtual_file_vector);
+   tcase_add_test(tc, edje_test_virtual_file_embryo);
+   tcase_add_test(tc, edje_test_virtual_file_lua);
 }

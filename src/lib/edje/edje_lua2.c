@@ -2654,8 +2654,7 @@ _elua_edje_file(lua_State *L) // Stack usage [-(4|6), +(5|7), em]
      {
         // Sandbox lua - Only allow access to groups within the same file.
         // By the simple expedient of completely ignoring what file was requested.
-        file = (char *)obj->ed->file->path;
-        if (!edje_object_file_set(elo->evas_obj, file, group))
+        if (!edje_object_mmap_set(elo->evas_obj, obj->ed->file->f, group))
           {
              Edje_Load_Error err = edje_object_load_error_get(elo->evas_obj);
 
@@ -2871,7 +2870,7 @@ _elua_image_image(lua_State *L) // Stack usage [-(4|6), +(5|7), em]
 #define IMAGES "edje/images/"
                             memcpy(buf, IMAGES, strlen(IMAGES));
                             eina_convert_itoa(id, buf + strlen(IMAGES)); /* No need to check length as 2³² need only 10 characters. */
-                            evas_object_image_file_set(elo->evas_obj, obj->ed->file->path, buf);
+                            evas_object_image_mmap_set(elo->evas_obj, obj->ed->file->f, buf);
                             break;
                          }
                     }

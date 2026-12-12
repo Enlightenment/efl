@@ -3307,7 +3307,7 @@ _edje_vector_recalc_apply(Edje *ed, Edje_Real_Part *ep, Edje_Calc_Params *p3 EIN
           ERR("Evas Vg Lottie (Lottie) Loader is not supported, Only Static Vector Image(SVG) is available!");
         else
 #endif
-          efl_file_simple_load(ep->object, ed->file->path, src_key);
+          efl_file_simple_mmap_load(ep->object, ed->file->f, src_key);
      }
    else
      {
@@ -3315,14 +3315,14 @@ _edje_vector_recalc_apply(Edje *ed, Edje_Real_Part *ep, Edje_Calc_Params *p3 EIN
 
         snprintf(dest_key, sizeof(dest_key), "edje/vectors/%i", new_id);
 
-        efl_file_simple_load(ep->object, ed->file->path, src_key);
+        efl_file_simple_mmap_load(ep->object, ed->file->f, src_key);
         src_root = efl_canvas_vg_object_root_node_get(ep->object);
         efl_ref(src_root);
 
         // Note: Assume that the viewboxes of two interpolation objects are the same.
         viewbox = efl_canvas_vg_object_viewbox_get(ep->object);
 
-        efl_file_simple_load(ep->object, ed->file->path, dest_key);
+        efl_file_simple_mmap_load(ep->object, ed->file->f, dest_key);
         dest_root = efl_canvas_vg_object_root_node_get(ep->object);
         efl_ref(dest_root);
 

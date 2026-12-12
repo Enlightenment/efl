@@ -3793,7 +3793,7 @@ _edje_embryo_fn_part_swallow(Embryo_Program *ep, Embryo_Cell *params)
    new_obj = edje_object_add(ed->base.evas);
    if (!new_obj) return 0;
 
-   if (!edje_object_file_set(new_obj, ed->file->path, group_name))
+   if (!edje_object_mmap_set(new_obj, ed->file->f, group_name))
      {
         evas_object_del(new_obj);
         return 0;

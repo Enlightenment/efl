@@ -1,0 +1,86 @@
+images {
+   image: "bpause.png" COMP;
+   vector: "../../edje/data/test_virtual_file.svg";
+}
+
+collections {
+   styles {
+      style { name: "tb_style";
+         base: "font=Sans font_size=20 color=#fff";
+      }
+   }
+
+   group { name: "sub";
+      parts {
+         rect { "bg";
+            desc { "default";
+               color: 0 255 0 255;
+            }
+         }
+      }
+   }
+
+   group { name: "entry";
+      parts {
+         part { name: "text";
+            type: TEXTBLOCK;
+            entry_mode: EDITABLE;
+            cursor_mode: BEFORE;
+            source: "sub";
+            source2: "sub";
+            source3: "sub";
+            source4: "sub";
+            source5: "sub";
+            source6: "sub";
+            description { state: "default" 0.0;
+               min: 300 300;
+               text {
+                  style: "tb_style";
+               }
+            }
+         }
+      }
+   }
+
+   group { name: "vector";
+      parts {
+         part { name: "vg"; type: VECTOR;
+            description { state: "default" 0.0;
+               image.normal: "../../edje/data/test_virtual_file.svg";
+            }
+         }
+      }
+   }
+
+   group { name: "embryo";
+      parts {
+         swallow { "swallow";
+            desc { "default"; }
+         }
+      }
+      programs {
+         program { name: "go";
+            signal: "go";
+            source: "";
+            script {
+               part_swallow(PART:"swallow", GROUP:"sub");
+            }
+         }
+      }
+   }
+
+   group { name: "lua";
+      lua_script_only: 1;
+      lua_script {
+         local sub = edje.edje();
+         sub:file("sub");
+         sub:geom(0, 0, 10, 10);
+         sub:show();
+
+         local img = edje.image();
+         img:image("", "bpause.png");
+         img:geom(0, 0, 10, 10);
+         img:show();
+      }
+   }
+}

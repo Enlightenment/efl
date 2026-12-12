@@ -17,6 +17,7 @@ edc_files = [
   'test_text_cursor.edc',
   'test_textblock.edc',
   'test_text.edc',
+  'test_virtual_file.edc',
 ]
 
 themes = []

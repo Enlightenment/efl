@@ -736,7 +736,7 @@ _sel_update(Edje *ed, Evas_Textblock_Cursor *c EINA_UNUSED, Evas_Object *o, Entr
                   if (en->rp->part->source)
                     {
                        ob = edje_object_add(ed->base.evas);
-                       edje_object_file_set(ob, ed->path, en->rp->part->source);
+                       edje_object_mmap_set(ob, ed->file->f, en->rp->part->source);
                        evas_object_smart_member_add(ob, smart);
                        evas_object_stack_below(ob, o);
                        evas_object_clip_set(ob, clip);
@@ -749,7 +749,7 @@ _sel_update(Edje *ed, Evas_Textblock_Cursor *c EINA_UNUSED, Evas_Object *o, Entr
                   if (en->rp->part->source2)
                     {
                        ob = edje_object_add(ed->base.evas);
-                       edje_object_file_set(ob, ed->path, en->rp->part->source2);
+                       edje_object_mmap_set(ob, ed->file->f, en->rp->part->source2);
                        evas_object_smart_member_add(ob, smart);
                        evas_object_stack_above(ob, o);
                        evas_object_clip_set(ob, clip);
@@ -1238,7 +1238,7 @@ _anchors_update(Evas_Textblock_Cursor *c EINA_UNUSED, Evas_Object *o, Entry *en)
                             if (en->rp->part->source5)
                               {
                                  ob = edje_object_add(ed->base.evas);
-                                 edje_object_file_set(ob, ed->path, en->rp->part->source5);
+                                 edje_object_mmap_set(ob, ed->file->f, en->rp->part->source5);
                                  evas_object_smart_member_add(ob, smart);
                                  evas_object_stack_below(ob, o);
                                  evas_object_clip_set(ob, clip);
@@ -1250,7 +1250,7 @@ _anchors_update(Evas_Textblock_Cursor *c EINA_UNUSED, Evas_Object *o, Entry *en)
                             if (en->rp->part->source6)
                               {
                                  ob = edje_object_add(ed->base.evas);
-                                 edje_object_file_set(ob, ed->path, en->rp->part->source6);
+                                 edje_object_mmap_set(ob, ed->file->f, en->rp->part->source6);
                                  evas_object_smart_member_add(ob, smart);
                                  evas_object_stack_above(ob, o);
                                  evas_object_clip_set(ob, clip);
@@ -3025,7 +3025,7 @@ _edje_entry_real_part_init(Edje *ed, Edje_Real_Part *rp)
    if (rp->part->source3)
      {
         en->cursor_bg = edje_object_add(ed->base.evas);
-        edje_object_file_set(en->cursor_bg, ed->path, rp->part->source3);
+        edje_object_mmap_set(en->cursor_bg, ed->file->f, rp->part->source3);
         evas_object_smart_member_add(en->cursor_bg, ed->obj);
         evas_object_stack_below(en->cursor_bg, rp->object);
         evas_object_clip_set(en->cursor_bg, evas_object_clip_get(rp->object));
@@ -3035,7 +3035,7 @@ _edje_entry_real_part_init(Edje *ed, Edje_Real_Part *rp)
    if (rp->part->source4)
      {
         en->cursor_fg = edje_object_add(ed->base.evas);
-        edje_object_file_set(en->cursor_fg, ed->path, rp->part->source4);
+        edje_object_mmap_set(en->cursor_fg, ed->file->f, rp->part->source4);
         evas_object_smart_member_add(en->cursor_fg, ed->obj);
         evas_object_stack_above(en->cursor_fg, rp->object);
         evas_object_clip_set(en->cursor_fg, evas_object_clip_get(rp->object));
@@ -3046,7 +3046,7 @@ _edje_entry_real_part_init(Edje *ed, Edje_Real_Part *rp)
         if (rp->part->cursor_mode == EDJE_ENTRY_CURSOR_MODE_BEFORE)
           {
              en->cursor_fg2 = edje_object_add(ed->base.evas);
-             edje_object_file_set(en->cursor_fg2, ed->path, rp->part->source4);
+             edje_object_mmap_set(en->cursor_fg2, ed->file->f, rp->part->source4);
              evas_object_smart_member_add(en->cursor_fg2, ed->obj);
              evas_object_stack_above(en->cursor_fg2, rp->object);
              evas_object_clip_set(en->cursor_fg2, evas_object_clip_get(rp->object));
