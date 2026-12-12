@@ -452,6 +452,7 @@ _efl_canvas_vg_container_efl_gfx_path_bounds_get(const Eo *obj EINA_UNUSED,
    Eo *child;
 
    EINA_RECT_SET(s, -1, -1, 0, 0);
+   *r = EINA_RECT_EMPTY();
 
    EINA_LIST_FOREACH(pd->children, l, child)
      {

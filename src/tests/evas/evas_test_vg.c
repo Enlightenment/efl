@@ -488,6 +488,27 @@ EFL_START_TEST(evas_vg_interpolated_svg_matches_loaded_svg)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_vg_empty_container_bounds_are_empty)
+{
+   Ecore_Evas *ee;
+   Eo *vg, *root;
+   Eina_Rect r = EINA_RECT(1234, 1234, 1234, 1234);
+
+   ee = ecore_evas_buffer_new(WIN_W, WIN_H);
+   ck_assert(ee);
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+
+   efl_gfx_path_bounds_get(root, &r);
+   ck_assert_int_eq(r.x, 0);
+   ck_assert_int_eq(r.y, 0);
+   ck_assert_int_eq(r.w, 0);
+   ck_assert_int_eq(r.h, 0);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -500,4 +521,5 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_scaled_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_rotated_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_interpolated_svg_matches_loaded_svg);
+   tcase_add_test(tc, evas_vg_empty_container_bounds_are_empty);
 }
