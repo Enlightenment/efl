@@ -74,15 +74,15 @@ struct _Outbuf
    Eina_Bool vsync : 1;
 };
 
-Outbuf *_outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h);
-void _outbuf_free(Outbuf *ob);
-int _outbuf_rotation_get(Outbuf *ob);
-void _outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth);
-Render_Output_Swap_Mode _outbuf_state_get(Outbuf *ob);
-void *_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
-void _outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
-void _outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
-void _outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
-void _outbuf_idle_flush(Outbuf *ob);
+Outbuf *eng_drm_outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h);
+void eng_drm_outbuf_free(Outbuf *ob);
+int eng_drm_outbuf_rotation_get(Outbuf *ob);
+void eng_drm_outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth);
+Render_Output_Swap_Mode eng_drm_outbuf_state_get(Outbuf *ob);
+void *eng_drm_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
+void eng_drm_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
+void eng_drm_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
+void eng_drm_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage);
+void eng_drm_outbuf_idle_flush(Outbuf *ob);
 
 #endif

@@ -7,7 +7,7 @@
 #define BLUE_MASK 0x0000ff
 
 Outbuf *
-_evas_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info)
+eng_wl_shm_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info)
 {
    Outbuf *ob = NULL;
 
@@ -29,7 +29,7 @@ _evas_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info)
                                           ob->priv.destination_alpha);
    if (!ob->surface) goto surf_err;
 
-   /* The surface starts out 0x0 and _evas_outbuf_reconfigure() bails out
+   /* The surface starts out 0x0 and eng_wl_shm_outbuf_reconfigure() bails out
     * early when the size does not change, so a window that is never resized
     * after creation would only ever ask for 0x0 buffers. */
    if ((ob->rotation == 90) || (ob->rotation == 270))
@@ -49,7 +49,7 @@ surf_err:
 }
 
 void
-_evas_outbuf_free(Outbuf *ob)
+eng_wl_shm_outbuf_free(Outbuf *ob)
 {
    LOGFN;
 
@@ -69,8 +69,8 @@ _evas_outbuf_free(Outbuf *ob)
         eina_rectangle_free(rect);
      }
 
-   _evas_outbuf_flush(ob, NULL, NULL, EVAS_RENDER_MODE_UNDEF);
-   _evas_outbuf_idle_flush(ob);
+   eng_wl_shm_outbuf_flush(ob, NULL, NULL, EVAS_RENDER_MODE_UNDEF);
+   eng_wl_shm_outbuf_idle_flush(ob);
 
    if (ob->surface) ecore_wl2_surface_destroy(ob->surface);
 
@@ -80,7 +80,7 @@ _evas_outbuf_free(Outbuf *ob)
 }
 
 void
-_evas_outbuf_idle_flush(Outbuf *ob)
+eng_wl_shm_outbuf_idle_flush(Outbuf *ob)
 {
    RGBA_Image *img;
    Eina_Rectangle *rect;
@@ -112,7 +112,7 @@ _evas_outbuf_idle_flush(Outbuf *ob)
 }
 
 void
-_evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage EINA_UNUSED, Evas_Render_Mode render_mode)
+eng_wl_shm_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage EINA_UNUSED, Evas_Render_Mode render_mode)
 {
    Eina_Rectangle *result;
    RGBA_Image *img;
@@ -218,7 +218,7 @@ _evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf
 }
 
 Render_Output_Swap_Mode
-_evas_outbuf_swap_mode_get(Outbuf *ob)
+eng_wl_shm_outbuf_swap_mode_get(Outbuf *ob)
 {
    int age;
 
@@ -236,7 +236,7 @@ _evas_outbuf_swap_mode_get(Outbuf *ob)
 }
 
 int
-_evas_outbuf_rotation_get(Outbuf *ob)
+eng_wl_shm_outbuf_rotation_get(Outbuf *ob)
 {
    LOGFN;
 
@@ -244,7 +244,7 @@ _evas_outbuf_rotation_get(Outbuf *ob)
 }
 
 void
-_evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth, Eina_Bool alpha, Eina_Bool resize)
+eng_wl_shm_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth, Eina_Bool alpha, Eina_Bool resize)
 {
    LOGFN;
 
@@ -272,11 +272,11 @@ _evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth, 
         ecore_wl2_surface_reconfigure(ob->surface, h, w, resize, alpha);
      }
 
-   _evas_outbuf_idle_flush(ob);
+   eng_wl_shm_outbuf_idle_flush(ob);
 }
 
 void *
-_evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch)
+eng_wl_shm_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch)
 {
    RGBA_Image *img;
    Eina_Rectangle *rect;
@@ -364,7 +364,7 @@ _evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, 
 }
 
 void
-_evas_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h)
+eng_wl_shm_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h)
 {
    Gfx_Func_Convert func = NULL;
    Eina_Rectangle rect = {0, 0, 0, 0}, pr;
@@ -491,7 +491,7 @@ _evas_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, in
 }
 
 void
-_evas_outbuf_redraws_clear(Outbuf *ob)
+eng_wl_shm_outbuf_redraws_clear(Outbuf *ob)
 {
    struct wl_surface *wls;
 

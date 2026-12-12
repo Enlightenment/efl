@@ -84,8 +84,10 @@ static Eina_Hash *evas_modules[6] = {
   NULL
 };
 
-static Eina_List *evas_module_paths = NULL;
 static Eina_Array *evas_engines = NULL;
+
+#ifndef EVAS_BUILTIN_MODULES
+static Eina_List *evas_module_paths = NULL;
 
 static Eina_List *
 _evas_module_append(Eina_List *list, char *path)
@@ -163,6 +165,7 @@ evas_module_paths_init(void)
           evas_module_paths = _evas_module_append(evas_module_paths, path);
      }
 }
+#endif
 
 #define EVAS_EINA_STATIC_MODULE_DEFINE(Tn, Name) \
   Eina_Bool evas_##Tn##_##Name##_init(void); \
@@ -410,7 +413,9 @@ evas_module_init(void)
 {
    int i;
 
+#ifndef EVAS_BUILTIN_MODULES
    evas_module_paths_init();
+#endif
 
    evas_modules[EVAS_MODULE_TYPE_ENGINE] = eina_hash_string_small_new(_evas_module_hash_free_cb);
    evas_modules[EVAS_MODULE_TYPE_IMAGE_LOADER] = eina_hash_string_small_new(_evas_module_hash_free_cb);
@@ -422,6 +427,10 @@ evas_module_init(void)
    evas_engines = eina_array_new(4);
 
    eina_tls_cb_new(&task, (Eina_TLS_Delete_Cb) evas_module_task_unregister);
+
+#ifdef EVAS_BUILTIN_MODULES
+   eina_module_builtin_register(_evas_builtin_modules);
+#endif
 
    for (i = 0; evas_static_module[i].init; ++i)
      evas_static_module[i].init();
@@ -460,13 +469,18 @@ Eina_List *
 evas_module_engine_list(void)
 {
    Evas_Module *em;
-   Eina_List *r = NULL, *l, *ll;
+   Eina_List *r = NULL, *ll;
    Eina_Array_Iterator iterator;
-   Eina_Iterator *it, *it2;
    unsigned int i;
    const char *s, *s2;
+#ifdef EVAS_BUILTIN_MODULES
+   Eina_Array *builtin_engines;
+#else
+   Eina_Iterator *it, *it2;
+   Eina_List *l;
    char buf[PATH_MAX];
-#ifdef NEED_RUN_IN_TREE
+#endif
+#if defined(NEED_RUN_IN_TREE) && !defined(EVAS_BUILTIN_MODULES)
    static signed char run_in_tree = -1;
 
    if (run_in_tree == -1)
@@ -476,6 +490,7 @@ evas_module_engine_list(void)
      }
 #endif
 
+#ifndef EVAS_BUILTIN_MODULES
    EINA_LIST_FOREACH(evas_module_paths, l, s)
      {
         snprintf(buf, sizeof(buf), "%s/engines", s);
@@ -522,6 +537,28 @@ evas_module_engine_list(void)
              eina_iterator_free(it);
           }
      }
+#endif
+
+#ifdef EVAS_BUILTIN_MODULES
+   builtin_engines = eina_module_builtin_list_get(NULL, "evas/engines");
+   if (builtin_engines)
+     {
+        Eina_Module *en;
+
+        EINA_ARRAY_ITER_NEXT(builtin_engines, i, en, iterator)
+          {
+             s = strrchr(eina_module_file_get(en), '/') + 1;
+             EINA_LIST_FOREACH(r, ll, s2)
+               {
+                  if (!strcmp(s, s2)) break;
+               }
+             if (!ll)
+               r = eina_list_append(r, eina_stringshare_add(s));
+          }
+        eina_module_list_free(builtin_engines);
+        eina_array_free(builtin_engines);
+     }
+#endif
 
    EINA_ARRAY_ITER_NEXT(evas_engines, i, em, iterator)
      {
@@ -579,15 +616,62 @@ _evas_module_hash_free_cb(void *data)
 # define EVAS_MODULE_NAME "module.so"
 #endif
 
+static const char *
+_evas_module_type_dir(Evas_Module_Type type)
+{
+   switch (type)
+     {
+      case EVAS_MODULE_TYPE_ENGINE: return "engines";
+      case EVAS_MODULE_TYPE_IMAGE_LOADER: return "image_loaders";
+      case EVAS_MODULE_TYPE_IMAGE_SAVER: return "image_savers";
+      case EVAS_MODULE_TYPE_OBJECT: return "object";
+      case EVAS_MODULE_TYPE_VG_LOADER: return "vg_loaders";
+      case EVAS_MODULE_TYPE_VG_SAVER: return "vg_savers";
+     }
+   return "unknown";
+}
+
+/* Loads en and the evas module it registers. Takes ownership of en: it is
+ * freed unless the evas module is loaded. */
+static Evas_Module *
+_evas_module_open(Eina_Module *en, Evas_Module_Type type, const char *name)
+{
+   Evas_Module *em;
+
+   if (type == EVAS_MODULE_TYPE_ENGINE)
+     eina_module_symbol_global_set(en, EINA_TRUE);
+
+   if (!eina_module_load(en))
+     {
+        eina_module_free(en);
+        return NULL;
+     }
+   // this is intentional. the above module load if it succeeds
+   // registers the evas module below in the table that we then
+   // lookup in the hash... and then load that as a 2nd stage.
+   // since we will never unload a module once used it doesnt matter
+   // what happens to the handle anyway.
+   em = eina_hash_find(evas_modules[type], name);
+   if (em)
+     {
+        if (evas_module_load(em)) return em;
+     }
+
+   eina_module_free(en);
+   return NULL;
+}
+
 Evas_Module *
 evas_module_find_type(Evas_Module_Type type, const char *name)
 {
-   const char *path;
    char buffer[PATH_MAX];
    Evas_Module *em;
    Eina_Module *en;
+#ifndef EVAS_BUILTIN_MODULES
+   const char *path;
    Eina_List *l;
-#ifdef NEED_RUN_IN_TREE
+#endif
+#if defined(NEED_RUN_IN_TREE) && !defined(EVAS_BUILTIN_MODULES)
    static signed char run_in_tree = -1;
 
    if (run_in_tree == -1)
@@ -606,18 +690,15 @@ evas_module_find_type(Evas_Module_Type type, const char *name)
         return NULL;
      }
 
+#ifdef EVAS_BUILTIN_MODULES
+   snprintf(buffer, sizeof(buffer), "evas/%s", _evas_module_type_dir(type));
+   en = eina_module_builtin_new(buffer, name);
+   if (!en) return NULL;
+   return _evas_module_open(en, type, name);
+#else
    EINA_LIST_FOREACH(evas_module_paths, l, path)
      {
-        const char *type_str = "unknown";
-        switch (type)
-          {
-           case EVAS_MODULE_TYPE_ENGINE: type_str = "engines"; break;
-           case EVAS_MODULE_TYPE_IMAGE_LOADER: type_str = "image_loaders"; break;
-           case EVAS_MODULE_TYPE_IMAGE_SAVER: type_str = "image_savers"; break;
-           case EVAS_MODULE_TYPE_OBJECT: type_str = "object"; break;
-           case EVAS_MODULE_TYPE_VG_LOADER: type_str = "vg_loaders"; break;
-           case EVAS_MODULE_TYPE_VG_SAVER: type_str = "vg_savers"; break;
-          }
+        const char *type_str = _evas_module_type_dir(type);
 
         buffer[0] = '\0';
 #if NEED_RUN_IN_TREE
@@ -646,29 +727,12 @@ evas_module_find_type(Evas_Module_Type type, const char *name)
         en = eina_module_new(buffer);
         if (!en) continue;
 
-        if (type == EVAS_MODULE_TYPE_ENGINE)
-          eina_module_symbol_global_set(en, EINA_TRUE);
-
-        if (!eina_module_load(en))
-          {
-             eina_module_free(en);
-             continue;
-          }
-        // this is intentional. the above module load if it succeeds
-        // registers the evas module below in the table that we then
-        // lookup in the hash... and then load that as a 2nd stage.
-        // since we will never unload a module once used it doesnt matter
-        // what happens to the handle anyway.
-        em = eina_hash_find(evas_modules[type], name);
-        if (em)
-          {
-             if (evas_module_load(em)) return em;
-          }
-
-        eina_module_free(en);
+        em = _evas_module_open(en, type, name);
+        if (em) return em;
      }
 
    return NULL;
+#endif
 }
 
 Evas_Module *
@@ -790,7 +854,9 @@ static Eina_Prefix *pfx = NULL;
 void
 evas_module_shutdown(void)
 {
+#ifndef EVAS_BUILTIN_MODULES
    char *path;
+#endif
    int i;
 
    for (i = 0; evas_static_module[i].shutdown; ++i)
@@ -811,8 +877,10 @@ evas_module_shutdown(void)
 
    eina_tls_free(task);
 
+#ifndef EVAS_BUILTIN_MODULES
    EINA_LIST_FREE(evas_module_paths, path)
      free(path);
+#endif
 
    eina_array_free(evas_engines);
    evas_engines = NULL;

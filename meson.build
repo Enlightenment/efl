@@ -51,7 +51,14 @@ sys_sun = sun.contains(host_machine.system())
 
 full_static = get_option('full-static')
 efl_one_enabled = get_option('efl-one') or full_static
-efl_tools_native = meson.is_cross_build() or full_static
+efl_tools_native = meson.is_cross_build()
+
+#a module is a shared object loaded on demand, or an archive linked in
+if full_static
+  efl_module_type = 'static_library'
+else
+  efl_module_type = 'shared_module'
+endif
 
 if full_static
   if get_option('default_library') != 'static'
@@ -251,6 +258,9 @@ elif sys_osx
 else
   error('System ' + host_machine.system() + ' not known')
 endif
+
+#the suffix of a module target: a static archive keeps the default one
+efl_module_suffix = full_static ? 'a' : sys_mod_extension
 
 if sys_linux or sys_bsd or sys_sun
   config_h.set('_STAT_VER_LINUX', '1')
@@ -547,64 +557,129 @@ foreach package : subprojects
   endif
 endforeach
 
-if (efl_one_enabled)
+if full_static
+  python3 = find_program('python3')
+  efl_nm = find_program('nm')
+
+  #The modules are compiled before the libraries are linked together, against
+  #the headers and the third party libraries only: a module that linked the
+  #per-library archives would bring a second copy of every library into the
+  #tools.
+  #Some of the third party dependencies of a library carry sources (the
+  #loaders of evas, vg_common, draw): they are compiled in the part of the
+  #library only, so they are stripped from what the modules and the tools use.
+  efl_static_compile_deps = []
+  foreach dep : efl_one_deps
+    efl_static_compile_deps += dep.partial_dependency(compile_args : true, includes : true)
+  endforeach
+  efl_static_headers = declare_dependency(
+    include_directories : efl_one_include_dirs,
+    dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_static_compile_deps,
+  )
+  foreach package : subprojects
+    package_name = package[0]
+    if package[3] and package[8] and (package[1].length() == 0 or get_option(package[1][0]))
+      set_variable(package_name, efl_static_headers)
+    endif
+  endforeach
+
+  #the packages whose modules are linked into the bundle
+  efl_static_module_packages = ['evas']
+  foreach package : subprojects
+    package_name = package[0]
+    if package[2] and (package[1].length() == 0 or get_option(package[1][0]))
+      if not efl_static_module_packages.contains(package_name)
+        message('full-static: the modules of ' + package_name + ' are not linked in yet')
+        continue
+      endif
+      dir_package_include = join_paths(dir_include, package_version_name)
+      dir_package_modules = join_paths(dir_lib, package_name, 'modules')
+      package_c_args = [
+        '-DPACKAGE_DATA_DIR="'+ join_paths(dir_data, package_name)+'"',
+        '-DNEED_RUN_IN_TREE=1',
+        '-DEFL_BUILD=1',
+      ]
+      #each module file appends [id, type, name, has_init, has_shutdown,
+      #has_symbols, archive] to it
+      set_variable(package_name + '_builtin_modules', [])
+      subdir(join_paths(local_module, package_name))
+
+      builtin_modules = get_variable(package_name + '_builtin_modules')
+      #a package with no module built has an empty table, so that it does not
+      #look for modules on the disk
+      builtin_entries = []
+      builtin_archives = []
+      foreach builtin_module : builtin_modules
+        builtin_entries += '@0@:@1@:@2@:@3@:@4@:@5@'.format(
+          builtin_module[0], builtin_module[1], builtin_module[2],
+          builtin_module[3] ? '1' : '0', builtin_module[4] ? '1' : '0',
+          builtin_module[5] ? '1' : '0')
+        builtin_archives += builtin_module[6]
+        efl_one_parts += builtin_module[6]
+      endforeach
+      builtin_table_command = [python3, files('src/modules/efl_builtin_table.py'),
+                               '--nm', efl_nm, '--package', package_name,
+                               '--output', '@OUTPUT@'] + builtin_entries
+      if builtin_archives.length() > 0
+        builtin_table_command += ['--archives', '@INPUT@']
+      endif
+      builtin_table = custom_target(package_name + '_builtin_modules',
+        input : builtin_archives,
+        output : package_name + '_builtin_modules.c',
+        command : builtin_table_command,
+      )
+      efl_one_parts += static_library('efl_one_part_' + package_name + '_modules',
+        builtin_table,
+        include_directories : efl_one_include_dirs,
+        dependencies : efl_one_eo_deps,
+        c_args : package_c_args,
+      )
+      config_h.set(package_name.to_upper() + '_BUILTIN_MODULES', '1')
+    endif
+  endforeach
+
+  #the modules added third party dependencies of their own
+  efl_static_link_deps = []
+  foreach dep : efl_one_deps
+    efl_static_link_deps += dep.partial_dependency(compile_args : true, includes : true,
+                                                   link_args : true, links : true)
+  endforeach
+
+  #the tools link the parts: they must exist before the bundle, which is
+  #built last
+  efl_static_parts = declare_dependency(
+    link_with : efl_one_parts,
+    include_directories : efl_one_include_dirs,
+    dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_static_link_deps,
+    version : meson.project_version(),
+  )
+  foreach package : subprojects
+    package_name = package[0]
+    if package[3] and package[8] and (package[1].length() == 0 or get_option(package[1][0]))
+      set_variable(package_name, efl_static_parts)
+    endif
+  endforeach
+elif (efl_one_enabled)
   #building efl-one
-  if full_static
-    efl_one_lib = static_library('efl-one',
-      link_whole : efl_one_parts,
-      install : true,
-    )
-    #a static archive does not carry the external deps of its parts
-    efl_one_link_deps = efl_one_deps
-  else
-    efl_one_lib = shared_library('efl-one',
-      link_whole : efl_one_parts,
-      install : true,
-      version : meson.project_version(),
-    )
-    efl_one_link_deps = []
-  endif
+  efl_one_lib = shared_library('efl-one',
+    link_whole : efl_one_parts,
+    install : true,
+    version : meson.project_version(),
+  )
 
   efl_one = declare_dependency(
     link_with: efl_one_lib,
     include_directories : efl_one_include_dirs,
-    dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_one_link_deps,
+    dependencies : [thread_dep, intl] + efl_one_eo_deps,
     version: meson.project_version()
   )
 
-  if full_static
-    #only third party deps are listed: the EFL libraries are inside the archive
-    efl_one_pc_requires = []
-    efl_one_pc_libs = []
-    foreach dep : efl_one_deps + efl_one_pc_deps
-      if dep.type_name() == 'pkgconfig'
-        #valgrind.pc lists the valgrind core libraries, which must not be linked in
-        if dep.name() != 'valgrind' and not efl_one_pc_requires.contains(dep.name())
-          efl_one_pc_requires += dep.name()
-        endif
-      elif dep.type_name() in ['library', 'system']
-        efl_one_pc_libs += dep
-      elif not (dep.type_name() in ['internal', 'builtin', 'not-found'])
-        error('full-static: cannot describe the dependency ' + dep.name() + ' of type ' + dep.type_name() + ' in efl-one.pc')
-      endif
-    endforeach
-    pkgconfig.generate(
-      name : 'efl-one',
-      subdirs : efl_one_sub_dirs,
-      description: 'Configuration for efl in one big fat static library',
-      libraries : ['-L${libdir}', '-lefl-one'] + eina_pc_deps,
-      libraries_private : efl_one_pc_libs,
-      requires_private : efl_one_pc_requires,
-      extra_cflags : ['-DEFL_STATIC=1'],
-    )
-  else
-    pkgconfig.generate(
-      name : 'efl-one',
-      subdirs : efl_one_sub_dirs,
-      description: 'Configureation for efl in one big fat .so',
-      libraries : [efl_one] + eina_pc_deps, #eina is a special case here which drags in m dl & threads
-    )
-  endif
+  pkgconfig.generate(
+    name : 'efl-one',
+    subdirs : efl_one_sub_dirs,
+    description: 'Configureation for efl in one big fat .so',
+    libraries : [efl_one] + eina_pc_deps, #eina is a special case here which drags in m dl & threads
+  )
 
   #overwrite all the dependencies of subprojects with efl-one, in order to link the modules and binaries to the correct .so
   foreach package : subprojects
@@ -650,7 +725,7 @@ endforeach
 subdir(join_paths('src', 'bin', 'efl'))
 
 if full_static
-  message('full-static: modules, benchmarks, src/generic/evas and src/edje_external are not built')
+  message('full-static: benchmarks, src/generic/evas and src/edje_external are not built')
 else
   subdir(join_paths('src', 'generic', 'evas'))
 endif
@@ -663,8 +738,48 @@ if not full_static
 endif
 subdir(join_paths('data'))
 
+if full_static
+  #everything the tools did not need is linked into one archive last
+  efl_one_lib = static_library('efl-one',
+    link_whole : efl_one_parts,
+    install : true,
+  )
+
+  efl_one = declare_dependency(
+    link_with : efl_one_lib,
+    include_directories : efl_one_include_dirs,
+    #a static archive does not carry the external deps of its parts
+    dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_static_link_deps,
+    version : meson.project_version()
+  )
+
+  #only third party deps are listed: the EFL libraries are inside the archive
+  efl_one_pc_requires = []
+  efl_one_pc_libs = []
+  foreach dep : efl_one_deps + efl_one_pc_deps
+    if dep.type_name() == 'pkgconfig'
+      #valgrind.pc lists the valgrind core libraries, which must not be linked in
+      if dep.name() != 'valgrind' and not efl_one_pc_requires.contains(dep.name())
+        efl_one_pc_requires += dep.name()
+      endif
+    elif dep.type_name() in ['library', 'system']
+      efl_one_pc_libs += dep
+    elif not (dep.type_name() in ['internal', 'builtin', 'not-found'])
+      error('full-static: cannot describe the dependency ' + dep.name() + ' of type ' + dep.type_name() + ' in efl-one.pc')
+    endif
+  endforeach
+  pkgconfig.generate(
+    name : 'efl-one',
+    subdirs : efl_one_sub_dirs,
+    description: 'Configuration for efl in one big fat static library',
+    libraries : ['-L${libdir}', '-lefl-one'] + eina_pc_deps,
+    libraries_private : efl_one_pc_libs,
+    requires_private : efl_one_pc_requires,
+    extra_cflags : ['-DEFL_STATIC=1'],
+  )
+endif
+
 if get_option('build-tests') and full_static
-  python3 = find_program('python3')
   subdir(join_paths('src', 'tests', 'static'))
 elif get_option('build-tests')
   check = dependency('check')

@@ -13,12 +13,17 @@ install_headers('Evas_Engine_Buffer.h',
 
 engine_deps += [eet]
 
-evas_engine_buffer_mod = shared_module(mod_full_name, engine_src,
-  c_args : package_c_args,
+engine_mod = build_target(mod_full_name, engine_src,
+  target_type : efl_module_type,
+  c_args : package_c_args + mod_c_args,
   include_directories : config_dir + [engine_include_dir],
   dependencies : engine_deps,
-  install : true,
+  install : not full_static,
   install_dir : mod_install_dir,
-  name_suffix : sys_mod_extension
+  name_suffix : efl_module_suffix
 )
-module_files += join_paths(mod_install_dir, 'lib'+mod_full_name + '.' + sys_mod_extension)
+evas_engine_buffer_mod = engine_mod
+
+if not full_static
+  module_files += join_paths(mod_install_dir, 'lib'+mod_full_name + '.' + sys_mod_extension)
+endif

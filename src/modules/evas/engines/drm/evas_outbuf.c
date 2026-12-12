@@ -177,7 +177,7 @@ _outbuf_buffer_swap_async(void *data, Evas_Callback_Type type EINA_UNUSED,
 }
 
 Outbuf *
-_outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h)
+eng_drm_outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h)
 {
    Outbuf *ob;
 
@@ -200,7 +200,7 @@ _outbuf_setup(Evas_Engine_Info_Drm *info, int w, int h)
 }
 
 void
-_outbuf_free(Outbuf *ob)
+eng_drm_outbuf_free(Outbuf *ob)
 {
    Outbuf_Fb *ofb;
 
@@ -222,7 +222,7 @@ _outbuf_free(Outbuf *ob)
 
    /* TODO: idle flush */
 
-   _outbuf_flush(ob, NULL, NULL, EVAS_RENDER_MODE_UNDEF);
+   eng_drm_outbuf_flush(ob, NULL, NULL, EVAS_RENDER_MODE_UNDEF);
 
    EINA_LIST_FREE(ob->priv.fb_list, ofb)
      _outbuf_fb_destroy(ofb);
@@ -231,13 +231,13 @@ _outbuf_free(Outbuf *ob)
 }
 
 int
-_outbuf_rotation_get(Outbuf *ob)
+eng_drm_outbuf_rotation_get(Outbuf *ob)
 {
    return ob->rotation;
 }
 
 void
-_outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth)
+eng_drm_outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth)
 {
    unsigned int format = DRM_FORMAT_ARGB8888;
    Outbuf_Fb *ofb;
@@ -292,10 +292,10 @@ _outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth)
    ob->rotation = rotation;
    ob->priv.unused_duration = 0;
 
-   _outbuf_idle_flush(ob);
+   eng_drm_outbuf_idle_flush(ob);
 
    /* Every framebuffer we are holding describes the old geometry.
-    * _outbuf_update_region_push() clips against ob->w and ob->h but strides
+    * eng_drm_outbuf_update_region_push() clips against ob->w and ob->h but strides
     * and offsets into whatever ob->priv.draw points at, so keeping one of
     * these across a resize means writing past the end of its mapping.
     * Drop them - _outbuf_fb_assign() allocates at the new size on demand.
@@ -308,7 +308,7 @@ _outbuf_reconfigure(Outbuf *ob, int w, int h, int rotation, Outbuf_Depth depth)
 }
 
 Render_Output_Swap_Mode
-_outbuf_state_get(Outbuf *ob)
+eng_drm_outbuf_state_get(Outbuf *ob)
 {
    int age;
 
@@ -327,7 +327,7 @@ _outbuf_state_get(Outbuf *ob)
 }
 
 void *
-_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch)
+eng_drm_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch)
 {
    RGBA_Image *img = NULL;
    Eina_Rectangle *rect;
@@ -366,7 +366,7 @@ _outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *
 }
 
 void
-_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h)
+eng_drm_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h)
 {
    Gfx_Func_Convert func = NULL;
    Eina_Rectangle rect = {0, 0, 0, 0}, pr;
@@ -496,7 +496,7 @@ _outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, 
 }
 
 void
-_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage EINA_UNUSED, Evas_Render_Mode render_mode)
+eng_drm_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect *buffer_damage EINA_UNUSED, Evas_Render_Mode render_mode)
 {
    Eina_Rectangle *r;
    RGBA_Image *img;
@@ -579,7 +579,7 @@ _outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage EINA_UNUSED, Tilebuf_Rect
 }
 
 void
-_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
+eng_drm_outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 {
    Tilebuf_Rect *tr;
    Eina_Rectangle *rects;
@@ -606,7 +606,7 @@ _outbuf_damage_region_set(Outbuf *ob, Tilebuf_Rect *damage)
 }
 
 void
-_outbuf_idle_flush(Outbuf *ob)
+eng_drm_outbuf_idle_flush(Outbuf *ob)
 {
    while (ob->priv.pending)
      {

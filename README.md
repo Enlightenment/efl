@@ -521,10 +521,12 @@ meson . build
 
 The `full-static` option builds all of EFL as one static `libefl-one.a`,
 with no module loaded at runtime, so that an application can ship as a
-single binary. The build tools that load modules at runtime (`edje_cc`,
-`edje_codegen`, `elm_prefs_cc`, `elementary_codegen`) cannot run from this
-build yet, as it has no modules. They are taken from a normal build of the same
-source version, installed to a prefix like the tools of a cross build:
+single binary. The build tools (`edje_cc`, `edje_codegen`, `elm_prefs_cc`,
+`elementary_codegen`) run from the build tree like in a normal build, as the
+modules they need are linked into the libraries.
+
+When cross compiling, the tools cannot run on the build machine and are taken
+from a native build of the same source version, installed to a prefix:
 
 ```sh
 meson setup build-native --prefix=$HOME/efl-native
@@ -537,18 +539,19 @@ elm_prefs_cc = '$HOME/efl-native/bin/elm_prefs_cc'
 elementary_codegen = '$HOME/efl-native/bin/elementary_codegen'
 EOF
 export LD_LIBRARY_PATH=$HOME/efl-native/lib
-meson setup build-static -Dfull-static=true --default-library=static --native-file full-static-tools.ini
+meson setup build-static -Dfull-static=true --default-library=static --cross-file <your cross file> --native-file full-static-tools.ini
 ```
 
 The installed tools find their libraries and modules through the prefix,
-so keep it in `LD_LIBRARY_PATH` while building, as for a cross build. The
-libdir may be `lib64` or `lib/<multiarch>` instead of `lib`, adjust the
-`export` above to it.
+so keep it in `LD_LIBRARY_PATH` while building. The libdir may be `lib64` or
+`lib/<multiarch>` instead of `lib`, adjust the `export` above to it.
 The tools must come from the same source version: configuration stops
 when `edje_cc` does not report the version of the source tree. This
-checks the reported version string only, not the commit. Once modules
-are built into the static library, the tools run in-tree again and the
-native file is no longer needed.
+checks the reported version string only, not the commit.
+
+The modules of evas are linked in, except its OpenGL engines. The modules
+of the other libraries are still loaded at runtime, which a full-static
+build does not support yet.
 
 The installed `efl-one.pc` is the only interface for applications: no
 per-library `.pc` file is generated in this mode, although the per-library

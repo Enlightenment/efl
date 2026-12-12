@@ -36,22 +36,22 @@ eng_output_setup(void *engine, void *info, unsigned int w, unsigned int h)
    /* try to allocate space for new render engine */
    if (!(re = calloc(1, sizeof(Render_Engine)))) return NULL;
 
-   ob = _evas_outbuf_setup(w, h, einfo);
+   ob = eng_wl_shm_outbuf_setup(w, h, einfo);
    if (!ob) goto err;
 
    if (!evas_render_engine_software_generic_init(engine, &re->generic, ob,
-                                                 _evas_outbuf_swap_mode_get,
-                                                 _evas_outbuf_rotation_get,
+                                                 eng_wl_shm_outbuf_swap_mode_get,
+                                                 eng_wl_shm_outbuf_rotation_get,
                                                  NULL,
                                                  NULL,
                                                  NULL,
-                                                 _evas_outbuf_update_region_new,
-                                                 _evas_outbuf_update_region_push,
+                                                 eng_wl_shm_outbuf_update_region_new,
+                                                 eng_wl_shm_outbuf_update_region_push,
                                                  NULL,
-                                                 _evas_outbuf_idle_flush,
-                                                 _evas_outbuf_flush,
-                                                 _evas_outbuf_redraws_clear,
-                                                 _evas_outbuf_free,
+                                                 eng_wl_shm_outbuf_idle_flush,
+                                                 eng_wl_shm_outbuf_flush,
+                                                 eng_wl_shm_outbuf_redraws_clear,
+                                                 eng_wl_shm_outbuf_free,
                                                  w, h))
      goto err;
 
@@ -63,7 +63,7 @@ eng_output_setup(void *engine, void *info, unsigned int w, unsigned int h)
    return re;
 
 err:
-   if (ob) _evas_outbuf_free(ob);
+   if (ob) eng_wl_shm_outbuf_free(ob);
    free(re);
    return NULL;
 }
@@ -107,9 +107,9 @@ eng_output_resize(void *engine EINA_UNUSED, void *data, int w, int h)
    if (!(re = (Render_Engine *)data)) return;
    if (!(einfo = re->generic.ob->info)) return;
 
-   _evas_outbuf_reconfigure(re->generic.ob, w, h,
-                            einfo->info.rotation, einfo->info.depth,
-                            einfo->info.destination_alpha, 0);
+   eng_wl_shm_outbuf_reconfigure(re->generic.ob, w, h,
+                                 einfo->info.rotation, einfo->info.depth,
+                                 einfo->info.destination_alpha, 0);
 
    evas_common_tilebuf_free(re->generic.tb);
    if ((re->generic.tb = evas_common_tilebuf_new(w, h)))

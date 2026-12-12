@@ -23,11 +23,15 @@ engine_src = files([
 #it looks weird but is right, gl_deps is needed for evas_x_egl.c
 engine_deps += [x11, ecore_x, ecore_x_ext_deps]
 
-shared_module(mod_full_name, engine_src,
+engine_mod = build_target(mod_full_name, engine_src,
+  target_type : efl_module_type,
+  c_args : mod_c_args,
   include_directories : config_dir + [engine_include_dir],
   dependencies : engine_deps,
-  install : true,
+  install : not full_static,
   install_dir : mod_install_dir,
-  name_suffix : sys_mod_extension
+  name_suffix : efl_module_suffix
 )
-module_files += join_paths(mod_install_dir, 'lib'+mod_full_name + '.' + sys_mod_extension)
+if not full_static
+  module_files += join_paths(mod_install_dir, 'lib'+mod_full_name + '.' + sys_mod_extension)
+endif

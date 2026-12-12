@@ -1664,7 +1664,7 @@ struct _CMap {
    unsigned char transp;
 };
 
-Eina_Rbtree_Direction
+static Eina_Rbtree_Direction
 _cmap_cmp_node_cb(const Eina_Rbtree *left, const Eina_Rbtree *right, void *data EINA_UNUSED)
 {
    CMap *lcm;
@@ -1678,7 +1678,7 @@ _cmap_cmp_node_cb(const Eina_Rbtree *left, const Eina_Rbtree *right, void *data 
    return EINA_RBTREE_RIGHT;
 }
 
-int
+static int
 _cmap_cmp_key_cb(const Eina_Rbtree *node, const void *key, int length EINA_UNUSED, void *data EINA_UNUSED)
 {
    CMap *root = EINA_RBTREE_CONTAINER_GET(node, CMap);

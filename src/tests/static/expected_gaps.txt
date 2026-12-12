@@ -28,13 +28,18 @@ open:/usr/share/mime/magic
 ?check:theme
 ?check:icon
 
-# Milestone 3: modules are still dlopened (and not built yet in full-static).
+# Milestone 3: the modules of the libraries other than evas are still dlopened
+# (and not built yet in full-static).
 open:@PREFIX@/lib*/eina/modules/mp
 open:@BUILD@/src/tests/static/eina/modules/mp
 open:@PREFIX@/lib*/ecore/system
 open:@PREFIX@/lib*/eeze/modules/sensor
-check:window
-check:render
+# Optional: the window is only drawn once the theme is found, which needs the
+# theme to be installed in the prefix.
+?check:render
+# Optional: what the test programs open to exercise the modules.
+?open:@SOURCE@/src/tests/evas/images/*
+?open:/tmp/efl-static-modules-*
 
 # Milestone 4: third party libraries are shared libraries. The libraries they
 # pull in are covered by the runner (ldd closure); only dlopened ones need open: gaps.
@@ -53,6 +58,12 @@ needed:libfreetype.so.*
 needed:libfontconfig.so.*
 needed:libfribidi.so.*
 needed:libharfbuzz.so.*
+# Optional: the image loader libraries depend on -Devas-loaders-disabler.
+?needed:libtiff.so.*
+?needed:libwebp.so.*
+?needed:libwebpdemux.so.*
+?needed:libgif.so.*
+?needed:libopenjp2.so.*
 # libudev walks sysfs from the root directory (eeze_udev_find_by_type() from
 # ecore_input_joystick_init()).
 open:/
@@ -74,6 +85,11 @@ open:*/openssl.cnf
 ?needed:libX11.so.*
 ?needed:libX11-xcb.so.*
 ?needed:libXcursor.so.*
+# Optional: the wayland and drm libraries are linked only with -Dwl and -Ddrm.
+?needed:libwayland-client.so.*
+?needed:libwayland-server.so.*
+?needed:libxkbcommon.so.*
+?needed:libinput.so.*
 
 # Milestone 5: helper daemons reached over unix sockets (efl_debugd).
 connect:@HOME@/.run/.edebug/efl_debug/0

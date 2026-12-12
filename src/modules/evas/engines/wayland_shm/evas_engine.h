@@ -102,16 +102,16 @@ struct _Outbuf
      } priv;
 };
 
-Outbuf *_evas_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info);
-void _evas_outbuf_free(Outbuf *ob);
-void _evas_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
-void _evas_outbuf_idle_flush(Outbuf *ob);
+Outbuf *eng_wl_shm_outbuf_setup(int w, int h, Evas_Engine_Info_Wayland *info);
+void eng_wl_shm_outbuf_free(Outbuf *ob);
+void eng_wl_shm_outbuf_flush(Outbuf *ob, Tilebuf_Rect *surface_damage, Tilebuf_Rect *buffer_damage, Evas_Render_Mode render_mode);
+void eng_wl_shm_outbuf_idle_flush(Outbuf *ob);
 
-Render_Output_Swap_Mode _evas_outbuf_swap_mode_get(Outbuf *ob);
-int _evas_outbuf_rotation_get(Outbuf *ob);
-void _evas_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth, Eina_Bool alpha, Eina_Bool resize);
-void *_evas_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
-void _evas_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
-void _evas_outbuf_redraws_clear(Outbuf *ob);
+Render_Output_Swap_Mode eng_wl_shm_outbuf_swap_mode_get(Outbuf *ob);
+int eng_wl_shm_outbuf_rotation_get(Outbuf *ob);
+void eng_wl_shm_outbuf_reconfigure(Outbuf *ob, int w, int h, int rot, Outbuf_Depth depth, Eina_Bool alpha, Eina_Bool resize);
+void *eng_wl_shm_outbuf_update_region_new(Outbuf *ob, int x, int y, int w, int h, int *cx, int *cy, int *cw, int *ch);
+void eng_wl_shm_outbuf_update_region_push(Outbuf *ob, RGBA_Image *update, int x, int y, int w, int h);
+void eng_wl_shm_outbuf_redraws_clear(Outbuf *ob);
 
 #endif

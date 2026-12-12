@@ -34,16 +34,16 @@ EFL_START_TEST(evas_test_drm_async_swap)
    ob.w = ob.h = 16;
    ob.priv.draw = &draw;
 
-   ck_assert_ptr_nonnull(_outbuf_update_region_new(&ob, 0, 0, 16, 16,
-                                                   NULL, NULL, NULL, NULL));
-   _outbuf_flush(&ob, NULL, NULL, EVAS_RENDER_MODE_ASYNC_END);
+   ck_assert_ptr_nonnull(eng_drm_outbuf_update_region_new(&ob, 0, 0, 16, 16,
+                                                          NULL, NULL, NULL, NULL));
+   eng_drm_outbuf_flush(&ob, NULL, NULL, EVAS_RENDER_MODE_ASYNC_END);
    ck_assert_uint_eq(flips, 0);
    evas_async_events_process();
    ck_assert_uint_eq(flips, 1);
 
-   ck_assert_ptr_nonnull(_outbuf_update_region_new(&ob, 0, 0, 16, 16,
-                                                   NULL, NULL, NULL, NULL));
-   _outbuf_flush(&ob, NULL, NULL, EVAS_RENDER_MODE_SYNC);
+   ck_assert_ptr_nonnull(eng_drm_outbuf_update_region_new(&ob, 0, 0, 16, 16,
+                                                          NULL, NULL, NULL, NULL));
+   eng_drm_outbuf_flush(&ob, NULL, NULL, EVAS_RENDER_MODE_SYNC);
    ck_assert_uint_eq(flips, 2);
    free(ob.priv.rects);
 }

@@ -46,11 +46,18 @@ else
   endif
 endif
 
+#the GL engines are not linked into a full-static build yet
+gl_engines = ['gl_generic', 'gl_x11', 'gl_drm', 'wayland_egl', 'gl_cocoa', 'gl_win32']
+
 foreach engine_conf : engines
   engine = engine_conf[0]
   build = true
   if engine_conf[1].length() > 0
     build = get_option(engine_conf[1][0])
+  endif
+  if build and full_static and gl_engines.contains(engine)
+    message('full-static: the evas engine ' + engine + ' is not linked in yet')
+    build = false
   endif
   if build
     engine_include_dir = []
@@ -69,7 +76,17 @@ foreach engine_conf : engines
     evas_package_modules = join_paths(dir_lib, 'evas', 'modules')
     mod_install_dir = join_paths(evas_package_modules, 'engines', engine, version_name)
 
+    mod_builtin_id = 'evas_engines_' + engine
+    mod_c_args = []
+    if full_static
+      mod_c_args += ['-DEINA_MODULE_BUILTIN=' + mod_builtin_id]
+    endif
+
     subdir(engine)
+
+    if full_static
+      evas_builtin_modules += [[mod_builtin_id, 'evas/engines', mod_full_name, true, true, false, engine_mod]]
+    endif
 
     config_h.set('BUILD_ENGINE_'+engine.to_upper(), '1')
   endif

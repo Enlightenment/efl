@@ -149,6 +149,8 @@ def main():
     ap.add_argument('--build-root', required=True)
     ap.add_argument('--source-root', required=True)
     ap.add_argument('--prefix', required=True)
+    ap.add_argument('--allow-unused-gaps', action='store_true',
+                    help='do not report gaps this binary does not hit')
     args = ap.parse_args()
 
     if shutil.which('strace') is None:
@@ -229,7 +231,7 @@ def run(args, home):
             print('unexpected: ' + e)
             bad = True
     for g, optional in gaps:
-        if optional:
+        if optional or args.allow_unused_gaps:
             continue
         if not any(gap_matches(e, g, prefix) for e in seen):
             print('stale gap, remove it: ' + g)

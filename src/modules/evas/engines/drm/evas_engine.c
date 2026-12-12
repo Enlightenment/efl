@@ -28,24 +28,24 @@ eng_output_setup(void *engine, void *einfo, unsigned int w, unsigned int h)
    re = calloc(1, sizeof(Render_Engine));
    if (!re) return NULL;
 
-   ob = _outbuf_setup(info, w, h);
+   ob = eng_drm_outbuf_setup(info, w, h);
    if (!ob) goto err;
 
    re->dev = info->info.dev;
 
    if (!evas_render_engine_software_generic_init(engine, &re->generic, ob,
-                                                 _outbuf_state_get,
-                                                 _outbuf_rotation_get,
-                                                 _outbuf_reconfigure,
+                                                 eng_drm_outbuf_state_get,
+                                                 eng_drm_outbuf_rotation_get,
+                                                 eng_drm_outbuf_reconfigure,
                                                  NULL,
-                                                 _outbuf_damage_region_set,
-                                                 _outbuf_update_region_new,
-                                                 _outbuf_update_region_push,
+                                                 eng_drm_outbuf_damage_region_set,
+                                                 eng_drm_outbuf_update_region_new,
+                                                 eng_drm_outbuf_update_region_push,
                                                  NULL,
                                                  NULL,
-                                                 _outbuf_flush,
+                                                 eng_drm_outbuf_flush,
                                                  NULL,
-                                                 _outbuf_free,
+                                                 eng_drm_outbuf_free,
                                                  ob->w, ob->h))
      goto init_err;
 
@@ -77,8 +77,8 @@ eng_output_update(void *engine EINA_UNUSED, void *data, void *einfo, unsigned in
    Evas_Engine_Info_Drm *info;
 
    info = (Evas_Engine_Info_Drm *)einfo;
-   _outbuf_reconfigure(re->generic.ob, w, h,
-                       info->info.rotation, info->info.depth);
+   eng_drm_outbuf_reconfigure(re->generic.ob, w, h,
+                              info->info.rotation, info->info.depth);
 
    evas_render_engine_software_generic_update(&re->generic,
                                               re->generic.ob, w, h);
