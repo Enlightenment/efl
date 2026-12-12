@@ -1,0 +1,912 @@
+collections {
+   color_classes {
+      color_class { name: "bench_fill"; color: 80 140 255 255; }
+      color_class { name: "bench_outline"; color: 30 30 30 255; }
+      color_class { name: "bench_accent"; color: 255 200 80 255; }
+   }
+   vectors {
+      vector { name: "bench_a";
+         viewbox: 0 0 400 400;
+         gradient_linear { name: "grad0";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad1";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad2";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad3";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad4";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad5";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad6";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad7";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad8";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad9";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad10";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad11";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad12";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad13";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad14";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad15";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad16";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad17";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad18";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         gradient_linear { name: "grad19";
+            start: 0 0;
+            end: 100 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 255 255; }
+         }
+         shape { name: "shape0";
+            path: "M0,0 L80,0 L80,30 L0,30 Z";
+            fill.gradient: "grad0";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape1";
+            path: "M0,40 L80,40 L80,70 L0,70 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape2";
+            path: "M0,80 L80,80 L80,110 L0,110 Z";
+            fill.gradient: "grad1";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape3";
+            path: "M0,120 L80,120 L80,150 L0,150 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape4";
+            path: "M0,160 L80,160 L80,190 L0,190 Z";
+            fill.gradient: "grad2";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape5";
+            path: "M0,200 L80,200 L80,230 L0,230 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape6";
+            path: "M0,240 L80,240 L80,270 L0,270 Z";
+            fill.gradient: "grad3";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape7";
+            path: "M0,280 L80,280 L80,310 L0,310 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape8";
+            path: "M0,320 L80,320 L80,350 L0,350 Z";
+            fill.gradient: "grad4";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape9";
+            path: "M0,360 L80,360 L80,390 L0,390 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape10";
+            path: "M100,0 L180,0 L180,30 L100,30 Z";
+            fill.gradient: "grad5";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape11";
+            path: "M100,40 L180,40 L180,70 L100,70 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape12";
+            path: "M100,80 L180,80 L180,110 L100,110 Z";
+            fill.gradient: "grad6";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape13";
+            path: "M100,120 L180,120 L180,150 L100,150 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape14";
+            path: "M100,160 L180,160 L180,190 L100,190 Z";
+            fill.gradient: "grad7";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape15";
+            path: "M100,200 L180,200 L180,230 L100,230 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape16";
+            path: "M100,240 L180,240 L180,270 L100,270 Z";
+            fill.gradient: "grad8";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape17";
+            path: "M100,280 L180,280 L180,310 L100,310 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape18";
+            path: "M100,320 L180,320 L180,350 L100,350 Z";
+            fill.gradient: "grad9";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape19";
+            path: "M100,360 L180,360 L180,390 L100,390 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape20";
+            path: "M200,0 L280,0 L280,30 L200,30 Z";
+            fill.gradient: "grad10";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape21";
+            path: "M200,40 L280,40 L280,70 L200,70 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape22";
+            path: "M200,80 L280,80 L280,110 L200,110 Z";
+            fill.gradient: "grad11";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape23";
+            path: "M200,120 L280,120 L280,150 L200,150 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape24";
+            path: "M200,160 L280,160 L280,190 L200,190 Z";
+            fill.gradient: "grad12";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape25";
+            path: "M200,200 L280,200 L280,230 L200,230 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape26";
+            path: "M200,240 L280,240 L280,270 L200,270 Z";
+            fill.gradient: "grad13";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape27";
+            path: "M200,280 L280,280 L280,310 L200,310 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape28";
+            path: "M200,320 L280,320 L280,350 L200,350 Z";
+            fill.gradient: "grad14";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape29";
+            path: "M200,360 L280,360 L280,390 L200,390 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape30";
+            path: "M300,0 L380,0 L380,30 L300,30 Z";
+            fill.gradient: "grad15";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape31";
+            path: "M300,40 L380,40 L380,70 L300,70 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape32";
+            path: "M300,80 L380,80 L380,110 L300,110 Z";
+            fill.gradient: "grad16";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape33";
+            path: "M300,120 L380,120 L380,150 L300,150 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape34";
+            path: "M300,160 L380,160 L380,190 L300,190 Z";
+            fill.gradient: "grad17";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape35";
+            path: "M300,200 L380,200 L380,230 L300,230 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape36";
+            path: "M300,240 L380,240 L380,270 L300,270 Z";
+            fill.gradient: "grad18";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape37";
+            path: "M300,280 L380,280 L380,310 L300,310 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape38";
+            path: "M300,320 L380,320 L380,350 L300,350 Z";
+            fill.gradient: "grad19";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+         shape { name: "shape39";
+            path: "M300,360 L380,360 L380,390 L300,390 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 1;
+            transform.translate: 0 0;
+            transform.rotate: 0;
+         }
+      }
+      vector { name: "bench_b";
+         viewbox: 0 0 400 400;
+         gradient_linear { name: "grad0";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad1";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad2";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad3";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad4";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad5";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad6";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad7";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad8";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad9";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad10";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad11";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad12";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad13";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad14";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad15";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad16";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad17";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad18";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         gradient_linear { name: "grad19";
+            start: 0 0;
+            end: 0 100;
+            stop { offset: 0.0; color_class: "bench_accent"; }
+            stop { offset: 1.0; color: 0 0 128 255; }
+         }
+         shape { name: "shape0";
+            path: "M0,0 L60,0 L60,36 L0,36 Z";
+            fill.gradient: "grad0";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape1";
+            path: "M0,40 L60,40 L60,76 L0,76 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape2";
+            path: "M0,80 L60,80 L60,116 L0,116 Z";
+            fill.gradient: "grad1";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape3";
+            path: "M0,120 L60,120 L60,156 L0,156 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape4";
+            path: "M0,160 L60,160 L60,196 L0,196 Z";
+            fill.gradient: "grad2";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape5";
+            path: "M0,200 L60,200 L60,236 L0,236 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape6";
+            path: "M0,240 L60,240 L60,276 L0,276 Z";
+            fill.gradient: "grad3";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape7";
+            path: "M0,280 L60,280 L60,316 L0,316 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape8";
+            path: "M0,320 L60,320 L60,356 L0,356 Z";
+            fill.gradient: "grad4";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape9";
+            path: "M0,360 L60,360 L60,396 L0,396 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape10";
+            path: "M100,0 L160,0 L160,36 L100,36 Z";
+            fill.gradient: "grad5";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape11";
+            path: "M100,40 L160,40 L160,76 L100,76 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape12";
+            path: "M100,80 L160,80 L160,116 L100,116 Z";
+            fill.gradient: "grad6";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape13";
+            path: "M100,120 L160,120 L160,156 L100,156 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape14";
+            path: "M100,160 L160,160 L160,196 L100,196 Z";
+            fill.gradient: "grad7";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape15";
+            path: "M100,200 L160,200 L160,236 L100,236 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape16";
+            path: "M100,240 L160,240 L160,276 L100,276 Z";
+            fill.gradient: "grad8";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape17";
+            path: "M100,280 L160,280 L160,316 L100,316 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape18";
+            path: "M100,320 L160,320 L160,356 L100,356 Z";
+            fill.gradient: "grad9";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape19";
+            path: "M100,360 L160,360 L160,396 L100,396 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape20";
+            path: "M200,0 L260,0 L260,36 L200,36 Z";
+            fill.gradient: "grad10";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape21";
+            path: "M200,40 L260,40 L260,76 L200,76 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape22";
+            path: "M200,80 L260,80 L260,116 L200,116 Z";
+            fill.gradient: "grad11";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape23";
+            path: "M200,120 L260,120 L260,156 L200,156 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape24";
+            path: "M200,160 L260,160 L260,196 L200,196 Z";
+            fill.gradient: "grad12";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape25";
+            path: "M200,200 L260,200 L260,236 L200,236 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape26";
+            path: "M200,240 L260,240 L260,276 L200,276 Z";
+            fill.gradient: "grad13";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape27";
+            path: "M200,280 L260,280 L260,316 L200,316 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape28";
+            path: "M200,320 L260,320 L260,356 L200,356 Z";
+            fill.gradient: "grad14";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape29";
+            path: "M200,360 L260,360 L260,396 L200,396 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape30";
+            path: "M300,0 L360,0 L360,36 L300,36 Z";
+            fill.gradient: "grad15";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape31";
+            path: "M300,40 L360,40 L360,76 L300,76 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape32";
+            path: "M300,80 L360,80 L360,116 L300,116 Z";
+            fill.gradient: "grad16";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape33";
+            path: "M300,120 L360,120 L360,156 L300,156 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape34";
+            path: "M300,160 L360,160 L360,196 L300,196 Z";
+            fill.gradient: "grad17";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape35";
+            path: "M300,200 L360,200 L360,236 L300,236 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape36";
+            path: "M300,240 L360,240 L360,276 L300,276 Z";
+            fill.gradient: "grad18";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape37";
+            path: "M300,280 L360,280 L360,316 L300,316 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape38";
+            path: "M300,320 L360,320 L360,356 L300,356 Z";
+            fill.gradient: "grad19";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+         shape { name: "shape39";
+            path: "M300,360 L360,360 L360,396 L300,396 Z";
+            fill.color_class: "bench_fill";
+            stroke.color_class: "bench_outline";
+            stroke.width: 3;
+            transform.translate: 10 0;
+            transform.rotate: 15;
+         }
+      }
+   }
+   group { name: "bench/vector";
+      parts { part { name: "vg"; type: VECTOR;
+         description { state: "default" 0.0;
+            vector.use: "bench_a";
+         }
+         description { state: "active" 0.0;
+            vector.use: "bench_b";
+         }
+      } }
+      programs {
+         program { signal: "bench,activate"; source: "bench";
+            action: STATE_SET "active" 0.0;
+            target: "vg";
+            transition: LINEAR 1000.0;
+         }
+      }
+   }
+}
