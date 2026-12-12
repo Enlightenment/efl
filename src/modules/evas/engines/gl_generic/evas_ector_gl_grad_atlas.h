@@ -56,23 +56,23 @@ struct _Span_Grad_Atlas
 };
 
 // Allocate the atlas.  Returns NULL on failure (caller falls back).
-Span_Grad_Atlas *span_grad_atlas_new(void);
+Span_Grad_Atlas *evas_gl_span_grad_atlas_new(void);
 
 // Free GL resources and CPU mirror.
-void span_grad_atlas_free(Span_Grad_Atlas *a);
+void evas_gl_span_grad_atlas_free(Span_Grad_Atlas *a);
 
 // Begin a new render pass - bumps the LRU frame counter.
-void span_grad_atlas_frame_begin(Span_Grad_Atlas *a);
+void evas_gl_span_grad_atlas_frame_begin(Span_Grad_Atlas *a);
 
 // Register a callback that drains any draw calls referencing atlas rows.
 // Called when every row has already been used in the current pass and a new
 // ramp needs one; without it an in-use row would be overwritten before the
 // draws referencing it were submitted.
-void span_grad_atlas_flush_cb_set(Span_Grad_Atlas *a,
-                                  void (*cb)(void *data), void *data);
+void evas_gl_span_grad_atlas_flush_cb_set(Span_Grad_Atlas *a,
+                                          void (*cb)(void *data), void *data);
 
 // Hash 4096 bytes of ramp content.  Public so tests can reach it.
-uint32_t span_grad_atlas_hash(const uint8_t *bytes);
+uint32_t evas_gl_span_grad_atlas_hash(const uint8_t *bytes);
 
 // Look up or insert a ramp.  Returns row index 0..63 on success, -1 on
 // failure (atlas disabled).  On insert/refresh, uploads via
@@ -82,8 +82,8 @@ uint32_t span_grad_atlas_hash(const uint8_t *bytes);
 // @param grad_id  gradient identity (Efl_Vg_Gradient* or equivalent)
 // @param version  current version counter for this gradient
 // @param bytes    pointer to 4096 bytes of resolved RGBA8 ramp content
-int span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
-                           uint32_t version, const uint8_t *bytes);
+int evas_gl_span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
+                                   uint32_t version, const uint8_t *bytes);
 
 // Convert a row index to the normalized texture-V coordinate to use
 // as an attribute: (row + 0.5) / SPAN_GRAD_ATLAS_H.
@@ -96,7 +96,7 @@ span_grad_atlas_row_to_v(int row)
 #ifdef SPAN_GRAD_ATLAS_TEST_BUILD
 // Test-only: bypass GL allocation; uploads are no-ops, lookup logic
 // still runs against the CPU mirror.
-void span_grad_atlas_test_enable(Span_Grad_Atlas *a);
+void evas_gl_span_grad_atlas_test_enable(Span_Grad_Atlas *a);
 #endif
 
 #endif

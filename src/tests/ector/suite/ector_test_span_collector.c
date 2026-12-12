@@ -31,12 +31,12 @@
 // span buffer.  The callback sets sc->color = DRAW_MUL4_SYM(sd->color,
 // sd->mul_col) before packing spans.
 //
-// To drive _collect_spans_solid in the test binary we set:
+// To drive evas_gl_span_collect_solid in the test binary we set:
 //   sd.mul_col = 0xFFFFFFFF   - identity, so sc->color == sd.color
 //   sd.color   = desired_color
 //   sd.offx    = sd.offy = 0  - no ector surface offset
 //
-// Tests exercise span_collector_new/free and _collect_spans_solid in
+// Tests exercise evas_gl_span_collector_new/free and evas_gl_span_collect_solid in
 // isolation - no GL context is required because upload/draw stubs are
 // compiled as no-ops when SPAN_COLLECTOR_TEST_BUILD is defined.
 
@@ -57,7 +57,7 @@
 // Initialise a Span_Data for solid-fill span tests.
 //
 // Sets the identity multiplier so that sc->color == sd.color after the
-// DRAW_MUL4_SYM call inside _collect_spans_solid.
+// DRAW_MUL4_SYM call inside evas_gl_span_collect_solid.
 //
 // @param sd    Span_Data to initialise (zeroed first).
 // @param sc    Active collector.
@@ -145,7 +145,7 @@ EFL_START_TEST(span_collector_solid_single)
    SW_FT_Span      span;
    uint8_t        *entry;
 
-   sc = span_collector_new(100, 32, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(100, 32, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
    ck_assert_int_eq(sc->texture_count, 1);
 
@@ -155,7 +155,7 @@ EFL_START_TEST(span_collector_solid_single)
    span.y        = 10;
    span.len      = 30;
    span.coverage = 200;
-   _collect_spans_solid(1, &span, &sd);
+   evas_gl_span_collect_solid(1, &span, &sd);
 
    ck_assert_int_eq(sc->textures[0].span_counts[10], 1);
 
@@ -167,7 +167,7 @@ EFL_START_TEST(span_collector_solid_single)
    ck_assert_int_eq(entry[2],  50); // gap (x - x_min = 50 - 0 = 50)
    ck_assert_int_eq(entry[3],   0); // reserved
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -184,7 +184,7 @@ EFL_START_TEST(span_collector_solid_sentinel)
    SW_FT_Span      span;
    uint8_t        *sentinel;
 
-   sc = span_collector_new(50, 32, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(50, 32, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFFFFFF);
@@ -193,7 +193,7 @@ EFL_START_TEST(span_collector_solid_sentinel)
    span.y        =  5;
    span.len      = 20;
    span.coverage = 255;
-   _collect_spans_solid(1, &span, &sd);
+   evas_gl_span_collect_solid(1, &span, &sd);
 
    ck_assert_int_eq(sc->textures[0].span_counts[5], 1);
 
@@ -201,7 +201,7 @@ EFL_START_TEST(span_collector_solid_sentinel)
    sentinel = sc->textures[0].buffer + (5 * sc->stride) + (1 * 4);
    ck_assert_int_eq(sentinel[1], 0); // len == 0 -> sentinel
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -222,7 +222,7 @@ EFL_START_TEST(span_collector_solid_multi_span)
    SW_FT_Span      spans[3];
    uint8_t        *e0, *e1, *e2;
 
-   sc = span_collector_new(50, 32, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(50, 32, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFF00FF00);
@@ -230,7 +230,7 @@ EFL_START_TEST(span_collector_solid_multi_span)
    spans[0].x = 10; spans[0].y = 20; spans[0].len =  5; spans[0].coverage = 128;
    spans[1].x = 30; spans[1].y = 20; spans[1].len = 10; spans[1].coverage = 255;
    spans[2].x = 60; spans[2].y = 20; spans[2].len =  3; spans[2].coverage =  64;
-   _collect_spans_solid(3, spans, &sd);
+   evas_gl_span_collect_solid(3, spans, &sd);
 
    ck_assert_int_eq(sc->textures[0].span_counts[20], 3);
 
@@ -256,7 +256,7 @@ EFL_START_TEST(span_collector_solid_multi_span)
    ck_assert_int_eq(e2[2],  20); // gap
    ck_assert_int_eq(e2[3],   0); // reserved
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -273,21 +273,21 @@ EFL_START_TEST(span_collector_solid_oob)
    SW_FT_Span      spans[2];
    int             i;
 
-   sc = span_collector_new(50, 32, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(50, 32, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFFFFFF);
 
    spans[0].x =  10; spans[0].y =  -1; spans[0].len = 5; spans[0].coverage = 255;
    spans[1].x =  10; spans[1].y =  50; spans[1].len = 5; spans[1].coverage = 255;
-   _collect_spans_solid(2, spans, &sd);
+   evas_gl_span_collect_solid(2, spans, &sd);
 
    for (i = 0; i < 50; i++)
      {
         ck_assert_int_eq(sc->textures[0].span_counts[i], 0);
      }
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -323,14 +323,14 @@ EFL_START_TEST(span_collector_gap_extender)
    int             rx[8], rl[8], rcount;
 
    // max_spans must be large enough to hold both spans + 2 extenders
-   sc = span_collector_new(20, 32, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(20, 32, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFF808080);
 
    spans[0].x = 10;  spans[0].y = 5; spans[0].len = 5; spans[0].coverage = 200;
    spans[1].x = 600; spans[1].y = 5; spans[1].len = 5; spans[1].coverage = 100;
-   _collect_spans_solid(2, spans, &sd);
+   evas_gl_span_collect_solid(2, spans, &sd);
 
    // 2 real spans + 2 gap extenders = 4 entries total
    ck_assert_int_eq(sc->textures[0].span_counts[5], 4);
@@ -369,7 +369,7 @@ EFL_START_TEST(span_collector_gap_extender)
    ck_assert_int_eq(rx[1], 600);
    ck_assert_int_eq(rl[1],   5);
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -399,7 +399,7 @@ EFL_START_TEST(span_collector_overflow_split)
    int             orig_x[5] = {10, 30, 60, 90, 120};
    int             j, k;
 
-   sc = span_collector_new(10, 4, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(10, 4, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFF0000);
@@ -409,7 +409,7 @@ EFL_START_TEST(span_collector_overflow_split)
    spans[2].x = 60;  spans[2].y = 5; spans[2].len = 5; spans[2].coverage = 255;
    spans[3].x = 90;  spans[3].y = 5; spans[3].len = 5; spans[3].coverage = 255;
    spans[4].x = 120; spans[4].y = 5; spans[4].len = 5; spans[4].coverage = 255;
-   _collect_spans_solid(5, spans, &sd);
+   evas_gl_span_collect_solid(5, spans, &sd);
 
    ck_assert_int_ge(sc->texture_count, 2);
 
@@ -469,7 +469,7 @@ EFL_START_TEST(span_collector_overflow_split)
         ck_assert_int_eq(found[i], 1);
      }
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -498,7 +498,7 @@ EFL_START_TEST(span_collector_split_absolute_x)
    int             orig_x[5] = {10, 40, 80, 130, 180};
    int             j, k;
 
-   sc = span_collector_new(10, 4, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(10, 4, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFF0000FF);
@@ -510,7 +510,7 @@ EFL_START_TEST(span_collector_split_absolute_x)
         spans[i].len      = 5;
         spans[i].coverage = 200;
      }
-   _collect_spans_solid(5, spans, &sd);
+   evas_gl_span_collect_solid(5, spans, &sd);
 
    ck_assert_int_ge(sc->texture_count, 2);
 
@@ -546,7 +546,7 @@ EFL_START_TEST(span_collector_split_absolute_x)
                       "span at x=%d not found after split", orig_x[i]);
      }
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -569,7 +569,7 @@ EFL_START_TEST(span_collector_post_split_routing)
    SW_FT_Span      new_span;
    int             split_x;
 
-   sc = span_collector_new(10, 4, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(10, 4, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFF0000);
@@ -585,7 +585,7 @@ EFL_START_TEST(span_collector_post_split_routing)
    overflow_spans[3].len = 5; overflow_spans[3].coverage = 255;
    overflow_spans[4].x = 120; overflow_spans[4].y = 5;
    overflow_spans[4].len = 5; overflow_spans[4].coverage = 255;
-   _collect_spans_solid(5, overflow_spans, &sd);
+   evas_gl_span_collect_solid(5, overflow_spans, &sd);
 
    ck_assert_int_ge(sc->texture_count, 2);
 
@@ -598,14 +598,14 @@ EFL_START_TEST(span_collector_post_split_routing)
    new_span.y        = 3;
    new_span.len      = 10;
    new_span.coverage = 128;
-   _collect_spans_solid(1, &new_span, &sd);
+   evas_gl_span_collect_solid(1, &new_span, &sd);
 
    // The span must land in textures[1] (the right-half texture).
    ck_assert_int_eq(sc->textures[1].span_counts[3], 1);
    // And not in textures[0] (left half).
    ck_assert_int_eq(sc->textures[0].span_counts[3], 0);
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -613,7 +613,7 @@ EFL_END_TEST
 // Test 9: gradient format invariants - stride == (max_spans+1)*4
 // ------------------------------------------------------------------
 
-// Verifies that span_collector_new() sets stride correctly for gradient
+// Verifies that evas_gl_span_collector_new() sets stride correctly for gradient
 // fill types.  Stride must be (max_spans + 1) * 4 bytes for all types
 // (SPAN_TYPE_SOLID, SPAN_TYPE_LINEAR_GRADIENT, SPAN_TYPE_RADIAL_GRADIENT) - the +1 is the sentinel slot.
 //
@@ -626,18 +626,18 @@ EFL_START_TEST(span_collector_gradient_basic)
    Span_Collector *sc_rad;
    int             expected_stride;
 
-   sc_lin = span_collector_new(200, 32, SPAN_TYPE_LINEAR_GRADIENT);
+   sc_lin = evas_gl_span_collector_new(200, 32, SPAN_TYPE_LINEAR_GRADIENT);
    ck_assert_ptr_nonnull(sc_lin);
    expected_stride = (32 + 1) * 4; // 132 bytes
    ck_assert_int_eq(sc_lin->stride, expected_stride);
    ck_assert_int_eq(sc_lin->texture_count, 1);
-   span_collector_free(sc_lin);
+   evas_gl_span_collector_free(sc_lin);
 
-   sc_rad = span_collector_new(200, 32, SPAN_TYPE_RADIAL_GRADIENT);
+   sc_rad = evas_gl_span_collector_new(200, 32, SPAN_TYPE_RADIAL_GRADIENT);
    ck_assert_ptr_nonnull(sc_rad);
    ck_assert_int_eq(sc_rad->stride, expected_stride);
    ck_assert_int_eq(sc_rad->texture_count, 1);
-   span_collector_free(sc_rad);
+   evas_gl_span_collector_free(sc_rad);
 }
 EFL_END_TEST
 
@@ -656,7 +656,7 @@ EFL_START_TEST(span_collector_solid_overflow_drop)
    SW_FT_Span      span;
    int             i, total;
 
-   sc = span_collector_new(10, 4, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(10, 4, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFF0000);
@@ -667,7 +667,7 @@ EFL_START_TEST(span_collector_solid_overflow_drop)
         span.y        = 3;
         span.len      = 10;
         span.coverage = 255;
-        _collect_spans_solid(1, &span, &sd);
+        evas_gl_span_collect_solid(1, &span, &sd);
      }
 
    // 5th span triggers overflow.
@@ -675,7 +675,7 @@ EFL_START_TEST(span_collector_solid_overflow_drop)
    span.y        = 3;
    span.len      = 5;
    span.coverage = 128;
-   _collect_spans_solid(1, &span, &sd);
+   evas_gl_span_collect_solid(1, &span, &sd);
 
    ck_assert_int_ge(sc->texture_count, 2);
 
@@ -686,7 +686,7 @@ EFL_START_TEST(span_collector_solid_overflow_drop)
      }
    ck_assert_int_ge(total, 5);
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -705,7 +705,7 @@ EFL_START_TEST(span_collector_solid_row_terminator)
    SW_FT_Span      span;
    uint8_t        *row;
 
-   sc = span_collector_new(50, 16, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(50, 16, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    // Pollute the buffer with non-zero bytes to simulate stale data left by
@@ -718,7 +718,7 @@ EFL_START_TEST(span_collector_solid_row_terminator)
    span.y        =  7;
    span.len      = 20;
    span.coverage = 200;
-   _collect_spans_solid(1, &span, &sd);
+   evas_gl_span_collect_solid(1, &span, &sd);
 
    ck_assert_int_eq(sc->textures[0].span_counts[7], 1);
 
@@ -742,7 +742,7 @@ EFL_START_TEST(span_collector_solid_row_terminator)
    // point: this documents the weaker invariant rather than hiding it.
    ck_assert_int_eq(row[(2 * 4) + 1], 0xAB);
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 
@@ -751,7 +751,7 @@ EFL_END_TEST
 // ------------------------------------------------------------------
 
 // Frame 1: write a span on row 3, leaving non-zero data in the buffer.
-// Call span_collector_clear (simulating a frame boundary).
+// Call evas_gl_span_collector_clear (simulating a frame boundary).
 // Frame 2: write NO span on row 3.
 //
 // Verify that byte[1] of entry 0 on row 3 is 0 after clear - the shader
@@ -763,7 +763,7 @@ EFL_START_TEST(span_collector_clear_stale_sentinel)
    SW_FT_Span      span;
    uint8_t        *entry0;
 
-   sc = span_collector_new(20, 8, SPAN_TYPE_SOLID);
+   sc = evas_gl_span_collector_new(20, 8, SPAN_TYPE_SOLID);
    ck_assert_ptr_nonnull(sc);
 
    _sd_init_solid(&sd, sc, 0xFFFF0000);
@@ -773,13 +773,13 @@ EFL_START_TEST(span_collector_clear_stale_sentinel)
    span.y        =  3;
    span.len      = 30;
    span.coverage = 255;
-   _collect_spans_solid(1, &span, &sd);
+   evas_gl_span_collect_solid(1, &span, &sd);
 
    ck_assert_int_eq(sc->textures[0].span_counts[3], 1);
 
    // Simulate frame boundary.
-   span_collector_resize(sc, 20);
-   span_collector_clear(sc);
+   evas_gl_span_collector_resize(sc, 20);
+   evas_gl_span_collector_clear(sc);
 
    // Frame 2: no spans written on row 3. span_counts[3] == 0.
    ck_assert_int_eq(sc->textures[0].span_counts[3], 0);
@@ -788,7 +788,7 @@ EFL_START_TEST(span_collector_clear_stale_sentinel)
    entry0 = sc->textures[0].buffer + (3 * sc->stride);
    ck_assert_int_eq(entry0[1], 0);
 
-   span_collector_free(sc);
+   evas_gl_span_collector_free(sc);
 }
 EFL_END_TEST
 

@@ -17,7 +17,7 @@
 
 // Unit tests for the gradient ramp atlas.
 //
-// The atlas is exercised without a GL context: span_grad_atlas_test_enable
+// The atlas is exercised without a GL context: evas_gl_span_grad_atlas_test_enable
 // sets a flag that makes _ensure_gl return success and _upload_row skip
 // the glTexSubImage2D call.  All cache logic (identity match, hash match,
 // memcmp collision check, LRU eviction) runs against the CPU mirror.
@@ -50,31 +50,31 @@ _fill_ramp(uint8_t *buf, uint32_t seed)
 
 EFL_START_TEST(grad_atlas_identity_fast_path)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
    _fill_ramp(ramp, 7);
    void *grad = (void *)0x1000;
 
-   int r1 = span_grad_atlas_lookup(a, grad, 1, ramp);
+   int r1 = evas_gl_span_grad_atlas_lookup(a, grad, 1, ramp);
    ck_assert_int_ge(r1, 0);
    // Same (grad, version) should hit identity path and return same row.
-   int r2 = span_grad_atlas_lookup(a, grad, 1, ramp);
+   int r2 = evas_gl_span_grad_atlas_lookup(a, grad, 1, ramp);
    ck_assert_int_eq(r1, r2);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
 EFL_START_TEST(grad_atlas_distinct_ramps_get_distinct_rows)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    int rows[SPAN_GRAD_ATLAS_H];
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
@@ -82,8 +82,8 @@ EFL_START_TEST(grad_atlas_distinct_ramps_get_distinct_rows)
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
         _fill_ramp(ramp, (uint32_t)(i + 1));
-        rows[i] = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x1000 + i),
-                                         1, ramp);
+        rows[i] = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x1000 + i),
+                                                 1, ramp);
         ck_assert_int_ge(rows[i], 0);
      }
    // All 64 rows should be unique.
@@ -95,16 +95,16 @@ EFL_START_TEST(grad_atlas_distinct_ramps_get_distinct_rows)
           }
      }
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
 EFL_START_TEST(grad_atlas_lru_eviction)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
 
@@ -112,45 +112,45 @@ EFL_START_TEST(grad_atlas_lru_eviction)
    int first_rows[SPAN_GRAD_ATLAS_H];
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
-        span_grad_atlas_frame_begin(a);
+        evas_gl_span_grad_atlas_frame_begin(a);
         _fill_ramp(ramp, (uint32_t)(i + 1));
-        first_rows[i] = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x1000 + i),
-                                               1, ramp);
+        first_rows[i] = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x1000 + i),
+                                                       1, ramp);
         ck_assert_int_ge(first_rows[i], 0);
      }
    // The oldest row was filled at frame 1 - that's first_rows[0].
    int oldest_row = first_rows[0];
 
    // Insert a 65th distinct ramp.  Must evict oldest_row.
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
    _fill_ramp(ramp, 9999);
-   int new_row = span_grad_atlas_lookup(a, (void *)0xDEADBEEF, 1, ramp);
+   int new_row = evas_gl_span_grad_atlas_lookup(a, (void *)0xDEADBEEF, 1, ramp);
    ck_assert_int_eq(new_row, oldest_row);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
 EFL_START_TEST(grad_atlas_content_dedup_across_distinct_grad_ids)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
    _fill_ramp(ramp, 42);
 
    // Two different grad_ids with identical content - second should hit
    // the hash+memcmp path and return the same row.
-   int r1 = span_grad_atlas_lookup(a, (void *)0x1000, 1, ramp);
+   int r1 = evas_gl_span_grad_atlas_lookup(a, (void *)0x1000, 1, ramp);
    ck_assert_int_ge(r1, 0);
 
-   span_grad_atlas_frame_begin(a);
-   int r2 = span_grad_atlas_lookup(a, (void *)0x2000, 1, ramp);
+   evas_gl_span_grad_atlas_frame_begin(a);
+   int r2 = evas_gl_span_grad_atlas_lookup(a, (void *)0x2000, 1, ramp);
    ck_assert_int_eq(r1, r2);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
@@ -164,10 +164,10 @@ EFL_START_TEST(grad_atlas_hash_collision_distinguished_by_memcmp)
    // real protection (memcmp on hash hit) is tested by inspection:
    // the only path that returns an existing row on hash hit is gated
    // on memcmp == 0.
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    uint8_t ramp_a[SPAN_GRAD_ATLAS_ROW_BYTES];
    uint8_t ramp_b[SPAN_GRAD_ATLAS_ROW_BYTES];
@@ -176,22 +176,22 @@ EFL_START_TEST(grad_atlas_hash_collision_distinguished_by_memcmp)
    // Confirm they differ - fail loud if our pattern collides accidentally.
    ck_assert_int_ne(memcmp(ramp_a, ramp_b, SPAN_GRAD_ATLAS_ROW_BYTES), 0);
 
-   int ra = span_grad_atlas_lookup(a, (void *)0x1000, 1, ramp_a);
-   int rb = span_grad_atlas_lookup(a, (void *)0x2000, 1, ramp_b);
+   int ra = evas_gl_span_grad_atlas_lookup(a, (void *)0x1000, 1, ramp_a);
+   int rb = evas_gl_span_grad_atlas_lookup(a, (void *)0x2000, 1, ramp_b);
    ck_assert_int_ge(ra, 0);
    ck_assert_int_ge(rb, 0);
    ck_assert_int_ne(ra, rb);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
 EFL_START_TEST(grad_atlas_version_change_evicts_or_refreshes)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
 
    uint8_t ramp_v1[SPAN_GRAD_ATLAS_ROW_BYTES];
    uint8_t ramp_v2[SPAN_GRAD_ATLAS_ROW_BYTES];
@@ -199,17 +199,17 @@ EFL_START_TEST(grad_atlas_version_change_evicts_or_refreshes)
    _fill_ramp(ramp_v2, 8);
    void *grad = (void *)0x1000;
 
-   int r1 = span_grad_atlas_lookup(a, grad, 1, ramp_v1);
+   int r1 = evas_gl_span_grad_atlas_lookup(a, grad, 1, ramp_v1);
    ck_assert_int_ge(r1, 0);
 
    // Version bumps + content changes - must NOT return r1 via identity
    // (version differs); content also differs so hash path won't dedup.
    // Result: a fresh row is allocated.
-   int r2 = span_grad_atlas_lookup(a, grad, 2, ramp_v2);
+   int r2 = evas_gl_span_grad_atlas_lookup(a, grad, 2, ramp_v2);
    ck_assert_int_ge(r2, 0);
    ck_assert_int_ne(r1, r2);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
@@ -223,22 +223,22 @@ _count_flush(void *data EINA_UNUSED)
 
 EFL_START_TEST(grad_atlas_no_eviction_of_rows_used_this_frame)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_test_enable(a);
    _flush_calls = 0;
-   span_grad_atlas_flush_cb_set(a, _count_flush, NULL);
+   evas_gl_span_grad_atlas_flush_cb_set(a, _count_flush, NULL);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
 
    // Fill all 64 rows within a SINGLE frame.
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
    int rows[SPAN_GRAD_ATLAS_H];
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
         _fill_ramp(ramp, (uint32_t)(i + 1));
-        rows[i] = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x2000 + i),
-                                         (uint32_t)(i + 1), ramp);
+        rows[i] = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x2000 + i),
+                                                 (uint32_t)(i + 1), ramp);
         ck_assert_int_ge(rows[i], 0);
      }
 
@@ -248,7 +248,7 @@ EFL_START_TEST(grad_atlas_no_eviction_of_rows_used_this_frame)
    // The 65th distinct ramp, still in the same frame, must force a flush
    // before reusing a row that this frame's pending draws still reference.
    _fill_ramp(ramp, 9999);
-   int new_row = span_grad_atlas_lookup(a, (void *)0xCAFE, 9999, ramp);
+   int new_row = evas_gl_span_grad_atlas_lookup(a, (void *)0xCAFE, 9999, ramp);
    ck_assert_int_ge(new_row, 0);
    ck_assert_int_eq(_flush_calls, 1);
 
@@ -259,13 +259,13 @@ EFL_START_TEST(grad_atlas_no_eviction_of_rows_used_this_frame)
    for (int i = 0; i < 5; i++)
      {
         _fill_ramp(ramp, (uint32_t)(20000 + i));
-        int r = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0xD000 + i),
-                                       (uint32_t)(20000 + i), ramp);
+        int r = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0xD000 + i),
+                                               (uint32_t)(20000 + i), ramp);
         ck_assert_int_ge(r, 0);
      }
    ck_assert_int_eq(_flush_calls, 1);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
@@ -276,17 +276,17 @@ EFL_START_TEST(grad_atlas_flush_cb_optional)
    // back to always returning row 0 for further misses in the same pass -
    // this is deterministic and must not crash across many repeated
    // overwrites of that row.
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_test_enable(a);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
-   span_grad_atlas_frame_begin(a);
+   evas_gl_span_grad_atlas_frame_begin(a);
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
         _fill_ramp(ramp, (uint32_t)(i + 1));
-        int r = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x3000 + i),
-                                       (uint32_t)(i + 1), ramp);
+        int r = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x3000 + i),
+                                               (uint32_t)(i + 1), ramp);
         ck_assert_int_ge(r, 0);
      }
 
@@ -294,38 +294,38 @@ EFL_START_TEST(grad_atlas_flush_cb_optional)
    for (int i = 0; i < 5; i++)
      {
         _fill_ramp(ramp, (uint32_t)(40000 + i));
-        int r = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x4000 + i),
-                                       (uint32_t)(40000 + i), ramp);
+        int r = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x4000 + i),
+                                               (uint32_t)(40000 + i), ramp);
         ck_assert_int_eq(r, 0);
      }
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 
 // Reproduces the all-pinned branch of _alloc_row() being reached while
-// current_frame == 0 (i.e. before the first span_grad_atlas_frame_begin()
+// current_frame == 0 (i.e. before the first evas_gl_span_grad_atlas_frame_begin()
 // call).  Regression test for a uint32_t underflow: `current_frame - 1`
 // used to wrap to UINT32_MAX, flattening the LRU forever (row 0 would be
 // returned for the rest of the atlas's lifetime, even in later frames).
 // With the fix, ageing is clamped at frame 0 instead of underflowing.
 EFL_START_TEST(grad_atlas_all_pinned_at_frame_zero)
 {
-   Span_Grad_Atlas *a = span_grad_atlas_new();
+   Span_Grad_Atlas *a = evas_gl_span_grad_atlas_new();
    ck_assert_ptr_nonnull(a);
-   span_grad_atlas_test_enable(a);
+   evas_gl_span_grad_atlas_test_enable(a);
    _flush_calls = 0;
-   span_grad_atlas_flush_cb_set(a, _count_flush, NULL);
+   evas_gl_span_grad_atlas_flush_cb_set(a, _count_flush, NULL);
 
    uint8_t ramp[SPAN_GRAD_ATLAS_ROW_BYTES];
 
-   // Deliberately do NOT call span_grad_atlas_frame_begin(): current_frame
+   // Deliberately do NOT call evas_gl_span_grad_atlas_frame_begin(): current_frame
    // stays at its calloc'd value of 0, matching every row's initial
    // last_used, so the atlas is "all pinned" as soon as it fills up.
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
         _fill_ramp(ramp, (uint32_t)(i + 1));
-        int r = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x5000 + i),
-                                       (uint32_t)(i + 1), ramp);
+        int r = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x5000 + i),
+                                               (uint32_t)(i + 1), ramp);
         ck_assert_int_ge(r, 0);
      }
    ck_assert_int_eq(_flush_calls, 0);
@@ -345,14 +345,14 @@ EFL_START_TEST(grad_atlas_all_pinned_at_frame_zero)
    for (int i = 0; i < 6; i++)
      {
         _fill_ramp(ramp, (uint32_t)(30000 + i));
-        int r = span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x6000 + i),
-                                       (uint32_t)(30000 + i), ramp);
+        int r = evas_gl_span_grad_atlas_lookup(a, (void *)(uintptr_t)(0x6000 + i),
+                                               (uint32_t)(30000 + i), ramp);
         ck_assert_int_ge(r, 0);
         ck_assert_int_lt(r, SPAN_GRAD_ATLAS_H);
      }
    ck_assert_int_gt(_flush_calls, 0);
 
-   span_grad_atlas_free(a);
+   evas_gl_span_grad_atlas_free(a);
 }
 EFL_END_TEST
 

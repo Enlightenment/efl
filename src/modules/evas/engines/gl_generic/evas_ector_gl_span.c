@@ -84,7 +84,7 @@ _span_texture_init(Span_Texture *tex, int h, int stride, int x_min, int x_max)
 // ------------------------------------------------------------------
 
 Span_Collector *
-span_collector_new(int h, int max_spans, Span_Data_Type type)
+evas_gl_span_collector_new(int h, int max_spans, Span_Data_Type type)
 {
    Span_Collector *sc;
 
@@ -135,7 +135,7 @@ span_collector_new(int h, int max_spans, Span_Data_Type type)
 // shrink.  When h <= alloc_h, only the active height is updated
 // and the existing buffers are reused - no allocation at all.
 void
-span_collector_resize(Span_Collector *sc, int h)
+evas_gl_span_collector_resize(Span_Collector *sc, int h)
 {
    int i;
 
@@ -193,7 +193,7 @@ span_collector_resize(Span_Collector *sc, int h)
 }
 
 void
-span_collector_free(Span_Collector *sc)
+evas_gl_span_collector_free(Span_Collector *sc)
 {
    int i;
 
@@ -212,7 +212,7 @@ span_collector_free(Span_Collector *sc)
 }
 
 void
-span_collector_clear(Span_Collector *sc)
+evas_gl_span_collector_clear(Span_Collector *sc)
 {
    int i;
 
@@ -220,8 +220,8 @@ span_collector_clear(Span_Collector *sc)
 
    // Only zero sc->h rows (the active region), not alloc_h.
    // This is safe because:
-   // - span_collector_resize zeros newly added rows when growing
-   // - _collect_spans_solid memsets the tail of each row (from the last
+   // - evas_gl_span_collector_resize zeros newly added rows when growing
+   // - evas_gl_span_collect_solid memsets the tail of each row (from the last
    //   written entry to max_spans+1) during collection, which writes the
    //   sentinel implicitly for rows that receive spans
    // - for rows that receive NO spans this frame, we zero byte[1] of entry 0
@@ -238,7 +238,7 @@ span_collector_clear(Span_Collector *sc)
 
         // Zero byte[1] (len) of entry 0 on every row so that rows
         // which receive no spans this frame have a valid sentinel.
-        // _collect_spans_solid memsets the full tail for rows it touches,
+        // evas_gl_span_collect_solid memsets the full tail for rows it touches,
         // so this 4-byte-stride write covers only the uncollected rows.
         for (y = 0; y < sc->h; y++)
           {
@@ -432,7 +432,7 @@ _do_spatial_split(Span_Collector *sc, int overflow_y)
 
    // Initialise the new right-half texture slot in place.
    // Allocate at alloc_h (high-water mark), not the current active
-   // height.  span_collector_clear memsets alloc_h rows on ALL
+   // height.  evas_gl_span_collector_clear memsets alloc_h rows on ALL
    // textures when the active height grows back within alloc_h.
    if (!_span_texture_init(&sc->textures[sc->texture_count],
                            sc->alloc_h, sc->stride, split_x, old_x_max))
@@ -664,7 +664,7 @@ _flush_row_tail(Span_Collector *sc, int ti, int y)
 // from the span writes, so the memset is nearly free.
 //
 // Rows that receive no spans have their sentinel guaranteed by
-// span_collector_clear, which zeroes byte[1] of entry 0 on all rows.
+// evas_gl_span_collector_clear, which zeroes byte[1] of entry 0 on all rows.
 //
 // Spans with y outside [0, height) are silently skipped.
 // When a row hits max_spans, a spatial split is attempted (_do_spatial_split).
@@ -672,7 +672,7 @@ _flush_row_tail(Span_Collector *sc, int ti, int y)
 // @p user_data must point to a Span_Data whose span_collector field holds
 // the active Span_Collector.
 void
-_collect_spans_solid(int count, const SW_FT_Span *spans, void *user_data)
+evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data)
 {
    Span_Data      *sd  = user_data;
    Span_Collector *sc  = sd->span_collector;
@@ -834,7 +834,7 @@ _collect_spans_solid(int count, const SW_FT_Span *spans, void *user_data)
 
 // SW_FT_SpanFunc callback for SPAN_TYPE_LINEAR_GRADIENT and SPAN_TYPE_RADIAL_GRADIENT fills.
 //
-// Thin wrapper around _collect_spans_solid(): the span buffer format is
+// Thin wrapper around evas_gl_span_collect_solid(): the span buffer format is
 // identical (1 texel per span: gap, len, coverage, reserved).  Gradient
 // colors are NOT stored per-span; instead the fragment shader computes
 // them per-pixel using:
@@ -846,9 +846,9 @@ _collect_spans_solid(int count, const SW_FT_Span *spans, void *user_data)
 //   1. Sets sc->type to the gradient fill type (Linear or Radial).
 //   2. Captures sc->gradient_data (the Ector_Renderer_Software_Gradient_Data*).
 //   3. Captures sc->grad_offx/offy (ector surface origin in canvas space).
-//   4. Delegates all span packing to _collect_spans_solid().
+//   4. Delegates all span packing to evas_gl_span_collect_solid().
 void
-_collect_spans_gradient(int count, const SW_FT_Span *spans, void *user_data)
+evas_gl_span_collect_gradient(int count, const SW_FT_Span *spans, void *user_data)
 {
    Span_Data      *sd  = (Span_Data *)user_data;
    Span_Collector *sc  = (Span_Collector *)sd->span_collector;
@@ -866,7 +866,7 @@ _collect_spans_gradient(int count, const SW_FT_Span *spans, void *user_data)
     sc->inv = sd->inv;
 
    // Delegate: span buffer format is identical to solid fills.
-   _collect_spans_solid(count, spans, user_data);
+   evas_gl_span_collect_solid(count, spans, user_data);
 }
 
 // ------------------------------------------------------------------
@@ -897,7 +897,7 @@ _collect_spans_gradient(int count, const SW_FT_Span *spans, void *user_data)
 // available, so the function always returns EINA_FALSE to avoid pulling
 // in generated headers from the test binary.
 Eina_Bool
-span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method)
+evas_gl_span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method)
 {
 #ifndef SPAN_COLLECTOR_TEST_BUILD
    switch (comp_method)
@@ -920,8 +920,8 @@ span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method)
 
 // SW_FT_SpanFunc callback for composite fills.
 //
-// Delegates span packing to either _collect_spans_gradient() or
-// _collect_spans_solid() depending on sc->type.  The actual composite
+// Delegates span packing to either evas_gl_span_collect_gradient() or
+// evas_gl_span_collect_solid() depending on sc->type.  The actual composite
 // math (matte alpha, mask add/sub) happens in the fragment shader at
 // draw time (Task 6), not here.  The engine binds both the shape's span
 // texture and the composite source's span texture; the shader applies the
@@ -935,7 +935,7 @@ span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method)
 // @p user_data must point to a Span_Data whose span_collector field holds
 // the active Span_Collector.
 void
-_collect_spans_composite(int count, const SW_FT_Span *spans, void *user_data)
+evas_gl_span_collect_composite(int count, const SW_FT_Span *spans, void *user_data)
 {
    Span_Data      *sd = (Span_Data *)user_data;
    Span_Collector *sc = (Span_Collector *)sd->span_collector;
@@ -943,14 +943,14 @@ _collect_spans_composite(int count, const SW_FT_Span *spans, void *user_data)
    if (!sc) return;
 
    // Set inv for both gradient and solid paths. The gradient callback
-   // also sets it (redundant for that case), but _collect_spans_solid
+   // also sets it (redundant for that case), but evas_gl_span_collect_solid
    // does not, so we must set it here unconditionally.
    sc->inv = sd->inv;
 
    if ((sc->type == SPAN_TYPE_LINEAR_GRADIENT) || (sc->type == SPAN_TYPE_RADIAL_GRADIENT))
-     _collect_spans_gradient(count, spans, user_data);
+     evas_gl_span_collect_gradient(count, spans, user_data);
    else
-     _collect_spans_solid(count, spans, user_data);
+     evas_gl_span_collect_solid(count, spans, user_data);
 }
 
 // ------------------------------------------------------------------
@@ -964,13 +964,13 @@ _collect_spans_composite(int count, const SW_FT_Span *spans, void *user_data)
 #ifdef SPAN_COLLECTOR_TEST_BUILD
 
 Eina_Bool
-span_shader_init(void)
+evas_gl_span_shader_init(void)
 {
    return EINA_FALSE;
 }
 
 void
-span_shader_shutdown(void)
+evas_gl_span_shader_shutdown(void)
 {
 }
 

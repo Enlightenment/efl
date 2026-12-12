@@ -308,7 +308,7 @@ typedef struct _Span_Channel_Params {
    unsigned char grad_spread;        // 0=PAD, 1=REFLECT, 2=REPEAT
 } Span_Channel_Params;
 
-// Full parameter set for one span quad; see span_pass_draw().
+// Full parameter set for one span quad; see evas_gl_span_pass_draw().
 typedef struct _Span_Pipe_Params {
    int      pool_w, pool_h;       // pool texture dimensions
    int      x, y, w, h;          // draw rect in canvas space

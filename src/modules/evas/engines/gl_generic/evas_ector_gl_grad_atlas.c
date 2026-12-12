@@ -45,7 +45,7 @@
 // available - measured ~2.6x faster than FNV-1a on 4 KB ramps).
 // Cache lookup uses byte-compare on hit to defend against collisions.
 unsigned int
-span_grad_atlas_hash(const uint8_t *bytes)
+evas_gl_span_grad_atlas_hash(const uint8_t *bytes)
 {
    return eina_crc((const char *)bytes,
                    SPAN_GRAD_ATLAS_ROW_BYTES,
@@ -54,7 +54,7 @@ span_grad_atlas_hash(const uint8_t *bytes)
 }
 
 Span_Grad_Atlas *
-span_grad_atlas_new(void)
+evas_gl_span_grad_atlas_new(void)
 {
    Span_Grad_Atlas *a = calloc(1, sizeof(*a));
    if (!a) return NULL;
@@ -71,7 +71,7 @@ span_grad_atlas_new(void)
 }
 
 void
-span_grad_atlas_free(Span_Grad_Atlas *a)
+evas_gl_span_grad_atlas_free(Span_Grad_Atlas *a)
 {
    if (!a) return;
    if (a->tex) glDeleteTextures(1, &a->tex);
@@ -80,7 +80,7 @@ span_grad_atlas_free(Span_Grad_Atlas *a)
 }
 
 void
-span_grad_atlas_frame_begin(Span_Grad_Atlas *a)
+evas_gl_span_grad_atlas_frame_begin(Span_Grad_Atlas *a)
 {
    if (!a) return;
    a->current_frame++;
@@ -117,8 +117,8 @@ _ensure_gl(Span_Grad_Atlas *a)
 }
 
 void
-span_grad_atlas_flush_cb_set(Span_Grad_Atlas *a,
-                             void (*cb)(void *data), void *data)
+evas_gl_span_grad_atlas_flush_cb_set(Span_Grad_Atlas *a,
+                                     void (*cb)(void *data), void *data)
 {
    if (!a) return;
    a->flush_cb   = cb;
@@ -272,8 +272,8 @@ mirror_only:
 }
 
 int
-span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
-                       uint32_t version, const uint8_t *bytes)
+evas_gl_span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
+                               uint32_t version, const uint8_t *bytes)
 {
    if ((!a) || a->disabled) return -1;
 
@@ -286,8 +286,8 @@ span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
      }
 
    // Hash + byte-compare path.
-   // version == span_grad_atlas_hash(bytes) by contract: callers compute it
-   // via span_grad_atlas_hash() before calling lookup, so recomputing here
+   // version == evas_gl_span_grad_atlas_hash(bytes) by contract: callers compute it
+   // via evas_gl_span_grad_atlas_hash() before calling lookup, so recomputing here
    // is redundant.  Use version directly.
    uint32_t h = version;
    row = _find_by_content(a, h, bytes);
@@ -313,7 +313,7 @@ span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
 
 #ifdef SPAN_GRAD_ATLAS_TEST_BUILD
 void
-span_grad_atlas_test_enable(Span_Grad_Atlas *a)
+evas_gl_span_grad_atlas_test_enable(Span_Grad_Atlas *a)
 {
    if (!a) return;
    a->test_skip_gl = EINA_TRUE;

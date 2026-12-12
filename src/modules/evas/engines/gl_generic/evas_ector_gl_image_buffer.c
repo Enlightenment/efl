@@ -47,9 +47,9 @@ struct _Evas_Ector_GL_Image_Buffer_Data
 
 #define ENC  pd->re
 
-void *eng_image_data_put(void *data, void *image, DATA32 *image_data);
-void *eng_image_data_get(void *data, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree);
-void eng_image_free(void *data, void *image);
+void *evas_gl_eng_image_data_put(void *data, void *image, DATA32 *image_data);
+void *evas_gl_eng_image_data_get(void *data, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree);
+void evas_gl_eng_image_free(void *data, void *image);
 
 // testing out some macros to maybe add to eina
 #define EINA_INLIST_REMOVE(l,i) do { l = (__typeof__(l)) eina_inlist_remove(EINA_INLIST_GET(l), EINA_INLIST_GET(i)); } while (0)
@@ -181,7 +181,7 @@ _evas_ector_gl_image_buffer_ector_buffer_map(Eo *obj EINA_UNUSED, Evas_Ector_GL_
    if (!h) h = H - y;
    if ((x + w > W) || (y + h > H)) return NULL;
 
-   im = eng_image_data_get(ENC, pd->glim, EINA_FALSE, &data, &err, &tofree);
+   im = evas_gl_eng_image_data_get(ENC, pd->glim, EINA_FALSE, &data, &err, &tofree);
    if (!im) return NULL;
 
    map = calloc(1, sizeof(*map));
@@ -245,9 +245,9 @@ _evas_ector_gl_image_buffer_ector_buffer_unmap(Eo *obj EINA_UNUSED,
           {
              EINA_INLIST_REMOVE(pd->maps, map);
              if (map->free_image)
-               eng_image_free(ENC, map->im);
+               evas_gl_eng_image_free(ENC, map->im);
              else
-               map->im = eng_image_data_put(ENC, map->im, map->image_data);
+               map->im = evas_gl_eng_image_data_put(ENC, map->im, map->image_data);
              if (map->allocated)
                free(map->base_data);
              free(map);

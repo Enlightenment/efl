@@ -148,7 +148,7 @@ egl_display_get(Render_Engine_GL_Generic *engine)
 }
 #endif
 
-void eng_image_free(void *engine, void *image);
+void evas_gl_eng_image_free(void *engine, void *image);
 
 // Drain span draws that reference atlas rows, so a row can be safely
 // overwritten.  See _alloc_row in evas_ector_gl_grad_atlas.c.
@@ -177,17 +177,17 @@ eng_engine_new(void)
 
    engine = calloc(1, sizeof (Render_Engine_GL_Generic));
    if (!engine) return NULL;
-   engine->software.surface_cache = generic_cache_new(engine, eng_image_free);
+   engine->software.surface_cache = generic_cache_new(engine, evas_gl_eng_image_free);
    generic_cache_size_func_set(engine->software.surface_cache,
                                _ector_surface_cache_size);
 
    // Gradient ramp atlas: NULL return means atlas unavailable - gradient
    // shapes will be skipped per the spec error table (no-op, non-fatal).
-   engine->span_page = span_page_new();
-   engine->grad_atlas = span_grad_atlas_new();
+   engine->span_page = evas_gl_span_page_new();
+   engine->grad_atlas = evas_gl_span_grad_atlas_new();
    if (engine->grad_atlas)
-     span_grad_atlas_flush_cb_set(engine->grad_atlas,
-                                  _span_grad_atlas_flush_cb, engine);
+     evas_gl_span_grad_atlas_flush_cb_set(engine->grad_atlas,
+                                          _span_grad_atlas_flush_cb, engine);
 
    return engine;
 }
@@ -205,11 +205,11 @@ eng_engine_free(void *engine)
         // The page's texture came from a GL context's texture pool.  Outputs
         // are gone by the time the engine is freed - the loop below shouts if
         // they are not - and that pool went with them, taking the texture.
-        span_page_free(e->span_page,
-                       gl_generic_context_find(engine, EINA_FALSE) != NULL);
+        evas_gl_span_page_free(e->span_page,
+                               gl_generic_context_find(engine, EINA_FALSE) != NULL);
         e->span_page = NULL;
      }
-   if (e->grad_atlas) span_grad_atlas_free(e->grad_atlas);
+   if (e->grad_atlas) evas_gl_span_grad_atlas_free(e->grad_atlas);
 
    EINA_LIST_FREE(e->software.outputs, output)
      ERR("Output %p not properly cleaned before engine destruction.", output);
@@ -693,7 +693,7 @@ eng_image_new_from_copied_data(void *engine, int w, int h, DATA32 *image_data, i
 }
 
 void
-eng_image_free(void *engine, void *image)
+evas_gl_eng_image_free(void *engine, void *image)
 {
    if (!image) return;
    gl_generic_window_find(engine);
@@ -863,7 +863,7 @@ _rotate_image_data(Render_Engine_GL_Generic *re, Evas_GL_Image *im1)
 }
 
 void *
-eng_image_data_get(void *engine, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree)
+evas_gl_eng_image_data_get(void *engine, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree)
 {
    Evas_GL_Image *im_new = NULL;
    Evas_GL_Image *im = image;
@@ -1095,7 +1095,7 @@ rotate_image:
 }
 
 void *
-eng_image_data_put(void *engine, void *image, DATA32 *image_data)
+evas_gl_eng_image_data_put(void *engine, void *image, DATA32 *image_data)
 {
    Evas_GL_Image *im, *im2;
 
@@ -1444,7 +1444,7 @@ eng_image_map_surface_new(void *engine, int w, int h, int alpha)
    return evas_gl_common_image_surface_new(gl_context, w, h, alpha, EINA_FALSE);
 }
 
-void *
+static void *
 eng_image_scaled_update(void *engine EINA_UNUSED, void *scaled, void *image,
                         int dst_w, int dst_h, Eina_Bool smooth,
                         Evas_Colorspace cspace EINA_UNUSED)
@@ -2586,7 +2586,7 @@ eng_ector_destroy(void *engine EINA_UNUSED, Ector_Surface *ector)
              for (ci = 0; ci < pd->span_collectors_fill_alloc; ci++)
                {
                   Span_Collector *sc = (Span_Collector *)pd->span_collectors_fill[ci];
-                  if (sc) span_collector_free(sc);
+                  if (sc) evas_gl_span_collector_free(sc);
                }
              free(pd->span_collectors_fill);
              pd->span_collectors_fill       = NULL;
@@ -2596,7 +2596,7 @@ eng_ector_destroy(void *engine EINA_UNUSED, Ector_Surface *ector)
              for (ci = 0; ci < pd->span_collectors_stroke_alloc; ci++)
                {
                   Span_Collector *sc = (Span_Collector *)pd->span_collectors_stroke[ci];
-                  if (sc) span_collector_free(sc);
+                  if (sc) evas_gl_span_collector_free(sc);
                }
              free(pd->span_pixels);
              pd->span_pixels       = NULL;
@@ -2698,7 +2698,7 @@ eng_ector_surface_create(void *engine, int width, int height, int *error)
 
    *error = EINA_FALSE;
 
-   if (span_path_usable())
+   if (evas_gl_span_path_usable())
      {
         // FBO-backed render surface.  The span shader draws directly into the
         // texture attached to this image's FBO.  Use the atlas pool so multiple
@@ -2715,7 +2715,7 @@ eng_ector_surface_create(void *engine, int width, int height, int *error)
         // Span path unusable: fall back to a plain CPU-backed image.  The
         // software rasterizer draws into it directly (no span collectors
         // installed, see eng_ector_begin) and eng_ector_end uploads the
-        // result to the GPU with eng_image_data_put.
+        // result to the GPU with evas_gl_eng_image_data_put.
         surface = eng_image_new_from_copied_data(engine, width, height, NULL,
                                                  EINA_TRUE, EVAS_COLORSPACE_ARGB8888);
         if (!surface)
@@ -2732,7 +2732,7 @@ eng_ector_mask_surface_create(void *engine, int width, int height, int *error)
 {
    *error = EINA_FALSE;
 
-   if (span_path_usable())
+   if (evas_gl_span_path_usable())
      {
         // Mask FBO must use a dedicated texture - not shared with the atlas.
         // The main VG FBO and the mask FBO would otherwise map to the same GL
@@ -2762,7 +2762,7 @@ static void
 eng_ector_surface_destroy(void *engine, void *surface)
 {
    if (!surface) return;
-   eng_image_free(engine, surface);
+   evas_gl_eng_image_free(engine, surface);
 }
 
 static void
@@ -2797,7 +2797,7 @@ eng_ector_surface_cache_drop(void *engine, void *key)
 // Allocate or reuse a Span_Collector for one shape.
 //
 // Called from draw_rle_data() once per draw_rle_data call (i.e., once per
-// shape pass).  Lives in evas_engine.c so that span_collector_* functions
+// shape pass).  Lives in evas_engine.c so that evas_gl_span_collector_* functions
 // are only called from the module that includes evas_ector_gl_span.h.
 //
 // @param data       Ector_Software_Surface_Data* owning the arrays.
@@ -2846,16 +2846,16 @@ _span_collector_alloc(void *data, int h,
    // Create collector for an empty slot; reuse+clear an existing one.
    if (!(*arr_ptr)[idx])
      {
-        (*arr_ptr)[idx] = span_collector_new(h,
-                                             SPAN_COLLECTOR_DEFAULT_MAX_SPANS,
-                                             type);
+        (*arr_ptr)[idx] = evas_gl_span_collector_new(h,
+                                                     SPAN_COLLECTOR_DEFAULT_MAX_SPANS,
+                                                     type);
         if (!(*arr_ptr)[idx]) return NULL;
      }
    else
      {
         Span_Collector *sc = (Span_Collector *)(*arr_ptr)[idx];
-        span_collector_resize(sc, h);
-        span_collector_clear(sc);
+        evas_gl_span_collector_resize(sc, h);
+        evas_gl_span_collector_clear(sc);
      }
 
    (*count_ptr)++;
@@ -2867,7 +2867,7 @@ eng_ector_begin(void *engine, void *surface,
                 void *context EINA_UNUSED, Ector_Surface *ector,
                 int x, int y, Eina_Bool do_async EINA_UNUSED)
 {
-   if (!span_path_usable())
+   if (!evas_gl_span_path_usable())
      {
         // CPU fallback: surface is a plain image (see eng_ector_surface_create).
         // Draw directly into the image's own pixel buffer with the software
@@ -2878,7 +2878,7 @@ eng_ector_begin(void *engine, void *surface,
         DATA32 *pixels;
         int w, h, stride, load_err;
 
-        glim = eng_image_data_get(engine, glim, EINA_TRUE, &pixels, &load_err, NULL);
+        glim = evas_gl_eng_image_data_get(engine, glim, EINA_TRUE, &pixels, &load_err, NULL);
         if (!glim || !pixels) return EINA_FALSE;
         eng_image_stride_get(engine, glim, &stride);
         eng_image_size_get(engine, glim, &w, &h);
@@ -2948,7 +2948,7 @@ eng_ector_begin(void *engine, void *surface,
    // model - it would require per-collector hash storage.
 
    // Collectors survive across passes and their Evas_GL_Textures are
-   // overwritten in place by span_page_upload.  If this
+   // overwritten in place by evas_gl_span_page_upload.  If this
    // surface already ran a pass whose draws are still queued, those
    // uploads would land in the GL stream ahead of the draw that reads
    // them, and the earlier pass would sample this pass's spans.
@@ -2974,14 +2974,14 @@ eng_ector_begin(void *engine, void *surface,
         sd->span_collector               = NULL;
         sd->span_is_stroke               = EINA_FALSE;
 
-        // Reaching here means span_path_usable() already returned
+        // Reaching here means evas_gl_span_path_usable() already returned
         // EINA_TRUE (checked at function entry above) - the
-        // !span_path_usable() case returns early with the CPU
+        // !evas_gl_span_path_usable() case returns early with the CPU
         // fallback and never installs collectors, so ector does not
         // emit spans that nothing consumes.
-        sd->collector_solid              = _collect_spans_solid;
-        sd->collector_gradient           = _collect_spans_gradient;
-        sd->collector_composite          = _collect_spans_composite;
+        sd->collector_solid              = evas_gl_span_collect_solid;
+        sd->collector_gradient           = evas_gl_span_collect_gradient;
+        sd->collector_composite          = evas_gl_span_collect_composite;
         // Install per-shape alloc callback.
         sd->span_collector_alloc         = _span_collector_alloc;
         sd->span_collector_alloc_data    = spd;
@@ -3145,7 +3145,7 @@ _compute_gradient_coeffs(Span_Collector *sc,
 
    // Upload ramp into atlas and get V coordinate.
    // version is the CRC32 of gd->color_table's native uint32 content (4096 B).
-   // The identity fast path in span_grad_atlas_lookup is keyed on (grad_id,
+   // The identity fast path in evas_gl_span_grad_atlas_lookup is keyed on (grad_id,
    // content_crc) - animated stop changes force a re-lookup automatically.
    // Fallback: if atlas is unavailable, mark the shape as atlas-skip.
    //
@@ -3181,14 +3181,14 @@ _compute_gradient_coeffs(Span_Collector *sc,
      }
    else
      {
-        version = span_grad_atlas_hash(ramp_bytes);
+        version = evas_gl_span_grad_atlas_hash(ramp_bytes);
         gd->cached_ctable_crc       = version;
         gd->cached_ctable_status    = gd->ctable_status;
         gd->cached_ctable_crc_valid = EINA_TRUE;
      }
 
-   int row = span_grad_atlas_lookup(atlas, sc->gradient_data,
-                                    version, ramp_bytes);
+   int row = evas_gl_span_grad_atlas_lookup(atlas, sc->gradient_data,
+                                            version, ramp_bytes);
    if (row < 0)
      {
         // Atlas disabled or full - skip this shape.
@@ -3264,22 +3264,22 @@ eng_ector_end(void *engine,
               Ector_Surface *ector,
               Eina_Bool do_async EINA_UNUSED)
 {
-   if (!span_path_usable())
+   if (!evas_gl_span_path_usable())
      {
         // CPU fallback: the software rasterizer wrote directly into the
         // image's own pixel buffer (set up in eng_ector_begin).  Push it
         // to the GPU the same way the engine did before the span path
-        // existed.  The double eng_image_data_put() call mirrors that
+        // existed.  The double evas_gl_eng_image_data_put() call mirrors that
         // pre-span code: the first marks the image dirty, the second
         // uploads it.
         Evas_GL_Image *glim = surface;
         DATA32 *pixels;
         int load_err;
 
-        glim = eng_image_data_get(engine, glim, EINA_FALSE, &pixels, &load_err, NULL);
+        glim = evas_gl_eng_image_data_get(engine, glim, EINA_FALSE, &pixels, &load_err, NULL);
 
-        eng_image_data_put(engine, glim, pixels);
-        eng_image_data_put(engine, glim, pixels);
+        evas_gl_eng_image_data_put(engine, glim, pixels);
+        evas_gl_eng_image_data_put(engine, glim, pixels);
         ector_buffer_pixels_set(ector, NULL, 0, 0, 0, EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
         evas_common_cpu_end_opt();
         return;
@@ -3306,7 +3306,7 @@ eng_ector_end(void *engine,
         eng_image_size_get(engine, glim, &w, &h);
         gc = gl_generic_context_find(engine, EINA_TRUE);
 
-        if (!span_shader_init()) goto span_done;
+        if (!evas_gl_span_shader_init()) goto span_done;
 
         // Check that at least one collector has span data.
         int has_data = 0;
@@ -3323,9 +3323,9 @@ eng_ector_end(void *engine,
         // Every collector of this pass shares one page and one
         // upload.  On a tiled GPU the span upload cost is driven by
         // the number of glTexSubImage2D calls, not their size.
-        if (!span_page_upload(gc, ((Render_Engine_GL_Generic *)engine)->span_page,
-                              fill_arr, fill_count,
-                              stroke_arr, stroke_count))
+        if (!evas_gl_span_page_upload(gc, ((Render_Engine_GL_Generic *)engine)->span_page,
+                                      fill_arr, fill_count,
+                                      stroke_arr, stroke_count))
           goto span_done;
 
         // Collect this pass's quads and draw them in one go below,
@@ -3338,7 +3338,7 @@ eng_ector_end(void *engine,
         int               _pass_n = 0, _pass_alloc = 0;
 
         // Bump gradient atlas LRU frame counter for this render pass.
-        span_grad_atlas_frame_begin(((Render_Engine_GL_Generic *)engine)->grad_atlas);
+        evas_gl_span_grad_atlas_frame_begin(((Render_Engine_GL_Generic *)engine)->grad_atlas);
 
         // Atlas offset: when VG surfaces share an FBO via the texture
         // atlas pool, each surface occupies a sub-rectangle at (ox, oy).
@@ -3363,7 +3363,7 @@ eng_ector_end(void *engine,
         // The Evas GL state cache is invalidated on textures and
         // render op below so subsequent draws restore them as needed.
 
-        // The clear happens inside span_pass_draw, with the
+        // The clear happens inside evas_gl_span_pass_draw, with the
         // target bound.
 
         // Per-shape draw loop.
@@ -3462,14 +3462,14 @@ eng_ector_end(void *engine,
                   // their row offsets differ.
                   Span_Page *_page =
                      ((Render_Engine_GL_Generic *)engine)->span_page;
-                  GLuint page_tex = span_page_tex_id(_page);
+                  GLuint page_tex = evas_gl_span_page_tex_id(_page);
                   GLuint f_tex = 0, s_tex = 0;
                   int f_tx = 0, f_ty = 0, s_tx = 0, s_ty = 0;
                   int pw = 1, ph = 1;
                   int f_xmin = 0, s_xmin = 0;
 
                   if (!page_tex) continue;
-                  span_page_pool_size(_page, &pw, &ph);
+                  evas_gl_span_page_pool_size(_page, &pw, &ph);
 
                   if (ti < fill_tc)
                     {
@@ -3614,8 +3614,8 @@ eng_ector_end(void *engine,
           } // per-shape loop
 
         if (_pass_n > 0)
-          span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
-                         ox, oy, w, h);
+          evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
+                                 ox, oy, w, h);
         free(_pass_q);
         free(_pass_ndc);
      }
@@ -3684,7 +3684,7 @@ eng_image_data_map(void *engine, void **image, Eina_Rw_Slice *slice,
 
    if (!ok)
      {
-        eng_image_free(re, glim2);
+        evas_gl_eng_image_free(re, glim2);
         return EINA_FALSE;
      }
 
@@ -3964,7 +3964,7 @@ eng_image_data_slice_add(void *engine, void *image,
    return im;
 
 fail:
-   if (im) eng_image_free(engine, im);
+   if (im) evas_gl_eng_image_free(engine, im);
    return NULL;
 }
 
@@ -4115,13 +4115,13 @@ module_open(Evas_Module *em)
    ORD(image_mmap);
    ORD(image_new_from_data);
    ORD(image_new_from_copied_data);
-   ORD(image_free);
+   EVAS_API_OVERRIDE(image_free, &func, evas_gl_eng_);
    ORD(image_ref);
    ORD(image_size_get);
    ORD(image_size_set);
    ORD(image_dirty_region);
-   ORD(image_data_get);
-   ORD(image_data_put);
+   EVAS_API_OVERRIDE(image_data_get, &func, evas_gl_eng_);
+   EVAS_API_OVERRIDE(image_data_put, &func, evas_gl_eng_);
    ORD(image_data_direct_get);
    ORD(image_data_preload_request);
    ORD(image_data_preload_cancel);
@@ -4248,8 +4248,8 @@ module_close(Evas_Module *em EINA_UNUSED)
      }
    // Destroy the static span-lookup GLSL programs while the GL context
    // is still alive (evas_gl_common_module_close destroys it).
-   // Safe to call even if span_shader_init() was never called.
-   span_shader_shutdown();
+   // Safe to call even if evas_gl_span_shader_init() was never called.
+   evas_gl_span_shader_shutdown();
    evas_gl_common_module_close();
 }
 

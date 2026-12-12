@@ -102,7 +102,7 @@ typedef void *(*Span_Collector_Alloc_Fn)(void *data, int h,
 // Field order is by access frequency inside the per-span callbacks, not by
 // topic.  The first group is everything read by every span callback of both
 // paths - the software blenders (_blend_argb, _blend_gradient, _comp_*) and
-// the GL collectors (_collect_spans_*) - and it is sized to land inside one
+// the GL collectors (evas_gl_span_collect_*) - and it is sized to land inside one
 // 64-byte cache line.  type, op and comp_method are byte-wide because their
 // enums hold single-digit values; they cost nothing here, sitting in bytes
 // that would otherwise be padding ahead of clip.
@@ -116,7 +116,7 @@ typedef struct _Span_Data
       Ector_Software_Buffer_Base_Data *buffer;
    };
    Ector_Software_Buffer_Base_Data *comp;         // read by the _comp_* blenders
-   void            *span_collector;               // read by every _collect_spans_*
+   void            *span_collector;               // read by every evas_gl_span_collect_*
    int              offx, offy;
    uint32_t         mul_col;
    unsigned char    type;                         // Span_Data_Type, 0..3

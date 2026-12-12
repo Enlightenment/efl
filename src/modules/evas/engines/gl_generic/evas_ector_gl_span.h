@@ -53,8 +53,8 @@ typedef enum _Span_Data_Type
 } Span_Data_Type;
 
 // Span_Data struct: full definition when building in test mode so test code
-// can declare stack instances and drive _collect_spans_solid directly.
-// Must mirror the fields that _collect_spans_solid actually reads:
+// can declare stack instances and drive evas_gl_span_collect_solid directly.
+// Must mirror the fields that evas_gl_span_collect_solid actually reads:
 //   offx, offy     - ector surface offset (zero in unit tests)
 //   mul_col        - multiplicative tint; set to 0xFFFFFFFF for identity
 //   color (union)  - premultiplied ARGB base color for SPAN_TYPE_SOLID fills
@@ -89,7 +89,7 @@ struct _Span_Data
 
 // DRAW_MUL4_SYM: symmetric 8-bit channel multiply used to composite mul_col
 // onto the base color.  In test mode we provide the same formula as draw.h
-// so that _collect_spans_solid can call it without pulling in draw.h.
+// so that evas_gl_span_collect_solid can call it without pulling in draw.h.
 #  define DRAW_MUL4_SYM(x, y) \
     ( ((((((x) >> 16) & 0xff00) * (((y) >> 16) & 0xff00)) + 0xff0000) & 0xff000000) + \
       ((((((x) >> 8) & 0xff00) * (((y) >> 16) & 0xff)) + 0xff00) & 0xff0000) + \
@@ -110,7 +110,7 @@ typedef struct _Span_Data Span_Data;
 #define SPAN_COLLECTOR_DEFAULT_MAX_SPANS 64
 
 // Initial x_max value for the primary Span_Texture created in
-// span_collector_new().  Covers the full expected canvas width before any
+// evas_gl_span_collector_new().  Covers the full expected canvas width before any
 // spatial splits have occurred.
 #define SPAN_TEXTURE_X_MAX_INITIAL 65535
 
@@ -157,7 +157,7 @@ typedef struct _Span_Collector Span_Collector;
 // on a tiled GPU is dominated by the number of glTexSubImage2D calls rather
 // than by the bytes they carry.  page_x/page_y are this texture's texel
 // offset inside that page, and are what the shader receives as the fill or
-// stroke offset.  They are only valid after span_page_upload().
+// stroke offset.  They are only valid after evas_gl_span_page_upload().
 struct _Span_Texture
 {
    uint8_t      *buffer;      // row-major span buffer, height * stride bytes
@@ -173,7 +173,7 @@ struct _Span_Texture
    // fresh storage unit and the tail would then pad out to the next 8.  That
    // is 8 bytes per slot on an array of up to 1 + SPAN_COLLECTOR_MAX_SPLITS
    // slots, per collector, per shape.  page_y is a texel offset inside the
-   // page (pt->y plus a running row count, see span_page_upload) so it is
+   // page (pt->y plus a running row count, see evas_gl_span_page_upload) so it is
    // never negative and 31 bits leaves ample headroom.
    int           page_y : 31;
    Eina_Bool     dirty : 1;   // EINA_TRUE if span data changed since last upload
@@ -192,13 +192,13 @@ struct _Span_Collector
 {
    Span_Texture  *textures;        // dynamic array of texture slots
 
-   // Gradient data pointer set during _collect_spans_gradient().
+   // Gradient data pointer set during evas_gl_span_collect_gradient().
    // Points into the active Ector_Renderer_Software_Gradient_Data for this
    // draw call.  Only valid between eng_ector_begin() and eng_ector_end().
    // Used by eng_ector_end() to upload the color ramp and compute t-coefficients.
    void          *gradient_data;   // Ector_Renderer_Software_Gradient_Data* or NULL
 
-   // Composite/mask parameters set by _collect_spans_composite() when a shape
+   // Composite/mask parameters set by evas_gl_span_collect_composite() when a shape
    // has an active composite mask.  Both default to 0/NULL for non-masked
    // shapes; comp_method is at the end of the struct.
    void          *mask_surface;    // Evas_GL_Image* for the mask FBO (NULL = no mask)
@@ -214,15 +214,15 @@ struct _Span_Collector
                                    // The +1 reserves a dedicated sentinel slot.
    uint32_t       color;           // premultiplied ARGB (0xAARRGGBB) for SPAN_TYPE_SOLID fills
 
-   // Ector surface offset captured during _collect_spans_gradient().
+   // Ector surface offset captured during evas_gl_span_collect_gradient().
    // These are the x/y values passed to ector_surface_reference_point_set().
    // Needed to fold the local->canvas translation into the t-coefficients.
    int            grad_offx;
    int            grad_offy;
 
-   // Row-tail flush state - tracked across multiple _collect_spans_solid
+   // Row-tail flush state - tracked across multiple evas_gl_span_collect_solid
    // invocations (e.g., when _span_fill_clipRect calls the callback in
-   // chunks).  Reset in span_collector_clear.  flush_prev_ti is at the end.
+   // chunks).  Reset in evas_gl_span_collector_clear.  flush_prev_ti is at the end.
    int            flush_prev_y;    // last row flushed (-1 = none)
 
    // X-coordinates at which the canvas is split into separate textures.
@@ -255,26 +255,26 @@ struct _Span_Collector
 // @param type       Fill type; controls which collector
 //                   callback is active.
 // @return           Newly allocated collector, or NULL on allocation failure.
-Span_Collector *span_collector_new(int h, int max_spans, Span_Data_Type type);
+Span_Collector *evas_gl_span_collector_new(int h, int max_spans, Span_Data_Type type);
 
 // Free all resources owned by @p sc including texture buffers and any
 // GL textures that have been uploaded.  The pointer itself is freed; @p sc
 // must not be used after this call.
-void span_collector_free(Span_Collector *sc);
+void evas_gl_span_collector_free(Span_Collector *sc);
 
 // Prepare @p sc for a new frame.
 //
 // Resets span_counts and last_x_end arrays to zero and clears the dirty
 // flag on all textures.  Uploaded textures are kept alive for potential
 // reuse via the content-hash check in upload_textures().
-void span_collector_clear(Span_Collector *sc);
+void evas_gl_span_collector_clear(Span_Collector *sc);
 
 // Resize a collector for a new active height.
 //
 // Follows the Evas high-water mark pattern: buffers grow via realloc when
 // @p h exceeds alloc_h, but never shrink.  When @p h is within
 // alloc_h, only the active height is updated - no allocation.
-void span_collector_resize(Span_Collector *sc, int h);
+void evas_gl_span_collector_resize(Span_Collector *sc, int h);
 
 // ------------------------------------------------------------------
 // Collector callbacks (SW_FT_SpanFunc signature)
@@ -285,11 +285,11 @@ void span_collector_resize(Span_Collector *sc, int h);
 // Packs each span as 2 texels into the appropriate Span_Texture row.
 // @p user_data must point to the Span_Data whose span_collector field
 // references the active Span_Collector.
-void _collect_spans_solid(int count, const SW_FT_Span *spans, void *user_data);
+void evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data);
 
 // SW_FT_SpanFunc callback for SPAN_TYPE_LINEAR_GRADIENT and SPAN_TYPE_RADIAL_GRADIENT fills.
 //
-// Thin wrapper around _collect_spans_solid(): packs spans in the same
+// Thin wrapper around evas_gl_span_collect_solid(): packs spans in the same
 // 1-texel format (gap, len, coverage, reserved).  The gradient shader
 // computes per-pixel colors from a 1024x1 ramp texture and per-frame
 // t-computation coefficients passed as uniforms - no per-span color data
@@ -301,7 +301,7 @@ void _collect_spans_solid(int count, const SW_FT_Span *spans, void *user_data);
 //
 // @p user_data must point to the Span_Data whose span_collector field
 // references the active Span_Collector.
-void _collect_spans_gradient(int count, const SW_FT_Span *spans, void *user_data);
+void evas_gl_span_collect_gradient(int count, const SW_FT_Span *spans, void *user_data);
 
 // SW_FT_SpanFunc callback for composite (mask/clip) passes.
 //
@@ -310,7 +310,7 @@ void _collect_spans_gradient(int count, const SW_FT_Span *spans, void *user_data
 // base color so the fragment shader can apply the operator.
 // @p user_data must point to the Span_Data whose span_collector field
 // references the active Span_Collector.
-void _collect_spans_composite(int count, const SW_FT_Span *spans, void *user_data);
+void evas_gl_span_collect_composite(int count, const SW_FT_Span *spans, void *user_data);
 
 // ------------------------------------------------------------------
 // Composite support query
@@ -322,7 +322,7 @@ void _collect_spans_composite(int count, const SW_FT_Span *spans, void *user_dat
 //
 // @param comp_method  The composite method to test.
 // @return             EINA_TRUE if supported, EINA_FALSE otherwise.
-Eina_Bool span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method);
+Eina_Bool evas_gl_span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_method);
 
 // ------------------------------------------------------------------
 // Texture management
@@ -344,7 +344,7 @@ struct _Span_Page
 };
 
 // Allocate an empty page.  No GL resource is taken until first upload.
-Span_Page *span_page_new(void);
+Span_Page *evas_gl_span_page_new(void);
 
 // Free @p page.
 //
@@ -354,7 +354,7 @@ Span_Page *span_page_new(void);
 // EINA_FALSE when tearing down after the context has been destroyed.
 //
 // Must be called from the GL thread.
-void span_page_free(Span_Page *page, Eina_Bool release_tex);
+void evas_gl_span_page_free(Span_Page *page, Eina_Bool release_tex);
 
 // Pack the span rows of every collector in @p fills and @p strokes into
 // @p page and upload them with a single glTexSubImage2D.
@@ -367,15 +367,15 @@ void span_page_free(Span_Page *page, Eina_Bool release_tex);
 //
 // @param gc_ptr  Evas_Engine_GL_Context *.
 // @return EINA_TRUE when the page holds valid rows and page_x/page_y are set.
-Eina_Bool span_page_upload(void *gc_ptr, Span_Page *page,
-                           void **fills, int nfills,
-                           void **strokes, int nstrokes);
+Eina_Bool evas_gl_span_page_upload(void *gc_ptr, Span_Page *page,
+                                   void **fills, int nfills,
+                                   void **strokes, int nstrokes);
 
 // GL texture name backing @p page, or 0 if it has none yet.
-unsigned int span_page_tex_id(const Span_Page *page);
+unsigned int evas_gl_span_page_tex_id(const Span_Page *page);
 
 // Pool dimensions of the texture backing @p page (for the shader's 1/w, 1/h).
-void span_page_pool_size(const Span_Page *page, int *w, int *h);
+void evas_gl_span_page_pool_size(const Span_Page *page, int *w, int *h);
 
 // ------------------------------------------------------------------
 // Span-lookup shader
@@ -388,18 +388,18 @@ void span_page_pool_size(const Span_Page *page, int *w, int *h);
 // Must be called from the GL thread.
 //
 // @return EINA_TRUE on success, EINA_FALSE if compilation fails.
-Eina_Bool span_shader_init(void);
+Eina_Bool evas_gl_span_shader_init(void);
 
 // EINA_TRUE when the span rendering path may be used: the tier setting
 // permits it and the shaders linked.  When EINA_FALSE the caller must not
 // install span collectors.
-Eina_Bool span_path_usable(void);
+Eina_Bool evas_gl_span_path_usable(void);
 
 // Delete the GL programs and reset internal shader state.
 // Must be called from the GL thread.
-void span_shader_shutdown(void);
+void evas_gl_span_shader_shutdown(void);
 
-// span_pass_draw() uses Evas_Engine_GL_Context which is only
+// evas_gl_span_pass_draw() uses Evas_Engine_GL_Context which is only
 // available when evas_gl_common.h has been included before this header.
 // Guard the declaration so non-GL translation units (e.g., unit tests)
 // can still include this header without the full GL context definition.
@@ -418,9 +418,9 @@ void span_shader_shutdown(void);
 // share a program and bindings into single draws.  The pipe's framebuffer
 // and viewport are restored before returning; its queued contents are left
 // untouched.
-void span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
-                    const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-                    int clear_x, int clear_y, int clear_w, int clear_h);
+void evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
+                            const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
+                            int clear_x, int clear_y, int clear_w, int clear_h);
 
 // Debug helper: read a single pixel from a GL texture via a temp FBO.
 // Logs the RGBA values with a caller-supplied label.  Throttled to avoid
@@ -432,8 +432,8 @@ void span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
 // @param px_x    X coordinate within the texture.
 // @param px_y    Y coordinate within the texture.
 #ifdef SPAN_DEBUG_PROBES
-void span_debug_readback(const char *label, unsigned int tex_id,
-                         int px_x, int px_y);
+void evas_gl_span_debug_readback(const char *label, unsigned int tex_id,
+                                 int px_x, int px_y);
 #endif // SPAN_DEBUG_PROBES
 #endif // EVAS_GL_COMMON_H
 

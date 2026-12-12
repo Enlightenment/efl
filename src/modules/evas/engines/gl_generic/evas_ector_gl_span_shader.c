@@ -39,7 +39,7 @@
 
 // Scratch buffer for the no-EXT_unpack_subimage upload path: span rows are
 // copied here tightly packed so one glTexSubImage2D covers the whole
-// sub-rect.  Grown on demand, never shrunk; freed in span_shader_shutdown.
+// sub-rect.  Grown on demand, never shrunk; freed in evas_gl_span_shader_shutdown.
 static uint8_t *_span_pack_buf = NULL;
 static size_t   _span_pack_sz  = 0;
 
@@ -1134,7 +1134,7 @@ _link_program(Span_Shader *ss,
 // Define SPAN_DEBUG_PROBES at compile time to enable readback diagnostics.
 #ifdef SPAN_DEBUG_PROBES
 void
-span_debug_readback(const char *label, GLuint tex_id, int px_x, int px_y)
+evas_gl_span_debug_readback(const char *label, GLuint tex_id, int px_x, int px_y)
 {
    static int fire_count = 0;
    GLuint     tmp_fbo = 0;
@@ -1183,7 +1183,7 @@ span_debug_readback(const char *label, GLuint tex_id, int px_x, int px_y)
 // ------------------------------------------------------------------
 
 Eina_Bool
-span_shader_init(void)
+evas_gl_span_shader_init(void)
 {
    static const char *kind_name[2] = { "solid", "gradient" };
    static const char *bind_name[SPAN_BIND_COUNT] = {
@@ -1254,14 +1254,14 @@ span_shader_init(void)
 }
 
 Eina_Bool
-span_path_usable(void)
+evas_gl_span_path_usable(void)
 {
    if (_span_tier_get() == SPAN_TIER_OFF) return EINA_FALSE;
-   return span_shader_init();
+   return evas_gl_span_shader_init();
 }
 
 void
-span_shader_shutdown(void)
+evas_gl_span_shader_shutdown(void)
 {
    int kind, b, mask;
 
@@ -1327,13 +1327,13 @@ span_shader_shutdown(void)
 // ------------------------------------------------------------------
 
 Span_Page *
-span_page_new(void)
+evas_gl_span_page_new(void)
 {
    return calloc(1, sizeof(Span_Page));
 }
 
 void
-span_page_free(Span_Page *page, Eina_Bool release_tex)
+evas_gl_span_page_free(Span_Page *page, Eina_Bool release_tex)
 {
    if (!page) return;
    if (page->evas_tex && release_tex)
@@ -1342,14 +1342,14 @@ span_page_free(Span_Page *page, Eina_Bool release_tex)
 }
 
 unsigned int
-span_page_tex_id(const Span_Page *page)
+evas_gl_span_page_tex_id(const Span_Page *page)
 {
    const Evas_GL_Texture *t = page ? (const Evas_GL_Texture *)page->evas_tex : NULL;
    return (t && t->pt) ? t->pt->texture : 0;
 }
 
 void
-span_page_pool_size(const Span_Page *page, int *w, int *h)
+evas_gl_span_page_pool_size(const Span_Page *page, int *w, int *h)
 {
    const Evas_GL_Texture *t = page ? (const Evas_GL_Texture *)page->evas_tex : NULL;
 
@@ -1454,8 +1454,8 @@ _entry_cmp_w_desc(const void *a, const void *b)
 }
 
 Eina_Bool
-span_page_upload(void *gc_ptr, Span_Page *page,
-                 void **fills, int nfills, void **strokes, int nstrokes)
+evas_gl_span_page_upload(void *gc_ptr, Span_Page *page,
+                         void **fills, int nfills, void **strokes, int nstrokes)
 {
    Evas_Engine_GL_Context *gc = (Evas_Engine_GL_Context *)gc_ptr;
    Evas_GL_Texture *pt;
@@ -1579,7 +1579,7 @@ span_page_upload(void *gc_ptr, Span_Page *page,
              // Sentinel backstop: the collection phase memsets the tail of
              // each row it touches, but chunked callbacks can leave a row
              // without a clean terminator.  Rows with no spans were already
-             // zeroed by span_collector_clear.
+             // zeroed by evas_gl_span_collector_clear.
              for (y = 0; y < ent[j].rows; y++)
                {
                   int idx = ent[j].counts[y];
@@ -1668,10 +1668,10 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
    if ((!vdata) || (nverts == 0)) return;
 
    // Ensure all 12 shader programs are compiled.  Checking the specific
-   // variant matters: span_shader_init() aborts at the first failing
+   // variant matters: evas_gl_span_shader_init() aborts at the first failing
    // variant, so [0][0][0] linking says nothing about the one we are about
    // to bind, and glUseProgram(0) yields GL_INVALID_OPERATION.
-   if (!span_shader_init()) return;
+   if (!evas_gl_span_shader_init()) return;
    if (!ss->program) return;
 
    glUseProgram(ss->program);
@@ -1797,14 +1797,14 @@ _span_pass_restore(Evas_Engine_GL_Context *gc)
 }
 
 void
-span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
-               const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-               int clear_x, int clear_y, int clear_w, int clear_h)
+evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
+                       const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
+                       int clear_x, int clear_y, int clear_w, int clear_h)
 {
    int run_start;
 
    if ((!gc) || (!target) || (!target->tex) || (!target->tex->pt) || (n <= 0)) return;
-   if (!span_shader_init()) return;
+   if (!evas_gl_span_shader_init()) return;
 
    // Bind directly rather than through evas_gl_common_context_target_surface_set:
    // that flushes the pipe, and the pipe is holding the composite draws of

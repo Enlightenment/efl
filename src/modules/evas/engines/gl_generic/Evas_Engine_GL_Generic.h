@@ -14,8 +14,8 @@
 // include path, while this header is also used by gl_x11, gl_drm and
 // wayland_egl.  The Span_Page typedef comes from evas_ector_gl_span_types.h
 // and the definitions live in evas_ector_gl_span_shader.c.
-Span_Page *span_page_new(void);
-void       span_page_free(Span_Page *page, Eina_Bool release_tex);
+Span_Page *evas_gl_span_page_new(void);
+void       evas_gl_span_page_free(Span_Page *page, Eina_Bool release_tex);
 
 typedef struct _Render_Engine_GL_Generic Render_Engine_GL_Generic;
 typedef struct _Render_Output_GL_Generic Render_Output_GL_Generic;
@@ -34,13 +34,13 @@ struct _Render_Engine_GL_Generic
    Render_Output_GL_Generic *current;
 
    // Gradient ramp atlas: one 1024x64 RGBA8 texture pool per engine lifetime.
-   // NULL if span_grad_atlas_new() failed - gradient shapes are skipped per
+   // NULL if evas_gl_span_grad_atlas_new() failed - gradient shapes are skipped per
    // the spec error table (one-shot ERR logged at allocation time).
    Span_Grad_Atlas          *grad_atlas;
 
    // One GPU texture holding the span rows of the render pass in flight.
    // Shared by every collector so that a pass costs a single upload; see
-   // span_page_upload().  NULL until the first pass.
+   // evas_gl_span_page_upload().  NULL until the first pass.
    //
    // Only the typedef is visible here: evas_ector_gl_span.h needs
    // sw_ft_raster.h, which is only on gl_generic's include path, and this

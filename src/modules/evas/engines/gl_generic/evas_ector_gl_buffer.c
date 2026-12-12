@@ -43,9 +43,9 @@ struct _Evas_Ector_GL_Buffer_Data
    Ector_GL_Buffer_Map *maps;
 };
 
-void *eng_image_data_put(void *data, void *image, DATA32 *image_data);
-void *eng_image_data_get(void *data, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree);
-void eng_image_free(void *data, void *image);
+void *evas_gl_eng_image_data_put(void *data, void *image, DATA32 *image_data);
+void *evas_gl_eng_image_data_get(void *data, void *image, int to_write, DATA32 **image_data, int *err, Eina_Bool *tofree);
+void evas_gl_eng_image_free(void *data, void *image);
 
 #undef ENFN
 #undef ENDT
@@ -263,12 +263,12 @@ _evas_ector_gl_buffer_ector_buffer_map(Eo *obj EINA_UNUSED, Evas_Ector_GL_Buffer
    if (write && _evas_gl_image_is_fbo(pd->glim))
      {
         // Can not open FBO data to write!
-        im = eng_image_data_get(ENC, pd->glim, EINA_FALSE, &data, &err, &tofree);
+        im = evas_gl_eng_image_data_get(ENC, pd->glim, EINA_FALSE, &data, &err, &tofree);
         if (!im) return NULL;
      }
    else
      {
-        im = eng_image_data_get(ENC, pd->glim, write, &data, &err, &tofree);
+        im = evas_gl_eng_image_data_get(ENC, pd->glim, write, &data, &err, &tofree);
         if (!im) return NULL;
      }
 
@@ -365,12 +365,12 @@ _evas_ector_gl_buffer_ector_buffer_unmap(Eo *obj EINA_UNUSED, Evas_Ector_GL_Buff
                   if (map->im)
                     {
                        MAP_DUMP(map->im, "out_ro_free");
-                       eng_image_free(ENC, map->im);
+                       evas_gl_eng_image_free(ENC, map->im);
                     }
                   else
                     {
                        MAP_DUMP(pd->glim, "out_ro_nofree");
-                       pd->glim = eng_image_data_put(ENC, pd->glim, map->image_data);
+                       pd->glim = evas_gl_eng_image_data_put(ENC, pd->glim, map->image_data);
                     }
                }
              if (map->allocated)
