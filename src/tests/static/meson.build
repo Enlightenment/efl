@@ -136,8 +136,22 @@ if sys_windows == false and sys_osx == false
   endif
 endif
 
+#the image savers that are modules the build links in, and that
+#evas_common_save_image_to_file() finds by the extension of the file, which
+#is their name
+efl_static_savers = []
+foreach module : efl_static_module_archives
+  if module[0].startswith('evas_image_savers_')
+    saver = module[0].substring(18)
+    if ['webp', 'tgv', 'qoi', 'avif', 'jxl'].contains(saver)
+      efl_static_savers += saver
+    endif
+  endif
+endforeach
+
 efl_static_modules_c_args = efl_static_optional_args + [
   '-DEFL_STATIC_LOADERS="' + ' '.join(efl_static_loaders) + '"',
+  '-DEFL_STATIC_SAVERS="' + ' '.join(efl_static_savers) + '"',
   '-DEFL_STATIC_ECORE_EVAS_ENGINES="' + ' '.join(efl_static_ecore_evas_engines) + '"',
   '-DEFL_STATIC_ECORE_EVAS_MODULES="' + ' '.join(efl_static_ecore_evas_modules) + '"',
   '-DEFL_STATIC_ECORE_IMF_MODULES="' + ' '.join(efl_static_ecore_imf_modules) + '"',

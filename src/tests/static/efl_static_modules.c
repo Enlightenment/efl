@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <Eina.h>
 #include <Eet.h>
@@ -28,6 +29,10 @@
 
 #ifndef EFL_STATIC_LOADERS
 # define EFL_STATIC_LOADERS ""
+#endif
+
+#ifndef EFL_STATIC_SAVERS
+# define EFL_STATIC_SAVERS ""
 #endif
 
 #ifndef EFL_STATIC_GL_ENGINES
@@ -59,6 +64,49 @@
 #endif
 
 static int _failures = 0;
+
+static unsigned int _log_problems = 0;
+static unsigned int _log_unexpected_errors = 0;
+static unsigned int _log_unexpected_total = 0;
+
+/* The errors the libraries log on their own, whatever the modules: they are
+ * checked by name so that any other one fails the test.
+ * - efreetd is not started, as nothing is installed (milestone 6)
+ * - a second ecore_evas_init() registers the eina_content conversions again
+ *   ("already possible"), a bug of eina_content
+ * - a second elm_init() sets the command line of ecore again, which
+ *   efl_core_command_line refuses ("pd->filled is true")
+ * - emotion is asked for an engine that is not built in, on purpose */
+static Eina_Bool
+_log_is_known_error(const Eina_Log_Domain *d, const char *fnc)
+{
+   if (!strcmp(d->name, "efreet_cache") && !strcmp(fnc, "_ipc_launch")) return EINA_TRUE;
+   if (!strcmp(d->name, "eina_abstract_content") &&
+       !strcmp(fnc, "eina_content_converter_conversion_register"))
+     return EINA_TRUE;
+   if (!strcmp(d->name, "emotion") && !strcmp(fnc, "emotion_engine_instance_new"))
+     return EINA_TRUE;
+   return !strcmp(d->name, "eina_safety") &&
+     !strcmp(fnc, "_efl_core_command_line_command_array_set");
+}
+
+/* swallows the known errors, prints and counts the others */
+static void
+_log_filter(const Eina_Log_Domain *d, Eina_Log_Level level,
+            const char *file, const char *fnc, int line,
+            const char *fmt, void *data, va_list args)
+{
+   if (level <= EINA_LOG_LEVEL_WARN) _log_problems++;
+   if (level > EINA_LOG_LEVEL_ERR)
+     {
+        eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
+        return;
+     }
+   if (_log_is_known_error(d, fnc)) return;
+   _log_unexpected_errors++;
+   _log_unexpected_total++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
+}
 
 static void
 _check(const char *name, Eina_Bool ok)
@@ -102,6 +150,35 @@ _eet_image_loads(Evas *e)
         eet_close(ef);
         ok = _image_loads(e, path, "image/0");
      }
+   unlink(path);
+   return ok;
+}
+
+/* a saver is a module chosen by the extension of the file */
+static Eina_Bool
+_image_saves(Evas *e, const char *extension)
+{
+   char path[PATH_MAX];
+   unsigned int pixels[16 * 16];
+   Evas_Object *img;
+   Eina_Bool ok = EINA_FALSE;
+   struct stat st;
+   int fd;
+   int i;
+
+   snprintf(path, sizeof(path), "/tmp/efl-static-modules-XXXXXX.%s", extension);
+   fd = mkstemps(path, strlen(extension) + 1);
+   if (fd < 0) return EINA_FALSE;
+   close(fd);
+
+   for (i = 0; i < 16 * 16; i++) pixels[i] = 0xff336699;
+   img = evas_object_image_add(e);
+   evas_object_image_size_set(img, 16, 16);
+   evas_object_image_data_copy_set(img, pixels);
+   if (evas_object_image_save(img, path, NULL, NULL) &&
+       !stat(path, &st) && (st.st_size > 0))
+     ok = EINA_TRUE;
+   evas_object_del(img);
    unlink(path);
    return ok;
 }
@@ -265,8 +342,6 @@ _check_ecore_imf(void)
    free(modules);
 }
 
-static unsigned int _log_problems = 0;
-
 static void
 _log_problems_count(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
                     const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
@@ -315,7 +390,7 @@ _check_ecore_system(void)
    _log_problems = 0;
    eina_log_print_cb_set(_log_problems_count, NULL);
    _check("ecore-init", ecore_init() > 0);
-   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   eina_log_print_cb_set(_log_filter, NULL);
    _check("ecore-system-modules", _log_problems == 0);
 
    for (name = strtok_r(modules, " ", &save); name; name = strtok_r(NULL, " ", &save))
@@ -349,7 +424,7 @@ _check_ecore_wl2(void)
         eina_log_print_cb_set(_log_problems_count, NULL);
         snprintf(label, sizeof(label), "ecore-wl2-init-%d", life);
         _check(label, ecore_wl2_init() > 0);
-        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        eina_log_print_cb_set(_log_filter, NULL);
         snprintf(label, sizeof(label), "ecore-wl2-modules-%d", life);
         _check(label, (_log_problems == 0) && (ecore_wl2_dmabuf_surface_id > 0));
         ecore_wl2_shutdown();
@@ -377,7 +452,7 @@ _check_ecore_buffer(void)
         _check(label, inited);
         if (inited)
           buffer = ecore_buffer_new("shm", 16, 16, ECORE_BUFFER_FORMAT_ARGB8888, 0);
-        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        eina_log_print_cb_set(_log_filter, NULL);
         snprintf(label, sizeof(label), "ecore-buffer-shm-%d", life);
         _check(label, !!buffer && (_log_problems == 0));
         if (buffer) ecore_buffer_free(buffer);
@@ -428,39 +503,6 @@ _check_elementary_modules(void)
    free(entries);
 }
 
-static unsigned int _log_unexpected_errors = 0;
-
-/* The errors elementary logs on its own, whatever the modules: they are
- * checked by name so that any other one fails the test.
- * - efreetd is not started, as nothing is installed (milestone 6)
- * - a second ecore_evas_init() registers the eina_content conversions again
- *   ("already possible"), a bug of eina_content
- * - a second elm_init() sets the command line of ecore again, which
- *   efl_core_command_line refuses ("pd->filled is true") */
-static Eina_Bool
-_log_is_known_error(const Eina_Log_Domain *d, const char *fnc)
-{
-   if (!strcmp(d->name, "efreet_cache") && !strcmp(fnc, "_ipc_launch")) return EINA_TRUE;
-   if (!strcmp(d->name, "eina_abstract_content") &&
-       !strcmp(fnc, "eina_content_converter_conversion_register"))
-     return EINA_TRUE;
-   return !strcmp(d->name, "eina_safety") &&
-     !strcmp(fnc, "_efl_core_command_line_command_array_set");
-}
-
-static void
-_log_elementary_count(const Eina_Log_Domain *d, Eina_Log_Level level,
-                      const char *file, const char *fnc, int line,
-                      const char *fmt, void *data, va_list args)
-{
-   if (level <= EINA_LOG_LEVEL_WARN) _log_problems++;
-   if ((level <= EINA_LOG_LEVEL_ERR) && !_log_is_known_error(d, fnc))
-     {
-        _log_unexpected_errors++;
-        eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
-     }
-}
-
 /* the modules are registered by elm_init(). The theme and the configuration
  * come from the build tree, as nothing is installed in the test prefix. The
  * access module is loaded by the first thing said in access mode, the
@@ -481,7 +523,7 @@ _check_elementary(void)
         Evas_Object *prefs;
 
         _log_unexpected_errors = 0;
-        eina_log_print_cb_set(_log_elementary_count, NULL);
+        eina_log_print_cb_set(_log_filter, NULL);
         snprintf(label, sizeof(label), "elementary-init-%d", life);
         _check(label, elm_init(0, NULL) > 0);
         if (life == 0) _check_elementary_modules();
@@ -500,7 +542,7 @@ _check_elementary(void)
 
         if (win) evas_object_del(win);
         elm_shutdown();
-        eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+        eina_log_print_cb_set(_log_filter, NULL);
         snprintf(label, sizeof(label), "elementary-errors-%d", life);
         _check(label, _log_unexpected_errors == 0);
      }
@@ -565,17 +607,22 @@ main(void)
 {
    Ecore_Evas *ee;
    Evas *e;
+   Eina_List *listed;
    char *loaders;
+   char *savers;
    char *engines;
    char *name;
    char *save = NULL;
    char path[PATH_MAX];
 
+   eina_log_print_cb_set(_log_filter, NULL);
    _check_ecore_system();
 
    if (!ecore_evas_init()) return 1;
 
    _check("engine", evas_render_method_lookup("buffer") != 0);
+   listed = evas_render_method_list();
+   _check("engine-listed-buffer", _engine_listed(listed, "buffer"));
 
    engines = strdup(EFL_STATIC_GL_ENGINES);
    for (name = strtok_r(engines, " ", &save); name; name = strtok_r(NULL, " ", &save))
@@ -584,9 +631,12 @@ main(void)
 
         snprintf(label, sizeof(label), "engine-%s", name);
         _check(label, evas_render_method_lookup(name) != 0);
+        snprintf(label, sizeof(label), "engine-listed-%s", name);
+        _check(label, _engine_listed(listed, name));
      }
    free(engines);
    save = NULL;
+   evas_render_method_list_free(listed);
 
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
@@ -629,6 +679,17 @@ main(void)
      }
    free(loaders);
 
+   savers = strdup(EFL_STATIC_SAVERS);
+   for (name = strtok_r(savers, " ", &save); name; name = strtok_r(NULL, " ", &save))
+     {
+        char label[64];
+
+        snprintf(label, sizeof(label), "saver-%s", name);
+        _check(label, _image_saves(e, name));
+     }
+   free(savers);
+   save = NULL;
+
    ecore_evas_free(ee);
 
    /* a second evas life with eina still alive must find its modules again */
@@ -643,5 +704,6 @@ main(void)
    ecore_evas_shutdown();
    ecore_shutdown();
    eina_shutdown();
+   _check("log-errors", _log_unexpected_total == 0);
    return _failures ? 1 : 0;
 }
