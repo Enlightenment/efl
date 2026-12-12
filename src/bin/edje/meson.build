@@ -106,7 +106,7 @@ else
 endif
 
 edje_pick = executable('edje_pick',
-        'edje_pick.c',
+        'edje_pick.c', edje_vg_model_src,
         dependencies: [edje_bin_deps, eet, ecore, eio, ecore_evas],
         install: true,
         c_args : package_c_args,

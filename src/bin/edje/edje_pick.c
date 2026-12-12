@@ -13,6 +13,7 @@
 
 #include "edje_cc.h"
 #include "edje_private.h"
+#include "edje_vg_tree.h"
 
 #define EDJE_PICK_HELP_STRING \
   "\nEdje Pick - the \"edj\" merging tool.\n\
@@ -61,6 +62,7 @@ struct _Edje_Pick_File_Params
    Eina_List  *imagelist;
    Eina_List  *imagesetlist; /* List of IDs (Edje_Pick_Data) for image sets */
    Eina_List  *vectorlist;
+   Eina_List  *treelist; /* tree_ref of each vector tree copied (Edje_Pick_Data) */
    Eina_List  *samplelist;
    Eina_List  *tonelist;
    Eina_List  *vibrationlist;
@@ -206,6 +208,8 @@ _edje_pick_out_file_free(Edje_File *out_file)
              free(out_file->vibration_dir);
           }
 
+        free(out_file->vector_dir);
+
         eina_list_free(out_file->color_classes);
         eina_hash_free_cb_set(out_file->collection, free);
         eina_hash_free(out_file->collection);
@@ -240,6 +244,9 @@ _edje_pick_cleanup(Eina_List *ifs, Edje_File *out_file, Edje_Pick_Status s)
 
         _edje_pick_data_free(p->vectorlist);
         p->vectorlist = NULL;
+
+        _edje_pick_data_free(p->treelist);
+        p->treelist = NULL;
 
         _edje_pick_data_free(p->imagesetlist);
         p->imagesetlist = NULL;
@@ -1381,6 +1388,80 @@ _edje_pick_vector_entry_add(int id, Edje_File *edf, Edje_File *o)
    return current_vg_id;
 }
 
+typedef struct _Edje_Pick_Color_Classes Edje_Pick_Color_Classes;
+struct _Edje_Pick_Color_Classes
+{
+   Edje_File *edf;
+   Edje_File *o;
+};
+
+static void
+_edje_pick_vector_class_add(const char *class_name, void *data)
+{
+   Edje_Pick_Color_Classes *ccs = data;
+   Edje_Color_Class *cc;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(ccs->edf->color_classes, l, cc)
+     {
+        if ((cc->name) && (!strcmp(cc->name, class_name)) &&
+            (!eina_list_data_find(ccs->o->color_classes, cc)))
+          ccs->o->color_classes = eina_list_append(ccs->o->color_classes, cc);
+     }
+}
+
+/* Copy the vector tree tree_ref of edf to o, once, with the color classes
+ * it names.  Returns its tree_ref in o, or 0 when it can not be copied. */
+static unsigned int
+_edje_pick_vector_tree_add(unsigned int tree_ref, Edje_File *edf, Edje_File *o)
+{
+   Edje_Pick_Color_Classes ccs = { edf, o };
+   Eina_Bool written = EINA_FALSE;
+   Edje_Pick_Data *tree;
+   Edje_Vg_Tree *t;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(context.current_file->treelist, l, tree)
+     {
+        if (tree->id.old_id == (int)tree_ref) return tree->id.new_id;
+     }
+
+   t = NULL;
+   if ((edf->vector_dir) && (tree_ref <= edf->vector_dir->trees_count))
+     t = _edje_vg_tree_read(edf->ef, tree_ref - 1, !eet_dictionary_get(edf->ef));
+   if (!t)
+     {
+        EINA_LOG_ERR("Vector tree %u was not found in <%s> file.\n",
+                     tree_ref, context.current_file->name);
+        return 0;
+     }
+
+   if (!o->vector_dir) o->vector_dir = calloc(1, sizeof(*(o->vector_dir)));
+   if (o->vector_dir)
+     written = _edje_vg_tree_write(o->ef, o->vector_dir->trees_count, t,
+                                   EET_COMPRESSION_DEFAULT);
+   _edje_vg_tree_for_each_class_name(t, _edje_pick_vector_class_add, &ccs);
+   _edje_vg_tree_free_fields(t, !eet_dictionary_get(edf->ef));
+   free(t);
+   if (!written)
+     {
+        EINA_LOG_ERR("Failed to write vector tree %u of <%s> file.\n",
+                     tree_ref, context.current_file->name);
+        return 0;
+     }
+
+   tree = calloc(1, sizeof(*tree));
+   if (!tree) return 0;
+   o->vector_dir->trees_count++;
+   tree->id.old_id = tree_ref;
+   tree->id.new_id = o->vector_dir->trees_count;
+   tree->id.used = EINA_TRUE;
+   context.current_file->treelist = eina_list_append(context.current_file->treelist, tree);
+   VERBOSE(EINA_LOG_INFO("Copied vector tree %u as %u\n", tree_ref, tree->id.new_id));
+
+   return tree->id.new_id;
+}
+
 static void
 _edje_pick_images_desc_update(Edje_Part_Description_Image *desc, Edje_File *edf, Edje_File *o)
 {
@@ -1408,8 +1489,18 @@ _edje_pick_images_desc_update(Edje_Part_Description_Image *desc, Edje_File *edf,
 static void
 _edje_pick_vectors_desc_update(Edje_Part_Description_Vector *desc, Edje_File *edf, Edje_File *o)
 {
-   /* Update all IDs of vectors in descs */
-   if (desc)
+   Edje_Pick_Color_Classes ccs = { edf, o };
+
+   if ((desc) && (desc->vg.tree_ref))
+     {
+        desc->vg.tree_ref = _edje_pick_vector_tree_add(desc->vg.tree_ref, edf, o);
+        _edje_vg_overrides_for_each_class_name(desc->vg.overrides,
+                                               _edje_pick_vector_class_add, &ccs);
+     }
+
+   /* Update all IDs of vectors in descs.  A description bound to a vector
+    * tree has no vector image. */
+   if ((desc) && (desc->vg.id >= 0))
      {
         int new_id = _edje_pick_vector_entry_add(desc->vg.id, edf, o);
 
