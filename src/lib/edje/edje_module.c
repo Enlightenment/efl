@@ -85,12 +85,17 @@ module_free(void *mod)
 void
 _edje_module_init(void)
 {
+#ifndef EFL_STATIC
    char *paths[2] = { NULL, NULL };
    unsigned int i;
    unsigned int j;
+#endif
 
    _registered_modules = eina_hash_string_small_new(module_free);
 
+   /* No edje module is linked into a full-static EFL, and none is looked
+    * for on the disk: loading one fails. */
+#ifndef EFL_STATIC
 #ifdef NEED_RUN_IN_TREE
 #if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
    if (getuid() == geteuid())
@@ -125,6 +130,7 @@ _edje_module_init(void)
    for (i = 0; i < sizeof (paths) / sizeof (char *); ++i)
      if (paths[i])
        _modules_paths = eina_list_append(_modules_paths, paths[i]);
+#endif
 }
 
 void

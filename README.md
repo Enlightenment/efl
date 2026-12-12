@@ -552,8 +552,11 @@ checks the reported version string only, not the commit.
 The modules of evas, ecore_evas, ecore_imf, elementary, emotion, eeze, ecore,
 ecore_wl2 and ecore_buffer are linked in, and none of them is loaded at
 runtime. The few that are not, such as the Windows and macOS engines, the
-scim input method or the ethumb emotion module, are announced by a
-`full-static: ... not linked in` message when configuring. The third party
+scim input method, the ethumb emotion module or the web backends of
+elementary, are announced by a `full-static: ... not linked in` message when
+configuring. No library looks for modules on the disk in this mode, so
+asking for one that is not linked in, like an edje module or an elementary
+web backend, fails instead of loading whatever is installed. The third party
 libraries of the modules are listed in `efl-one.pc` like the ones of the
 libraries.
 

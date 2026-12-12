@@ -144,6 +144,15 @@ ethumb_plugin_unregister(const Ethumb_Plugin *plugin)
 }
 
 
+#ifdef EFL_STATIC
+/* No ethumb plugin is linked into a full-static EFL, and none is looked for
+ * on the disk. */
+static void
+_ethumb_plugins_load(void)
+{
+   _plugins_loaded = EINA_TRUE;
+}
+#else
 static void
 _ethumb_plugins_load(void)
 {
@@ -205,6 +214,7 @@ _ethumb_plugins_load(void)
    if (!eina_hash_population(_plugins_ext))
      ERR("Couldn't find any ethumb plugin.");
 }
+#endif
 
 static void
 _ethumb_plugins_unload(void)
