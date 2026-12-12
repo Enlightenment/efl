@@ -3,7 +3,10 @@
 touches with the gaps file.
 
 Gaps file: one entry per line, <kind>:<glob>, '#' starts a comment.
-Kinds: needed, open, exec, connect, check.
+Kinds: needed, open, exec, connect, stat, check. A stat is a probe of a path
+by stat, access and the like: only the probes of a path with a modules
+directory in it are reported, as that is how a library looks for the
+modules it should have linked in.
 Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@.
 A line starting with '?' is optional: it may match, but is never reported
 as stale. It is for what depends on the host or on the prefix contents.
@@ -30,6 +33,8 @@ ALLOWED_PREFIXES = ('/proc/', '/sys/', '/dev/', '/etc/fonts/',
                     '/usr/share/fonts/', '/usr/local/share/fonts/',
                     '/var/cache/fontconfig/')
 SYSCALL_PATH = re.compile(r'\b(?:open|openat|execve)\((?:AT_FDCWD, )?"([^"]*)"')
+SYSCALL_STAT = re.compile(r'\b(?:newfstatat|statx|fstatat64|stat|lstat|stat64|lstat64|'
+                          r'access|faccessat2?)\((?:AT_FDCWD, |\d+, )?"([^"]*)"')
 SYSCALL_CONNECT = re.compile(r'\bconnect\(.*sun_path="([^"]*)"')
 
 
@@ -84,6 +89,11 @@ def trace_events(log, binary):
             m = SYSCALL_CONNECT.search(line)
             if m:
                 events.append(('connect', m.group(1)))
+                continue
+            m = SYSCALL_STAT.search(line)
+            if m:
+                if '/modules/' in m.group(1) or m.group(1).endswith('/modules'):
+                    events.append(('stat', m.group(1)))
                 continue
             m = SYSCALL_PATH.search(line)
             if not m:
@@ -182,7 +192,7 @@ def run(args, home):
     log = os.path.normpath(log)
     try:
         proc = subprocess.run(
-            ['strace', '-f', '-qq', '-e', 'trace=open,openat,execve,connect',
+            ['strace', '-f', '-qq', '-e', 'trace=%file,connect',
              '-o', log, binary],
             env=env, cwd=os.path.realpath(args.build_root),
             capture_output=True, text=True)

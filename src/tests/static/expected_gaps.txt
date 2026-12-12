@@ -1,6 +1,7 @@
 # What the full-static bundle still needs from outside itself.
 #
-# One entry per line: <kind>:<glob>, kinds needed, open, exec, connect, check.
+# One entry per line: <kind>:<glob>, kinds needed, open, exec, connect, stat,
+# check. A stat entry is a probe of a path that has a modules directory in it.
 # Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@. An entry also matches
 # with @PREFIX@ replaced by the real prefix, so entries work for /usr too.
 # Every milestone that removes a dependency must delete its lines here: the
