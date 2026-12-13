@@ -26,6 +26,7 @@ _deliverty_cb(void *data, const Eina_Value value, const Eina_Future *dead_future
      {
         printf("Content: %s\n", (char*)eina_content_data_get(content).mem);
      }
+   eina_content_free(content);
 
    return EINA_VALUE_EMPTY;
 }

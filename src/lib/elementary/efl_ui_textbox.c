@@ -441,6 +441,7 @@ _selection_data_cb(Efl_Ui_Textbox *obj, void *data EINA_UNUSED, const Eina_Value
         efl_text_cursor_object_text_insert(cur, slice.mem);
      }
    efl_event_callback_call(obj, EFL_TEXT_INTERACTIVE_EVENT_CHANGED_USER, &info);
+   eina_content_free(content);
 
    return EINA_VALUE_EMPTY;
 }

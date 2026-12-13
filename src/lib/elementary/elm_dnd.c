@@ -93,6 +93,7 @@ _deliver_content(Eo *obj, void *data, const Eina_Value value)
 
    if (target->drop_cb)
      target->drop_cb(target->drop_data, obj, &sel_data);
+   eina_content_free(content);
 
    return EINA_VALUE_EMPTY;
 }

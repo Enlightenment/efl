@@ -276,6 +276,7 @@ _callback_storage_deliver(Eo *obj, void *data, const Eina_Value value)
 
 end:
    free(d.data);
+   eina_content_free(content);
 
    return EINA_VALUE_EMPTY;
 }
