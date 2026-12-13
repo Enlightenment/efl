@@ -4657,6 +4657,17 @@ Eina_Future* _dummy_test_object_get_future(EINA_UNUSED Eo *obj, Dummy_Test_Objec
     return eina_future_new(pd->promise);
 }
 
+Eina_Future* _dummy_test_object_get_resolved_rect(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    Eina_Value value;
+    Eina_Rectangle rect = { 1, 2, 3, 4 };
+    Eina_Future_Scheduler *scheduler = efl_loop_future_scheduler_get(efl_app_main_get());
+
+    eina_value_setup(&value, EINA_VALUE_TYPE_RECTANGLE);
+    eina_value_set(&value, rect);
+    return eina_future_resolved(scheduler, value);
+}
+
 void _dummy_test_object_fulfill_promise(Eo *obj EINA_UNUSED, Dummy_Test_Object_Data *pd, int data)
 {
     if (pd->promise == NULL)

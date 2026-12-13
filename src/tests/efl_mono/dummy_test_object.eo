@@ -1613,6 +1613,12 @@ class Dummy.Test_Object extends Efl.Object implements Dummy.Test_Iface {
          return: future<any_value_ref>;
       }
 
+      get_resolved_rect {
+         [[An already resolved future of a struct, a type Eina.Value has no
+           managed counterpart for.]]
+         return: future<Eina.Rect>;
+      }
+
       fulfill_promise {
          params {
             @in data: int;

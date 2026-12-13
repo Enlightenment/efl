@@ -564,7 +564,7 @@ internal static class Globals
             lock (future)
             {
                 // Convert an failed Future to a failed Task.
-                if (received.GetValueType() == Eina.ValueType.Error)
+                if (received.IsError())
                 {
                     Eina.Error err;
                     received.Get(out err);

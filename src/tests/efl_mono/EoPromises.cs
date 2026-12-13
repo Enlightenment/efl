@@ -125,6 +125,22 @@ class TestLoopEoAsyncMethods
     }
 }
 
+class TestStructFutureAsyncMethods
+{
+    public static void test_awaiting_a_struct_future_completes()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var obj = new Dummy.TestObject();
+
+        Task<Eina.Value> task = obj.GetResolvedRectAsync();
+
+        loop.Iterate();
+        Test.Assert(task.Wait(1000), "Task should have been completed in time.");
+        Test.AssertNotNull(task.Result);
+        obj.Dispose();
+    }
+}
+
 class TestEoAsyncMethods
 {
 

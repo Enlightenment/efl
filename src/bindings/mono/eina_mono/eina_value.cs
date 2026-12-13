@@ -3178,6 +3178,21 @@ public class Value : IDisposable, IComparable<Value>, IEquatable<Value>
         return ValueTypeBridge.GetManaged(native_type);
     }
 
+    /// <summary>Whether this value holds an <see cref="Eina.Error" />.
+    /// <para>Unlike <see cref="GetValueType" />, it answers for any value, including
+    /// those of a type this binding has no <see cref="ValueType" /> for, such as
+    /// the structs a future may resolve to.</para>
+    /// </summary>
+    internal bool IsError()
+    {
+        if (Disposed)
+        {
+            throw new ObjectDisposedException(base.GetType().Name);
+        }
+
+        return eina_value_type_get_wrapper(this.Handle) == ValueTypeBridge.GetNative(ValueType.Error);
+    }
+
     /// <summary>Stores in <c>destination</c> a value converted from this one.
     ///
     /// <para>If the types of this value and <c>destination</c> differ, the library
