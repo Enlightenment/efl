@@ -41,9 +41,10 @@ EOLIAN static void
 _efl_file_unload(Eo *obj, Efl_File_Data *pd)
 {
    if (!pd->loaded) return;
-   if (!pd->file) return;
-   if (!pd->file_opened) return;
-   _efl_file_mapping_drop(obj, pd);
+   if (pd->file && pd->file_opened)
+     _efl_file_mapping_drop(obj, pd);
+   else
+     pd->loaded = EINA_FALSE;
 }
 
 EOLIAN static Eina_Error

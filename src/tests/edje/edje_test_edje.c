@@ -943,6 +943,30 @@ EFL_START_TEST(edje_test_file_unload_reload)
 }
 EFL_END_TEST
 
+EFL_START_TEST(edje_test_mmap_unload_then_load)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const Eina_File *file;
+   void *data;
+
+   file = _virtual_edj_open("test_layout.edj", &data);
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+   fail_unless(efl_file_loaded_get(obj));
+
+   efl_file_unload(obj);
+   fail_if(efl_file_loaded_get(obj));
+   ck_assert_ptr_eq(efl_file_mmap_get(obj), file);
+
+   ck_assert_int_eq(efl_file_load(obj), 0);
+   fail_unless(efl_file_loaded_get(obj));
+   fail_unless(edje_object_part_exists(obj, "access_1"));
+
+   efl_del(obj);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
 EFL_START_TEST(edje_test_mmap_set_null_clears_name)
 {
    Evas *evas = _setup_evas();
@@ -998,4 +1022,5 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_mmap_set_same_file_no_reload);
    tcase_add_test(tc, edje_test_file_unload_reload);
    tcase_add_test(tc, edje_test_mmap_set_null_clears_name);
+   tcase_add_test(tc, edje_test_mmap_unload_then_load);
 }
