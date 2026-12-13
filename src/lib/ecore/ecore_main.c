@@ -71,54 +71,6 @@
 # include <glib.h>
 #endif
 
-#ifdef HAVE_LIBUV
-# ifdef HAVE_NODE_UV_H
-#  include <node/uv.h>
-# elif defined(HAVE_NODEJS_DEPS_UV_UV_H)
-#  include <nodejs/deps/uv/uv.h>
-# elif defined(HAVE_NODEJS_DEPS_UV_INCLUDE_UV_H)
-#  include <nodejs/deps/uv/include/uv.h>
-# elif defined(HAVE_NODEJS_SRC_UV_H)
-#  include <nodejs/src/uv.h>
-# elif defined(HAVE_UV_H)
-#  include <uv.h>
-# else
-#  error No uv.h header found?
-# endif
-
-// XXX: FIXME: use eina_module
-# if defined(HAVE_DLOPEN) && !defined(_WIN32)
-#  include <dlfcn.h>
-# endif
-
-static uv_prepare_t _ecore_main_uv_prepare;
-static uv_check_t _ecore_main_uv_check;
-static uv_timer_t _ecore_main_uv_handle_timers;
-static Eina_Bool _ecore_main_uv_idling;
-
-static int (*_dl_uv_loop_alive)(uv_loop_t*) = 0;
-static int (*_dl_uv_run)(uv_loop_t*, uv_run_mode mode) = 0;
-static int (*_dl_uv_stop)(uv_loop_t*) = 0;
-static uv_loop_t* (*_dl_uv_default_loop)() = 0;
-static int (*_dl_uv_poll_init_socket)(uv_loop_t* loop, uv_poll_t* handle, uv_os_sock_t fd) = 0;
-static int (*_dl_uv_poll_init)(uv_loop_t* loop, uv_poll_t* handle, int fd) = 0;
-static int (*_dl_uv_poll_start)(uv_poll_t* handle, int events, uv_poll_cb cb) = 0;
-static int (*_dl_uv_poll_stop)(uv_poll_t* handle) = 0;
-static int (*_dl_uv_timer_init)(uv_loop_t*, uv_timer_t* handle);
-static int (*_dl_uv_timer_start)(uv_timer_t* handle,
-                                 uv_timer_cb cb,
-                                 uint64_t timeout,
-                                 uint64_t repeat);
-static int (*_dl_uv_timer_stop)(uv_timer_t* handle);
-static int (*_dl_uv_prepare_init)(uv_loop_t*, uv_prepare_t* prepare);
-static int (*_dl_uv_prepare_start)(uv_prepare_t* prepare, uv_prepare_cb cb);
-static int (*_dl_uv_prepare_stop)(uv_prepare_t* prepare);
-static int (*_dl_uv_check_init)(uv_loop_t*, uv_check_t* prepare);
-static int (*_dl_uv_check_start)(uv_check_t* prepare, uv_check_cb cb);
-static int (*_dl_uv_check_stop)(uv_check_t* prepare);
-static int (*_dl_uv_close)(uv_handle_t* handle, uv_close_cb close_cb);
-#endif
-
 #define NS_PER_SEC (1000000000.0)
 
 struct _Ecore_Fd_Handler
@@ -140,9 +92,6 @@ struct _Ecore_Fd_Handler
    int                     references;
 #if defined(USE_G_MAIN_LOOP)
    GPollFD                 gfd;
-#endif
-#ifdef HAVE_LIBUV
-   uv_poll_t               uv_handle;
 #endif
    Eina_Bool               read_active : 1;
    Eina_Bool               write_active : 1;
@@ -171,7 +120,7 @@ struct _Ecore_Win32_Handler
 GENERIC_ALLOC_SIZE_DECLARE(Ecore_Win32_Handler);
 #endif
 
-#if !defined(USE_G_MAIN_LOOP) && !defined(HAVE_LIBUV)
+#ifndef USE_G_MAIN_LOOP
 static int  _ecore_main_select(Eo *obj, Efl_Loop_Data *pd, double timeout);
 #endif
 static void _ecore_main_prepare_handlers(Eo *obj, Efl_Loop_Data *pd);
@@ -335,7 +284,6 @@ _gfd_events_from_fdh(Ecore_Fd_Handler *fdh)
 }
 #endif
 
-
 static void
 _ecore_main_pre_idle_exit(void)
 {
@@ -345,58 +293,6 @@ _ecore_main_pre_idle_exit(void)
    eina_freeq_reduce(eina_freeq_main_get(), 128);
 }
 
-#ifdef HAVE_LIBUV
-static void
-_ecore_main_uv_poll_cb(uv_poll_t *handle, int status, int events)
-{
-   Eo *obj = ML_OBJ;
-   Efl_Loop_Data *pd = ML_DAT;
-
-   DBG("_ecore_main_uv_poll_cb %p status %d events %d",
-       (void *)handle->data, status, events);
-   Ecore_Fd_Handler *fdh = handle->data;
-
-   if (_ecore_main_uv_idling)
-     {
-        DBG("not IDLE anymore");
-        _ecore_main_uv_idling = EINA_FALSE;
-        eina_file_statgen_next();
-        _ecore_main_pre_idle_exit();
-        efl_event_callback_call(obj, EFL_LOOP_EVENT_IDLE_EXIT, NULL);
-        _ecore_animator_run_reset();
-     }
-
-  if (status)               fdh->error_active = EINA_TRUE;
-  if (events & UV_READABLE) fdh->read_active  = EINA_TRUE;
-  if (events & UV_WRITABLE) fdh->write_active = EINA_TRUE;
-
-  if (events & UV_DISCONNECT)
-     {
-        fdh->read_active  = EINA_TRUE;
-        fdh->write_active = EINA_TRUE;
-        fdh->error_active = EINA_TRUE;
-     }
-  _ecore_try_add_to_call_list(obj, pd, fdh);
-
-  _ecore_main_fd_handlers_call(obj, pd);
-  if (pd->fd_handlers_with_buffer) _ecore_main_fd_handlers_buf_call(obj, pd);
-  _ecore_signal_received_process(obj, pd);
-  efl_loop_message_process(obj);
-  _ecore_main_fd_handlers_cleanup(obj, pd);
-  _efl_loop_timer_expired_timers_call(obj, pd, pd->loop_time);
-}
-
-static int
-_ecore_main_uv_events_from_fdh(Ecore_Fd_Handler *fdh)
-{
-   int events = 0;
-   if (fdh->flags & ECORE_FD_READ)  events |= UV_READABLE;
-   if (fdh->flags & ECORE_FD_WRITE) events |= UV_WRITABLE;
-   DBG("events is %d", (int)events);
-   return events;
-}
-#endif
-
 static inline int
 _ecore_main_fdh_poll_add(Efl_Loop_Data *pd EINA_UNUSED, Ecore_Fd_Handler *fdh)
 {
@@ -404,47 +300,14 @@ _ecore_main_fdh_poll_add(Efl_Loop_Data *pd EINA_UNUSED, Ecore_Fd_Handler *fdh)
    int r = 0;
 
 #ifdef HAVE_SYS_EPOLL_H
-# ifdef HAVE_LIBUV
-   if (!_dl_uv_run)
-# endif
      {
         if ((!fdh->file) && (pd->epoll_fd >= 0))
           r = _ecore_epoll_add(_ecore_get_epoll_fd(fdh->loop, pd), fdh->fd,
                                _ecore_poll_events_from_fdh(fdh), fdh);
      }
-# ifdef HAVE_LIBUV
-   else
-# endif
 #endif
      {
-#ifdef HAVE_LIBUV
-        if (!fdh->file)
-          {
-             DBG("_ecore_main_fdh_poll_add libuv socket %p", fdh);
-             fdh->uv_handle.data = fdh;
-             DBG("_ecore_main_fdh_poll_add2 %p", fdh);
-             _dl_uv_poll_init_socket(_dl_uv_default_loop(),
-                                     &fdh->uv_handle, fdh->fd);
-             DBG("_ecore_main_fdh_poll_add3 %p", fdh->uv_handle.data);
-             _dl_uv_poll_start(&fdh->uv_handle,
-                               _ecore_main_uv_events_from_fdh(fdh)
-                               , _ecore_main_uv_poll_cb);
-             DBG("_ecore_main_fdh_poll_add libuv DONE");
-          }
-        else
-          {
-             DBG("_ecore_main_fdh_poll_add libuv file");
-             fdh->uv_handle.data = fdh;
-             DBG("_ecore_main_fdh_poll_add2 %p", fdh);
-             _dl_uv_poll_init(_dl_uv_default_loop(),
-                              &fdh->uv_handle, fdh->fd);
-             DBG("_ecore_main_fdh_poll_add3 %p", fdh->uv_handle.data);
-             _dl_uv_poll_start(&fdh->uv_handle,
-                               _ecore_main_uv_events_from_fdh(fdh)
-                               , _ecore_main_uv_poll_cb);
-             DBG("_ecore_main_fdh_poll_add libuv DONE");
-          }
-#elif defined(USE_G_MAIN_LOOP)
+#if defined(USE_G_MAIN_LOOP)
         fdh->gfd.fd = fdh->fd;
         fdh->gfd.events = _gfd_events_from_fdh(fdh);
         fdh->gfd.revents = 0;
@@ -463,9 +326,6 @@ static inline void
 _ecore_main_fdh_poll_del(Efl_Loop_Data *pd, Ecore_Fd_Handler *fdh)
 {
 #ifdef HAVE_SYS_EPOLL_H
-# ifdef HAVE_LIBUV
-   if (!_dl_uv_run)
-# endif
      {
         if (!pd)
           {
@@ -495,17 +355,9 @@ _ecore_main_fdh_poll_del(Efl_Loop_Data *pd, Ecore_Fd_Handler *fdh)
                }
           }
      }
-# ifdef HAVE_LIBUV
-   else
-# endif
 #endif
      {
-#ifdef HAVE_LIBUV
-        DBG("_ecore_main_fdh_poll_del libuv %p", fdh);
-        uv_handle_t* h = (uv_handle_t*)&fdh->uv_handle;
-        _dl_uv_close(h, 0);
-        DBG("_ecore_main_fdh_poll_del libuv DONE");
-#elif USE_G_MAIN_LOOP
+#if defined(USE_G_MAIN_LOOP)
         fdh->gfd.fd = fdh->fd;
         fdh->gfd.events = _gfd_events_from_fdh(fdh);
         fdh->gfd.revents = 0;
@@ -521,9 +373,6 @@ _ecore_main_fdh_poll_modify(Efl_Loop_Data *pd EINA_UNUSED, Ecore_Fd_Handler *fdh
    DBG("_ecore_main_fdh_poll_modify %p", fdh);
    int r = 0;
 #ifdef HAVE_SYS_EPOLL_H
-# ifdef HAVE_LIBUV
-   if (!_dl_uv_run)
-# endif
      {
         if ((!fdh->file) && (pd->epoll_fd >= 0))
           {
@@ -537,15 +386,9 @@ _ecore_main_fdh_poll_modify(Efl_Loop_Data *pd EINA_UNUSED, Ecore_Fd_Handler *fdh
              r = epoll_ctl(efd, EPOLL_CTL_MOD, fdh->fd, &ev);
           }
      }
-# ifdef HAVE_LIBUV
-   else
-# endif
 #endif
      {
-#ifdef HAVE_LIBUV
-        _dl_uv_poll_start(&fdh->uv_handle, _ecore_main_uv_events_from_fdh(fdh)
-                          , _ecore_main_uv_poll_cb);
-#elif defined(USE_G_MAIN_LOOP)
+#if defined(USE_G_MAIN_LOOP)
         fdh->gfd.fd = fdh->fd;
         fdh->gfd.events = _gfd_events_from_fdh(fdh);
         fdh->gfd.revents = 0;
@@ -890,134 +733,11 @@ static GSourceFuncs ecore_gsource_funcs =
 };
 #endif
 
-#ifdef HAVE_LIBUV
-static inline void _ecore_main_loop_uv_check(uv_check_t *handle);
-static void _ecore_main_loop_uv_prepare(uv_prepare_t *handle);
-
-static void
-_ecore_main_loop_timer_run(uv_timer_t *timer EINA_UNUSED)
-{
-   Eo *obj = ML_OBJ;
-   Efl_Loop_Data *pd = ML_DAT;
-
-   if (_ecore_main_uv_idling)
-     {
-        _ecore_main_uv_idling = EINA_FALSE;
-        eina_file_statgen_next();
-        _ecore_main_pre_idle_exit();
-        efl_event_callback_call(obj, EFL_LOOP_EVENT_IDLE_EXIT, NULL);
-        _ecore_animator_run_reset();
-     }
-   _update_loop_time(pd);
-   _ecore_main_loop_uv_check(NULL);
-   _ecore_main_loop_uv_prepare(NULL);
-}
-
-static inline void
-_ecore_main_loop_uv_check(uv_check_t *handle EINA_UNUSED)
-{
-   Eo *obj = ML_OBJ;
-   Efl_Loop_Data *pd = ML_DAT;
-
-   DBG("_ecore_main_loop_uv_check idling? %d", (int)_ecore_main_uv_idling);
-   in_main_loop++;
-   pd->in_loop = in_main_loop;
-
-   if (pd->do_quit) goto quit;
-
-   do
-     {
-        _ecore_main_fd_handlers_call(obj, pd);
-        if (pd->fd_handlers_with_buffer)
-          _ecore_main_fd_handlers_buf_call(obj, pd);
-        _ecore_signal_received_process(obj, pd);
-        efl_loop_message_process(obj);
-        _ecore_main_fd_handlers_cleanup(obj, pd);
-        _efl_loop_timer_expired_timers_call(obj, pd, pd->loop_time);
-     }
-   while (pd->fd_handlers_to_call);
-quit:
-   in_main_loop--;
-   pd->in_loop = in_main_loop;
-}
-#endif
-
 static void
 _ecore_main_loop_setup(Eo *obj, Efl_Loop_Data *pd)
 {
    if (obj == ML_OBJ)
      {
-#ifdef HAVE_LIBUV
-        // XXX: FIXME: the below uv init should not assert but gracefully
-        // fail with errors
-        DBG("loading lib uv");
-# ifdef HAVE_NODEJS
-        void *lib = dlopen(NULL, RTLD_LAZY);
-# else
-        void *lib = dlopen("libuv.so.1", RTLD_GLOBAL | RTLD_LAZY);
-# endif
-
-        if (lib && dlsym(lib, "uv_run"))
-          {
-             DBG("loaded lib uv");
-             _dl_uv_run = dlsym(lib, "uv_run");
-             assert(!!_dl_uv_run);
-             _dl_uv_stop = dlsym(lib, "uv_stop");
-             assert(!!_dl_uv_stop);
-             _dl_uv_default_loop = dlsym(lib, "uv_default_loop");
-             assert(!!_dl_uv_default_loop);
-             _dl_uv_poll_init_socket = dlsym(lib, "uv_poll_init_socket");
-             assert(!!_dl_uv_poll_init_socket);
-             _dl_uv_poll_init = dlsym(lib, "uv_poll_init");
-             assert(!!_dl_uv_poll_init);
-             _dl_uv_poll_start = dlsym(lib, "uv_poll_start");
-             assert(!!_dl_uv_poll_start);
-             _dl_uv_poll_stop = dlsym(lib, "uv_poll_stop");
-             assert(!!_dl_uv_poll_stop);
-             _dl_uv_timer_init = dlsym(lib, "uv_timer_init");
-             assert(!!_dl_uv_timer_init);
-             _dl_uv_timer_start = dlsym(lib, "uv_timer_start");
-             assert(!!_dl_uv_timer_start);
-             _dl_uv_timer_stop = dlsym(lib, "uv_timer_stop");
-             assert(!!_dl_uv_timer_stop);
-             _dl_uv_prepare_init = dlsym(lib, "uv_prepare_init");
-             assert(!!_dl_uv_prepare_init);
-             _dl_uv_prepare_start = dlsym(lib, "uv_prepare_start");
-             assert(!!_dl_uv_prepare_start);
-             _dl_uv_prepare_stop = dlsym(lib, "uv_prepare_stop");
-             assert(!!_dl_uv_prepare_stop);
-             _dl_uv_check_init = dlsym(lib, "uv_check_init");
-             assert(!!_dl_uv_check_init);
-             _dl_uv_check_start = dlsym(lib, "uv_check_start");
-             assert(!!_dl_uv_check_start);
-             _dl_uv_check_stop = dlsym(lib, "uv_check_stop");
-             assert(!!_dl_uv_check_stop);
-             _dl_uv_close = dlsym(lib, "uv_close");
-             assert(!!_dl_uv_close);
-             _dl_uv_loop_alive = dlsym(lib, "uv_loop_alive");
-             assert(!!_dl_uv_loop_alive);
-
-             //dlclose(lib);
-
-             DBG("_dl_uv_prepare_init");
-             _dl_uv_prepare_init(_dl_uv_default_loop(), &_ecore_main_uv_prepare);
-             DBG("_dl_uv_prepare_start");
-             _dl_uv_prepare_start(&_ecore_main_uv_prepare, &_ecore_main_loop_uv_prepare);
-             DBG("_dl_uv_prepare_started");
-
-             DBG("_dl_uv_check_init");
-             _dl_uv_check_init(_dl_uv_default_loop(), &_ecore_main_uv_check);
-             DBG("_dl_uv_check_start");
-             _dl_uv_check_start(&_ecore_main_uv_check, &_ecore_main_loop_uv_check);
-             DBG("_dl_uv_check_started");
-
-             _dl_uv_timer_init(_dl_uv_default_loop(),  &_ecore_main_uv_handle_timers);
-          }
-        // else
-        //   DBG("did not load uv");
-        DBG("loaded dlsyms uv");
-#endif
-
         // setup for the g_main_loop only integration
 #ifdef USE_G_MAIN_LOOP
         ecore_glib_source = g_source_new(&ecore_gsource_funcs,
@@ -1098,14 +818,6 @@ _ecore_main_loop_clear(Eo *obj, Efl_Loop_Data *pd)
              ecore_glib_source = NULL;
           }
 #endif
-#ifdef HAVE_LIBUV
-        if (_dl_uv_run)
-          {
-             DBG("_ecore_main_loop_shutdown");
-             _dl_uv_timer_stop(&_ecore_main_uv_handle_timers);
-             _dl_uv_close((uv_handle_t*)&_ecore_main_uv_handle_timers, 0);
-          }
-#endif
      }
 # ifdef HAVE_SYS_EPOLL_H
    if (pd->epoll_fd >= 0)
@@ -1144,20 +856,11 @@ _ecore_main_loop_iterate(Eo *obj, Efl_Loop_Data *pd)
 {
    if (obj == ML_OBJ)
      {
-#ifdef HAVE_LIBUV
-        if (!_dl_uv_run)
-          {
-#endif
 #ifndef USE_G_MAIN_LOOP
              _update_loop_time(pd);
              _ecore_main_loop_iterate_internal(obj, pd, 1);
 #else
              g_main_context_iteration(NULL, 0);
-#endif
-#ifdef HAVE_LIBUV
-          }
-        else
-          _dl_uv_run(_dl_uv_default_loop(), UV_RUN_ONCE | UV_RUN_NOWAIT);
 #endif
      }
    else
@@ -1176,10 +879,6 @@ _ecore_main_loop_iterate_may_block(Eo *obj, Efl_Loop_Data *pd, int may_block)
 {
    if (obj == ML_OBJ)
      {
-#ifdef HAVE_LIBUV
-        if (!_dl_uv_run)
-          {
-#endif
 #ifndef USE_G_MAIN_LOOP
              in_main_loop++;
              pd->in_loop = in_main_loop;
@@ -1190,12 +889,6 @@ _ecore_main_loop_iterate_may_block(Eo *obj, Efl_Loop_Data *pd, int may_block)
              return pd->message_queue ? 1 : 0;
 #else
              return g_main_context_iteration(NULL, may_block);
-#endif
-#ifdef HAVE_LIBUV
-          }
-        else
-          _dl_uv_run(_dl_uv_default_loop(),
-                     may_block ? (UV_RUN_ONCE | UV_RUN_NOWAIT) : UV_RUN_ONCE);
 #endif
      }
    else
@@ -1226,10 +919,6 @@ _ecore_main_loop_begin(Eo *obj, Efl_Loop_Data *pd)
              if (_ecore_sd_notify) _ecore_sd_notify(0, "READY=1");
           }
 #endif
-#ifdef HAVE_LIBUV
-        if (!_dl_uv_run)
-          {
-#endif
 #ifndef USE_G_MAIN_LOOP
              in_main_loop++;
              pd->in_loop = in_main_loop;
@@ -1247,22 +936,6 @@ _ecore_main_loop_begin(Eo *obj, Efl_Loop_Data *pd)
                   g_main_loop_run(ecore_main_loop);
                }
              pd->do_quit = 0;
-#endif
-#ifdef HAVE_LIBUV
-          }
-        else
-          {
-             DBG("uv_run");
-             in_main_loop++;
-             pd->in_loop = in_main_loop;
-             _update_loop_time(pd);
-             while (!pd->do_quit)
-               _dl_uv_run(_dl_uv_default_loop(), UV_RUN_DEFAULT);
-             in_main_loop--;
-             pd->in_loop = in_main_loop;
-             pd->do_quit = 0;
-             DBG("quit");
-          }
 #endif
      }
    else
@@ -1295,8 +968,6 @@ _ecore_main_loop_quit(Eo *obj, Efl_Loop_Data *pd)
    if (obj != ML_OBJ) return;
 #ifdef USE_G_MAIN_LOOP
    if (ecore_main_loop) g_main_loop_quit(ecore_main_loop);
-#elif defined(HAVE_LIBUV)
-   if (_dl_uv_run) _dl_uv_stop(_dl_uv_default_loop());
 #endif
 }
 
@@ -2288,113 +1959,6 @@ _ecore_main_fd_handlers_buf_call(Eo *obj, Efl_Loop_Data *pd)
    eina_evlog("-fd_handlers_buf", NULL, 0.0, NULL);
    return ret;
 }
-
-#ifdef HAVE_LIBUV
-static void
-_ecore_main_loop_uv_prepare(uv_prepare_t *handle EINA_UNUSED)
-{
-   Eo *obj = ML_OBJ;
-   Efl_Loop_Data *pd = ML_DAT;
-   double t = -1;
-
-   _dl_uv_timer_stop(&_ecore_main_uv_handle_timers);
-   if ((pd->in_loop == 0) && (pd->do_quit))
-     {
-        _ecore_main_fd_handlers_cleanup(obj, pd);
-        _ecore_main_fd_handlers_with_prep_free(pd);
-
-        while (pd->fd_handlers)
-          {
-             Ecore_Fd_Handler *fdh = pd->fd_handlers;
-             pd->fd_handlers = (Ecore_Fd_Handler *)
-               eina_inlist_remove(EINA_INLIST_GET(pd->fd_handlers),
-                                  EINA_INLIST_GET(fdh));
-             fdh->delete_me = 1;
-             _ecore_main_fdh_poll_del(pd, fdh);
-             ECORE_MAGIC_SET(fdh, ECORE_MAGIC_NONE);
-             ecore_fd_handler_mp_free(fdh);
-          }
-       if (pd->fd_handlers_with_buffer)
-         pd->fd_handlers_with_buffer = eina_list_free(pd->fd_handlers_with_buffer);
-       if (pd->fd_handlers_to_delete)
-         pd->fd_handlers_to_delete = eina_list_free(pd->fd_handlers_to_delete);
-       if (pd->file_fd_handlers)
-         pd->file_fd_handlers = eina_list_free(pd->file_fd_handlers);
-
-        pd->fd_handlers_to_call = NULL;
-        pd->fd_handlers_to_call_current = NULL;
-
-        _dl_uv_prepare_stop(&_ecore_main_uv_prepare);
-        _dl_uv_check_stop(&_ecore_main_uv_check);
-        _dl_uv_stop(_dl_uv_default_loop());
-
-        return;
-     }
-
-   in_main_loop++;
-   pd->in_loop = in_main_loop;
-
-   if (!_ecore_main_uv_idling)
-     {
-        _ecore_main_uv_idling = EINA_TRUE;
-        efl_event_callback_call(obj, EFL_LOOP_EVENT_IDLE_ENTER, NULL);
-        _ecore_throttle();
-        _throttle_do(pd);
-     }
-
-   if (_ecore_main_uv_idling)
-     {
-        _ecore_main_idler_all_call(obj, pd);
-        DBG("called idles");
-        if (_ecore_main_idlers_exist(pd) || (pd->message_queue)) t = 0.0;
-     }
-
-   if (pd->do_quit)
-     {
-        DBG("do quit outside loop");
-
-        if (_ecore_main_uv_idling)
-          {
-             eina_file_statgen_next();
-             _ecore_main_pre_idle_exit();
-             efl_event_callback_call(obj, EFL_LOOP_EVENT_IDLE_EXIT, NULL);
-             _ecore_animator_run_reset();
-             _ecore_main_uv_idling = EINA_FALSE;
-          }
-        t = -1;
-        _update_loop_time(pd);
-        _efl_loop_timer_enable_new(obj, pd);
-        goto done;
-     }
-
-   assert(!pd->fd_handlers_to_call);
-
-   _update_loop_time(pd);
-   _efl_loop_timer_enable_new(obj, pd);
-   if (_efl_loop_timers_exists(obj, pd) || (t >= 0))
-     {
-        double tnext = _efl_loop_timer_next_get(obj, pd);
-
-        if ((t < 0) || ((tnext >= 0) && (tnext < t))) t = tnext;
-        DBG("Should awake after %f", t);
-
-        if (t >= 0.0)
-          {
-             // _dl_uv_timer_stop(&_ecore_main_uv_handle_timers);
-             _dl_uv_timer_start(&_ecore_main_uv_handle_timers,
-                                &_ecore_main_loop_timer_run,
-                                t * 1000, 0);
-          }
-        else DBG("Is not going to awake with timer");
-     }
-   else DBG("Is not going to awake with timer");
-
-done:
-   if (pd->fd_handlers_with_prep) _ecore_main_prepare_handlers(obj, pd);
-   in_main_loop--;
-   pd->in_loop = in_main_loop;
-}
-#endif
 
 #if !defined(USE_G_MAIN_LOOP)
 enum {
