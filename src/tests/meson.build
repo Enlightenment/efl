@@ -52,3 +52,5 @@ if python3_prog.found()
        suite: 'lint',
        timeout: master_timeout)
 endif
+
+subdir('stable_api')

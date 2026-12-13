@@ -1,0 +1,61 @@
+Stable-API consumer gate
+========================
+
+What this is
+------------
+
+Every `@beta` entity in a `.eo` file is emitted by eolian_gen inside
+`#ifdef EFL_BETA_API_SUPPORT` guards, so an application that does not define that
+macro sees only the stable API.  Nothing used to compile that view: EFL defines
+`-DEFL_BETA_API_SUPPORT=1` project wide (meson.build), every example and test in
+this tree inherits it, and no test built a consumer without it.  Breakage in the
+stable-only view was therefore invisible.
+
+This directory holds one small consumer per public umbrella header.  Each one
+includes the header, references one stable symbol of the owning library, and is
+built with `-UEFL_BETA_API_SUPPORT` in its `c_args`, which meson appends after the
+project arguments so that the `-U` wins.  Each consumer additionally `#error`s out
+if the macro survived, so that a build system change which stops cancelling it is
+caught instead of silently turning the gate into a no-op.
+
+The gate is a compile-and-link check.  The executables are run so that the suite
+reports something, and exit 0 unconditionally: the class getters are declared
+EWAPI, that is, weak, and a weak undefined reference does not keep the library in
+DT_NEEDED under `--as-needed`, so asserting that the symbol resolved at run time
+would report link behaviour rather than API state.
+
+Running it
+----------
+
+    meson test -C build --suite stable-api
+
+The suite is always built when tests are enabled (`-Dbuild-tests=true`, the
+default); there is no option to configure it away.  This project carries no CI
+definition in tree, so the invocation above is the contract: whichever CI recipe
+builds EFL should run it, or run `meson test -C build` which includes it.
+
+To confirm the gate really bites, mark a stable class `@beta` in its `.eo` file --
+for instance add `@beta` to `class Efl.Ui.Button` in
+src/lib/elementary/efl_ui_button.eo -- and rebuild: consumer_efl_ui.c then fails to
+compile with `efl_ui_button_class_get undeclared`.
+
+What it does not catch
+----------------------
+
+A stable class that lists a beta interface in its `implements` produces no C level
+symptom at all: the generated header for the stable class only declares its own
+stable members, and the beta interface's header simply declares nothing.  Catching
+that class of breakage needs a check inside eolian, not a C translation unit:
+eolian reports "non-beta class cannot implement beta interface" for it, see
+EOLIAN_CLASS_BETA_INHERIT_WARN in src/lib/eolian/database_validate.c.
+
+Thin consumers
+--------------
+
+Two umbrella headers are registered but have no stable symbol of their own library
+to reference, because every class they publish is still beta:
+
+  Efl_Layout.h -- Efl.Canvas.Layout is beta; only the Efl.Layout.Calc/Signal/Group
+    interfaces are stable, and consumer_efl_layout.c references one of those.
+  Efl_Net.h -- all 33 Efl.Net.* classes are beta, so consumer_efl_net.c is an
+    include-only check.
