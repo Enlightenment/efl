@@ -25,6 +25,7 @@
 #include "type.hh"
 #include "parameter.hh"
 #include "name_helpers.hh"
+#include "helpers.hh"
 #include "using_decl.hh"
 #include "blacklist.hh"
 
@@ -45,9 +46,11 @@ struct function_declaration_generator
     if(!as_generator(documentation(2)).generate(sink, f, context))
       return false;
 
+    std::string nullable = helpers::nullable_marker(context, f.return_is_nullable, f.return_type);
+
     return as_generator
-      (scope_tab(2) << eolian_mono::type(true) << " " << string << "(" << (parameter % ", ") << ");\n\n")
-      .generate(sink, std::make_tuple(f.return_type, name_helpers::managed_method_name(f), f.parameters), context);
+      (scope_tab(2) << eolian_mono::type(true) << string << " " << string << "(" << (parameter % ", ") << ");\n\n")
+      .generate(sink, std::make_tuple(f.return_type, nullable, name_helpers::managed_method_name(f), f.parameters), context);
   }
 };
 

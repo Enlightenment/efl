@@ -66,6 +66,7 @@ struct options_type
    int v_minor;
    bool want_beta;
    bool want_partial;
+   bool want_nullable;
    std::map<const std::string, std::string> references_map;
 };
 
@@ -166,6 +167,13 @@ run(options_type const& opts)
    if (!as_generator("#pragma warning disable CS1591\n").generate(iterator, efl::eolian::grammar::attributes::unused, efl::eolian::grammar::context_null()))
      throw std::runtime_error("Failed to generate pragma to disable missing docs");
 
+   /* Only the annotations: they are what a consumer's compiler reads, while
+    * the warning context would report nullable flow findings in the generated
+    * code itself. */
+   if (opts.want_nullable
+       && !as_generator("#nullable enable annotations\n").generate(iterator, efl::eolian::grammar::attributes::unused, efl::eolian::grammar::context_null()))
+     throw std::runtime_error("Failed to generate nullable context directive");
+
    if (!as_generator("using System;\n"
                      "using System.Runtime.InteropServices;\n"
                      "using System.Collections.Generic;\n"
@@ -184,7 +192,8 @@ run(options_type const& opts)
    auto context = context_add_tag(eolian_mono::indentation_context{0},
                   context_add_tag(eolian_mono::eolian_state_context{opts.state},
                   context_add_tag(eolian_mono::options_context{opts.want_beta,
-                                                               opts.examples_dir},
+                                                               opts.examples_dir,
+                                                               opts.want_nullable},
                   context_add_tag(eolian_mono::library_context{opts.dllimport,
                                                                opts.v_major,
                                                                opts.v_minor,
@@ -324,6 +333,7 @@ _usage(const char *progname)
      << "  -b, --beta              Enable @beta methods." << std::endl
      << "  -e, --example-dir <dir> Folder to search for example files." << std::endl
      << "  -p, --partial           Create class as a partial class" << std::endl
+     << "      --nullable          Mark @nullable values with C# nullable reference types." << std::endl
      << "  -h, --help              Print this help." << std::endl;
    exit(EXIT_FAILURE);
 }
@@ -356,6 +366,7 @@ opts_get(int argc, char **argv)
        { "beta", no_argument, 0, 'b'},
        { "example-dir", required_argument, 0,  'e' },
        { "partial", no_argument, 0,  'p' },
+       { "nullable", no_argument, 0,  'N' },
        { 0,           0,                 0,   0  }
      };
    const char* options = "I:D:o:c:M:m:ar:vhbpe:";
@@ -413,6 +424,10 @@ opts_get(int argc, char **argv)
         else if (c == 'b')
           {
              opts.want_beta = true;
+          }
+        else if (c == 'N')
+          {
+             opts.want_nullable = true;
           }
         else if (c == 'e')
           {

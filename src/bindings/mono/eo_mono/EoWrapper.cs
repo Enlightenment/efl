@@ -96,7 +96,7 @@ public abstract class EoWrapper : IWrapper, IDisposable
     /// <param name="parent">The Efl.Object parent of this instance.</param>
     /// <param name="file">Name of the file from where the constructor is called.</param>
     /// <param name="line">Number of the line from where the constructor is called.</param>
-    protected EoWrapper(IntPtr baseKlass, Efl.Object parent,
+    protected EoWrapper(IntPtr baseKlass, Efl.Object? parent,
                         [CallerFilePath] string file = null,
                         [CallerLineNumber] int line = 0)
     {

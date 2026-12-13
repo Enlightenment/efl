@@ -484,10 +484,11 @@ struct parameter_generator
    bool generate(OutputIterator sink, attributes::parameter_def const& param, Context const& context) const
    {
      std::string param_name = escape_keyword(param.param_name);
+     std::string nullable = helpers::nullable_marker(context, param.is_nullable, param.type);
 
      return as_generator(
-               direction_modifier(param) << type << " " << string
-          ).generate(sink, std::make_tuple(param, param_name), context);
+               direction_modifier(param) << type << string << " " << string
+          ).generate(sink, std::make_tuple(param, nullable, param_name), context);
 
    }
 } const parameter {};
@@ -710,6 +711,22 @@ struct native_convert_in_variable_generator
 
 } const native_convert_in_variable {};
 
+/* A binbuf, a hash and an Eina.Value are guarded against null because their
+ * handle is read right away. A @nullable one would need a null handle passed
+ * instead, which no .eo asks for yet: it is refused here rather than guarded,
+ * since the guard would reject a null the .eo says is legitimate.
+ */
+inline bool refuse_nullable_handle(attributes::parameter_def const& param)
+{
+   if (!param.is_nullable)
+     return false;
+
+   EINA_CXX_DOM_LOG_ERR(eolian_mono::domain)
+     << "@nullable is not supported on the binbuf, hash or Eina.Value parameter "
+     << param.param_name << ".";
+   return true;
+}
+
 struct convert_in_variable_generator
 {
    template <typename OutputIterator, typename Context>
@@ -733,6 +750,8 @@ struct convert_in_variable_generator
         }
       else if (param.type.c_type == "Eina_Binbuf *" || param.type.c_type == "const Eina_Binbuf *")
         {
+           if (refuse_nullable_handle(param))
+             return false;
            if (!as_generator(
                              "ArgumentNullException.ThrowIfNull(" << string << ");\n"
                              << scope_tab(2) << "var " << string << " = " << string << ".Handle;\n"
@@ -748,7 +767,7 @@ struct convert_in_variable_generator
       else if (param.type.c_type == "Eina_Hash *" || param.type.c_type == "const Eina_Hash *")
         {
            attributes::complex_type_def const* complex = efl::eina::get<attributes::complex_type_def>(&param.type.original_type);
-           if (!complex || complex->subtypes.size() != 2)
+           if (!complex || complex->subtypes.size() != 2 || refuse_nullable_handle(param))
              return false;
            if (!as_generator(
                              "ArgumentNullException.ThrowIfNull(" << string << ");\n"
@@ -814,6 +833,9 @@ struct convert_in_variable_generator
         }
      else if (param.type.c_type == "Eina_Value")
        {
+          if (refuse_nullable_handle(param))
+            return false;
+
           return as_generator(
                               "ArgumentNullException.ThrowIfNull(" << string << ");\n"
                               "var " << string << " = " << string << ".GetNative();\n"
@@ -1660,11 +1682,20 @@ struct constructor_param_generator
   {
      auto params = ctor.function.parameters;
 
-     if (!as_generator(
-                       efl::eolian::grammar::attribute_reorder<1, -1>
-                       (type(false, ctor.is_optional) << " " << constructor_parameter_name(ctor) << (ctor.is_optional ? " = null" : "")) % ", "
-                ).generate(sink, params, context))
-       return false;
+     // An optional parameter defaults to null: type() already makes a value
+     // type Nullable<T>, a reference type needs the `?` said out loud.
+     bool first = true;
+     for (auto&& p : params)
+       {
+          std::string sep = first ? "" : ", ";
+          first = false;
+          std::string nullable = helpers::nullable_marker(context, ctor.is_optional || p.is_nullable, p.type);
+          if (!as_generator(
+                    string << type(false, ctor.is_optional) << string << " "
+                           << constructor_parameter_name(ctor) << (ctor.is_optional ? " = null" : "")
+                 ).generate(sink, std::make_tuple(sep, p, nullable, p), context))
+            return false;
+       }
      //   }
      return true;
   }

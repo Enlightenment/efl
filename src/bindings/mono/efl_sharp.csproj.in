@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <TargetFramework>@TARGET_FRAMEWORK@</TargetFramework>
+    <Nullable>annotations</Nullable>
     <!-- Without this, restore downloads the ASP.NET Core targeting pack from
          NuGet for a project that never uses it. -->
     <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>

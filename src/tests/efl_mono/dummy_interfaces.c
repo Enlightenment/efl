@@ -28,4 +28,5 @@ int _dummy_test_iface_static_prop_get()
 }
 
 #include "dummy_test_iface.eo.c"
+#include "dummy_nullable_iface.eo.c"
 #include "dummy_inherit_iface.eo.c"

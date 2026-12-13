@@ -522,6 +522,16 @@ internal class TestStructTuples
         Test.AssertEquals(v.Text, "Format");
     }
 
+    public static void test_struct_collections_default_to_empty() {
+        var empty = new Dummy.StructCollections(farray: null);
+
+        Test.AssertEquals(0, empty.Farray.Count);
+        Test.AssertNull(empty.Fobj);
+
+        var some = new Dummy.StructCollections(farray: new System.Collections.Generic.List<string> { "Ping" });
+        Test.AssertEquals(1, some.Farray.Count);
+    }
+
 #if EFL_BETA
     public static void test_complex_fields_assign_conversion() {
         var pos = new Eina.Position2D(1, 2);

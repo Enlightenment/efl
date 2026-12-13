@@ -1,0 +1,78 @@
+import eina_types;
+
+interface Dummy.Nullable_Iface
+{
+   [[Where null is a legitimate value and where it is not, so that the
+     generated C# can say so.
+
+     @since 1.66
+   ]]
+   methods {
+      lookup {
+         params {
+            @in maybe: string @nullable;
+            @in sure: string;
+         }
+         return: string @nullable;
+      }
+
+      take_object {
+         params {
+            @in maybe: Efl.Object @nullable;
+            @in sure: Efl.Object;
+         }
+      }
+
+      take_struct {
+         params {
+            @in position: const(Eina.Position2D) @by_ref @nullable;
+         }
+      }
+
+      @property plain {
+         set {}
+         get {}
+         values {
+            name: string;
+         }
+      }
+
+      @property both_nullable {
+         set {}
+         get {}
+         values {
+            name: string @nullable;
+         }
+      }
+
+      @property nullable_getter {
+         set {
+            values {
+               name: string;
+            }
+         }
+         get {
+            values {
+               name: string @nullable;
+            }
+         }
+      }
+
+      @property nullable_setter {
+         set {
+            values {
+               name: string @nullable;
+            }
+         }
+         get {
+            values {
+               name: string;
+            }
+         }
+      }
+   }
+   events {
+      maybe_changed: string @nullable;
+      changed: string;
+   }
+}

@@ -27,6 +27,7 @@
 #include "grammar/alternative.hpp"
 #include "type.hh"
 #include "name_helpers.hh"
+#include "helpers.hh"
 #include "async_function_definition.hh"
 #include "function_definition.hh"
 #include "property_definition.hh"
@@ -559,7 +560,7 @@ struct klass
                      << scope_tab(2) << "/// <param name=\"parent\">Parent instance.</param>\n"
                      << *(documentation(1))
                      // For constructors with arguments, the parent is also required, as optional parameters can't come before non-optional paramenters.
-                     << scope_tab(2) << "public " << inherit_name << "(Efl.Object parent" << ((constructors.size() > 0) ? "" : "= null")
+                     << scope_tab(2) << "public " << inherit_name << "(Efl.Object" << (helpers::want_nullable(context) ? "?" : "") << " parent" << ((constructors.size() > 0) ? "" : "= null")
                      << *(", " << constructor_param ) << ") : "
                      << "base(" << name_helpers::klass_get_name(cls) <<  "(), parent)\n"
                      << scope_tab(2) << "{\n"
@@ -609,7 +610,7 @@ struct klass
                  << scope_tab(2) << "/// </summary>\n"
                  << scope_tab(2) << "/// <param name=\"baseKlass\">The pointer to the base native Eo class.</param>\n"
                  << scope_tab(2) << "/// <param name=\"parent\">The Efl.Object parent of this instance.</param>\n"
-                 << scope_tab(2) << "protected " << inherit_name << "(IntPtr baseKlass, Efl.Object parent) : base(baseKlass, parent)\n"
+                 << scope_tab(2) << "protected " << inherit_name << "(IntPtr baseKlass, Efl.Object" << (helpers::want_nullable(context) ? "?" : "") << " parent) : base(baseKlass, parent)\n"
                  << scope_tab(2) << "{\n"
                  << scope_tab(2) << "}\n\n"
               ).generate(sink, attributes::unused, context);

@@ -674,6 +674,9 @@ struct parameter_def
   documentation_def documentation;
   eina::optional<expression_def> default_value;
   Eolian_Unit const* unit;
+  // @nullable in the .eo: null is a legitimate value here, as opposed to a
+  // precondition violation.
+  bool is_nullable;
 
   friend inline bool operator==(parameter_def const& lhs, parameter_def const& rhs)
   {
@@ -681,7 +684,8 @@ struct parameter_def
       && lhs.type == rhs.type
       && lhs.param_name == rhs.param_name
       && lhs.documentation == rhs.documentation
-      && lhs.default_value == rhs.default_value;
+      && lhs.default_value == rhs.default_value
+      && lhs.is_nullable == rhs.is_nullable;
   }
   friend inline bool operator!=(parameter_def const& lhs, parameter_def const& rhs)
   {
@@ -690,7 +694,7 @@ struct parameter_def
 
   parameter_def(parameter_direction direction, type_def type, std::string param_name,
                 documentation_def documentation, Eolian_Unit const* unit)
-    : direction(std::move(direction)), type(std::move(type)), param_name(std::move(param_name)), documentation(documentation), unit(unit) {}
+    : direction(std::move(direction)), type(std::move(type)), param_name(std::move(param_name)), documentation(documentation), unit(unit), is_nullable(false) {}
   parameter_def(Eolian_Function_Parameter const* param, Eolian_Unit const* _unit)
     : type( ::eolian_parameter_type_get(param)
             , _unit
@@ -702,6 +706,7 @@ struct parameter_def
                         ::eolian_parameter_default_value_get(param) :
                         eina::optional<expression_def>{})
     , unit(_unit)
+    , is_nullable(::eolian_parameter_is_nullable(param))
   {
      Eolian_Parameter_Direction direction = ::eolian_parameter_direction_get(param);
      switch(direction)
@@ -810,6 +815,8 @@ struct function_def
 
   function_type type;
   member_scope scope;
+  // @nullable on the return, same meaning as parameter_def::is_nullable.
+  bool return_is_nullable = false;
   bool is_beta;
   bool is_protected;
   bool is_static;
@@ -833,7 +840,8 @@ struct function_def
       && lhs.scope == rhs.scope
       && lhs.is_beta == rhs.is_beta
       && lhs.is_protected == rhs.is_protected
-      && lhs.is_static == rhs.is_static;
+      && lhs.is_static == rhs.is_static
+      && lhs.return_is_nullable == rhs.return_is_nullable;
   }
   friend inline bool operator!=(function_def const& lhs, function_def const& rhs)
   {
@@ -845,6 +853,7 @@ struct function_def
     : return_type(void_), explicit_return_type(void_), unit(unit)
   {
      Eolian_Type const* r_type = ::eolian_function_return_type_get(function, type);
+     return_is_nullable = ::eolian_function_return_is_nullable(function, type);
      name = ::eolian_function_name_get(function);
      return_documentation = eolian_function_return_documentation_get(function, type);
      scope = static_cast<member_scope>(eolian_function_scope_get(function, type));
@@ -891,6 +900,9 @@ struct function_def
          if(!r_type && type == EOLIAN_PROP_GET && values.size() == 1)
            {
              return_type = values[0].type;
+             // The value is returned in C rather than filled in an
+             // out-parameter, so its @nullable is the return's.
+             return_is_nullable = values[0].is_nullable;
              if (return_documentation.summary.empty())
                return_documentation = values[0].documentation;
 
@@ -1169,6 +1181,9 @@ struct event_def
   eina::optional<type_def> type;
   std::string name, c_name;
   bool is_beta, is_protected;
+  // @nullable on the event payload: whether the value delivered with the
+  // event can be null.
+  bool is_nullable;
   documentation_def documentation;
 
   friend inline bool operator==(event_def const& lhs, event_def const& rhs)
@@ -1179,6 +1194,7 @@ struct event_def
       && lhs.c_name == rhs.c_name
       && lhs.is_beta == rhs.is_beta
       && lhs.is_protected == rhs.is_protected
+      && lhs.is_nullable == rhs.is_nullable
       && lhs.documentation == rhs.documentation;
   }
   friend inline bool operator!=(event_def const& lhs, event_def const& rhs)
@@ -1189,7 +1205,7 @@ struct event_def
   event_def(klass_name _klass, type_def type, std::string name, std::string c_name,
           bool is_beta, bool is_protected, documentation_def documentation)
     : klass(_klass), type(type), name(name), c_name(c_name), is_beta(is_beta), is_protected(is_protected)
-    , documentation(documentation) {}
+    , is_nullable(false), documentation(documentation) {}
 
   event_def(Eolian_Event const* event, Eolian_Class const* cls, Eolian_Unit const* unit)
     : klass(cls, {attributes::qualifier_info::is_none, std::string()})
@@ -1203,6 +1219,7 @@ struct event_def
     , c_name( ::eolian_event_c_macro_get(event))
     , is_beta( ::eolian_event_is_beta(event) || klass.is_beta)
     , is_protected( ::eolian_event_scope_get(event) == EOLIAN_SCOPE_PROTECTED)
+    , is_nullable( ::eolian_event_is_nullable(event))
     , documentation( ::eolian_event_documentation_get(event)) {}
 };
 

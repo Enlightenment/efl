@@ -63,6 +63,7 @@
 #endif
 
 #include "dummy_test_iface.eo.h"
+#include "dummy_nullable_iface.eo.h"
 #include "dummy_inherit_iface.eo.h"
 #include "dummy_numberwrapper.eo.h"
 #include "dummy_test_object.eo.h"

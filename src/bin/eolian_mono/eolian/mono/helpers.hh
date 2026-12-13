@@ -16,6 +16,10 @@
 #ifndef EOLIAN_MONO_HELPERS_HH
 #define EOLIAN_MONO_HELPERS_HH
 
+#include <set>
+#include <string>
+#include <type_traits>
+
 #include "grammar/klass_def.hpp"
 #include "blacklist.hh"
 #include "generation_contexts.hh"
@@ -32,6 +36,81 @@ namespace attributes = efl::eolian::grammar::attributes;
 inline bool need_struct_conversion(attributes::regular_type_def const* regular)
 {
    return regular && regular->is_struct() && !blacklist::is_struct_blacklisted(*regular);
+}
+
+/* Whether this generation run marks nullable values.
+ *
+ * Not every generator runs under a context carrying options_context -- the
+ * part accessors, for one -- so ask whether the tag is there before reaching
+ * for it, and answer no when it is not. */
+template <typename Context>
+inline bool want_nullable_impl(Context const& context, std::true_type)
+{
+   return efl::eolian::grammar::context_find_tag<options_context>(context).want_nullable;
+}
+
+template <typename Context>
+inline bool want_nullable_impl(Context const&, std::false_type)
+{
+   return false;
+}
+
+template <typename Context>
+inline bool want_nullable(Context const& context)
+{
+   return want_nullable_impl(context,
+     std::integral_constant<bool,
+       efl::eolian::grammar::tag_check<options_context, typename std::decay<Context>::type>::value>{});
+}
+
+/* Whether this renders as a C# value type.
+ *
+ * Only reference types take the `?` suffix that @nullable maps to. Putting it
+ * on a value type would mean Nullable<T>, which is a different type with a
+ * different marshalling: that is what @optional already does.
+ *
+ * Written as "not a value type" rather than "is a reference type" on purpose.
+ * The error directions are not symmetric: a `?` that should not be there makes
+ * the API accept a null it will ignore, while a missing one on something that
+ * really can be null is a NullReferenceException in the caller. So anything
+ * unrecognised is treated as a reference type.
+ */
+inline bool is_csharp_value_type(attributes::type_def const& type)
+{
+   static const std::set<std::string> primitives =
+     { "byte", "ubyte", "char", "short", "ushort", "int", "uint", "long", "ulong"
+     , "llong", "ullong", "int8", "int16", "int32", "int64"
+     , "uint8", "uint16", "uint32", "uint64", "float", "double", "bool"
+     , "size", "ssize", "ptrdiff", "intptr", "uintptr", "void_ptr", "void"
+     , "Eina.Error", "Eina.Rect", "Eina.Size2D", "Eina.Position2D"
+     /* An opaque struct in C that the binding maps to the Eina.ValueType
+      * enum. */
+     , "Eina.Value_Type", "Value_Type"
+     /* Eolian builtins that land on C# structs: binbuf and strbuf are
+      * classes, so they are not here. */
+     , "slice", "rw_slice", "Eina.Slice", "Eina.Rw_Slice" };
+
+   if (auto const* regular = efl::eina::get<attributes::regular_type_def>(&type.original_type))
+     {
+        if (regular->is_struct() || regular->is_enum())
+          return true;
+        /* An alias is generated as a C# struct wrapping the type it aliases,
+         * and every alias in the tree aliases a scalar. */
+        if (regular->is_alias())
+          return true;
+        return primitives.find(regular->base_type) != primitives.end();
+     }
+   if (auto const* complex = efl::eina::get<attributes::complex_type_def>(&type.original_type))
+     return primitives.find(complex->outer.base_type) != primitives.end();
+   return false;
+}
+
+/* The `?` marking a value @nullable in the .eo, or nothing: when the run does
+ * not emit nullable annotations, or when the type is a C# value type. */
+template <typename Context>
+inline std::string nullable_marker(Context const& context, bool is_nullable, attributes::type_def const& type)
+{
+   return (want_nullable(context) && is_nullable && !is_csharp_value_type(type)) ? "?" : "";
 }
 
 inline bool need_struct_conversion(attributes::parameter_def const& param, attributes::regular_type_def const* regular)

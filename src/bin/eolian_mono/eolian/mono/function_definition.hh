@@ -249,6 +249,7 @@ struct function_definition_generator
     std::string return_type;
     if(!as_generator(eolian_mono::type(true)).generate(std::back_inserter(return_type), f.return_type, context))
       return false;
+    return_type += helpers::nullable_marker(context, f.return_is_nullable, f.return_type);
 
     if(!as_generator
        (documentation(2)).generate(sink, f, context))
@@ -508,23 +509,54 @@ struct property_wrapper_definition_generator
       if (property.setter && property.setter->explicit_return_type.c_type == "Eina_Success_Flag")
           set_has_return_error = true;
 
+      // The getter says what a caller can get back; the setter what it can be
+      // given. A C# property has one type for both, so where they differ the
+      // type follows the getter and an attribute corrects the setter side.
+      auto getter_value_is_nullable = [&] (size_t i)
+        {
+           if (get_params == 0)
+             return (i == 0) && property.getter->return_is_nullable;
+           return (i < get_params) && property.getter->parameters[i].is_nullable;
+        };
+
       if (parameters.size() == 1)
       {
+        bool const get_nullable = !helpers::nullable_marker(context, getter_value_is_nullable(0),
+                                                            parameters[0].type).empty();
+        bool const set_nullable = !helpers::nullable_marker(context,
+                                    property.setter.is_engaged() && property.setter->parameters[0].is_nullable,
+                                    parameters[0].type).empty();
+        std::string asymmetry;
+        if (property.setter.is_engaged() && (get_nullable != set_nullable))
+          asymmetry = get_nullable ? "[System.Diagnostics.CodeAnalysis.DisallowNull] "
+                                   : "[System.Diagnostics.CodeAnalysis.AllowNull] ";
+
         if (!as_generator(
                     documentation(2)
-                    << scope_tab(2) << scope << (is_static ? "static " : "") << type(true) << " " << managed_name << " {\n"
-              ).generate(sink, std::make_tuple(property, parameters[0].type), context))
+                    << scope_tab(2) << string << scope << (is_static ? "static " : "") << type(true) << string << " " << managed_name << " {\n"
+              ).generate(sink, std::make_tuple(property, asymmetry, parameters[0].type, std::string(get_nullable ? "?" : "")), context))
           return false;
       }
       else
       {
-        if (!as_generator
-            (
-             documentation(2)
-             << scope_tab(2) << scope << (is_static ? "static (" : "(")
-             << (attribute_reorder<1, -1>(type(true) /*<< " " << argument*/) % ", ") << ") "
-             << managed_name << " {\n"
-            ).generate(sink, std::make_tuple(property, parameters), context))
+        // Each element of the tuple carries its own nullability. The tuple has
+        // no room for the asymmetry attributes above.
+        if (!as_generator(documentation(2)).generate(sink, property, context))
+          return false;
+        if (!as_generator(scope_tab(2) << scope << (is_static ? "static (" : "("))
+              .generate(sink, attributes::unused, context))
+          return false;
+
+        for (size_t i = 0; i < parameters.size(); i++)
+          {
+             std::string nullable = helpers::nullable_marker(context, getter_value_is_nullable(i),
+                                                             parameters[i].type);
+             if (!as_generator(string << type(true) << string)
+                   .generate(sink, std::make_tuple(std::string((i == 0) ? "" : ", "), parameters[i].type, nullable), context))
+               return false;
+          }
+
+        if (!as_generator(") " << string << " {\n").generate(sink, managed_name, context))
           return false;
       }
 

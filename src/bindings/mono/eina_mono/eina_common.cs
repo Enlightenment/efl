@@ -92,7 +92,7 @@ public static class MemoryNative
         return NativeCustomExportFunctions.efl_mono_native_alloc_copy(ptr, Convert.ToUInt32(count));
     }
 
-    public static IntPtr StrDup(string str)
+    public static IntPtr StrDup(string? str)
     {
         return NativeCustomExportFunctions.efl_mono_native_strdup(str);
     }
@@ -109,7 +109,7 @@ public static class MemoryNative
     /// <param name="str"> The NULL-terminated string to retrieve an instance of.</param>
     /// <returns> A pointer to an instance of the string on success,
     ///  on failure a exception is raised.</returns>
-    public static IntPtr AddStringshare(string str)
+    public static IntPtr AddStringshare(string? str)
     {
         IntPtr nativeStr = StringConversion.ManagedStringToNativeUtf8Alloc(str);
         try

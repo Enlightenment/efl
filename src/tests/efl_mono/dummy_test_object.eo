@@ -74,6 +74,12 @@ struct @free(free) Dummy.StructSimple {
    fmyint: Dummy.MyInt;
 }
 
+struct @free(free) Dummy.StructCollections {
+   [[A struct of collections, none of which has to be given. @since 1.66]]
+   farray: array<string>;
+   fobj: Dummy.Numberwrapper;
+}
+
 struct @beta @free(free) Dummy.StructComplex {
    farray: array<string>;
    flist: list<string>;

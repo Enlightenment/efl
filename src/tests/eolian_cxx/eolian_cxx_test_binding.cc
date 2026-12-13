@@ -588,6 +588,30 @@ EFL_START_TEST(eolian_cxx_test_beta_cascading)
 }
 EFL_END_TEST
 
+/* Two definitions that differ only in what @nullable says are not the same
+   definition: the generators read the flag to decide what to emit. */
+EFL_START_TEST(eolian_cxx_test_nullable_distinguishes_definitions)
+{
+  using efl::eolian::grammar::attributes::parameter_def;
+  using efl::eolian::grammar::attributes::parameter_direction;
+  using efl::eolian::grammar::attributes::documentation_def;
+  using efl::eolian::grammar::attributes::klass_name;
+  using efl::eolian::grammar::attributes::void_;
+
+  parameter_def param(parameter_direction::in, void_, "p", documentation_def(), nullptr);
+  parameter_def nullable_param = param;
+  ck_assert(param == nullable_param);
+  nullable_param.is_nullable = true;
+  ck_assert(param != nullable_param);
+
+  event_def evt(klass_name(), void_, "e", "E", false, false, documentation_def());
+  event_def nullable_evt = evt;
+  ck_assert(evt == nullable_evt);
+  nullable_evt.is_nullable = true;
+  ck_assert(evt != nullable_evt);
+}
+EFL_END_TEST
+
 namespace {
 /* A closure member whose destruction is counted, once per object. */
 struct counted
@@ -1061,4 +1085,5 @@ eolian_cxx_test_binding(TCase* tc)
    tcase_add_test(tc, eolian_cxx_test_constructors);
    tcase_add_test(tc, eolian_cxx_test_beta);
    tcase_add_test(tc, eolian_cxx_test_beta_cascading);
+   tcase_add_test(tc, eolian_cxx_test_nullable_distinguishes_definitions);
 }

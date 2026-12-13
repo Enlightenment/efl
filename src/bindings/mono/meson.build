@@ -70,6 +70,8 @@ if (get_option('mono-beta'))
    beta_option = '-b'
 endif
 
+nullable_option = '--nullable'
+
 mono_generator_target = []
 mono_files = []
 foreach lib : mono_sublibs
@@ -100,7 +102,7 @@ foreach lib : mono_sublibs
           mono_generator_target += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
             input : join_paths(subdir_file_location, mono_gen_file),
             output : [mono_gen_file + '.cs'],
-            command : [eolian_mono_gen, beta_option, '-I', meson.current_source_dir(), eolian_include_directories,
+            command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
                                        '--dllimport', dllimport,
                                        '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
                                        '-e', get_option('mono-examples-dir'), partial,

@@ -1,0 +1,17 @@
+import eina_types;
+
+class Dummy.Nullable_Binbuf extends Efl.Object
+{
+   [[Not generated with the rest: eolian_mono has to refuse it, see the
+     eolian-mono-nullable-binbuf test.
+
+     @since 1.66
+   ]]
+   methods {
+      take {
+         params {
+            @in maybe: binbuf @nullable;
+         }
+      }
+   }
+}

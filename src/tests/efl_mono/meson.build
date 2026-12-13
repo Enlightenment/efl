@@ -4,6 +4,7 @@ eo_files = [
     'dummy_numberwrapper.eo',
     'dummy_test_object.eo',
     'dummy_test_iface.eo',
+    'dummy_nullable_iface.eo',
     'dummy_inherit_helper.eo',
     'dummy_inherit_iface.eo',
     'dummy_part_holder.eo',
@@ -51,7 +52,7 @@ foreach mono_gen_file : eo_files
   eo_file_targets += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
     input : mono_gen_file,
     output : [mono_gen_file + '.cs'],
-    command : [eolian_mono_gen, beta_option, '-I', meson.current_source_dir(), eolian_include_directories,
+    command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
                                 '--dllimport', 'efl_mono_native_test',
                                 '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
                                 '@INPUT@'])
@@ -73,6 +74,7 @@ efl_mono_src = [
       'FunctionPointers.cs',
       'FunctionPointerMarshalling.cs',
       'Model.cs',
+      'Nullable.cs',
       'Parts.cs',
       'Promises.cs',
       'Strbuf.cs',
@@ -164,3 +166,15 @@ eolian_mono_helpers_suite = executable('eolian-mono-suite',
 )
 
 test('eolian-mono-suite', eolian_mono_helpers_suite)
+
+# A @nullable parameter whose handle is read right away has no null to pass,
+# so the generator refuses it instead of guarding a null the .eo allows. What
+# it writes before giving up is not named .cs, the test project compiles those.
+python3 = find_program('python3')
+test('eolian-mono-nullable-binbuf',
+  python3,
+  args : [files('expect_generator_error.py'), '@nullable is not supported',
+          eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+          '--dllimport', 'efl_mono_native_test',
+          '-o', join_paths(meson.current_build_dir(), 'dummy_nullable_binbuf.refused'),
+          join_paths(meson.current_source_dir(), 'dummy_nullable_binbuf.eo')])

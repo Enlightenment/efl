@@ -24,6 +24,7 @@
 #include "grammar/klass_def.hpp"
 #include "type_match.hh"
 #include "name_helpers.hh"
+#include "helpers.hh"
 #include "using_decl.hh"
 
 namespace eolian_mono {
@@ -324,11 +325,13 @@ struct event_argument_wrapper_generator
              return false;
         }
 
+      std::string nullable = helpers::nullable_marker(context, evt.is_nullable, *etype);
+
       if (!as_generator(scope_tab(2) << "/// </summary>\n"
                         << scope_tab(2) << "/// <value>" << documentation_string << "</value>\n"
-                        << scope_tab(2) << "public " << type << " Arg { get; set; }\n"
+                        << scope_tab(2) << "public " << type << string << " Arg { get; set; }\n"
                         << scope_tab << "}\n\n"
-                 ).generate(sink, std::make_tuple(evt.documentation.summary, *etype), context))
+                 ).generate(sink, std::make_tuple(evt.documentation.summary, *etype, nullable), context))
         return false;
 
       return true;

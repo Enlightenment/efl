@@ -16,6 +16,7 @@
 #ifndef EOLIAN_MONO_STRUCT_FIELDS_HH
 #define EOLIAN_MONO_STRUCT_FIELDS_HH
 
+#include "helpers.hh"
 #include "grammar/generator.hpp"
 #include "grammar/klass_def.hpp"
 #include "grammar/indentation.hpp"
@@ -57,8 +58,11 @@ struct field_argument_default_generator
    template<typename OutputIterator, typename Context>
    bool generate(OutputIterator sink, attributes::struct_field_def const& field, Context const& context) const
    {
-       if (!as_generator(type << " " << string << " = default(" << type << ")")
-               .generate(sink, std::make_tuple(field.type, name_helpers::to_field_name(field.name), field.type), context))
+       // Leaving the argument out is the caller's choice, so it defaults to null.
+       std::string nullable = helpers::nullable_marker(context, true, field.type);
+
+       if (!as_generator(type << string << " " << string << " = default(" << type << ")")
+               .generate(sink, std::make_tuple(field.type, nullable, name_helpers::to_field_name(field.name), field.type), context))
            return false;
        return true;
    }
