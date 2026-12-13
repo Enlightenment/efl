@@ -203,9 +203,8 @@ struct class_definition_generator
              ))).generate(sink, std::vector<attributes::event_def>{e}, context))
             return false;
 
-          /* EXPERIMENTAL: event_cb_add */
-          if (!as_generator("#ifdef EFL_CXXPERIMENTAL\n").generate(sink, attributes::unused, context))
-            return false;
+          /* Registering a handler on the object, btn.clicked_event_cb_add(f),
+           * as an alternative to the free function efl::eolian::event_add. */
           if (!as_generator(
                  scope_tab << "template <typename F>\n"
                  << scope_tab << "typename std::enable_if<std::is_bind_expression<F>::value, ::efl::eolian::signal_connection>::type\n"
@@ -223,8 +222,6 @@ struct class_definition_generator
                  << scope_tab << scope_tab << "return ::efl::eolian::event_add(" << string_replace(',', '_') << "_event, *this, std::bind(function));\n"
                  << scope_tab << "}\n")
               .generate(sink, std::make_tuple(e.name, e.name), context))
-            return false;
-          if (!as_generator("#endif\n").generate(sink, attributes::unused, context))
             return false;
 
           if (e.is_beta && !as_generator("#endif\n").generate(sink, attributes::unused, context))
