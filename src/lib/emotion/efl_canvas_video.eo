@@ -56,6 +56,7 @@ class @beta Efl.Canvas.Video extends Efl.Canvas.Group
         Efl.File.load;
         Efl.File.unload;
         Efl.File.file { set; }
+        Efl.File.mmap { set; }
         Efl.File.loaded { get; }
         Efl.Player.playing { get; set; }
         Efl.Player.paused { get; set; }

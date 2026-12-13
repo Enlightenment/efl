@@ -65,7 +65,6 @@ struct _Efl_Canvas_Video_Data
    Emotion_Engine_Instance *engine_instance;
 
    const char    *engine;
-   const char    *file;
    Evas_Object   *obj;
    Evas_Object   *bg;
 
@@ -310,8 +309,7 @@ _efl_canvas_video_engine_set(Eo *obj, Efl_Canvas_Video_Data *pd, const char *eng
 
    eina_stringshare_replace(&(sd->engine), engine);
 
-   file = sd->file;
-   sd->file = NULL;
+   file = efl_file_get(obj);
 
    eina_stringshare_del(sd->title);
    sd->title = NULL;
@@ -336,17 +334,9 @@ _efl_canvas_video_engine_set(Eo *obj, Efl_Canvas_Video_Data *pd, const char *eng
    if (sd->engine_instance) emotion_engine_instance_del(sd->engine_instance);
    sd->engine_instance = NULL;
    _engine_init(obj, sd);
-   if (!sd->engine_instance)
-     {
-        sd->file = file;
-        return EINA_FALSE;
-     }
+   if (!sd->engine_instance) return EINA_FALSE;
 
-   if (file)
-     {
-        emotion_object_file_set(obj, file);
-        eina_stringshare_del(file);
-     }
+   if (file) emotion_object_file_set(obj, file);
 
    return EINA_TRUE;
 }
@@ -362,9 +352,15 @@ _efl_canvas_video_efl_file_file_set(Eo *obj, Efl_Canvas_Video_Data *sd, const ch
 {
    DBG("file=%s", file);
 
-   eina_stringshare_replace(&sd->file, file);
    sd->loaded = 0;
    return efl_file_set(efl_super(obj, MY_CLASS), file);
+}
+
+EOLIAN static Eina_Error
+_efl_canvas_video_efl_file_mmap_set(Eo *obj, Efl_Canvas_Video_Data *sd, const Eina_File *f)
+{
+   if (f != efl_file_mmap_get(obj)) sd->loaded = 0;
+   return efl_file_mmap_set(efl_super(obj, MY_CLASS), f);
 }
 
 EOLIAN static Eina_Bool
@@ -392,7 +388,7 @@ _efl_canvas_video_efl_file_unload(Eo *obj EINA_UNUSED, Efl_Canvas_Video_Data *sd
 EOLIAN static Eina_Error
 _efl_canvas_video_efl_file_load(Eo *obj EINA_UNUSED, Efl_Canvas_Video_Data *sd)
 {
-   const char *file = sd->file;
+   const char *file = efl_file_get(obj);
    if (!sd->engine_instance) _engine_init(obj, sd);
    if (!sd->engine_instance)
      {
@@ -419,11 +415,11 @@ _efl_canvas_video_efl_file_load(Eo *obj EINA_UNUSED, Efl_Canvas_Video_Data *sd)
 
         if (!emotion_engine_instance_file_open(sd->engine_instance, file2))
           {
-             WRN("Couldn't open file=%s", sd->file);
+             WRN("Couldn't open file=%s", file);
              return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
           }
         free(file2);
-        DBG("successfully opened file=%s", sd->file);
+        DBG("successfully opened file=%s", file);
         sd->pos = 0.0;
         if (sd->play) emotion_engine_instance_play(sd->engine_instance, 0.0);
      }
@@ -1619,16 +1615,18 @@ EMOTION_API void
 emotion_object_last_position_load(Evas_Object *obj)
 {
    Efl_Canvas_Video_Data *sd;
+   const char *file;
    const char *tmp;
 #ifndef HAVE_EIO
    double xattr;
 #endif
 
    E_SMART_OBJ_GET(sd, obj, E_OBJ_NAME);
-   if (!sd->file) return;
+   file = efl_file_get(obj);
+   if (!file) return;
 
-   if (!strncmp(sd->file, "file://", 7)) tmp = sd->file + 7;
-   else if (!strstr(sd->file, "://")) tmp = sd->file;
+   if (!strncmp(file, "file://", 7)) tmp = file + 7;
+   else if (!strstr(file, "://")) tmp = file;
    else return;
 
 #ifdef HAVE_EIO
@@ -1690,13 +1688,15 @@ EMOTION_API void
 emotion_object_last_position_save(Evas_Object *obj)
 {
    Efl_Canvas_Video_Data *sd;
+   const char *file;
    const char *tmp;
 
    E_SMART_OBJ_GET(sd, obj, E_OBJ_NAME);
-   if (!sd->file) return;
+   file = efl_file_get(obj);
+   if (!file) return;
 
-   if (!strncmp(sd->file, "file://", 7)) tmp = sd->file + 7;
-   else if (!strstr(sd->file, "://")) tmp = sd->file;
+   if (!strncmp(file, "file://", 7)) tmp = file + 7;
+   else if (!strstr(file, "://")) tmp = file;
    else return;
 #ifdef HAVE_EIO
    Emotion_Xattr_Data *xattr = sd->xattr;
@@ -2210,10 +2210,8 @@ _efl_canvas_video_efl_canvas_group_group_del(Evas_Object *obj EINA_UNUSED, Efl_C
    sd->job = NULL;
    if (sd->anim) ecore_animator_del(sd->anim);
    sd->anim = NULL;
-   eina_stringshare_del(sd->file);
    eina_stringshare_del(sd->progress.info);
    eina_stringshare_del(sd->ref.file);
-   sd->file = NULL;
    sd->progress.info = NULL;
    sd->ref.file = NULL;
    _xattr_data_unref(sd->xattr);
