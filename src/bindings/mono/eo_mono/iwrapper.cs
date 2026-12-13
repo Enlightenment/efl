@@ -561,7 +561,7 @@ internal static class Globals
     /// <param name="future">The future to wrap.</param>
     /// <param name="token">Token to cancel the operation.</param>
     /// <returns>A task resolving to the future's payload.</returns>
-    internal static async System.Threading.Tasks.Task<T> WrapAsync<T>(Eina.Future future, CancellationToken token)
+    internal static async System.Threading.Tasks.Task<T> WrapAsync<T>(Eina.Future? future, CancellationToken token)
     {
         using (Eina.Value value = await WrapAsync(future, token).ConfigureAwait(false))
         {
@@ -593,7 +593,7 @@ internal static class Globals
     /// <param name="future">The future to wrap.</param>
     /// <param name="token">Token to cancel the operation.</param>
     /// <returns>A task resolving to the elements.</returns>
-    internal static async System.Threading.Tasks.Task<IList<T>> WrapObjectListAsync<T>(Eina.Future future, CancellationToken token)
+    internal static async System.Threading.Tasks.Task<IList<T>> WrapObjectListAsync<T>(Eina.Future? future, CancellationToken token)
     {
         using (Eina.Value value = await WrapAsync(future, token).ConfigureAwait(false))
         {
@@ -609,8 +609,17 @@ internal static class Globals
         }
     }
 
-    internal static System.Threading.Tasks.Task<Eina.Value> WrapAsync(Eina.Future future, CancellationToken token)
+    internal static System.Threading.Tasks.Task<Eina.Value> WrapAsync(Eina.Future? future, CancellationToken token)
     {
+        // EFL answers with no future when it would not start the operation, an
+        // invalidated object being the usual reason. The task carries that,
+        // where the caller is already looking, instead of the call throwing.
+        if (future == null)
+        {
+            return System.Threading.Tasks.Task.FromException<Eina.Value>(
+                new InvalidOperationException("the asynchronous operation could not be started"));
+        }
+
         // Creates a task that will wait for SetResult for completion.
         // TaskCompletionSource is used to create tasks for 'external' Task sources.
         var tcs = new System.Threading.Tasks.TaskCompletionSource<Eina.Value>();

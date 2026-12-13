@@ -4693,6 +4693,11 @@ Eina_Future* _dummy_test_object_get_resolved_objects(Eo *obj, EINA_UNUSED Dummy_
     return _resolved_future(value);
 }
 
+Eina_Future* _dummy_test_object_get_null_future(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    return NULL;
+}
+
 Eina_Future* _dummy_test_object_get_resolved_rect(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
 {
     Eina_Value value;

@@ -262,6 +262,20 @@ class TestFrozenAsyncSignatures
     }
 }
 
+class TestNullFutureAsyncMethods
+{
+    public static void test_a_null_future_faults_the_task()
+    {
+        var obj = new Dummy.TestObject();
+
+        Task<Eina.Value> task = obj.GetNullFutureAsync();
+
+        Test.Assert(task.IsFaulted, "The task should have failed rather than the call.");
+        Test.AssertRaises<AggregateException>(() => task.Wait(1000));
+        obj.Dispose();
+    }
+}
+
 class TestStructFutureAsyncMethods
 {
     public static void test_awaiting_a_struct_future_completes()

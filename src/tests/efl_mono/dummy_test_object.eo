@@ -1647,6 +1647,11 @@ class Dummy.Test_Object extends Efl.Object implements Dummy.Test_Iface {
          return: future<array<Efl.Object>>;
       }
 
+      get_null_future {
+         [[A future the C side could not create.]]
+         return: future<any_value_ref> @nullable;
+      }
+
       get_resolved_rect {
          [[An already resolved future of a struct, a type Eina.Value has no
            managed counterpart for.]]
