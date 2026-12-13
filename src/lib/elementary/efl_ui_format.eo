@@ -65,7 +65,7 @@ mixin Efl.Ui.Format requires Efl.Object
            If the conversion fails the other mechanisms will be tried, according to their priorities.
          ]]
          values {
-            func: Efl.Ui.Format_Func; [[User-provided formatting function.]]
+            func: Efl.Ui.Format_Func @nullable; [[User-provided formatting function, or $null to use the other mechanisms.]]
          }
       }
 

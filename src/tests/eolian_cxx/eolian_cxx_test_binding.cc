@@ -330,6 +330,29 @@ klass_def init_test_data(std::string const target_file, std::string const target
    return klass;
 }
 
+/* Two parameters that differ only in being @nullable are not the same
+ * parameter: the generated code differs (nullptr is accepted for one). */
+EFL_START_TEST(eolian_cxx_test_parameter_nullable_is_compared)
+{
+  efl::eolian::eolian_init eolian_init;
+  efl::eolian::eolian_state eolian_state;
+
+  klass_def cls = init_test_data("fnptr.eo", "Fnptr", eolian_state);
+  auto apply = std::find_if(cls.functions.cbegin(), cls.functions.cend(), [](const function_def &f) {
+     return f.name == "apply";
+  });
+  ck_assert(apply != cls.functions.cend());
+
+  auto first = apply->parameters[0];
+  ck_assert(first.is_nullable);
+
+  auto not_nullable = first;
+  not_nullable.is_nullable = false;
+  ck_assert(first != not_nullable);
+  ck_assert(first == first);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_cxx_test_properties)
 {
   efl::eolian::eolian_init eolian_init;
@@ -1070,6 +1093,7 @@ eolian_cxx_test_binding(TCase* tc)
    tcase_add_test(tc, eolian_cxx_test_event_connect_after_invalidate);
    tcase_add_test(tc, eolian_cxx_test_string_event_payload);
    tcase_add_test(tc, eolian_cxx_test_string_arrays);
+   tcase_add_test(tc, eolian_cxx_test_parameter_nullable_is_compared);
    tcase_add_test(tc, eolian_cxx_test_binding_constructor_only_required);
    tcase_add_test(tc, eolian_cxx_test_binding_constructor_all_optionals);
    tcase_add_test(tc, eolian_cxx_test_type_generation);

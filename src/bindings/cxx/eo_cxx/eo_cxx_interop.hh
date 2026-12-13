@@ -468,6 +468,25 @@ inline Eina_Value* convert_to_c_impl( ::efl::eina::value v, tag<Eina_Value*, in_
   eina_value_copy(v.native_handle(), nv);
   return nv;
 }
+/* A value handed over to C, which frees it (an @move return of a callback):
+ * a copy of its own. It starts out empty and eina_value_copy sets the copy up
+ * itself, so nothing is set up twice and nothing a setup allocated is lost. */
+inline Eina_Value* convert_to_c_impl( ::efl::eina::value const& v, tag<Eina_Value*, ::efl::eina::value, true>)
+{
+  /* A value with no handle (value(nullptr), or an adopted NULL) has nothing to
+   * copy, and C must not get NULL, which the callback's contract rules out. It
+   * gets an error value, which is what a callback with no value to give says.
+   * So does a copy that could not be made. */
+  if (!v.native_handle()) return eina_value_error_new(EINVAL);
+  Eina_Value* nv = eina_value_new(nullptr);
+  if (!nv) return eina_value_error_new(ENOMEM);
+  if (!eina_value_copy(v.native_handle(), nv))
+    {
+       eina_value_free(nv);
+       return eina_value_error_new(ENOMEM);
+    }
+  return nv;
+}
 inline Eina_Value const* convert_to_c_impl( ::efl::eina::value& v, tag<Eina_Value const*, in_traits<eina::value>::type>)
 {
   Eina_Value* nv = eina_value_new(v.type_info());
@@ -583,10 +602,12 @@ Eina_Iterator const* convert_to_c_impl(efl::eina::iterator<T>const& i, tag<Eina_
   return i._lend_native_handle();
 }
 template <typename T>
-Eina_Iterator* convert_to_c_impl(efl::eina::iterator<T>const& /*i*/, tag<Eina_Iterator *, efl::eina::iterator<T>const&, true>)
+Eina_Iterator* convert_to_c_impl(efl::eina::iterator<T>const& i, tag<Eina_Iterator *, efl::eina::iterator<T>const&, true>)
 {
-  // Eina Iterator must be copied
-  std::abort();
+  // C takes the iterator over and frees it: this one gives up its handle and
+  // is empty afterwards, like any other iterator that has been copied from.
+  // An iterator with nothing left hands over NULL.
+  return i.release_native_handle();
 }
 template <typename T>
 Eina_Accessor* convert_to_c_impl(efl::eina::accessor<T>const& i, tag<Eina_Accessor *, efl::eina::accessor<T>const&>)

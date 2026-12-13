@@ -154,6 +154,59 @@ EFL_START_TEST(eina_cxx_string_iterator)
 }
 EFL_END_TEST
 
+/* The handle an iterator gives away starts at the element the iterator points
+ * to, which the iterator had already read, and the iterator is empty after. */
+EFL_START_TEST(eina_cxx_iterator_release)
+{
+  efl::eina::eina_init eina_init;
+
+  int values[] = {5, 10, 15};
+  Eina_List* list = nullptr;
+  for (int& v : values)
+    list = eina_list_append(list, &v);
+
+  efl::eina::iterator<int> iterator(eina_list_iterator_new(list));
+  ++iterator;
+
+  Eina_Iterator* native = iterator.release_native_handle();
+  ck_assert(native != nullptr);
+  ck_assert(iterator.native_handle() == nullptr);
+
+  void* data;
+  ck_assert(eina_iterator_next(native, &data));
+  ck_assert_int_eq(*static_cast<int*>(data), 10);
+  ck_assert(eina_iterator_next(native, &data));
+  ck_assert_int_eq(*static_cast<int*>(data), 15);
+  ck_assert(!eina_iterator_next(native, &data));
+  ck_assert(eina_iterator_container_get(native) == list);
+  eina_iterator_free(native);
+  eina_list_free(list);
+
+  /* Nothing left, nothing to give. */
+  ck_assert(efl::eina::iterator<int>().release_native_handle() == nullptr);
+}
+EFL_END_TEST
+
+/* An iterator handed to C as @move reaches the converter as a const
+ * reference, and a const iterator can be given away: the handle is mutable
+ * state, like it is for a copy. */
+EFL_START_TEST(eina_cxx_iterator_release_const)
+{
+  efl::eina::eina_init eina_init;
+
+  int value = 7;
+  Eina_List* list = eina_list_append(nullptr, &value);
+
+  efl::eina::iterator<int> const iterator(eina_list_iterator_new(list));
+  Eina_Iterator* native = iterator.release_native_handle();
+  ck_assert(native != nullptr);
+  ck_assert(iterator.native_handle() == nullptr);
+
+  eina_iterator_free(native);
+  eina_list_free(list);
+}
+EFL_END_TEST
+
 void
 eina_test_iterator(TCase *tc)
 {
@@ -161,4 +214,6 @@ eina_test_iterator(TCase *tc)
   tcase_add_test(tc, eina_cxx_iterator_assign);
   tcase_add_test(tc, eina_cxx_iterator_equal);
   tcase_add_test(tc, eina_cxx_eo_iterator_equal);
+  tcase_add_test(tc, eina_cxx_iterator_release);
+  tcase_add_test(tc, eina_cxx_iterator_release_const);
 }

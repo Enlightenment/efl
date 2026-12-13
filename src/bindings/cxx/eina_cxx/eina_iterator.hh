@@ -198,6 +198,23 @@ public:
 protected:
   /**
    * @internal
+   * Give the native handle away, together with the element this iterator
+   * points to, which the handle is already past.
+   * @return A native iterator that starts at @p current, or @c NULL when this
+   * iterator has nothing left. This iterator is empty after the call.
+   */
+  Eina_Iterator* _release_primed(void* current) const
+  {
+    Eina_Iterator* rest = _iterator;
+    if(!rest) return 0;
+    // Allocation first: if it throws, this iterator still owns its handle.
+    Eina_Iterator* primed = _primed_iterator::create(rest, current);
+    _iterator = 0;
+    return primed;
+  }
+
+  /**
+   * @internal
    * Lend the native handle, together with the element this iterator points
    * to, to code that reads it but does not free it. This iterator keeps
    * what it lent and frees it when it dies; it has nothing left afterwards,
@@ -338,6 +355,19 @@ public:
   }
 
   /**
+   * @brief Hand the iterator over to native code.
+   * @return A native @c Eina_Iterator that goes on from the element this
+   * iterator points to, which the caller owns and must free; @c NULL when
+   * there is nothing left.
+   *
+   * This iterator is empty after the call: the native iterator took its place.
+   */
+  Eina_Iterator* release_native_handle() const
+  {
+    return this->_release_primed(const_cast<void*>(static_cast<const void*>(_value)));
+  }
+
+  /**
    * @internal
    * Lend the iterator to native code that reads it without freeing it, for
    * the generated conversions: not part of the API.
@@ -437,6 +467,19 @@ public:
   }
 
   /**
+   * @brief Hand the iterator over to native code.
+   * @return A native @c Eina_Iterator that goes on from the object this
+   * iterator points to, which the caller owns and must free; @c NULL when
+   * there is nothing left.
+   *
+   * This iterator is empty after the call: the native iterator took its place.
+   */
+  Eina_Iterator* release_native_handle() const
+  {
+    return this->_release_primed(const_cast<void*>(static_cast<const void*>(_value)));
+  }
+
+  /**
    * @internal
    * Lend the iterator to native code that reads it without freeing it, for
    * the generated conversions: not part of the API.
@@ -532,6 +575,17 @@ public:
   pointer operator->() const
   {
     return &_view;
+  }
+
+  /**
+   * @brief Hand the iterator over to native code.
+   * @return A native @c Eina_Iterator that goes on from the string this
+   * iterator points to, which the caller owns and must free; @c NULL when
+   * there is nothing left.
+   */
+  Eina_Iterator* release_native_handle() const
+  {
+    return this->_release_primed(const_cast<char*>(_value));
   }
 
   /**

@@ -84,3 +84,15 @@ eolian_cxx_suite = executable('eolian_cxx_suite',
 test('eolian_cxx-suite', eolian_cxx_suite,
   env : test_env
 )
+
+# Calls that must not compile. Each is compiled the way the suite's own
+# callbacks test is, after the suite is built so the generated headers exist.
+if python3_prog.found()
+  test('eolian_cxx-compile-fail-nullptr-callback', python3_prog,
+    args : [files('compile_fail/check.py'),
+            meson.project_build_root(),
+            files('eolian_cxx_test_callbacks.cc'),
+            files('compile_fail/nullptr_callback.cc'),
+            'is not @nullable'],
+    depends : eolian_cxx_suite)
+endif

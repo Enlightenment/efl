@@ -3,6 +3,7 @@
 #endif
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <Eo.h>
 #include <Ecore.h>
@@ -60,6 +61,12 @@ _fnptr_apply(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED,
 {
    int r = 0;
 
+   /* A callback that is absent is absent whole: no data and no free function
+    * either. */
+   if ((!first && (first_data || first_free_cb))
+       || (!second && (second_data || second_free_cb)))
+     return -1;
+
    if (first) r += first(first_data, value);
    if (first_free_cb) first_free_cb(first_data);
    if (second) r += second(second_data, value);
@@ -103,6 +110,45 @@ _fnptr_take(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED, Eo *o)
    r = efl_ref_count(o);
    efl_unref(o);
    return r;
+}
+
+static int
+_fnptr_produce(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED, void *cb_data, Fnptr_Value_Func cb, Eina_Free_Cb cb_free_cb, int n)
+{
+   Eina_Value *v;
+   const char *s = NULL;
+   int r = -1;
+
+   v = cb ? cb(cb_data, n) : NULL;
+   if (v)
+     {
+        if (!eina_value_type_get(v)) r = -2;
+        else if (eina_value_type_get(v) == EINA_VALUE_TYPE_ERROR) r = -3;
+        else if (eina_value_type_get(v) == EINA_VALUE_TYPE_STRING)
+          {
+             eina_value_get(v, &s);
+             r = s ? (int)strlen(s) : -1;
+          }
+        else if (eina_value_type_get(v) == EINA_VALUE_TYPE_INT)
+          eina_value_get(v, &r);
+        eina_value_free(v);
+     }
+   if (cb_free_cb) cb_free_cb(cb_data);
+
+   return r;
+}
+
+static int
+_fnptr_sum(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED, Eina_Iterator *l)
+{
+   int *i, sum = 0;
+
+   if (!l) return -1;
+   EINA_ITERATOR_FOREACH(l, i)
+     sum += *i;
+   eina_iterator_free(l);
+
+   return sum;
 }
 
 static int

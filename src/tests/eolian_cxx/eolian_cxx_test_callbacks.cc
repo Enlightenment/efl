@@ -375,6 +375,87 @@ EFL_START_TEST(eolian_cxx_test_callbacks_null_wrapper_not_dying)
 }
 EFL_END_TEST
 
+/* nullptr is a callback too: C gets NULL for the data, the function and the
+ * free function, and nothing is leaked (the suite runs clean under valgrind). */
+EFL_START_TEST(eolian_cxx_test_callbacks_nullptr)
+{
+  efl::eo::eo_init init;
+
+  nonamespace::Fnptr obj(efl::eo::instantiate);
+  int calls = 0;
+
+  ck_assert_int_eq(obj.apply([&calls](int x) { ++calls; return x + 1; }, nullptr, 10), 11);
+  ck_assert_int_eq(calls, 1);
+
+  ck_assert_int_eq(obj.apply(nullptr, [&calls](int x) { ++calls; return x * 2; }, 10), 20);
+  ck_assert_int_eq(calls, 2);
+
+  ck_assert_int_eq(obj.apply(nullptr, nullptr, 10), 0);
+}
+EFL_END_TEST
+
+/* A value a callback returns goes to C as a copy of its own, which C frees:
+ * strings are the case that leaks or crashes when it is wrong, so the suite is
+ * also run under valgrind. */
+EFL_START_TEST(eolian_cxx_test_callbacks_owned_value)
+{
+  efl::eo::eo_init init;
+
+  nonamespace::Fnptr obj(efl::eo::instantiate);
+
+  ck_assert_int_eq(obj.produce([](int n) { return efl::eina::value(std::string(n, 'x')); }, 12), 12);
+  ck_assert_int_eq(obj.produce([](int n) { return efl::eina::value(n * 2); }, 21), 42);
+  ck_assert_int_eq(obj.produce([](int) { return efl::eina::value(); }, 1), -1);
+  ck_assert_int_eq(obj.produce(nullptr, 1), -1);
+
+  /* A value with no handle (efl::eina::value(nullptr), which is also what
+   * adopting a NULL gives) has nothing to hand over: C gets an error value,
+   * not NULL, which a callback must never return. */
+  ck_assert_int_eq(obj.produce([](int) { return efl::eina::value(nullptr); }, 1), -3);
+}
+EFL_END_TEST
+
+/* An iterator given to C as @move is C's to free: the C++ iterator gives up
+ * its handle, and C sees every element from the one the iterator points to,
+ * the one it had already read included. */
+EFL_START_TEST(eolian_cxx_test_callbacks_owned_iterator)
+{
+  efl::eo::eo_init init;
+
+  nonamespace::Fnptr obj(efl::eo::instantiate);
+  static int ints[] = { 1, 20, 300 };
+  Eina_List* list = nullptr;
+  for (int& i : ints)
+    list = eina_list_append(list, &i);
+
+  {
+    efl::eina::iterator<int> it(eina_list_iterator_new(list));
+    ck_assert_int_eq(obj.sum(it), 321);
+    ck_assert(it.native_handle() == nullptr);
+  }
+  {
+    efl::eina::iterator<int> it(eina_list_iterator_new(list));
+    ++it;
+    ck_assert_int_eq(obj.sum(it), 320);
+  }
+  /* A single element left is still given. */
+  {
+    efl::eina::iterator<int> it(eina_list_iterator_new(list));
+    ++it; ++it;
+    ck_assert_int_eq(obj.sum(it), 300);
+  }
+  eina_list_free(list);
+
+  /* Nothing to hand over: C gets NULL, which it can tell. */
+  ck_assert_int_eq(obj.sum(efl::eina::iterator<int>()), -1);
+  list = nullptr;
+  {
+    efl::eina::iterator<int> it(eina_list_iterator_new(list));
+    ck_assert_int_eq(obj.sum(it), -1);
+  }
+}
+EFL_END_TEST
+
 /* Inside a del handler, the object is being destroyed: a reference adopted
  * then, and a list of objects holding it, are dropped as cleanly as a wrapper
  * kept from there, after the object is gone. */
@@ -453,6 +534,9 @@ eolian_cxx_test_callbacks(TCase* tc)
   tcase_add_test(tc, eolian_cxx_test_callbacks_arguments);
   tcase_add_test(tc, eolian_cxx_test_callbacks_buffer_and_value);
   tcase_add_test(tc, eolian_cxx_test_callbacks_two_types);
+  tcase_add_test(tc, eolian_cxx_test_callbacks_nullptr);
+  tcase_add_test(tc, eolian_cxx_test_callbacks_owned_value);
+  tcase_add_test(tc, eolian_cxx_test_callbacks_owned_iterator);
   tcase_add_test(tc, eolian_cxx_test_callbacks_adopted_while_destroyed);
   tcase_add_test(tc, eolian_cxx_test_move_object_in);
 }

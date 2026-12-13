@@ -1006,6 +1006,13 @@ struct function_def
           if (typ && typ->is_function_ptr())
             {
                std::string typenam = "F_" + param.param_name;
+               // nullptr reaches C as a NULL function, which only a callback
+               // marked @nullable is documented to accept.
+               if (!param.is_nullable)
+                 statements.push_back
+                   ("static_assert(!std::is_same<typename std::decay<" + typenam
+                    + ">::type, std::nullptr_t>::value, \"" + param.param_name
+                    + " is not @nullable: pass a callable, not nullptr\");");
                std::string statement = "auto fw_" + param.param_name + " = new ::efl::eolian::function_wrapper<";
                statement += param.type.c_type + ", " + typenam + ", ::efl::eolian::" + param.type.c_type + "__function_tag>(" + param.param_name + ");";
                statements.push_back(statement);

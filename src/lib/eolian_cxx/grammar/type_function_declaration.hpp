@@ -171,6 +171,24 @@ struct type_function_declaration_generator {
       if (!as_generator(scope_tab << "}\n").generate(sink, attributes::unused, ctx))
         return false;
 
+      /* No callback at all: nullptr gives the C function NULL for the data,
+       * the function and the free function. The wrapper carries no state, so
+       * the one instance every "new" of it hands out lives in static storage
+       * and is never freed: the opening statement that news a wrapper for each
+       * callback parameter then costs nothing and cannot leak. */
+      if (!as_generator(
+             "};\n"
+             "template <>\n"
+             "struct function_wrapper<" << string << ", std::nullptr_t, struct " << string << "__function_tag> {\n"
+             << scope_tab << "function_wrapper(std::nullptr_t) {}\n"
+             << scope_tab << "static void *operator new(std::size_t) { alignas(function_wrapper) static unsigned char none[sizeof(function_wrapper)]; return none; }\n"
+             << scope_tab << "static void operator delete(void *) {}\n"
+             << scope_tab << "void *data_to_c() { return nullptr; }\n"
+             << scope_tab << string << " func_to_c() const { return nullptr; }\n"
+             << scope_tab << "Eina_Free_Cb free_to_c() const { return nullptr; }\n"
+             ).generate(sink, std::make_tuple(f.c_name, f.c_name, f.c_name), ctx))
+        return false;
+
       if (!as_generator("};\n"
                         "} }\n")
           .generate(sink, attributes::unused, ctx))

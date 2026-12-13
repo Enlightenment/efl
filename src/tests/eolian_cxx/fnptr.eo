@@ -35,6 +35,14 @@ function Fnptr_Visit_Func {
    return: int; [[The result.]]
 };
 
+function Fnptr_Value_Func {
+   [[A callback returning a value that C frees. @since 1.66]]
+   params {
+      @in n: int; [[The argument.]]
+   }
+   return: any_value_ref @move; [[A newly allocated value, the caller frees it.]]
+};
+
 function Fnptr_Format_Func {
    [[A callback shaped like Efl.Ui.Format_Func: it writes into a buffer of the
      caller's and reads a value the caller keeps. @since 1.66]]
@@ -84,8 +92,8 @@ class Fnptr extends Efl.Object {
            The callbacks are freed through their free functions before the
            method returns, unless they are $null. @since 1.66]]
          params {
-            @in first: Fnptr_Int_Func; [[Called first.]]
-            @in second: Fnptr_Twice_Func; [[Called second.]]
+            @in first: Fnptr_Int_Func @nullable; [[Called first.]]
+            @in second: Fnptr_Twice_Func @nullable; [[Called second.]]
             @in value: int; [[The value to pass them.]]
          }
          return: int; [[The sum of both results.]]
@@ -117,6 +125,23 @@ class Fnptr extends Efl.Object {
             @in o: Fnptr @move @nullable; [[An object the callee owns.]]
          }
          return: int; [[The reference count it came with.]]
+      }
+      produce {
+         [[Calls $cb with $n and returns what is in the value it gives, which it frees:
+           the length of a string, the value of an int, -2 for an empty value, -3 for
+           an error value, -1 for anything else or for $null.]]
+         params {
+            @in cb: Fnptr_Value_Func @nullable; [[Called with $n.]]
+            @in n: int; [[The argument.]]
+         }
+         return: int; [[What was in the value.]]
+      }
+      sum {
+         [[Adds up the ints of $l, and frees it. Returns -1 when $l is $null.]]
+         params {
+            @in l: iterator<int> @move; [[The ints, from where the iterator is.]]
+         }
+         return: int; [[The sum.]]
       }
       format {
          [[Calls $cb with a buffer and the int 42, and returns 1 when what $cb
