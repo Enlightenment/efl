@@ -1,0 +1,43 @@
+<Project>
+
+  <!-- Every example's project file is generated into the same directory, so
+       they would all share one obj/ and its apphost, which is stamped with the
+       assembly to start: whichever project came first would decide what every
+       executable ran, and a parallel build would race on it. The property has
+       to be set before the SDK props are imported, hence the explicit
+       imports. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>obj/@EXAMPLE_NAME@/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>@TARGET_FRAMEWORK@</TargetFramework>
+    <AssemblyName>@EXAMPLE_NAME@</AssemblyName>
+    <RootNamespace>@EXAMPLE_NAME@</RootNamespace>
+    <!-- Without this, restore downloads the ASP.NET Core targeting pack from
+         NuGet for a project that never uses it. -->
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <!-- Run on a newer runtime when the targeted one is not installed. -->
+    <RollForward>Major</RollForward>
+    <!-- The examples are here to be compiled, not shipped. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);@EFL_BETA@</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="@BINDING_CSPROJ@" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="@EXAMPLE_SRC@" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+</Project>

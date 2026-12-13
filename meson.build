@@ -840,6 +840,13 @@ elif get_option('build-tests')
   endforeach
 endif
 
+# The C# examples are not under one of the package directories example_dirs
+# walks, so they get their own line. Bindings are configured above, so
+# efl_mono and dotnet_target_framework are in scope by now.
+if get_option('build-examples') and get_option('bindings').contains('mono')
+  subdir(join_paths(local_examples, 'efl_mono'))
+endif
+
 if get_option('build-examples')
   foreach example : example_dirs
     package_c_args = [
