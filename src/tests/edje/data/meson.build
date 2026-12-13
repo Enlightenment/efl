@@ -24,6 +24,10 @@ edc_files = [
 
 themes = []
 
+# edje_cc encodes with the descriptors of libedje, but is not relinked when
+# only the internals of libedje change: the files have to depend on it.
+edj_depends = edje_depends + [edje_lib]
+
 foreach edc_file : edc_files
    themes += custom_target('edje_cc_' + edc_file,
     input : edc_file,
@@ -37,5 +41,5 @@ foreach edc_file : edc_files
               '-md', meson.current_source_dir(),
               '-td', meson.current_source_dir(),
               '@INPUT@', '@OUTPUT@'],
-    depends : edje_depends)
+    depends : edj_depends)
 endforeach
