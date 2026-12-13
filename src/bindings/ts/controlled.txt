@@ -1,0 +1,12 @@
+# Controlled inputs for the TypeScript binding.
+#
+# One entry per line: <Class>.<property> <Class>.<event>
+#
+# A property listed here is controlled: while a JSX element sets it, the
+# widget always shows the value the element was given. When the user changes
+# it, the event fires, the binding puts the shown value back, and the JSX
+# element gets an on<Property>Change callback with the user's value.
+Efl.Ui.Range_Display.range_value Efl.Ui.Range_Display.changed
+Efl.Text.text Efl.Text_Interactive.changed,user
+Efl.Ui.Selectable.selected Efl.Ui.Selectable.selected,changed
+Efl.Ui.Radio_Group.selected_value Efl.Ui.Radio_Group.value,changed

@@ -1,6 +1,6 @@
 
 bindings = get_option('bindings')
-bindings_order = ['lua', 'cxx', 'mono']
+bindings_order = ['lua', 'cxx', 'mono', 'ts']
 
 if (bindings.contains('cxx') == false and bindings.contains('mono'))
   subdirs = ['eina_cxx', 'eolian_cxx']

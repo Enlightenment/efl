@@ -298,9 +298,15 @@ option('nls',
 
 option('bindings',
   type : 'array',
-  choices : ['', 'lua', 'cxx', 'mono'],
+  choices : ['', 'lua', 'cxx', 'mono', 'ts'],
   value : ['cxx'],
   description : 'Which auto-generated language bindings for efl to enable',
+)
+
+option('ts-node-api-include',
+  type: 'string',
+  value: '/usr/include/node',
+  description: 'Directory holding node_api.h for the TypeScript binding'
 )
 
 option('mono-beta',

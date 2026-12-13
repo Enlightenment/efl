@@ -1,0 +1,36 @@
+// Fixture for the eolian_ts tests: a widget with ownership-transferring
+// members, which the model must refuse.
+class Efl.Ui.Ts_Fixture extends Efl.Ui.Button
+{
+   [[A widget with members that transfer ownership.
+
+     @since 1.30
+   ]]
+   methods {
+      @property owned_text {
+         [[A string the setter takes over.]]
+         set {}
+         get {}
+         values {
+            text: mstring @move; [[The text.]]
+         }
+      }
+      @property borrowed_text {
+         [[A plain string, which stays supported.]]
+         set {}
+         get {}
+         values {
+            text: string; [[The text.]]
+         }
+      }
+      @property owned_return {
+         [[A getter that returns an owned string.]]
+         get {
+            return: mstring @move; [[Owned.]]
+         }
+         values {
+            id: int; [[An id.]]
+         }
+      }
+   }
+}
