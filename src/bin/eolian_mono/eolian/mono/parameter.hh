@@ -734,9 +734,9 @@ struct convert_in_variable_generator
       else if (param.type.c_type == "Eina_Binbuf *" || param.type.c_type == "const Eina_Binbuf *")
         {
            if (!as_generator(
-                             "Contract.Requires(" << string << " != null, nameof(" << string << "));\n"
+                             "ArgumentNullException.ThrowIfNull(" << string << ");\n"
                              << scope_tab(2) << "var " << string << " = " << string << ".Handle;\n"
-                             ).generate(sink, std::make_tuple(escape_keyword(param.param_name), escape_keyword(param.param_name), in_variable_name(param.param_name), escape_keyword(param.param_name)), context))
+                             ).generate(sink, std::make_tuple(escape_keyword(param.param_name), in_variable_name(param.param_name), escape_keyword(param.param_name)), context))
              return false;
            if (param.type.has_own)
              {
@@ -751,9 +751,9 @@ struct convert_in_variable_generator
            if (!complex || complex->subtypes.size() != 2)
              return false;
            if (!as_generator(
-                             "Contract.Requires(" << string << " != null, nameof(" << string << "));\n"
+                             "ArgumentNullException.ThrowIfNull(" << string << ");\n"
                              << scope_tab(2) << "var " << string << " = " << string << ".Handle;\n"
-                             ).generate(sink, std::make_tuple(escape_keyword(param.param_name), escape_keyword(param.param_name), in_variable_name(param.param_name), escape_keyword(param.param_name)), context))
+                             ).generate(sink, std::make_tuple(escape_keyword(param.param_name), in_variable_name(param.param_name), escape_keyword(param.param_name)), context))
              return false;
            if (param.type.has_own && !as_generator(
                      escape_keyword(param.param_name) << ".SetOwn(false);\n"
@@ -815,9 +815,9 @@ struct convert_in_variable_generator
      else if (param.type.c_type == "Eina_Value")
        {
           return as_generator(
-                              "Contract.Requires(" << string << " != null, nameof(" << string << "));\n"
+                              "ArgumentNullException.ThrowIfNull(" << string << ");\n"
                               "var " << string << " = " << string << ".GetNative();\n"
-                              ).generate(sink, std::make_tuple(param.param_name, param.param_name, in_variable_name(param.param_name), param.param_name), context);
+                              ).generate(sink, std::make_tuple(param.param_name, in_variable_name(param.param_name), param.param_name), context);
        }
       return true;
    }

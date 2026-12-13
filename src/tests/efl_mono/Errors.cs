@@ -57,6 +57,19 @@ class TestSerializableExceptions
     }
 }
 
+/// <summary>An argument that cannot be null says so when it is, instead of
+/// failing somewhere inside the call.</summary>
+class TestNullArgumentGuards
+{
+    public static void test_null_binbuf_argument_is_rejected()
+    {
+        var obj = new Dummy.TestObject();
+
+        Test.AssertRaises<ArgumentNullException>(() => obj.EinaBinbufIn(null));
+        obj.Dispose();
+    }
+}
+
 class TestEolianError
 {
 

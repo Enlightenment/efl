@@ -169,7 +169,7 @@ struct pack_event_info_and_call_visitor
       if (regular.is_struct())
         {
            return as_generator(
-                indent.inc() << "Contract.Requires(e != null, nameof(e));\n"
+                indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
                 << indent.inc() << "IntPtr info = Marshal.AllocHGlobal(Marshal.SizeOf(e.Arg));\n"
                 << indent.inc() << "CallNativeEventCallback(" + library_name + ", \"_" + evt_c_name + "\", info, " << "(p) => Marshal.FreeHGlobal(p));\n"
               ).generate(sink, attributes::unused, *context);
@@ -197,7 +197,7 @@ struct pack_event_info_and_call_visitor
       auto str_accept_func = [&](std::string const& conversion)
         {
            return as_generator(
-             indent.inc() << "Contract.Requires(e != null, nameof(e));\n"
+             indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
              << indent.inc() << "IntPtr info = Eina.StringConversion.ManagedStringToNativeUtf8Alloc(" << conversion << ");\n"
              << indent.inc() << "CallNativeEventCallback(" + library_name + ", \"_" + evt_c_name + "\", info, " << "(p) => Eina.MemoryNative.Free(p));\n"
              ).generate(sink, attributes::unused, *context);
@@ -216,7 +216,7 @@ struct pack_event_info_and_call_visitor
       auto value_accept_func = [&](std::string const& conversion)
         {
            return as_generator(
-             indent.inc() << "Contract.Requires(e != null, nameof(e));\n"
+             indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
              << indent.inc() << "IntPtr info = Eina.PrimitiveConversion.ManagedToPointerAlloc(" << conversion << ");\n"
              << indent.inc() << "CallNativeEventCallback(" + library_name + ", \"_" + evt_c_name + "\", info, " << "(p) => Marshal.FreeHGlobal(p));\n"
              ).generate(sink, attributes::unused, *context);
@@ -231,7 +231,7 @@ struct pack_event_info_and_call_visitor
    {
       auto const& indent = current_indentation(*context);
       return as_generator(
-                          indent.inc() << "Contract.Requires(e != null, nameof(e));\n"
+                          indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
                           << indent.inc() << "IntPtr info = e.Arg.NativeHandle;\n"
                           << indent.inc() << "CallNativeEventCallback(" << library_name << ", \"_" << evt_c_name << "\", info, null);\n"
                           ).generate(sink, attributes::unused, *context);
@@ -252,7 +252,7 @@ struct pack_event_info_and_call_visitor
         info_variable = std::string("IntPtr info = Efl.Eo.Globals.IListToNativeList(e.Arg, ") + (is_own ? "true" : "false") + ");\n";
       else
         info_variable = "IntPtr info = e.Arg.Handle;\n";
-      return as_generator(indent.inc() << "Contract.Requires(e != null, nameof(e));\n"
+      return as_generator(indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
                           << indent.inc() << info_variable
                           << indent.inc() << "CallNativeEventCallback(" << library_name << ", \"_" << evt_c_name << "\", info, null);\n"
                           ).generate(sink, attributes::unused, *context);
