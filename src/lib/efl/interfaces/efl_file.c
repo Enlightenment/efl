@@ -11,6 +11,9 @@ struct _Efl_File_Data
    Eina_Stringshare *key; /* efl_file_key_set */
    Eina_File *file; /* efl_file_mmap_set */
    time_t mtime;
+#ifdef _STAT_VER_LINUX
+   unsigned long int mtime_nsec;
+#endif
    Eina_Bool file_opened : 1; /* if `file` was opened implicitly during load */
    Eina_Bool setting : 1; /* set when this file is internally calling methods to avoid infinite recursion */
    Eina_Bool loaded : 1; /* whether the currently set file properties have been loaded */
@@ -87,6 +90,35 @@ _efl_file_mmap_get(const Eo *obj EINA_UNUSED, Efl_File_Data *pd)
    return pd->file;
 }
 
+/* A file can be written again within the second it was loaded in: its
+ * nanoseconds have to be compared too, as eina_file_open() does. */
+static Eina_Bool
+_efl_file_mtime_same(const Efl_File_Data *pd, const struct stat *st)
+{
+   if (st->st_mtime != pd->mtime) return EINA_FALSE;
+#ifdef _STAT_VER_LINUX
+# ifdef st_mtime
+   if ((unsigned long int)st->st_mtim.tv_nsec != pd->mtime_nsec) return EINA_FALSE;
+# else
+   if ((unsigned long int)st->st_mtimensec != pd->mtime_nsec) return EINA_FALSE;
+# endif
+#endif
+   return EINA_TRUE;
+}
+
+static void
+_efl_file_mtime_set(Efl_File_Data *pd, const struct stat *st)
+{
+   pd->mtime = st ? st->st_mtime : 0;
+#ifdef _STAT_VER_LINUX
+# ifdef st_mtime
+   pd->mtime_nsec = st ? (unsigned long int)st->st_mtim.tv_nsec : 0;
+# else
+   pd->mtime_nsec = st ? (unsigned long int)st->st_mtimensec : 0;
+# endif
+#endif
+}
+
 EOLIAN static Eina_Error
 _efl_file_file_set(Eo *obj, Efl_File_Data *pd, const char *file)
 {
@@ -112,14 +144,14 @@ _efl_file_file_set(Eo *obj, Efl_File_Data *pd, const char *file)
    if ((!pd->no_io) && (file))
      {
         err = stat(pd->vpath, &st);
-        if (same && (!err)) same = st.st_mtime == pd->mtime;
+        if (same && (!err)) same = _efl_file_mtime_same(pd, &st);
      }
    if (!pd->no_io)
      {
         if (same) return err;
-        pd->mtime = file && (!err) ? st.st_mtime : 0;
+        _efl_file_mtime_set(pd, file && (!err) ? &st : NULL);
      }
-   else pd->mtime = 0;
+   else _efl_file_mtime_set(pd, NULL);
    pd->loaded = EINA_FALSE;
    pd->setting = 1;
    err = efl_file_mmap_set(obj, NULL);

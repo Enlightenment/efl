@@ -3,6 +3,8 @@
 #endif
 
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <stdio.h>
 
 #define EFL_GFX_FILTER_BETA
@@ -97,6 +99,52 @@ EFL_START_TEST(edje_test_edje_reload)
    ck_assert_ptr_eq(edje_object_part_swallow_get(obj, "swallow"), rect);
 }
 EFL_END_TEST
+
+#ifdef _STAT_VER_LINUX
+/* A file changed within the second it was loaded in is loaded again. */
+EFL_START_TEST(edje_test_edje_reload_same_second)
+{
+   Evas *evas = _setup_evas();
+   Eina_Tmpstr *layout = NULL;
+   struct timespec t[2];
+   struct stat st;
+   Evas_Object *obj;
+   Eina_File *f;
+   int called = 0;
+   size_t size;
+   int fd;
+
+   f = eina_file_open(test_layout_get("test_swallows.edj"), EINA_FALSE);
+   ck_assert_ptr_nonnull(f);
+   size = eina_file_size_get(f);
+   fd = eina_file_mkstemp("edje_test_edje_reload_XXXXXX.edj", &layout);
+   ck_assert_int_ge(fd, 0);
+   ck_assert_int_eq(write(fd, eina_file_map_all(f, EINA_FILE_POPULATE), size), size);
+   close(fd);
+   eina_file_close(f);
+
+   obj = edje_object_add(evas);
+   edje_object_signal_callback_add(obj, "load", "", _callback, &called);
+   fail_unless(edje_object_file_set(obj, layout, "test_group"));
+   edje_object_message_signal_process(obj);
+   ck_assert_int_eq(called, 1);
+
+   ck_assert(!stat(layout, &st));
+   t[0] = t[1] = st.st_mtim;
+   t[1].tv_nsec = (t[1].tv_nsec + 1) % 1000000000;
+   ck_assert(!utimensat(0, layout, t, 0));
+
+   called = 0;
+   fail_unless(edje_object_file_set(obj, layout, "test_group"));
+   edje_object_message_signal_process(obj);
+   ck_assert_int_eq(called, 1);
+
+   evas_object_del(obj);
+   unlink(layout);
+   eina_tmpstr_del(layout);
+}
+EFL_END_TEST
+#endif
 
 EFL_START_TEST(edje_test_load_simple_layout)
 {
@@ -673,6 +721,9 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_load_simple_layout);
    tcase_add_test(tc, edje_test_edje_load);
    tcase_add_test(tc, edje_test_edje_reload);
+#ifdef _STAT_VER_LINUX
+   tcase_add_test(tc, edje_test_edje_reload_same_second);
+#endif
    tcase_add_test(tc, edje_test_simple_layout_geometry);
    tcase_add_test(tc, edje_test_complex_layout);
    tcase_add_test(tc, edje_test_calculate_parens);
