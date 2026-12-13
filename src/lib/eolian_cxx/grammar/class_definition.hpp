@@ -86,6 +86,10 @@ struct class_definition_generator
      if(!as_generator(
             scope_tab << "explicit " << string << "( ::Eo* eo)\n"
          << scope_tab << scope_tab << ": ::efl::eo::concrete(eo) {}\n"
+         << scope_tab << string << "( ::efl::eo::adopt_t, ::Eo* eo)\n"
+         << scope_tab << scope_tab << ": ::efl::eo::concrete(::efl::eo::adopt, eo) {}\n"
+         << scope_tab << string << "( ::efl::eo::borrow_t, ::Eo* eo)\n"
+         << scope_tab << scope_tab << ": ::efl::eo::concrete(::efl::eo::borrow, eo) {}\n"
          << scope_tab << string << "(std::nullptr_t)\n"
          << scope_tab << scope_tab << ": ::efl::eo::concrete(nullptr) {}\n"
          << scope_tab << "explicit " << string << "() = default;\n"

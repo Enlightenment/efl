@@ -130,6 +130,19 @@ wrapper_ref(Eo const* obj)
    return ::efl_ref(obj);
 }
 
+/* A wrapper adopting a reference its caller took. When other wrappers hold
+ * the object without one, it is being destroyed and this wrapper joins them:
+ * the adopted reference is given back now, as it could not be later. A
+ * reference taken during the destruction and adopted while no other wrapper
+ * holds the object is not told apart. */
+inline Eo const*
+wrapper_adopt(Eo const* obj)
+{
+   if (obj && _dying_objects::get().held(obj))
+     ::efl_unref(obj);
+   return obj;
+}
+
 inline void
 wrapper_unref(Eo const* obj)
 {

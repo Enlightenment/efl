@@ -80,6 +80,27 @@ instantiate_t const instantiate = {};
 #ifdef EFL_CXXPERIMENTAL
 instantiate_t const add = {};
 #endif
+
+/// @brief Tag for a raw-handle constructor that takes over a reference.
+///
+/// @c T obj(adopt, eo) takes the reference the caller already holds: the
+/// wrapper adds none of its own and drops one when it dies. Use it for a
+/// handle you created and are handing over.
+struct adopt_t {};
+
+/// @brief Tag for a raw-handle constructor that borrows.
+///
+/// @c T obj(borrow, eo) references the object on the way in, so the reference
+/// the wrapper drops when it dies is its own and the caller's is untouched.
+/// Use it for any handle you did not create -- one reached through
+/// @c efl_main_loop_get(), through an event, or through a getter that does not
+/// transfer ownership.
+struct borrow_t {};
+
+/// @brief See @ref adopt_t.
+adopt_t const adopt = {};
+/// @brief See @ref borrow_t.
+borrow_t const borrow = {};
     
 /// @brief Creates concrete versions for <em>Eo</em> wrappers.
 ///
@@ -98,7 +119,35 @@ struct concrete
    /// increment the <em>EO</em> reference counter but the destructors
    /// do decrement.
    ///
+   /// @note Prefer the tagged forms, @ref adopt_t and @ref borrow_t, which
+   /// name at the call site which of the two you meant. Passing a borrowed
+   /// handle here is an over-release that surfaces later and elsewhere.
+   ///
    explicit concrete(Eo* eo) : _eo_raw(eo)
+   {
+   }
+
+   /// @brief Take over a reference to an <em>EO Object</em>.
+   ///
+   /// @param eo The <em>EO Object</em>.
+   ///
+   /// Same as the bare pointer constructor, but says so at the call site.
+   /// When other wrappers hold @p eo while it is being destroyed, the
+   /// reference is given back at once and this wrapper holds it as they do
+   /// (see wrapper_adopt in eina_eo_concrete_fwd.hh).
+   ///
+   concrete(adopt_t, Eo* eo) : _eo_raw(const_cast<Eo*>(detail::wrapper_adopt(eo)))
+   {
+   }
+
+   /// @brief Borrow an <em>EO Object</em> somebody else owns.
+   ///
+   /// @param eo The <em>EO Object</em>.
+   ///
+   /// References @p eo on the way in, so that the reference dropped by the
+   /// destructor is the wrapper's own.
+   ///
+   concrete(borrow_t, Eo* eo) : _eo_raw(eo ? detail::ref(eo) : nullptr)
    {
    }
 

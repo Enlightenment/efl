@@ -85,9 +85,37 @@ EFL_START_TEST(eo_cxx_concrete_validity_after_delete)
 }
 EFL_END_TEST
 
+static int class_ref_errors = 0;
+
+static void
+count_errors(const Eina_Log_Domain *, Eina_Log_Level level, const char *, const char *, int,
+             const char *, void *, va_list)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) ++class_ref_errors;
+}
+
+/* A class is an Eo id too, and what a method taking an Efl.Class receives.
+ * Holding one must not take a reference the way an object does: efl_ref on
+ * a class is an error, and a wrapper copied around a few times logs it at
+ * every copy and every destruction. */
+EFL_START_TEST(eo_cxx_concrete_holds_a_class)
+{
+  eina_log_print_cb_set(count_errors, NULL);
+  {
+     efl::eo::concrete borrowed(efl::eo::borrow, const_cast<Eo*>(static_cast<const Eo*>(plain_class())));
+     efl::eo::concrete copy(borrowed);
+     efl::eo::concrete moved(std::move(copy));
+     ck_assert(static_cast<bool>(moved));
+  }
+  eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+  ck_assert_int_eq(class_ref_errors, 0);
+}
+EFL_END_TEST
+
 void
 eo_cxx_test_concrete(TCase *tc)
 {
+   tcase_add_test(tc, eo_cxx_concrete_holds_a_class);
    tcase_add_test(tc, eo_cxx_concrete_validity);
    tcase_add_test(tc, eo_cxx_concrete_validity_after_delete);
 }

@@ -5,6 +5,7 @@ ecore_cxx_suite_src = [
   'ecore_cxx_suite.h',
   'ecore_cxx_test_safe_call.cc',
   'ecore_cxx_test_io_slice.cc',
+  'ecore_cxx_test_class.cc',
 ]
 
 

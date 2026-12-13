@@ -375,6 +375,40 @@ EFL_START_TEST(eolian_cxx_test_callbacks_null_wrapper_not_dying)
 }
 EFL_END_TEST
 
+/* Inside a del handler, the object is being destroyed: a reference adopted
+ * then, and a list of objects holding it, are dropped as cleanly as a wrapper
+ * kept from there, after the object is gone. */
+EFL_START_TEST(eolian_cxx_test_callbacks_adopted_while_destroyed)
+{
+  efl::eo::eo_init init;
+
+  Eo* raw = nullptr;
+  efl::Object kept;
+  efl::eina::list<efl::Object> kept_list;
+  eina_log_print_cb_set(_callbacks_count_errors, nullptr);
+  _callbacks_log_errors = 0;
+  {
+    nonamespace::Fnptr obj(efl::eo::instantiate);
+    raw = obj._eo_ptr();
+    efl_wref_add(raw, &raw);
+    efl::eolian::event_add(efl::Object::del_event, obj, [&](efl::Object o)
+                           {
+                              kept = o;
+                              {
+                                 efl::Object a(efl::eo::adopt, ::efl_ref(o._eo_ptr()));
+                              }
+                              kept_list.push_back(o);
+                           });
+  }
+  ck_assert_ptr_eq(raw, NULL);
+  ck_assert_int_eq(kept_list.size(), 1);
+  kept_list.clear();
+  kept = efl::Object();
+  eina_log_print_cb_set(eina_log_print_cb_stderr, nullptr);
+  ck_assert_int_eq(_callbacks_log_errors, 0);
+}
+EFL_END_TEST
+
 void
 eolian_cxx_test_callbacks(TCase* tc)
 {
@@ -387,4 +421,5 @@ eolian_cxx_test_callbacks(TCase* tc)
   tcase_add_test(tc, eolian_cxx_test_callbacks_arguments);
   tcase_add_test(tc, eolian_cxx_test_callbacks_buffer_and_value);
   tcase_add_test(tc, eolian_cxx_test_callbacks_two_types);
+  tcase_add_test(tc, eolian_cxx_test_callbacks_adopted_while_destroyed);
 }
