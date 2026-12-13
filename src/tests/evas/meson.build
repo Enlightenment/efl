@@ -8,6 +8,7 @@ evas_suite_src = [
   'evas_test_textgrid.c',
   'evas_buffer_helper.c',
   'evas_test_text.c',
+  'evas_test_font_source_file.c',
   'evas_test_callbacks.c',
   'evas_test_render_engines.c',
   'evas_test_vg.c',

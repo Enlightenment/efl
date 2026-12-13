@@ -30,6 +30,7 @@ struct _Fndat
 {
    Evas_Font_Description *fdesc;
    const char      *source;
+   Eina_File       *source_file;
    Evas_Font_Size   size;
    Evas_Font_Set   *font;
    int              ref;
@@ -207,6 +208,7 @@ evas_fonts_zero_free()
      {
         if (fd->fdesc) evas_font_desc_unref(fd->fdesc);
         if (fd->source) eina_stringshare_del(fd->source);
+        if (fd->source_file) eina_file_close(fd->source_file);
         evas_common_font_free((RGBA_Font *)fd->font);
 #ifdef HAVE_FONTCONFIG
         if (fd->set) FcFontSetDestroy(fd->set);
@@ -231,6 +233,7 @@ evas_fonts_zero_pressure()
 
         if (fd->fdesc) evas_font_desc_unref(fd->fdesc);
         if (fd->source) eina_stringshare_del(fd->source);
+        if (fd->source_file) eina_file_close(fd->source_file);
         evas_common_font_free((RGBA_Font *)fd->font);
       #ifdef HAVE_FONTCONFIG
         if (fd->set) FcFontSetDestroy(fd->set);
@@ -271,6 +274,7 @@ evas_font_free(void *font)
 
         if (fd->fdesc) evas_font_desc_unref(fd->fdesc);
         if (fd->source) eina_stringshare_del(fd->source);
+        if (fd->source_file) eina_file_close(fd->source_file);
         evas_common_font_free((RGBA_Font *)fd->font);
       #ifdef HAVE_FONTCONFIG
         if (fd->set) FcFontSetDestroy(fd->set);
@@ -638,8 +642,18 @@ evas_font_name_parse(Evas_Font_Description *fdesc, const char *name)
      }
 }
 
+/* Embedded fonts are read from the file the caller holds when there is
+ * one: reopening it by name cannot tell two files of the same name apart,
+ * and a virtual file has no path to reopen. */
+static Eet_File *
+_evas_font_source_open(const char *source, Eina_File *source_file)
+{
+   if (source_file) return eet_mmap(source_file);
+   return eet_open(source, EET_FILE_MODE_READ);
+}
+
 void *
-evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *fdesc, const char *source, Evas_Font_Size size, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
+evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *fdesc, const char *source, Eina_File *source_file, Evas_Font_Size size, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
 {
 #ifdef HAVE_FONTCONFIG
    FcPattern *p_nm = NULL;
@@ -654,6 +668,8 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
    Fndat *found_fd = NULL;
 #endif
    char *nm;
+   char source_key[PATH_MAX];
+   const char *source_name = source;
    Font_Rend_Flags wanted_rend = 0;
 
    if (!fdesc) return NULL;
@@ -666,12 +682,25 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
 
    evas_font_init();
 
+   /* The common font cache knows a font by "source/name" alone. The file is
+    * part of that key, first so a long name cannot truncate it, and the
+    * cached source holds a reference on it, so the address cannot be
+    * reused while the key is cached. */
+   if (source && source_file)
+     {
+        snprintf(source_key, sizeof(source_key), "%p@%s", source_file, source);
+        source_name = source_key;
+     }
+   else
+     source_file = NULL;
+
    EINA_LIST_FOREACH(fonts_cache, l, fd)
      {
         if (!evas_font_desc_cmp(fdesc, fd->fdesc))
           {
-              if (((!source) && (!fd->source)) ||
-                  ((source) && (fd->source) && (!strcmp(source, fd->source))))
+              if ((((!source) && (!fd->source)) ||
+                   ((source) && (fd->source) && (!strcmp(source, fd->source)))) &&
+                  (source_file == fd->source_file))
                 {
                    if ((size == fd->size) &&
                        (wanted_rend == fd->wanted_rend) &&
@@ -703,8 +732,9 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
      {
         if (!evas_font_desc_cmp(fdesc, fd->fdesc))
           {
-             if (((!source) && (!fd->source)) ||
-                 ((source) && (fd->source) && (!strcmp(source, fd->source))))
+             if ((((!source) && (!fd->source)) ||
+                  ((source) && (fd->source) && (!strcmp(source, fd->source)))) &&
+                 (source_file == fd->source_file))
                {
                   if ((size == fd->size) &&
                                   (wanted_rend == fd->wanted_rend))
@@ -749,12 +779,12 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
                   Eet_File *ef;
                   char fake_name[PATH_MAX];
 
-                   eina_file_path_join(fake_name, PATH_MAX, source, nm);
+                   eina_file_path_join(fake_name, PATH_MAX, source_name, nm);
                    font = (Evas_Font_Set *)evas_common_font_load(fake_name, size, wanted_rend, bitmap_scalable);
                    if (!font) /* Load from fake name failed, probably not cached */
                      {
                         /* read original!!! */
-                        ef = eet_open(source, EET_FILE_MODE_READ);
+                        ef = _evas_font_source_open(source, source_file);
                         if (ef)
                           {
                              void *fdata;
@@ -763,7 +793,9 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
                              fdata = eet_read(ef, nm, &fsize);
                              if (fdata)
                                {
-                                  font = (Evas_Font_Set *)evas_common_font_memory_load(source, nm, size, fdata, fsize, wanted_rend, bitmap_scalable);
+                                  font = (Evas_Font_Set *)evas_common_font_memory_load(source_name, nm, size, fdata, fsize, wanted_rend, bitmap_scalable);
+                                  if (font && source_file)
+                                    evas_common_font_source_file_pin(fake_name, source_file);
                                   free(fdata);
                                }
                              eet_close(ef);
@@ -817,11 +849,11 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
                   Eet_File *ef;
                   char fake_name[PATH_MAX];
 
-                  eina_file_path_join(fake_name, PATH_MAX, source, nm);
+                  eina_file_path_join(fake_name, PATH_MAX, source_name, nm);
                   if (!evas_common_font_add((RGBA_Font *)font, fake_name, size, wanted_rend, bitmap_scalable))
                     {
                        /* read original!!! */
-                       ef = eet_open(source, EET_FILE_MODE_READ);
+                       ef = _evas_font_source_open(source, source_file);
                        if (ef)
                          {
                             void *fdata;
@@ -830,7 +862,9 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
                             fdata = eet_read(ef, nm, &fsize);
                             if ((fdata) && (fsize > 0))
                               {
-                                 ok = evas_common_font_memory_add((RGBA_Font *)font, source, nm, size, fdata, fsize, wanted_rend, bitmap_scalable);
+                                 ok = evas_common_font_memory_add((RGBA_Font *)font, source_name, nm, size, fdata, fsize, wanted_rend, bitmap_scalable);
+                                 if (ok && source_file)
+                                   evas_common_font_source_file_pin(fake_name, source_file);
                               }
                             eet_close(ef);
                             free(fdata);
@@ -986,6 +1020,7 @@ evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *
      {
         fd->fdesc = evas_font_desc_ref(fdesc);
         if (source) fd->source = eina_stringshare_add(source);
+        if (source_file) fd->source_file = eina_file_dup(source_file);
         fd->font = font;
         fd->wanted_rend = wanted_rend;
         fd->size = size;

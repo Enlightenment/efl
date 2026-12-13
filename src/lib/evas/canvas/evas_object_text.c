@@ -61,6 +61,7 @@ struct _Evas_Text_Data
    Evas_Object_Text_Item      *items;
 
    Evas_Font_Set              *font;
+   Eina_File                  *font_source_file;
 
    float                       ascent, descent;
    float                       max_ascent, max_descent;
@@ -435,6 +436,7 @@ _evas_text_font_reload(Eo *eo_obj, Evas_Text_Data *o)
    o->font = evas_font_load(obj->layer->evas->font_path,
                             obj->layer->evas->hinting,
                             o->cur.fdesc, o->cur.source,
+                            o->font_source_file,
                             (int)(((double) o->cur.size) * obj->cur->scale),
                             o->cur.bitmap_scalable);
      {
@@ -455,6 +457,24 @@ _evas_text_font_reload(Eo *eo_obj, Evas_Text_Data *o)
      _evas_canvas_event_pointer_in_list_mouse_move_feed(obj->layer->evas, was, eo_obj, obj, 1, 1, EINA_TRUE, NULL);
    eina_list_free(was);
    evas_object_inform_call_resize(eo_obj, obj);
+}
+
+EVAS_API void
+evas_object_text_font_source_file_set(Evas_Object *eo_obj, Eina_File *file)
+{
+   Evas_Text_Data *o;
+   Evas_Object_Protected_Data *obj;
+
+   EINA_SAFETY_ON_NULL_RETURN(eo_obj);
+   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(eo_obj, MY_CLASS));
+   o = efl_data_scope_get(eo_obj, MY_CLASS);
+   if (o->font_source_file == file) return;
+   obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   evas_object_async_block(obj);
+   if (file) file = eina_file_dup(file);
+   if (o->font_source_file) eina_file_close(o->font_source_file);
+   o->font_source_file = file;
+   _evas_text_font_reload(eo_obj, o);
 }
 
 EOLIAN static void
@@ -1666,6 +1686,7 @@ evas_object_text_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
    if (o->cur.font) eina_stringshare_del(o->cur.font);
    if (o->cur.fdesc) evas_font_desc_unref(o->cur.fdesc);
    if (o->cur.source) eina_stringshare_del(o->cur.source);
+   if (o->font_source_file) eina_file_close(o->font_source_file);
    if (o->bidi_delimiters) eina_stringshare_del(o->bidi_delimiters);
    if (o->cur.text) free(o->cur.text);
    if (obj->layer && obj->layer->evas)
@@ -1675,6 +1696,7 @@ evas_object_text_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
    o->cur.font = NULL;
    o->cur.fdesc = NULL;
    o->cur.source = NULL;
+   o->font_source_file = NULL;
    o->bidi_delimiters = NULL;
    o->cur.text = NULL;
    o->prev = o->cur;

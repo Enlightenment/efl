@@ -302,6 +302,7 @@ struct _RGBA_Font_Source
 {
    const char       *name;
    const char       *file;
+   Eina_File        *pin;
    void             *data;
    unsigned int      current_size;
    int               data_size;
@@ -381,6 +382,7 @@ EVAS_API RGBA_Font_Source *evas_common_font_source_memory_load   (const char *na
 EVAS_API RGBA_Font_Source *evas_common_font_source_load          (const char *name);
 EVAS_API int               evas_common_font_source_load_complete (RGBA_Font_Source *fs);
 EVAS_API RGBA_Font_Source *evas_common_font_source_find          (const char *name);
+void                       evas_common_font_source_file_pin      (const char *name, Eina_File *file);
 EVAS_API void              evas_common_font_source_free          (RGBA_Font_Source *fs);
 EVAS_API void              evas_common_font_size_use             (RGBA_Font *fn);
 EVAS_API RGBA_Font_Int    *evas_common_font_int_load             (const char *name, int size, Font_Rend_Flags wanted_rend, Efl_Text_Font_Bitmap_Scalable bitmap_scalable);
@@ -444,7 +446,7 @@ void evas_font_desc_unref(Evas_Font_Description *fdesc);
 int evas_font_desc_cmp(const Evas_Font_Description *a, const Evas_Font_Description *b);
 Evas_Font_Description *evas_font_desc_ref(Evas_Font_Description *fdesc);
 const char *evas_font_lang_normalize(const char *lang);
-void * evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *fdesc, const char *source, Evas_Font_Size size, Efl_Text_Font_Bitmap_Scalable bitmap_scalable);
+void * evas_font_load(const Eina_List *font_paths, int hinting, Evas_Font_Description *fdesc, const char *source, Eina_File *source_file, Evas_Font_Size size, Efl_Text_Font_Bitmap_Scalable bitmap_scalable);
 void evas_font_load_hinting_set(void *font, int hinting);
 
 #endif /* _EVAS_FONT_H */

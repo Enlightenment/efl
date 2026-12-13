@@ -1872,6 +1872,7 @@ _alternate_font_weight_slant(Evas_Object_Protected_Data *obj,
                          obj->layer->evas->hinting,
                          fdesc,
                          o->cur.font_source,
+                         NULL,
                          (int)(((double) o->cur.font_size) *
                          obj->cur->scale),
                          o->cur.bitmap_scalable);
@@ -1954,6 +1955,7 @@ _evas_textgrid_font_reload(Eo *eo_obj, Evas_Textgrid_Data *o)
                                    obj->layer->evas->hinting,
                                    o->cur.font_description_normal,
                                    o->cur.font_source,
+                                   NULL,
                                    (int)(((double) o->cur.font_size) *
                                    obj->cur->scale),
                                    o->cur.bitmap_scalable);

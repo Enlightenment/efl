@@ -460,6 +460,7 @@ struct _Evas_Object_Textblock
    int                                 layout_jobs;
    Evas_Textblock_Style               *style;
    Eina_List                          *styles;
+   Eina_File                          *font_source_file;
    Efl_Text_Cursor_Handle             *cursor;
    Eina_List                          *cursors;
    Evas_Object_Textblock_Node_Text    *text_nodes;
@@ -3774,6 +3775,18 @@ _format_string_get(const Eo *eo_obj, Evas_Object_Textblock_Format *fmt)
    return format_str;
 }
 
+/* The file a format takes its font from: the one set on the object when the
+ * format names it as its font source, none for any other source. */
+static Eina_File *
+_format_font_source_file_get(Evas_Object *eo_obj, const char *source)
+{
+   Efl_Canvas_Textblock_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
+
+   if ((!source) || (!o->font_source_file)) return NULL;
+   if (strcmp(source, eina_file_filename_get(o->font_source_file))) return NULL;
+   return o->font_source_file;
+}
+
 /**
  * @internal
  * Duplicate a format and return the duplicate.
@@ -3800,6 +3813,7 @@ _format_dup(Evas_Object *eo_obj, const Evas_Object_Textblock_Format *fmt)
                                     obj->layer->evas->hinting,
                                     fmt2->font.fdesc,
                                     fmt2->font.source,
+                                    _format_font_source_file_get(eo_obj, fmt2->font.source),
                                     (int)(((double) fmt2->font.size) * obj->cur->scale),
                                     fmt2->font.bitmap_scalable);
 
@@ -4370,6 +4384,7 @@ _layout_format_push(Ctxt *c, Evas_Object_Textblock_Format *fmt,
                                              evas_obj->layer->evas->hinting,
                                              fmt->font.fdesc,
                                              fmt->font.source,
+                                             _format_font_source_file_get(c->obj, fmt->font.source),
                                              (int)(((double) _FMT_INFO(size)) * evas_obj->cur->scale),
                                              fmt->font.bitmap_scalable);
           }
@@ -5569,6 +5584,7 @@ _format_finalize(Evas_Object *eo_obj, Evas_Object_Textblock_Format *fmt)
                                    obj->layer->evas->hinting,
                                    fmt->font.fdesc,
                                    fmt->font.source,
+                                   _format_font_source_file_get(eo_obj, fmt->font.source),
                                    (int)(((double) fmt->font.size) * obj->cur->scale),
                                    fmt->font.bitmap_scalable);
    evas_font_free(of);
@@ -14593,6 +14609,7 @@ evas_object_textblock_free(Evas_Object *eo_obj)
 
    _evas_object_textblock_clear(eo_obj);
    evas_object_textblock_style_set(eo_obj, NULL);
+   if (o->font_source_file) eina_file_close(o->font_source_file);
 
    EINA_LIST_FREE(o->styles, use)
      {
@@ -16515,6 +16532,22 @@ _efl_canvas_textblock_efl_text_font_properties_font_source_set(Eo *obj EINA_UNUS
              _canvas_text_format_changed(obj, o);
           }
      }
+}
+
+EVAS_API void
+evas_object_textblock_font_source_file_set(Evas_Object *eo_obj, Eina_File *file)
+{
+   Efl_Canvas_Textblock_Data *o;
+
+   EINA_SAFETY_ON_NULL_RETURN(eo_obj);
+   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(eo_obj, MY_CLASS));
+   o = efl_data_scope_get(eo_obj, MY_CLASS);
+   ASYNC_BLOCK;
+   if (o->font_source_file == file) return;
+   if (file) file = eina_file_dup(file);
+   if (o->font_source_file) eina_file_close(o->font_source_file);
+   o->font_source_file = file;
+   _canvas_text_format_changed(eo_obj, o);
 }
 
 static const char*

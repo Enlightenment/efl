@@ -72,6 +72,7 @@ _evas_common_font_source_free(RGBA_Font_Source *fs)
    FTUNLOCK();
    if (fs->name) eina_stringshare_del(fs->name);
    if (fs->file) eina_stringshare_del(fs->file);
+   if (fs->pin) eina_file_close(fs->pin);
    free(fs);
 }
 
@@ -267,6 +268,16 @@ evas_common_font_source_find(const char *name)
 	return fs;
      }
    return NULL;
+}
+
+void
+evas_common_font_source_file_pin(const char *name, Eina_File *file)
+{
+   RGBA_Font_Source *fs;
+
+   fs = eina_hash_find(fonts_src, name);
+   if (!fs || fs->pin) return;
+   fs->pin = eina_file_dup(file);
 }
 
 EVAS_API void

@@ -287,6 +287,43 @@ EVAS_API EVAS_API_WEAK extern const Efl_Event_Description _EFL_ANIMATION_PLAYER_
 
 
 
+/**
+ * Give a text object the file its embedded font is read from.
+ *
+ * @param[in] obj The text object.
+ * @param[in] file The file holding the embedded fonts, or @c NULL to
+ *                 go back to opening the font source by its name.
+ *
+ * When a font source is set on the object (see
+ * evas_object_text_font_source_set()), the font named by the next font
+ * set is read from @p file instead of reopening the source by name.
+ * Opening by name cannot tell two files of the same name apart, and a
+ * virtual file has no path to reopen. The font source string is still
+ * needed: the font cache keys on it together with the file. The object
+ * takes its own reference on @p file and drops it when the file is
+ * replaced or the object is deleted. When a font is already set, it is
+ * loaded again from the new file right away.
+ *
+ * @internal
+ */
+EVAS_API EVAS_API_WEAK void evas_object_text_font_source_file_set(Evas_Object *obj, Eina_File *file);
+
+/**
+ * Give a textblock the file its embedded fonts are read from.
+ *
+ * @param[in] obj The textblock object.
+ * @param[in] file The file holding the embedded fonts, or @c NULL.
+ *
+ * A format whose @c font_source is the name of @p file
+ * (eina_file_filename_get()) takes its font from @p file; any other font
+ * source is opened by name as before. The object takes its own reference
+ * on @p file and drops it when the file is replaced or the object is
+ * deleted. The text is laid out again with the new fonts.
+ *
+ * @internal
+ */
+EVAS_API EVAS_API_WEAK void evas_object_textblock_font_source_file_set(Evas_Object *obj, Eina_File *file);
+
 /*TextBlock Internal function*/
 /**
  * Check if cursor is at cluster with one glyph (replace codepoints with new codepoint).

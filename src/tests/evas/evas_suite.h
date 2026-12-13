@@ -10,6 +10,7 @@ void evas_test_object(TCase *tc);
 void evas_test_textblock(TCase *tc);
 void evas_test_textgrid(TCase *tc);
 void evas_test_text(TCase *tc);
+void evas_test_font_source_file(TCase *tc);
 void evas_test_callbacks(TCase *tc);
 void evas_test_render_engines(TCase *tc);
 void evas_test_vg(TCase *tc);
