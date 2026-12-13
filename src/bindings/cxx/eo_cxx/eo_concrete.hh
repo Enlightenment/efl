@@ -233,11 +233,21 @@ struct concrete
      _eo_raw = _ptr;
    }
 
+   /// @brief Delete the object and let go of this wrapper's reference.
+   ///
+   /// An object with a parent is removed from it, which releases the
+   /// parent's reference and invalidates the object; this wrapper's own
+   /// reference is released as well, so nothing is left holding it. Other
+   /// wrappers of the same object keep theirs.
+   ///
    void _delete()
    {
       Eo* tmp = _eo_raw;
+
       _eo_raw = nullptr;
-      detail::del(tmp);
+      if (!tmp) return;
+      if (::efl_parent_get(tmp)) detail::del(tmp);
+      detail::unref(tmp);
    }
 
    explicit operator bool() const

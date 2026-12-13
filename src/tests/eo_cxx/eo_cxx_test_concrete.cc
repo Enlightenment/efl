@@ -67,19 +67,53 @@ EFL_START_TEST(eo_cxx_concrete_validity)
 }
 EFL_END_TEST
 
+static void
+_count_del(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+  ++*static_cast<int *>(data);
+}
+
+/* _delete deletes the object, whatever owns it besides the wrapper: the
+ * parent's reference and the wrapper's own both go. */
 EFL_START_TEST(eo_cxx_concrete_validity_after_delete)
 {
-  /* efl_del is for an object a parent owns: on one without a parent the
-   * library reports an error. */
   Eo *parent = efl_add_ref(plain_class(), NULL);
   Eo *raw = efl_add(plain_class(), parent);
+  int deleted = 0;
   ck_assert_ptr_ne(raw, NULL);
+  efl_event_callback_add(raw, EFL_EVENT_DEL, _count_del, &deleted);
 
-  efl::eo::concrete obj(raw);
+  efl::eo::concrete obj(efl::eo::borrow, raw);
   ck_assert(static_cast<bool>(obj));
 
   obj._delete();
   ck_assert(!static_cast<bool>(obj));
+  ck_assert_int_eq(deleted, 1);
+
+  efl_unref(parent);
+}
+EFL_END_TEST
+
+/* The same object created by a wrapper with a parent, as instantiate does:
+ * the wrapper holds a reference of its own besides the parent's. */
+EFL_START_TEST(eo_cxx_concrete_delete_releases_own_reference)
+{
+  Eo *parent = efl_add_ref(plain_class(), NULL);
+  Eo *raw = efl_add_ref(plain_class(), parent);
+  int deleted = 0;
+  efl_event_callback_add(raw, EFL_EVENT_DEL, _count_del, &deleted);
+
+  efl::eo::concrete obj(efl::eo::adopt, raw);
+  obj._delete();
+  ck_assert_int_eq(deleted, 1);
+
+  /* Without a parent there is only the wrapper's reference to let go. */
+  raw = efl_add_ref(plain_class(), NULL);
+  deleted = 0;
+  efl_event_callback_add(raw, EFL_EVENT_DEL, _count_del, &deleted);
+  efl::eo::concrete alone(efl::eo::adopt, raw);
+  alone._delete();
+  ck_assert_int_eq(deleted, 1);
 
   efl_unref(parent);
 }
@@ -118,4 +152,5 @@ eo_cxx_test_concrete(TCase *tc)
    tcase_add_test(tc, eo_cxx_concrete_holds_a_class);
    tcase_add_test(tc, eo_cxx_concrete_validity);
    tcase_add_test(tc, eo_cxx_concrete_validity_after_delete);
+   tcase_add_test(tc, eo_cxx_concrete_delete_releases_own_reference);
 }
