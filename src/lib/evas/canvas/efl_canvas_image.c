@@ -78,6 +78,19 @@ _evas_image_file_load(Eo *eo_obj, Evas_Image_Data *o)
    return EINA_TRUE;
 }
 
+void
+_evas_image_load_error_from_errno(Eo *obj, Eina_Error err)
+{
+   if (err == ENOENT)
+     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST);
+   else if (err == ENOMEM)
+     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_RESOURCE_ALLOCATION_FAILED);
+   else if ((err == EPERM) || (err == EACCES))
+     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_PERMISSION_DENIED);
+   else
+     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_GENERIC);
+}
+
 EOLIAN static Eina_Bool
 _efl_canvas_image_efl_file_loaded_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
 {
@@ -105,10 +118,23 @@ _efl_canvas_image_efl_file_load(Eo *eo_obj, void *_pd EINA_UNUSED)
 
    if (!o->skip_head)
      err = efl_file_load(efl_super(eo_obj, MY_CLASS));
-   if (err) return err;
+   if (err)
+     {
+        _evas_image_load_error_from_errno(eo_obj, err);
+        return err;
+     }
    if (_evas_image_file_load(eo_obj, o))
      return 0;
    return EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST;
+}
+
+EOLIAN static Eina_Error
+_efl_canvas_image_efl_file_file_set(Eo *eo_obj, void *_pd EINA_UNUSED, const char *file)
+{
+   Eina_Error err = efl_file_set(efl_super(eo_obj, MY_CLASS), file);
+
+   if (err) _evas_image_load_error_from_errno(eo_obj, err);
+   return err;
 }
 
 EOLIAN static void

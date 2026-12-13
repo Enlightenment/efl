@@ -81,6 +81,27 @@ EFL_START_TEST(evas_object_image_missing_file_error)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_canvas_image_missing_file_error)
+{
+   Evas *e = _setup_evas();
+   Evas_Object *o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
+
+   ck_assert_int_eq(efl_file_simple_load(o, "/nonexistent/missing.png", NULL), EINA_FALSE);
+   ck_assert_int_eq(efl_gfx_image_load_error_get(o), EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST);
+
+   ck_assert_int_eq(efl_file_simple_load(o, TESTS_IMG_DIR "/Light-50.png", NULL), EINA_TRUE);
+   ck_assert_int_eq(efl_gfx_image_load_error_get(o), EFL_GFX_IMAGE_LOAD_ERROR_NONE);
+
+   ck_assert_int_eq(efl_file_simple_load(o, "/nonexistent/missing.png", NULL), EINA_FALSE);
+   ck_assert_int_eq(efl_gfx_image_load_error_get(o), EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST);
+
+   ck_assert_int_eq(efl_file_simple_load(o, TESTS_IMG_DIR "/Light-50.png", NULL), EINA_TRUE);
+   ck_assert_int_eq(efl_gfx_image_load_error_get(o), EFL_GFX_IMAGE_LOAD_ERROR_NONE);
+
+   efl_del(o);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_object_image_loader)
 {
    Evas *e = _setup_evas();
@@ -1989,6 +2010,7 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_proxy_source_null);
    tcase_add_test(tc, evas_object_image_load_head_skip);
    tcase_add_test(tc, evas_object_image_missing_file_error);
+   tcase_add_test(tc, evas_canvas_image_missing_file_error);
 #ifdef BUILD_ENGINE_BUFFER
    tcase_add_test(tc, evas_object_image_buffer_crop_property);
    tcase_add_test(tc, evas_object_image_buffer_crop_render);

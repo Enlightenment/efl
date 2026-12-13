@@ -1334,19 +1334,6 @@ _evas_image_efl_file_mmap_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
    return o->cur->f;
 }
 
-static void
-_evas_image_load_error_from_errno(Eo *obj, Eina_Error err)
-{
-   if (err == ENOENT)
-     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST);
-   else if (err == ENOMEM)
-     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_RESOURCE_ALLOCATION_FAILED);
-   else if ((err == EPERM) || (err == EACCES))
-     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_PERMISSION_DENIED);
-   else
-     _efl_canvas_image_load_error_set(obj, EFL_GFX_IMAGE_LOAD_ERROR_GENERIC);
-}
-
 EOLIAN static Eina_Error
 _evas_image_efl_file_file_set(Eo *obj, void *pd EINA_UNUSED, const char *file)
 {
