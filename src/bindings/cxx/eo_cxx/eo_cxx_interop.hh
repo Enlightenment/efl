@@ -419,7 +419,7 @@ template <typename T>
 Eo* convert_to_c_impl(T v, tag<Eo*, T, true>
                       , typename std::enable_if<eo::is_eolian_object<T>::value>::type* = 0)
 {
-  return ::efl_ref(v._eo_ptr());
+  return eo::detail::handover_ref(v._eo_ptr());
 }
 template <typename T>
 Eo const* convert_to_c_impl(T v, tag<Eo const*, T>

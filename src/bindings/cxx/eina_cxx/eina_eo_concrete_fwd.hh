@@ -84,6 +84,14 @@ struct _dying_objects
     return true;
   }
 
+  // Whether obj is written down, counting nothing.
+  bool has(Eo const* obj)
+  {
+    if (!size.load(std::memory_order_acquire)) return false;
+    std::lock_guard<std::mutex> l(lock);
+    return holders.find(obj) != holders.end();
+  }
+
   // Counts one holder less when obj is written down.
   bool released(Eo const* obj)
   {
@@ -141,6 +149,25 @@ wrapper_adopt(Eo const* obj)
    if (obj && _dying_objects::get().held(obj))
      ::efl_unref(obj);
    return obj;
+}
+
+/* A reference handed over to C, which then owns it (@move). An object being
+ * destroyed is freed by Eo whatever references it has, so the receiver's
+ * will not keep it: that is reported here, where the mistake is made, rather
+ * than when the receiver lets go of a freed object. The reference is still
+ * given, which is harmless if the receiver drops it during the destruction. */
+inline Eo*
+handover_ref(Eo* obj)
+{
+   if (!obj) return obj;
+   if (_dying_objects::get().has(obj)
+       || (::efl_class_get(obj) != EFL_CLASS_CLASS && _dying_objects::dying(obj)))
+     ::eina_log_print(EINA_LOG_DOMAIN_GLOBAL, EINA_LOG_LEVEL_ERR,
+                      __FILE__, __func__, __LINE__,
+                      "Object %p (%s) is being destroyed: handing it over does"
+                      " not keep it alive, the receiver will hold a freed object.",
+                      obj, ::efl_class_name_get(::efl_class_get(obj)));
+   return ::efl_ref(obj);
 }
 
 inline void

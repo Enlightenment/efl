@@ -409,6 +409,38 @@ EFL_START_TEST(eolian_cxx_test_callbacks_adopted_while_destroyed)
 }
 EFL_END_TEST
 
+/* An object handed over to C with @move comes with a reference of its own.
+ * One being destroyed cannot be kept alive by it: Eo frees it anyway, so the
+ * handover is reported where it happens, once. */
+EFL_START_TEST(eolian_cxx_test_move_object_in)
+{
+  efl::eo::eo_init init;
+
+  nonamespace::Fnptr taker(efl::eo::instantiate);
+  {
+    nonamespace::Fnptr obj(efl::eo::instantiate);
+    int refs = efl_ref_count(obj._eo_ptr());
+    eina_log_print_cb_set(_callbacks_count_errors, nullptr);
+    _callbacks_log_errors = 0;
+    /* The parameter, taken by value, holds one more during the call. */
+    ck_assert_int_gt(taker.take(obj), refs);
+    ck_assert_int_eq(efl_ref_count(obj._eo_ptr()), refs);
+    ck_assert_int_eq(_callbacks_log_errors, 0);
+
+    int taken = 0;
+    efl::eolian::event_add(efl::Object::del_event, obj, [&](efl::Object o)
+                           {
+                              taken = taker.take(nonamespace::Fnptr(efl::eo::borrow, o._eo_ptr()));
+                           });
+    _callbacks_log_errors = 0;
+    obj = nonamespace::Fnptr();
+    eina_log_print_cb_set(eina_log_print_cb_stderr, nullptr);
+    ck_assert_int_eq(taken, 1);
+    ck_assert_int_eq(_callbacks_log_errors, 1);
+  }
+}
+EFL_END_TEST
+
 void
 eolian_cxx_test_callbacks(TCase* tc)
 {
@@ -422,4 +454,5 @@ eolian_cxx_test_callbacks(TCase* tc)
   tcase_add_test(tc, eolian_cxx_test_callbacks_buffer_and_value);
   tcase_add_test(tc, eolian_cxx_test_callbacks_two_types);
   tcase_add_test(tc, eolian_cxx_test_callbacks_adopted_while_destroyed);
+  tcase_add_test(tc, eolian_cxx_test_move_object_in);
 }

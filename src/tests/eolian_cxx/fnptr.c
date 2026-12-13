@@ -95,6 +95,17 @@ _fnptr_fresh_out(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED, Eo **o)
 }
 
 static int
+_fnptr_take(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED, Eo *o)
+{
+   int r;
+
+   if (!o) return -1;
+   r = efl_ref_count(o);
+   efl_unref(o);
+   return r;
+}
+
+static int
 _fnptr_format(Eo *obj EINA_UNUSED, Fnptr_Data *pd EINA_UNUSED,
               void *cb_data, Fnptr_Format_Func cb, Eina_Free_Cb cb_free_cb)
 {
