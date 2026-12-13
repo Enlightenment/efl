@@ -1630,7 +1630,10 @@ eet_open(const char   *file,
              /* do not use eina_file_access() here */
              ret = access(file, W_OK);
              if ((ret != 0) && (errno != ENOENT))
-               goto on_error;
+               {
+                  if (ef) eet_internal_close(ef, EINA_FALSE, EINA_FALSE);
+                  goto on_error;
+               }
           }
         /* Prevent garbage in futur comparison. */
          fp = eina_file_open(file, EINA_FALSE);
@@ -1654,7 +1657,16 @@ eet_open(const char   *file,
 
 open_error:
          if (!fp && mode == EET_FILE_MODE_READ)
-           goto on_error;
+           {
+              /* Drop the reference taken on the cached reader above, or
+               * a reader nobody uses would look as if it were in use. */
+              if (ef)
+                {
+                   eet_internal_close(ef, EINA_FALSE, EINA_FALSE);
+                   ef = NULL;
+                }
+              goto on_error;
+           }
      }
    else
      {
@@ -1667,7 +1679,10 @@ open_error:
         /* do not use eina_file_access() here */
         ret = access(file, W_OK);
         if ((ret != 0) && (errno != ENOENT))
-          goto on_error;
+          {
+             if (ef) eet_internal_close(ef, EINA_FALSE, EINA_FALSE);
+             goto on_error;
+          }
      }
 
    /* We found one */
