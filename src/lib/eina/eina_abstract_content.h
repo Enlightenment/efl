@@ -140,7 +140,8 @@ EINA_API Eina_Value eina_value_content_init(Eina_Content *content);
  *
  * @param[in] value The value to get the content from
  *
- * @return A newly-allocated Eina_Content. Caller owns it.
+ * @return A new reference to the content the value holds, to be released
+ *         with eina_content_free(). Its data is shared with the value.
  */
 EINA_API Eina_Content* eina_value_to_content(const Eina_Value *value);
 

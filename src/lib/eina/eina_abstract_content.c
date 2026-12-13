@@ -448,11 +448,9 @@ Eina_Content*
 eina_value_to_content(const Eina_Value *value)
 {
    EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_value_type_get(value) == EINA_VALUE_TYPE_CONTENT, NULL);
-   Eina_Content *result = calloc(1, sizeof(Eina_Content));
+   Eina_Content *result = NULL;
+
    if (!eina_value_pget(value, &result))
-     {
-        free(result);
-        return NULL;
-     }
+     return NULL;
    return result;
 }

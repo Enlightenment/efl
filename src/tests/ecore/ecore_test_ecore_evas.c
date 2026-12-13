@@ -90,6 +90,7 @@ _verify_and_exit(void *data, const Eina_Value value, const Eina_Future *dead_fut
    ck_assert_int_eq(eina_content_data_get(content).len, eina_content_data_get(reference).len);
    ck_assert_str_eq(eina_content_data_get(content).mem, eina_content_data_get(reference).mem);
    ck_assert_str_eq(eina_content_type_get(content), eina_content_type_get(reference));
+   eina_content_free(content);
 
    efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
 
