@@ -602,6 +602,56 @@ _check_emotion(void)
    free(engines);
 }
 
+/* The few fontconfig calls the test needs, declared here: the application
+ * side has no fontconfig header, the bundled copy is only installed as code
+ * in the archive. */
+typedef struct _Static_Fc_Font_Set
+{
+   int nfont;
+   int sfont;
+   void **fonts;
+} Static_Fc_Font_Set;
+
+extern int FcInit(void);
+extern unsigned char *FcConfigFilename(const unsigned char *name);
+extern void *FcPatternCreate(void);
+extern void FcPatternDestroy(void *pattern);
+extern void *FcObjectSetBuild(const char *first, ...);
+extern void FcObjectSetDestroy(void *object_set);
+extern Static_Fc_Font_Set *FcFontList(void *config, void *pattern, void *object_set);
+extern void FcFontSetDestroy(Static_Fc_Font_Set *font_set);
+extern void FcStrFree(unsigned char *str);
+
+/* the bundled fontconfig reads the configuration of the host, not one under
+ * the prefix, and finds the fonts that configuration lists */
+static void
+_check_fontconfig(void)
+{
+   unsigned char *config_file;
+   Static_Fc_Font_Set *fonts = NULL;
+   void *pattern;
+   void *properties;
+
+   _check("fontconfig-init", FcInit());
+   config_file = FcConfigFilename(NULL);
+   _check("fontconfig-host-config",
+          config_file && !strncmp((char *)config_file, "/etc/fonts/", 11));
+   if (config_file)
+     FcStrFree(config_file);
+
+   pattern = FcPatternCreate();
+   properties = FcObjectSetBuild("family", (char *)NULL);
+   if (pattern && properties)
+     fonts = FcFontList(NULL, pattern, properties);
+   _check("fontconfig_finds_system_fonts", fonts && (fonts->nfont > 0));
+   if (fonts)
+     FcFontSetDestroy(fonts);
+   if (properties)
+     FcObjectSetDestroy(properties);
+   if (pattern)
+     FcPatternDestroy(pattern);
+}
+
 int
 main(void)
 {
@@ -643,6 +693,7 @@ main(void)
    _check_ecore_imf();
    _check_elementary();
    _check_emotion();
+   _check_fontconfig();
 #ifdef EFL_STATIC_EEZE
    _check_eeze();
 #endif

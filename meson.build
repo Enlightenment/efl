@@ -809,6 +809,11 @@ if full_static
     include_directories : efl_one_include_dirs,
     #a static archive does not carry the external deps of its parts
     dependencies : [thread_dep, intl] + efl_one_eo_deps + efl_static_link_deps,
+    #harfbuzz is C++, so meson links with the C++ driver, which links
+    #libgcc_s.so for a few helpers (__popcountdi2); libgcc.a has them too.
+    #link_args reach only a program built in this tree: efl-one.pc does not
+    #carry them to an application, which sets -static-libgcc itself
+    link_args : ['-static-libgcc'],
     version : meson.project_version()
   )
 

@@ -13,7 +13,7 @@
 #symbols added to efl_static_bundled_symbols in src/tests/static/meson.build.
 
 #the highest meson_version of the wraps in subprojects/
-full_static_meson_min = '0.64.0'
+full_static_meson_min = '1.11.0'
 if meson.version().version_compare('<' + full_static_meson_min)
   error('full-static needs meson >= ' + full_static_meson_min + ' for its subprojects')
 endif
@@ -43,3 +43,80 @@ libjpeg_project = subproject('libjpeg-turbo',
   default_options : ['default_library=static', 'tests=disabled', 'turbojpeg=disabled'],
 )
 full_static_bundled_libs += libjpeg_project.get_variable('jpeg')
+
+#the text libraries. freetype is built without harfbuzz (they would need
+#each other) and harfbuzz with freetype. PNG gives freetype the color
+#bitmap fonts (emoji), the zlib it reads compressed fonts with is the one
+#above; EFL has no use for brotli or bzip2 fonts
+freetype_project = subproject('freetype2',
+  default_options : [
+    'default_library=static',
+    'tests=disabled',
+    'harfbuzz=disabled',
+    'zlib=system',
+    'png=enabled',
+    'brotli=disabled',
+    'bzip2=disabled',
+  ],
+)
+full_static_bundled_libs += freetype_project.get_variable('ft2_lib')
+
+harfbuzz_project = subproject('harfbuzz',
+  default_options : [
+    'default_library=static',
+    'freetype=enabled',
+    'glib=disabled',
+    'gobject=disabled',
+    'cairo=disabled',
+    'chafa=disabled',
+    'icu=disabled',
+    'subset=disabled',
+    'raster=disabled',
+    'vector=disabled',
+    'tests=disabled',
+    'docs=disabled',
+    'introspection=disabled',
+    'utilities=disabled',
+  ],
+)
+full_static_bundled_libs += harfbuzz_project.get_variable('libharfbuzz')
+
+fribidi_project = subproject('fribidi',
+  default_options : [
+    'default_library=static',
+    'docs=false',
+    'bin=false',
+    'tests=false',
+  ],
+)
+full_static_bundled_libs += fribidi_project.get_variable('libfribidi')
+
+expat_project = subproject('expat',
+  default_options : [
+    'default_library=static',
+    'build_tests=false',
+  ],
+)
+full_static_bundled_libs += expat_project.get_variable('libexpat')
+
+#fontconfig reads the configuration and the cache of the host: the
+#directories are fixed to where distributions put them, not derived from the
+#prefix of EFL, so that the fonts of the system are found
+fontconfig_project = subproject('fontconfig',
+  default_options : [
+    'default_library=static',
+    'tools=disabled',
+    'tests=disabled',
+    'doc=disabled',
+    'nls=disabled',
+    'cache-build=disabled',
+    'xml-backend=expat',
+    'baseconfig-dir=/etc/fonts',
+    'config-dir=/etc/fonts/conf.d',
+    'cache-dir=/var/cache/fontconfig',
+  ],
+)
+full_static_bundled_libs += fontconfig_project.get_variable('libfontconfig')
+#the fontconfig wrap only provides its dependency to a lookup that finds no
+#system copy, so the override is made here
+meson.override_dependency('fontconfig', fontconfig_project.get_variable('fontconfig_dep'))

@@ -41,7 +41,7 @@ import tempfile
 SYSTEM_SONAME = re.compile(r'^(libc|libm|libdl|libpthread|librt)\.so\.[0-9]+$')
 LOADER_SONAME = re.compile(r'^ld-linux')
 OPTIONAL_LIB = re.compile(r'^lib(GL|EGL|GLES|GLX|gbm|drm)')
-ALLOWED_PREFIXES = ('/proc/', '/sys/', '/dev/', '/etc/fonts/',
+ALLOWED_PREFIXES = ('/proc/', '/sys/', '/dev/',
                     '/usr/share/fonts/', '/usr/local/share/fonts/',
                     '/usr/share/fontconfig/', '/var/cache/fontconfig/')
 # the font directories themselves, opened without a trailing slash

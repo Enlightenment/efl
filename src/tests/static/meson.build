@@ -239,6 +239,8 @@ efl_static_bundled_symbols = [
   'inflate', 'deflate',
   'png_create_read_struct', 'png_create_write_struct',
   'jpeg_CreateDecompress', 'jpeg_start_compress',
+  'FT_Init_FreeType', 'hb_shape', 'hb_ft_font_create',
+  'fribidi_get_par_embedding_levels_ex', 'FcInit', 'XML_ParserCreate',
 ]
 
 test('efl-static-bundled', python3,
