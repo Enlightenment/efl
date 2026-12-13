@@ -45,6 +45,13 @@ struct type_function_declaration_generator {
           .generate(sink, std::make_tuple(guard, guard), add_upper_case_context(ctx)))
         return false;
 
+      /* The C typedef this wraps is declared under the beta macro when the
+       * callback is beta, so the wrapper cannot be named without it either. */
+      if (f.is_beta
+          && !as_generator("#ifdef EFL_BETA_API_SUPPORT\n")
+               .generate(sink, attributes::unused, ctx))
+        return false;
+
       // efl::eolian::function_wrapper<T, F>
       if (!as_generator("namespace efl { namespace eolian {\n")
           .generate(sink, attributes::unused, add_lower_case_context(ctx)))
@@ -165,8 +172,16 @@ struct type_function_declaration_generator {
         return false;
 
       if (!as_generator("};\n"
-                        "} }\n"
-                        "#endif\n\n")
+                        "} }\n")
+          .generate(sink, attributes::unused, ctx))
+        return false;
+
+      if (f.is_beta
+          && !as_generator("#endif /* EFL_BETA_API_SUPPORT */\n")
+               .generate(sink, attributes::unused, ctx))
+        return false;
+
+      if (!as_generator("#endif\n\n")
           .generate(sink, attributes::unused, ctx))
         return false;
 

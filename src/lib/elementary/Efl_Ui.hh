@@ -4,14 +4,16 @@
 #error "Do not include Elm C API headers before including Efl_Ui.hh"
 #endif
 
-#ifndef EFL_BETA_API_SUPPORT
-#define EFL_BETA_API_SUPPORT
-#endif
+/* This header does not opt into the beta API on the caller's behalf:
+   eolian_cxx guards a beta class whole, so what a caller sees here follows
+   what they asked for. Define EFL_BETA_API_SUPPORT before including this
+   header to get the beta classes. */
 #ifndef ELM_INTERNAL_API_ARGESFSDFEFC
 #define ELM_INTERNAL_API_ARGESFSDFEFC
 #endif
 
 #include <Efl.hh>
+#include <Ecore.hh>
 /* Before the C headers below: Evas.hh refuses to follow its own. */
 #include <Evas.hh>
 

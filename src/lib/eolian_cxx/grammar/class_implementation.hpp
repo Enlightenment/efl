@@ -58,6 +58,13 @@ struct class_implementation_generator
         .generate(sink, std::make_tuple(cls.namespaces, cls.cxx_name), add_lower_case_context(ctx)))
        return false;
 
+     /* The definitions follow the declaration: a beta class has none without
+      * the macro, so its method bodies must not be here either. */
+     if (cls.is_beta
+         && !as_generator("#ifdef EFL_BETA_API_SUPPORT\n")
+              .generate(sink, attributes::unused, ctx))
+       return false;
+
      if(!as_generator(ignore_warning_begin).generate(sink, nullptr, ctx))
        return false;
 
@@ -89,6 +96,11 @@ struct class_implementation_generator
        return false;
 
      if(!as_generator(ignore_warning_end).generate(sink, nullptr, ctx))
+       return false;
+
+     if (cls.is_beta
+         && !as_generator("#endif /* EFL_BETA_API_SUPPORT */\n")
+              .generate(sink, attributes::unused, ctx))
        return false;
 
      if(!as_generator("#endif\n").generate(sink, std::make_tuple(), ctx))

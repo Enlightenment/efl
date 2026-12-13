@@ -40,6 +40,15 @@ struct class_definition_generator
    bool generate(OutputIterator sink, attributes::klass_def const& cls, Context const& context) const
    {
      std::vector<std::string> cpp_namespaces = attributes::cpp_namespaces(cls.namespaces);
+     /* A beta class is beta whole: the C header guards its entire body, and a
+      * C++ header that guards only members leaves a struct naming a class macro
+      * that does not exist without the beta API.
+      */
+     if (cls.is_beta
+         && !as_generator("#ifdef EFL_BETA_API_SUPPORT\n")
+              .generate(sink, attributes::unused, context))
+       return false;
+
      auto open_namespace = *("namespace " << string << " { ") << "\n";
      if(!as_generator(open_namespace).generate(sink, cpp_namespaces, add_lower_case_context(context))) return false;
 
@@ -57,8 +66,18 @@ struct class_definition_generator
 
      for(auto&& i : cls.inherits)
        {
+         /* A stable class may extend a beta one. The beta class does not exist
+          * without the beta API, so the stable view of this class simply does
+          * not have it as a base. */
+         bool beta_base = i.is_beta && !cls.is_beta;
+         if(beta_base
+            && !as_generator("\n#ifdef EFL_BETA_API_SUPPORT").generate(sink, attributes::unused, context))
+           return false;
          if(!as_generator("\n" << scope_tab << ", EO_CXX_INHERIT(" << *("::" << lower_case[string]) << "::" << string << ")")
             .generate(sink, std::make_tuple(attributes::cpp_namespaces(i.namespaces), i.eolian_name), context))
+           return false;
+         if(beta_base
+            && !as_generator("\n#endif").generate(sink, attributes::unused, context))
            return false;
        }
      if(!as_generator("\n{\n").generate(sink, attributes::unused, context)) return false;
@@ -273,7 +292,12 @@ struct class_definition_generator
 
      auto close_namespace = *(lit("} ")) << "\n";
      if(!as_generator(close_namespace).generate(sink, cpp_namespaces, context)) return false;
-     
+
+     if (cls.is_beta
+         && !as_generator("#endif /* EFL_BETA_API_SUPPORT */\n")
+              .generate(sink, attributes::unused, context))
+       return false;
+
      return true;
    }
 };

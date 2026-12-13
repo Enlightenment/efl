@@ -28,9 +28,7 @@
 #include <memory>
 #include <cstring>
 
-#ifdef EFL_BETA_API_SUPPORT
 #include <Ecore.eo.hh>
-#endif
 #include <Ecore_Manual.hh>
 
 #endif

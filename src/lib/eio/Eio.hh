@@ -1,9 +1,12 @@
 #ifndef EFL_CXX_EIO_HH
 #define EFL_CXX_EIO_HH
-#ifdef EFL_BETA_API_SUPPORT
+
+#include <Efl.hh>
+
+extern "C" {
+#include "Eio.h"
+}
 
 #include "Eio.eo.hh"
 
 #endif
-#endif
-

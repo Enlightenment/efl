@@ -48,7 +48,16 @@ struct class_declaration_generator
                       << "#define " << guard_symbol << "\n")
         .generate(sink, std::make_tuple(), context))
        return false;
-     
+
+     /* A beta class is beta whole: the C header guards its entire body, and a
+      * C++ header that guards only members leaves a struct naming a class macro
+      * that does not exist without the beta API.
+      */
+     if (cls.is_beta
+         && !as_generator("#ifdef EFL_BETA_API_SUPPORT\n")
+              .generate(sink, attributes::unused, context))
+       return false;
+
      auto open_namespace = *("namespace " << string << " { ") << "\n";
      if(!as_generator(open_namespace).generate(sink, cpp_namespaces, add_lower_case_context(context))) return false;
 
@@ -77,11 +86,15 @@ struct class_declaration_generator
                        , cpp_namespaces, cls.cxx_name, cpp_namespaces, cls.cxx_name
                       ), context)) return false;
 
+     if (cls.is_beta
+         && !as_generator("#endif /* EFL_BETA_API_SUPPORT */\n")
+              .generate(sink, attributes::unused, context))
+       return false;
+
      if(!as_generator("#endif\n")
         .generate(sink, std::make_tuple(), context))
        return false;
 
-     
      return true;
    }
 };

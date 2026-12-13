@@ -43,8 +43,15 @@ struct address_of_generator
 
      for(auto&& i : cls.inherits)
        {
+         bool beta_base = i.is_beta && !cls.is_beta;
+         if(beta_base
+            && !as_generator("\n#ifdef EFL_BETA_API_SUPPORT\n").generate(sink, attributes::unused, context))
+           return false;
          if(!as_generator(",  " << *("::" << lower_case[string]) << "::" << string)
             .generate(sink, std::make_tuple(attributes::cpp_namespaces(i.namespaces), i.eolian_name), context))
+           return false;
+         if(beta_base
+            && !as_generator("\n#endif\n").generate(sink, attributes::unused, context))
            return false;
        }
 
@@ -60,8 +67,15 @@ struct address_of_generator
 
      for(auto&& i : cls.inherits)
        {
+         bool beta_base = i.is_beta && !cls.is_beta;
+         if(beta_base
+            && !as_generator("\n#ifdef EFL_BETA_API_SUPPORT\n").generate(sink, attributes::unused, context))
+           return false;
          if(!as_generator(",  " << *("::" << lower_case[string]) << "::" << string << " const ")
             .generate(sink, std::make_tuple(attributes::cpp_namespaces(i.namespaces), i.eolian_name), context))
+           return false;
+         if(beta_base
+            && !as_generator("\n#endif\n").generate(sink, attributes::unused, context))
            return false;
        }
 
