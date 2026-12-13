@@ -1,0 +1,31 @@
+{
+  "name": "@enlightenment/efl",
+  "version": "@VERSION@",
+  "description": "Reactive TypeScript/TSX binding for the unified EFL API (beta in 1.30)",
+  "license": "LGPL-2.1-or-later",
+  "type": "module",
+  "types": "./generated/jsx.d.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./testing": "./testing.ts",
+    "./solid-plugin": "./solid-plugin.ts",
+    "./preload": "./preload.ts",
+    "./efl_native.node": "./efl_native.node"
+  },
+  "dependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/preset-typescript": "7.28.5"
+  },
+  "peerDependencies": {
+    "babel-preset-solid": "^1.9",
+    "solid-js": "^1.9"
+  },
+  "devDependencies": {
+    "@types/babel__core": "7",
+    "@types/bun": "1.4.4",
+    "@types/node": "20",
+    "babel-preset-solid": "1.9.16",
+    "solid-js": "1.9.18",
+    "typescript": "5.9.3"
+  }
+}

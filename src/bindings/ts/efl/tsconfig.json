@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "jsx": "preserve",
+    "types": ["bun", "node"],
+    "skipLibCheck": true
+  },
+  "include": ["*.ts", "generated", "tests", "examples"]
+}
