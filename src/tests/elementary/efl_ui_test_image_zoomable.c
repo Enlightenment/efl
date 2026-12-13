@@ -122,6 +122,43 @@ EFL_START_TEST(efl_ui_test_image_zoomable_set_while_constructing)
 }
 EFL_END_TEST
 
+// The mapped file is what the object loads and what it reports as its file,
+// whichever way the mapping was set.
+EFL_START_TEST(efl_ui_test_image_zoomable_mmap_load)
+{
+   Evas_Object *win, *img_zoomable;
+   Eina_File *logo, *bubble;
+   Eina_Size2D size;
+
+   win = win_add(NULL, "photocam", EFL_UI_WIN_TYPE_BASIC);
+
+   logo = eina_file_open(ELM_IMAGE_DATA_DIR"/images/logo.png", EINA_FALSE);
+   ck_assert_ptr_ne(logo, NULL);
+   bubble = eina_file_open(ELM_IMAGE_DATA_DIR"/images/bubble.png", EINA_FALSE);
+   ck_assert_ptr_ne(bubble, NULL);
+
+   img_zoomable = efl_add(EFL_UI_IMAGE_ZOOMABLE_CLASS, win);
+   ck_assert(efl_file_simple_mmap_load(img_zoomable, logo, NULL));
+   ck_assert_str_eq(efl_file_get(img_zoomable), eina_file_filename_get(logo));
+   ck_assert(efl_file_loaded_get(img_zoomable));
+   size = efl_gfx_view_size_get(img_zoomable);
+   ck_assert_int_gt(size.w, 0);
+   ck_assert_int_gt(size.h, 0);
+
+   ck_assert(efl_file_simple_mmap_load(img_zoomable, bubble, NULL));
+   ck_assert_str_eq(efl_file_get(img_zoomable), eina_file_filename_get(bubble));
+   ck_assert(efl_file_loaded_get(img_zoomable));
+
+   ck_assert_int_eq(efl_file_mmap_set(img_zoomable, NULL), 0);
+   ck_assert_ptr_eq(efl_file_get(img_zoomable), NULL);
+   ck_assert(!efl_file_loaded_get(img_zoomable));
+
+   efl_del(img_zoomable);
+   eina_file_close(logo);
+   eina_file_close(bubble);
+}
+EFL_END_TEST
+
 // A pan is given its widget by its zoomable straight after being created; one
 // made on its own must answer rather than dereference the missing widget.
 EFL_START_TEST(efl_ui_test_image_zoomable_pan_alone)
@@ -159,5 +196,6 @@ void efl_ui_test_image_zoomable(TCase *tc)
    tcase_add_test(tc, efl_ui_test_image_zoomable_replaced_calc_job);
    tcase_add_test(tc, efl_ui_test_image_zoomable_file_after_icon);
    tcase_add_test(tc, efl_ui_test_image_zoomable_set_while_constructing);
+   tcase_add_test(tc, efl_ui_test_image_zoomable_mmap_load);
    tcase_add_test(tc, efl_ui_test_image_zoomable_pan_alone);
 }

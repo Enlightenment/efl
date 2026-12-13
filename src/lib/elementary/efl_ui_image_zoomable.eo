@@ -67,6 +67,7 @@ class Efl.Ui.Image_Zoomable extends Efl.Ui.Image implements Efl.Ui.Zoom
       Efl.File.load;
       Efl.File.unload;
       Efl.File.file { get; set; }
+      Efl.File.mmap { set; }
       Efl.File.key { set; }
       Efl.File.loaded { get; }
       Efl.Gfx.Image_Orientable.image_orientation { get; set; }

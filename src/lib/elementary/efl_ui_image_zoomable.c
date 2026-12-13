@@ -2438,6 +2438,19 @@ _efl_ui_image_zoomable_efl_file_file_set(Eo *obj, Efl_Ui_Image_Zoomable_Data *sd
    return 0;
 }
 
+EOLIAN static Eina_Error
+_efl_ui_image_zoomable_efl_file_mmap_set(Eo *obj, Efl_Ui_Image_Zoomable_Data *sd, const Eina_File *f)
+{
+   Eina_Error err;
+
+   if (f == efl_file_mmap_get(obj)) return 0;
+   err = efl_file_mmap_set(efl_super(obj, MY_CLASS), f);
+   if (err) return err;
+   eina_stringshare_replace(&sd->file, f ? eina_file_filename_get(f) : NULL);
+   sd->loaded = EINA_FALSE;
+   return 0;
+}
+
 EOLIAN static void
 _efl_ui_image_zoomable_efl_file_key_set(Eo *obj, Efl_Ui_Image_Zoomable_Data *sd, const char *key)
 {
