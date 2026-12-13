@@ -38,6 +38,7 @@ else
   eolian_ts_gen = eolian_ts_gen_bin
 endif
 
+test_dirs += 'efl_ts'
 test_dirs += 'eolian_ts'
 
 # The Node-API glue and the TypeScript metadata and types, generated from the
@@ -106,6 +107,17 @@ ts_sources = files(
   '../../examples/efl_ts/app.tsx',
   '../../examples/efl_ts/thermostat.tsx',
   '../../examples/efl_ts/snapshot.tsx',
+  '../../tests/efl_ts/smoke.cjs',
+  '../../tests/efl_ts/scenario.tsx',
+  '../../tests/efl_ts/list.tsx',
+  '../../tests/efl_ts/native.tsx',
+  '../../tests/efl_ts/bundle.ts',
+  '../../tests/efl_ts/controlled.tsx',
+  '../../tests/efl_ts/elements.tsx',
+  '../../tests/efl_ts/events.tsx',
+  '../../tests/efl_ts/loop.tsx',
+  '../../tests/efl_ts/valgrind.supp',
+  '../../tests/efl_ts/installed.sh',
 )
 
 efl_ts_package = custom_target('efl_ts_package',

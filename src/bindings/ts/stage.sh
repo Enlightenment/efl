@@ -28,6 +28,7 @@ mkdir -p "$out"
 # node_modules, if present, is left alone: efl-ts-deps owns it.
 rm -f "$out/jsx.d.ts"
 rm -rf "$out/examples" "$out/generated"
+[ "$mode" = build ] && rm -rf "$out/tests"
 
 for f in index.ts native.ts loop.ts renderer.ts testing.ts \
          solid-plugin.ts preload.ts tsconfig.json bun.lock
@@ -46,6 +47,8 @@ mkdir -p "$out/examples"
 cp -f "$srcroot/src/examples/efl_ts/"* "$out/examples/"
 
 if [ "$mode" = build ]; then
+   mkdir -p "$out/tests"
+   cp -f "$srcroot/src/tests/efl_ts/"* "$out/tests/"
    [ -n "$stamp" ] && touch "$stamp"
 fi
 exit 0

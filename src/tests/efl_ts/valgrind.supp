@@ -1,0 +1,11 @@
+# glibc's ld.so reads past the end of a short RPATH/RUNPATH string with a
+# vectorized strncmp when dlopen() loads the addon (its RUNPATH names the
+# build tree). Not our code, and harmless; seen with glibc 2.39+.
+{
+   ld-so-is-dst-strncmp-overread
+   Memcheck:Addr8
+   fun:strncmp
+   fun:is_dst
+   ...
+   fun:dl_open_worker
+}
