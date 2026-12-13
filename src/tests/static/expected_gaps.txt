@@ -56,9 +56,21 @@ open:/usr/share/mime/magic
 # Optional: eina links libunwind only when it finds it (optional dependency),
 # and full-static only asks for it when libunwind is in -Dfull-static-system.
 [libunwind] ?needed:libunwind*.so*
+# libudev stays the one of the system, no wrap provides it (design decision).
 needed:libudev.so.*
 # fontconfig reads the configuration of the host.
 open:/etc/fonts/*
+# Optional: the key maps xkbcommon compiles are the ones of the host, and
+# only the modules test compiles one.
+?open:/usr/share/X11/xkb/*
+# Optional: libinput reads the quirks of the devices from the data directory
+# of EFL when installed (the test points it at the sources of the bundled
+# copy), the ones of the user from the runtime directory, and the local
+# overrides of the administrator from /etc, which are rarely there.
+?open:@PREFIX@/share/efl-one/libinput*
+?open:@SOURCE@/subprojects/libinput-*/quirks*
+?open:/run/user/*/libinput/
+?open:/etc/libinput/local-overrides.quirks
 # libudev walks sysfs from the root directory (eeze_udev_find_by_type() from
 # ecore_input_joystick_init()).
 open:/
@@ -158,8 +170,6 @@ open:*/openssl.cnf
 # Optional: the wayland and drm libraries are linked only with -Dwl and -Ddrm.
 ?needed:libwayland-client.so.*
 ?needed:libwayland-server.so.*
-?needed:libxkbcommon.so.*
-?needed:libinput.so.*
 # Optional: the GL engines link the GL drivers, with -Dopengl and, for the
 # engines of wayland and drm, -Dwl and -Ddrm. The gl tag is given with
 # -Dopengl other than none.

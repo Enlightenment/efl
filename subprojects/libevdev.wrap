@@ -1,0 +1,8 @@
+[wrap-file]
+directory = libevdev-1.14.0
+source_url = https://www.freedesktop.org/software/libevdev/libevdev-1.14.0.tar.xz
+source_filename = libevdev-1.14.0.tar.xz
+source_hash = 5a0966c7110648665983848bad696c7acba614a2160d2865d535397101007332
+
+[provide]
+libevdev = dep_libevdev

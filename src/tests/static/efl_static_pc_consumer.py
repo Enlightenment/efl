@@ -59,6 +59,9 @@ def main():
                     help='one word of the compiler command, repeated')
     ap.add_argument('--program', action='append', default=[],
                     help='source file of a program to link and run')
+    ap.add_argument('--libinput-quirks', default=None,
+                    help='where the bundled libinput is built to read its '
+                    'quirks, which the install must fill')
     ap.add_argument('--cflag', action='append', default=[],
                     help='extra compiler flag, given for every program')
     args = ap.parse_args()
@@ -138,9 +141,32 @@ def main():
             return 1
         pc_flags = flags.stdout.split()
 
+        if args.libinput_quirks:
+            #The staged prefix is not the one the library was configured
+            #for, so a program cannot read the compiled-in path (the host
+            #has nothing there): the library must carry exactly the path the
+            #install fills, and the programs read the staged copy.
+            staged_quirks = stage + args.libinput_quirks
+            if not glob.glob(os.path.join(staged_quirks, '*.quirks')):
+                print('no quirks installed in ' + args.libinput_quirks)
+                return 1
+            libs = glob.glob(os.path.join(stage, '**', 'libefl-one.a'),
+                             recursive=True)
+            needle = b'\0' + args.libinput_quirks.encode() + b'\0'
+            if not libs:
+                print('libefl-one.a was not installed')
+                return 1
+            with open(libs[0], 'rb') as f:
+                if needle not in f.read():
+                    print('libefl-one.a does not read the quirks from '
+                          + args.libinput_quirks)
+                    return 1
+
         run_env = {'PATH': '/usr/bin:/bin', 'HOME': os.path.join(tmp, 'home'),
                    'LANG': 'C',
-                   'ELM_DATA_DIR': os.path.join(prefix, 'share', 'elementary')}
+                   'ELM_DATA_DIR': os.path.join(prefix, 'share', 'elementary'),
+                   #the staged copy of the quirks, see above
+                   'LIBINPUT_QUIRKS_DIR': staged_quirks if args.libinput_quirks else ''}
         os.mkdir(run_env['HOME'])
         shim = os.path.join(tmp, 'shim')
         os.mkdir(shim)

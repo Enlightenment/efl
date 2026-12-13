@@ -115,6 +115,29 @@ dir_data      = join_paths(dir_prefix, get_option('datadir'))
 dir_include   = join_paths(dir_prefix, get_option('includedir'))
 dir_lib       = join_paths(dir_prefix, get_option('libdir'))
 
+#What an installed EFL needs of the libraries bundled by full-static (their own
+#install is skipped).
+if full_static
+  #the headers that the installed headers of EFL include, found through
+  #efl-one.pc
+  if full_static_xkbcommon
+    install_subdir(join_paths(full_static_xkbcommon_dir, 'include', 'xkbcommon'),
+      install_dir : join_paths(dir_include, 'efl-' + version_major, 'bundled'),
+      exclude_files : ['xkbcommon-x11.h', 'xkbregistry.h'],
+    )
+  endif
+  #the quirks that the bundled libinput reads; the ones of the host belong
+  #to the version of libinput of the host, which refuses the newer one
+  if full_static_libinput
+    fs = import('fs')
+    install_subdir(fs.relative_to(full_static_libinput_quirks_src, meson.project_source_root()),
+      install_dir : full_static_libinput_quirks,
+      strip_directory : true,
+      exclude_files : ['README.md'],
+    )
+  endif
+endif
+
 #elementary theme sound arguments, shared by every edje_cc run of the theme
 if get_option('theme-sounds')
    elm_theme_sound_args = ['-sd', join_paths(meson.project_source_root(),
@@ -840,7 +863,7 @@ if full_static
     libraries : ['-L${libdir}', '-lefl-one'] + eina_pc_deps,
     libraries_private : efl_one_pc_libs,
     requires_private : efl_one_pc_requires,
-    extra_cflags : ['-DEFL_STATIC=1'],
+    extra_cflags : ['-DEFL_STATIC=1', '-I${includedir}/efl-' + version_major + '/bundled'],
   )
 endif
 

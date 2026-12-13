@@ -20,6 +20,9 @@
 #ifdef EFL_STATIC_WL2
 # include <Ecore_Wl2.h>
 #endif
+#ifdef EFL_STATIC_XKB
+# include <xkbcommon/xkbcommon.h>
+#endif
 #ifdef EFL_STATIC_BUFFER
 # include <Ecore_Buffer.h>
 #endif
@@ -807,6 +810,112 @@ _check_luajit_openssl(void)
      SSL_CTX_free(ctx);
 }
 
+#ifdef EFL_STATIC_XKB
+/* the bundled xkbcommon compiles a keymap from the rules of the host, which
+ * live in /usr/share/X11/xkb, not under the prefix of EFL */
+static void
+_check_xkbcommon(void)
+{
+   struct xkb_rule_names names = { "evdev", NULL, "us", NULL, NULL };
+   struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+   struct xkb_keymap *keymap = NULL;
+
+   if (context)
+     keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+   _check("xkb_keymap_from_system_rules", keymap != NULL);
+   if (keymap)
+     xkb_keymap_unref(keymap);
+   if (context)
+     xkb_context_unref(context);
+}
+#endif
+
+#ifdef EFL_STATIC_LIBINPUT
+# include <stdarg.h>
+
+/* The input libraries libinput builds on, declared here: the application
+ * side has no header of the bundled copies. libudev is the one of the
+ * system. */
+typedef struct _Static_Libinput_Interface
+{
+   int (*open_restricted)(const char *path, int flags, void *data);
+   void (*close_restricted)(int fd, void *data);
+} Static_Libinput_Interface;
+
+extern void *udev_new(void);
+extern void *udev_unref(void *udev);
+extern void *libevdev_new(void);
+extern void libevdev_free(void *dev);
+extern void *mtdev_new_open(int fd);
+extern void *libinput_udev_create_context(const Static_Libinput_Interface *interface,
+                                          void *user_data, void *udev);
+extern int libinput_udev_assign_seat(void *context, const char *seat_id);
+extern void *libinput_unref(void *context);
+extern void libinput_log_set_handler(void *context,
+                                     void (*log_handler)(void *context, int priority,
+                                                         const char *format, va_list args));
+
+static unsigned int _libinput_errors = 0;
+
+static void
+_libinput_log(void *context EINA_UNUSED, int priority, const char *format EINA_UNUSED,
+              va_list args EINA_UNUSED)
+{
+   /* LIBINPUT_LOG_PRIORITY_ERROR */
+   if (priority >= 30)
+     _libinput_errors++;
+}
+
+static int
+_input_open_denied(const char *path EINA_UNUSED, int flags EINA_UNUSED,
+                   void *data EINA_UNUSED)
+{
+   return -1;
+}
+
+static void
+_input_close(int fd EINA_UNUSED, void *data EINA_UNUSED)
+{
+}
+
+static const Static_Libinput_Interface _input_interface =
+{
+   _input_open_denied,
+   _input_close
+};
+
+/* a libinput context is created and attached to a seat, which loads the
+ * device quirks from the data directory of EFL, or from where
+ * LIBINPUT_QUIRKS_DIR says (the build tree, where nothing is installed);
+ * no device is opened. A quirks file the library cannot read is an error */
+static void
+_check_libinput(void)
+{
+   void *udev;
+   void *context;
+   void *evdev = libevdev_new();
+
+   setenv("LIBINPUT_QUIRKS_DIR", EFL_STATIC_LIBINPUT_QUIRKS_DIR, 0);
+   udev = udev_new();
+   context = udev ? libinput_udev_create_context(&_input_interface, NULL, udev) : NULL;
+   if (context)
+     libinput_log_set_handler(context, _libinput_log);
+
+   _check("libevdev-new", evdev != NULL);
+   if (evdev)
+     libevdev_free(evdev);
+   /* a descriptor that is not a device is refused */
+   _check("mtdev-refuses-bad-fd", mtdev_new_open(-1) == NULL);
+   _check("libinput-context", context != NULL);
+   _check("libinput-seat", context && (libinput_udev_assign_seat(context, "seat0") == 0));
+   _check("libinput-quirks", _libinput_errors == 0);
+   if (context)
+     libinput_unref(context);
+   if (udev)
+     udev_unref(udev);
+}
+#endif
+
 int
 main(void)
 {
@@ -850,6 +959,12 @@ main(void)
    _check_emotion();
    _check_fontconfig();
    _check_luajit_openssl();
+#ifdef EFL_STATIC_XKB
+   _check_xkbcommon();
+#endif
+#ifdef EFL_STATIC_LIBINPUT
+   _check_libinput();
+#endif
 #ifdef EFL_STATIC_EEZE
    _check_eeze();
 #endif

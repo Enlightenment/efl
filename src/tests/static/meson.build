@@ -153,6 +153,15 @@ endif
 if get_option('buffer')
   efl_static_optional_args += ['-DEFL_STATIC_BUFFER=1']
 endif
+if full_static_xkbcommon
+  efl_static_optional_args += ['-DEFL_STATIC_XKB=1']
+endif
+if full_static_libinput
+  efl_static_optional_args += [
+    '-DEFL_STATIC_LIBINPUT=1',
+    '-DEFL_STATIC_LIBINPUT_QUIRKS_DIR="' + full_static_libinput_quirks_src + '"',
+  ]
+endif
 
 #the ecore system modules the build links in
 efl_static_ecore_system_modules = []
@@ -256,6 +265,15 @@ endif
 if not get_option('evas-loaders-disabler').contains('jp2k')
   efl_static_bundled_symbols += ['opj_create_decompress']
 endif
+if full_static_xkbcommon
+  efl_static_bundled_symbols += ['xkb_context_new']
+endif
+if full_static_xkbcommon and efl_opt['x11']
+  efl_static_bundled_symbols += ['xkb_x11_keymap_new_from_device']
+endif
+if full_static_libinput
+  efl_static_bundled_symbols += ['libevdev_new', 'mtdev_open', 'libinput_udev_create_context']
+endif
 
 test('efl-static-bundled', python3,
   args : [
@@ -289,6 +307,9 @@ if not meson.is_cross_build()
   foreach cc_word : meson.get_compiler('c').cmd_array()
     efl_static_consumer_args += ['--cc', cc_word]
   endforeach
+  if full_static_libinput
+    efl_static_consumer_args += ['--libinput-quirks=' + full_static_libinput_quirks]
+  endif
   foreach c_arg : efl_static_modules_c_args
     efl_static_consumer_args += ['--cflag=' + c_arg]
   endforeach

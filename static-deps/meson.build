@@ -216,6 +216,18 @@ full_static_bundled_libs += [
   util_linux_project.get_variable('lib_common'),
 ]
 
+#The directory of the xkbcommon wrap (its "directory" key, the one place that
+#names it), and where the quirks of libinput are installed and read: both the
+#install of meson.build and the compiled-in path of the library come from here
+full_static_xkbcommon_dir = join_paths('subprojects', 'libxkbcommon-xkbcommon-1.11.0')
+full_static_libinput_datadir = join_paths(get_option('datadir'), 'efl-one')
+full_static_libinput_quirks = join_paths(get_option('prefix'), full_static_libinput_datadir,
+                                         'libinput')
+
+full_static_xkbcommon = (get_option('wl') or get_option('drm') or
+                         get_option('wl-deprecated') or get_option('drm-deprecated'))
+full_static_libinput = get_option('drm') or get_option('drm-deprecated')
+
 #The image libraries of the loaders that are enabled: a loader that is
 #disabled brings none of its library in
 loaders_disabled = get_option('evas-loaders-disabler')
@@ -287,6 +299,65 @@ if not loaders_disabled.contains('jp2k')
   full_static_bundled_libs += libopenjp2_project.get_variable('openjp2_lib')
 endif
 
+#The input libraries. xkbcommon compiles the key maps of the host, from
+#the rules of xkeyboard-config where distributions install them (not under
+#the prefix of EFL). Its tools, wayland utilities and registry are not built.
+#With x11 in -Dfull-static-system efl_canvas_wl asks for the X11 part of it
+#too, which calls xkb_x11_*: the wrap is patched to build only the objects of
+#that part, as its sources repeat some of the ones of the library
+if full_static_xkbcommon
+  xkbcommon_project = subproject('libxkbcommon',
+    default_options : [
+      'default_library=static',
+      'xkb-config-root=/usr/share/X11/xkb',
+      'xkb-config-extra-path=/etc/xkb',
+      'x-locale-root=/usr/share/X11/locale',
+      'enable-tools=false',
+      'enable-x11=' + (efl_opt['x11'] ? 'true' : 'false'),
+      'enable-docs=false',
+      'enable-wayland=false',
+      'enable-xkbregistry=false',
+      'enable-bash-completion=false',
+    ],
+  )
+  full_static_bundled_libs += xkbcommon_project.get_variable('libxkbcommon')
+  if efl_opt['x11']
+    full_static_bundled_libs += xkbcommon_project.get_variable('libxkbcommon_x11_objects')
+  endif
+endif
+
+#libinput reads its device quirks from the data directory of EFL, where
+#they are installed (see meson.build), as the quirks of the host are those
+#of the older libinput of the host, which the library refuses. Its local
+#overrides are an administrator setting, in /etc. It has no libwacom (tablets
+#are identified without it). libudev is the one of the system: no wrap
+#provides it. mtdev has no meson build, the wrap has one
+if full_static_libinput
+  mtdev_project = subproject('mtdev', default_options : ['default_library=static'])
+  full_static_bundled_libs += mtdev_project.get_variable('mtdev_lib')
+
+  libevdev_project = subproject('libevdev',
+    default_options : [
+      'default_library=static',
+      'tests=disabled',
+      'tools=disabled',
+      'documentation=disabled',
+    ],
+  )
+  full_static_bundled_libs += libevdev_project.get_variable('lib_libevdev')
+  meson.override_dependency('libevdev', libevdev_project.get_variable('dep_libevdev'))
+
+  libinput_project = subproject('libinput',
+    default_options : [
+      'default_library=static',
+      'datadir=' + full_static_libinput_datadir,
+      'sysconfdir=/etc',
+    ],
+  )
+  full_static_bundled_libs += libinput_project.get_variable('libinput_lib')
+  full_static_libinput_quirks_src = libinput_project.get_variable('libinput_quirks_dir')
+endif
+
 #A plain "meson test" runs the tests of EFL only: the tests of a subproject
 #are in a suite named after it, and a failure of a third party test on some
 #host must not turn the gate red. They still run with --suite <name>.
@@ -294,7 +365,8 @@ endif
 full_static_bundled_names = [
   'zlib', 'libpng', 'libjpeg-turbo', 'freetype2', 'harfbuzz', 'fribidi',
   'expat', 'fontconfig', 'luajit', 'openssl', 'dbus', 'util-linux',
-  'libtiff', 'libwebp', 'giflib', 'libopenjp2',
+  'libtiff', 'libwebp', 'giflib', 'libopenjp2', 'libxkbcommon', 'mtdev',
+  'libevdev', 'libinput',
 ]
 add_test_setup('eflonly',
   exclude_suites : full_static_bundled_names,

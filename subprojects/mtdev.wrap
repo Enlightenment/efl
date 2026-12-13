@@ -1,0 +1,9 @@
+[wrap-file]
+directory = mtdev-1.1.7
+source_url = https://bitmath.org/code/mtdev/mtdev-1.1.7.tar.bz2
+source_filename = mtdev-1.1.7.tar.bz2
+source_hash = a107adad2101fecac54ac7f9f0e0a0dd155d954193da55c2340c97f2ff1d814e
+patch_directory = mtdev
+
+[provide]
+dependency_names = mtdev

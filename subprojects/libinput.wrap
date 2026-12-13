@@ -1,0 +1,9 @@
+[wrap-file]
+directory = libinput-1.32.0
+source_url = https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.32.0/libinput-1.32.0.tar.gz
+source_filename = libinput-1.32.0.tar.gz
+source_hash = 7dd6c1ca964c86eb6810ccd6639cda634e68bdca43bf3afec39e94e942fac8d4
+patch_directory = libinput
+
+[provide]
+dependency_names = libinput
