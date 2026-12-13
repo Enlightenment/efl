@@ -54,3 +54,22 @@ if python3_prog.found()
 endif
 
 subdir('stable_api')
+
+bash_prog = find_program('bash', required: false)
+
+if bash_prog.found()
+  # check-headers installs the headers and compiles a translation unit per
+  # public header, which takes about as long as a small build. It is in its
+  # own suite, left out of a plain "meson test" and run when asked for:
+  #
+  #   meson test -C build --suite headers
+  test('check-headers', bash_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-headers.sh'),
+              meson.project_build_root()],
+       workdir: meson.project_source_root(),
+       suite: 'headers',
+       is_parallel: false,
+       timeout: 600)
+
+  add_test_setup('default', exclude_suites: ['headers'], is_default: true)
+endif
