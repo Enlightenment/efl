@@ -1075,6 +1075,186 @@ EFL_START_TEST(eolian_cxx_test_event_handler_disconnects_own_handle)
 }
 EFL_END_TEST
 
+/* The four-argument event_add: the connection is cut by the context being
+ * invalidated or by the handle, whichever comes first, and the other is a
+ * no-op (run under valgrind for the double free). */
+EFL_START_TEST(eolian_cxx_test_event_context_dies_first)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int calls = 0;
+  nonamespace::Generic g(efl::eo::instantiate);
+  {
+    std::unique_ptr<efl::eolian::scoped_signal_connection> handle;
+    {
+      nonamespace::Generic context(efl::eo::instantiate);
+      handle.reset(new efl::eolian::scoped_signal_connection(
+        efl::eolian::event_add(g.prefix_event1_event, g, context,
+                               [&] (nonamespace::Generic) { ++calls; })));
+      g.call_event1();
+      ck_assert_int_eq(calls, 1);
+    }
+    ecore_main_loop_iterate();
+    g.call_event1();
+    ck_assert_int_eq(calls, 1);   /* the context went: cut */
+    handle.reset();               /* and the handle after it: nothing to do */
+  }
+  ecore_main_loop_iterate();
+  g.call_event1();
+  ck_assert_int_eq(calls, 1);
+  ecore_shutdown();
+}
+EFL_END_TEST
+
+EFL_START_TEST(eolian_cxx_test_event_handle_disconnects_first)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int calls = 0;
+  nonamespace::Generic g(efl::eo::instantiate);
+  {
+    nonamespace::Generic context(efl::eo::instantiate);
+    {
+      efl::eolian::scoped_signal_connection handle(
+        efl::eolian::event_add(g.prefix_event1_event, g, context,
+                               [&] (nonamespace::Generic) { ++calls; }));
+      g.call_event1();
+      ck_assert_int_eq(calls, 1);
+    }
+    g.call_event1();
+    ck_assert_int_eq(calls, 1);   /* the handle went: cut */
+    /* The return value may also be ignored. */
+    efl::eolian::event_add(g.prefix_event1_event, g, context,
+                           [&] (nonamespace::Generic) { ++calls; });
+    g.call_event1();
+    ck_assert_int_eq(calls, 2);
+  }                               /* the context dies after the handle */
+  ecore_main_loop_iterate();
+  g.call_event1();
+  ck_assert_int_eq(calls, 2);
+  ecore_shutdown();
+}
+EFL_END_TEST
+
+/* The four-argument form is cut by the emitter dying first: closure freed,
+ * the registration on the context removed, nothing called when the context
+ * dies later (valgrind). */
+EFL_START_TEST(eolian_cxx_test_event_emitter_dies_before_context)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int destroyed = 0, calls = 0;
+  nonamespace::Generic context(efl::eo::instantiate);
+  unsigned before = efl_event_callback_count(context._eo_ptr(), EFL_EVENT_INVALIDATE);
+  auto* c = &calls;
+  std::unique_ptr<efl::eolian::scoped_signal_connection> handle;
+  {
+    nonamespace::Generic g(efl::eo::instantiate);
+    auto k = std::make_shared<counted>(&destroyed);
+    handle.reset(new efl::eolian::scoped_signal_connection(
+      efl::eolian::event_add(g.prefix_event1_event, g, context,
+                             [c, k] (nonamespace::Generic) { ++*c; })));
+    k.reset();
+    g.call_event1();
+    ck_assert_int_eq(calls, 1);
+    ck_assert_int_eq(efl_event_callback_count(context._eo_ptr(), EFL_EVENT_INVALIDATE), before + 1);
+  }
+  ck_assert_int_eq(destroyed, 1);
+  ck_assert_int_eq(efl_event_callback_count(context._eo_ptr(), EFL_EVENT_INVALIDATE), before);
+  handle.reset();                       /* later: nothing to do */
+  ck_assert_int_eq(destroyed, 1);
+  ecore_shutdown();
+}
+EFL_END_TEST
+
+/* A handler may end its own context, or disconnect its own handle, and then
+ * go on using what it captured: the closure outlives the call (valgrind: no
+ * invalid read). */
+EFL_START_TEST(eolian_cxx_test_event_handler_ends_own_context)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int seen = 0;
+  nonamespace::Generic g(efl::eo::instantiate);
+  std::unique_ptr<nonamespace::Generic> context
+    (new nonamespace::Generic(efl::eo::instantiate));
+  std::vector<int> payload(16, 7);
+  auto* ctx = &context;
+  auto* out = &seen;
+  efl::eolian::event_add(g.prefix_event1_event, g, *context,
+                         [ctx, out, payload] (nonamespace::Generic)
+                         {
+                           ctx->reset();   /* the context dies: connection cut */
+                           *out += payload[5];
+                         });
+  g.call_event1();
+  ck_assert_int_eq(seen, 7);
+  g.call_event1();
+  ck_assert_int_eq(seen, 7);
+  ecore_main_loop_iterate();
+  ecore_shutdown();
+}
+EFL_END_TEST
+
+/* A context that is already past its invalidation, but kept alive by other
+ * references, will never emit its invalidate event again, so nothing would
+ * cut the connection: it is not made, and the closure is freed at once. */
+EFL_START_TEST(eolian_cxx_test_event_context_already_invalidated)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int destroyed = 0, calls = 0;
+  nonamespace::Generic g(efl::eo::instantiate);
+  nonamespace::Generic parent(efl::eo::instantiate);
+  nonamespace::Generic context(efl::eo::instantiate, parent);
+  Eo* raw = context._eo_ptr();
+  ::efl_ref(raw);
+  ::efl_del(raw);               /* invalidated, kept alive by the others */
+  ck_assert(::efl_invalidated_get(raw));
+  {
+    auto k = std::make_shared<counted>(&destroyed);
+    auto* c = &calls;
+    efl::eolian::event_add(g.prefix_event1_event, g, context,
+                           [c, k] (nonamespace::Generic) { ++*c; });
+  }
+  ck_assert_int_eq(destroyed, 1);   /* not made: closure already freed */
+  g.call_event1();
+  ck_assert_int_eq(calls, 0);
+  ::efl_unref(raw);
+  ecore_shutdown();
+}
+EFL_END_TEST
+
+/* The handler of the context form may disconnect its own handle and then go
+ * on using what it captured: the closure outlives the call (valgrind: no
+ * invalid read). */
+EFL_START_TEST(eolian_cxx_test_event_context_handler_disconnects_own_handle)
+{
+  efl::eo::eo_init i;
+  ecore_init();
+  int seen = 0;
+  nonamespace::Generic g(efl::eo::instantiate);
+  nonamespace::Generic context(efl::eo::instantiate);
+  std::unique_ptr<efl::eolian::scoped_signal_connection> handle;
+  std::vector<int> payload(16, 7);
+  auto* h = &handle;
+  auto* out = &seen;
+  handle.reset(new efl::eolian::scoped_signal_connection(
+    efl::eolian::event_add(g.prefix_event1_event, g, context,
+                           [h, out, payload] (nonamespace::Generic)
+                           {
+                             h->reset();
+                             *out += payload[5];
+                           })));
+  g.call_event1();
+  ck_assert_int_eq(seen, 7);
+  g.call_event1();
+  ck_assert_int_eq(seen, 7);
+  ecore_main_loop_iterate();
+  ecore_shutdown();
+}
+EFL_END_TEST
+
 void
 eolian_cxx_test_binding(TCase* tc)
 {
@@ -1092,6 +1272,12 @@ eolian_cxx_test_binding(TCase* tc)
    tcase_add_test(tc, eolian_cxx_test_event_connect_while_invalidating);
    tcase_add_test(tc, eolian_cxx_test_event_connect_after_invalidate);
    tcase_add_test(tc, eolian_cxx_test_string_event_payload);
+   tcase_add_test(tc, eolian_cxx_test_event_context_dies_first);
+   tcase_add_test(tc, eolian_cxx_test_event_handle_disconnects_first);
+   tcase_add_test(tc, eolian_cxx_test_event_emitter_dies_before_context);
+   tcase_add_test(tc, eolian_cxx_test_event_handler_ends_own_context);
+   tcase_add_test(tc, eolian_cxx_test_event_context_already_invalidated);
+   tcase_add_test(tc, eolian_cxx_test_event_context_handler_disconnects_own_handle);
    tcase_add_test(tc, eolian_cxx_test_string_arrays);
    tcase_add_test(tc, eolian_cxx_test_parameter_nullable_is_compared);
    tcase_add_test(tc, eolian_cxx_test_binding_constructor_only_required);

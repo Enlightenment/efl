@@ -42,21 +42,25 @@ static const callback_priority  after = 100;
 
 namespace _detail {
 
-/* What every handle on one connection shares. Whoever cuts first (a handle,
-   or the emitter itself being invalidated) runs the cutter once; every later
-   attempt finds nothing to do. It holds no reference on the emitter. Not thread
-   safe, like the rest of the binding: a connection is cut from the thread that
-   runs the main loop. */
+/* What every handle on one connection shares. Whoever cuts first (a handle, a
+   context being invalidated, or the emitter itself being invalidated) runs
+   the cutter and then the epilogue once; every later attempt finds nothing to
+   do. It holds no reference on the emitter. Not thread safe, like the rest of
+   the binding: a connection is cut from the thread that runs the main loop. */
 struct connection_link
 {
   std::function<void()> cutter;
+  std::function<void()> epilogue;
 
   void cut()
   {
     if (!cutter) return;
     std::function<void()> c;
+    std::function<void()> e;
     c.swap(cutter);
+    e.swap(epilogue);
     c();
+    if (e) e();
   }
 };
 
@@ -264,6 +268,77 @@ template <typename Event, typename Object, typename F>
 signal_connection event_add(Event event, Object object, F&& function)
 {
   return signal_connection(_detail::event_add_link(event, object, std::forward<F>(function)));
+}
+
+namespace _detail {
+
+/* The registration on the context: it receives the link of the connection, and
+   the context being invalidated cuts it. The link's epilogue (run whichever
+   side cuts: context, handle or emitter) removes this registration. */
+inline void on_context_gone(void* data, ::Efl_Event const*)
+{
+  /* Our own reference: the cut deletes the registration this came from. */
+  std::shared_ptr<connection_link> link =
+    *static_cast<std::shared_ptr<connection_link>*>(data);
+  link->cut();
+}
+
+}
+
+/**
+ * @brief Connect, and disconnect again when @p context dies.
+ *
+ * Like the three-argument @ref event_add, the connection ends with the
+ * emitter. It is also severed when @p context is invalidated, so a handler
+ * that captured @p context cannot be called after it has gone.
+ *
+ * The connection is cut by whichever comes first: @p context being
+ * invalidated, @p object being invalidated, or a handle disconnecting. When it
+ * is cut the closure is freed and the registration on @p context removed; the
+ * later ones find the connection cut and do nothing, so there is no double
+ * free and nothing is left called into freed memory.
+ *
+ * The returned @ref signal_connection is optional: ignore it and the
+ * connection lives until the context or the emitter goes. It does not keep
+ * either alive. A handler that ends its own context or disconnects itself
+ * while it runs keeps its closure for the call.
+ *
+ * @code
+ * // the lambda captures the widget; when the widget goes, so does the
+ * // connection
+ * efl::eolian::event_add(EFL_INPUT_EVENT_CLICKED, button, widget,
+ *                        [widget] (auto) { widget.text_set("clicked"); });
+ * @endcode
+ */
+template <typename Event, typename Object, typename Context, typename F>
+signal_connection event_add(Event event, Object object, Context context, F&& function)
+{
+  static_assert((eo::is_eolian_object<Context>::value), "Context is not an object");
+
+  std::shared_ptr<_detail::connection_link> link =
+    _detail::event_add_link(event, object, std::forward<F>(function));
+  Eo* ctx = context._eo_ptr();
+  /* Not made at all: the emitter is past its invalidation (the link comes back
+     cut), or the context is, so it would never cut the connection. */
+  if (!link->cutter) return signal_connection(link);
+  if (::efl_invalidating_get(ctx) || ::efl_invalidated_get(ctx))
+    {
+      link->cut();
+      return signal_connection(link);
+    }
+  auto* registration = new std::shared_ptr<_detail::connection_link>(link);
+
+  ::efl_event_callback_priority_add(ctx, EFL_EVENT_INVALIDATE, 0,
+                                    &_detail::on_context_gone, registration);
+  /* The epilogue holds no reference on the link (the registration it deletes
+     does, and the cut that runs it has its own). */
+  link->epilogue = [ctx, registration]
+    {
+      ::efl_event_callback_del(ctx, EFL_EVENT_INVALIDATE,
+                               &_detail::on_context_gone, registration);
+      delete registration;
+    };
+  return signal_connection(link);
 }
 
 } }
