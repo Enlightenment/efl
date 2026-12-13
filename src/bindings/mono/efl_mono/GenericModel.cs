@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Linq;
 using System.ComponentModel;
+using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using Eina;
 
 #if EFL_BETA
@@ -18,9 +21,12 @@ namespace Efl {
 /// </summary>
 /// <typeparam name="T">The type of the child model. It is the type used when adding/removing/getting items to this
 /// model.</typeparam>
-public class GenericModel<T> : Efl.Object, Efl.IModel
+public class GenericModel<T> : Efl.Object, Efl.IModel, INotifyPropertyChanged, INotifyCollectionChanged
 {
    private Efl.IModel model;
+   private readonly object subscriptionLock = new object();
+   private PropertyChangedEventHandler? propertyChanged;
+   private NotifyCollectionChangedEventHandler? collectionChanged;
 
    /// <summary>Creates a new model wrapping <c>model</c>.</summary>
    /// <param name="model">The model to be wrapped.</param>
@@ -28,6 +34,197 @@ public class GenericModel<T> : Efl.Object, Efl.IModel
    public GenericModel (Efl.IModel model, Efl.Object parent = null) : base(parent)
    {
        this.model = model;
+   }
+
+   // The handlers below run inside native callbacks, where an exception that
+   // got out would cross back into C, so a handler that throws is logged.
+
+   private void OnModelPropertiesChanged(object sender, Efl.ModelPropertiesChangedEventArgs e)
+   {
+      var handler = propertyChanged;
+      if (handler == null)
+      {
+          return;
+      }
+
+      // One notification per name: PropertyChangedEventArgs carries a single
+      // property, and a null name would mean all of them.
+      try
+      {
+          foreach (var name in e.Arg.ChangedProperties)
+          {
+              handler(this, new PropertyChangedEventArgs(name));
+          }
+      }
+      catch (Exception ex)
+      {
+          Eina.Log.Error($"Exception from a PropertyChanged handler: {ex}");
+      }
+   }
+
+   private void OnModelChildAdded(object sender, Efl.ModelChildAddedEventArgs e)
+   {
+      RaiseCollectionChanged(NotifyCollectionChangedAction.Add, e.Arg);
+   }
+
+   private void OnModelChildRemoved(object sender, Efl.ModelChildRemovedEventArgs e)
+   {
+      RaiseCollectionChanged(NotifyCollectionChangedAction.Remove, e.Arg);
+   }
+
+   private void RaiseCollectionChanged(NotifyCollectionChangedAction action,
+                                       Efl.ModelChildrenEvent arg)
+   {
+      var handler = collectionChanged;
+      if (handler == null)
+      {
+          return;
+      }
+
+      try
+      {
+          handler(this, CollectionChangedArgs(action, arg));
+      }
+      catch (Exception ex)
+      {
+          Eina.Log.Error($"Exception from a CollectionChanged handler: {ex}");
+      }
+   }
+
+   // NotifyCollectionChangedEventArgs will not take a null item. The child is
+   // only there when one was built for this index and the parent still tracks
+   // it, and it may not have all its properties yet. Without a usable child all
+   // that can be said is that the collection moved.
+   private static NotifyCollectionChangedEventArgs CollectionChangedArgs(NotifyCollectionChangedAction action,
+                                                                         Efl.ModelChildrenEvent arg)
+   {
+      if (arg.Child is Efl.IModel child)
+      {
+          try
+          {
+              return new NotifyCollectionChangedEventArgs(action, CreateItem(child), (int)arg.Index);
+          }
+          catch (InvalidOperationException)
+          {
+              // A property the child does not have yet: reported as a Reset.
+          }
+      }
+
+      return new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+   }
+
+   private static T CreateItem(Efl.IModel child)
+   {
+       T obj = (T)Activator.CreateInstance(typeof(T), Array.Empty<object>());
+       ModelHelper.GetProperties(obj, child);
+       return obj;
+   }
+
+   /// <summary>Raised when a property of the wrapped model changed.
+   ///
+   /// <para>This is the <see cref="INotifyPropertyChanged"/> half of
+   /// <see cref="PropertiesChangedEvent"/>, so a view-model written against the BCL
+   /// or against an MVVM toolkit can bind to this model without knowing
+   /// anything about EFL.</para>
+   /// </summary>
+   public event PropertyChangedEventHandler? PropertyChanged
+   {
+      add {
+          lock (subscriptionLock)
+          {
+              if (propertyChanged == null)
+              {
+                  model.PropertiesChangedEvent += OnModelPropertiesChanged;
+              }
+              propertyChanged += value;
+          }
+      }
+      remove {
+          lock (subscriptionLock)
+          {
+              propertyChanged -= value;
+              if (propertyChanged == null)
+              {
+                  model.PropertiesChangedEvent -= OnModelPropertiesChanged;
+              }
+          }
+      }
+   }
+
+   /// <summary>Raised when a child is added to or removed from the wrapped model.
+   ///
+   /// <para>The <see cref="INotifyCollectionChanged"/> half of
+   /// <see cref="ChildAddedEvent"/> and <see cref="ChildRemovedEvent"/>. The item is a
+   /// <typeparamref name="T"/>, as <see cref="GetChildrenAsync"/> yields. The
+   /// listing is asynchronous, so a child arrives when the model says so and
+   /// not when it was asked for.</para>
+   /// </summary>
+   public event NotifyCollectionChangedEventHandler? CollectionChanged
+   {
+      add {
+          lock (subscriptionLock)
+          {
+              if (collectionChanged == null)
+              {
+                  model.ChildAddedEvent += OnModelChildAdded;
+                  model.ChildRemovedEvent += OnModelChildRemoved;
+              }
+              collectionChanged += value;
+          }
+      }
+      remove {
+          lock (subscriptionLock)
+          {
+              collectionChanged -= value;
+              if (collectionChanged == null)
+              {
+                  model.ChildAddedEvent -= OnModelChildAdded;
+                  model.ChildRemovedEvent -= OnModelChildRemoved;
+              }
+          }
+      }
+   }
+
+   /// <summary>The children of this model, as they arrive.
+   ///
+   /// <para><c>await foreach</c> over a model, which is the shape .NET reaches
+   /// for when results come in over time:</para>
+   ///
+   /// <code>
+   /// await foreach (var person in model.GetChildrenAsync())
+   /// {
+   ///     Console.WriteLine(person.Name);
+   /// }
+   /// </code>
+   ///
+   /// <para>Fetched a slice at a time rather than one child per round trip,
+   /// because each one crosses into an asynchronous EFL call.</para>
+   /// </summary>
+   /// <param name="token">Cancels the enumeration between slices.</param>
+   public async IAsyncEnumerable<T> GetChildrenAsync(
+       [EnumeratorCancellation] CancellationToken token = default)
+   {
+      const uint slice = 32;
+
+      uint total = ChildrenCount;
+      for (uint start = 0; start < total; start += slice)
+      {
+          token.ThrowIfCancellationRequested();
+
+          uint count = Math.Min(slice, total - start);
+          using (Eina.Value children = await GetChildrenSliceAsync(start, count, token).ConfigureAwait(false))
+          {
+              if (!children.GetValueType().IsContainer())
+              {
+                  yield break;
+              }
+
+              for (int i = 0; i < children.Count(); i++)
+              {
+                  yield return CreateItem((Efl.IModel)children[i]);
+              }
+          }
+      }
    }
 
    /// <summary>The list of properties available in the wrapped model.</summary>

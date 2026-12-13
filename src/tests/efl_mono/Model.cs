@@ -100,6 +100,135 @@ public static class TestModel {
         task.Wait();
     }
 
+    // await foreach over a model, which is the shape .NET reaches for when
+    // results arrive over time.
+    internal static async Task AsyncEnumerableAsync (Efl.Loop loop)
+    {
+        var veggies = CreateModel(loop);
+        var model = new Efl.GenericModel<VeggieViewModel>(veggies, loop);
+
+        var names = new System.Collections.Generic.List<string>();
+        await foreach (var veggie in model.GetChildrenAsync().ConfigureAwait(false))
+        {
+            names.Add(veggie.Name);
+        }
+
+        Test.AssertEquals(3, names.Count);
+        Test.AssertEquals("Tomato", names[0]);
+        Test.AssertEquals("Romaine Lettuce", names[1]);
+        Test.AssertEquals("Zucchini", names[2]);
+
+        loop.End();
+        model.Dispose();
+        veggies.Dispose();
+    }
+
+    public static void async_enumerable ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        Task task = AsyncEnumerableAsync(loop);
+
+        loop.Begin();
+
+        task.Wait();
+    }
+
+    // A property set on the wrapped model reaches INotifyPropertyChanged
+    // handlers, one notification per property, until the last handler leaves.
+    internal static async Task PropertyChangedAsync (Efl.Loop loop)
+    {
+        var inner = new Efl.GenericModel(loop);
+        var model = new Efl.GenericModel<VeggieViewModel>(inner, loop);
+
+        var changed = new System.Collections.Generic.List<string>();
+        System.ComponentModel.PropertyChangedEventHandler handler = (sender, e) => changed.Add(e.PropertyName);
+        model.PropertyChanged += handler;
+
+        using (Eina.Value name = new Eina.Value("Cherry Tomato"))
+        {
+            await inner.SetPropertyAsync("Name", name).ConfigureAwait(false);
+        }
+
+        Test.AssertEquals(1, changed.Count);
+        Test.AssertEquals("Name", changed[0]);
+
+        model.PropertyChanged -= handler;
+
+        using (Eina.Value name = new Eina.Value("Beefsteak Tomato"))
+        {
+            await inner.SetPropertyAsync("Name", name).ConfigureAwait(false);
+        }
+
+        Test.AssertEquals(1, changed.Count);
+
+        loop.End();
+        model.Dispose();
+        inner.Dispose();
+    }
+
+    public static void property_changed ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        Task task = PropertyChangedAsync(loop);
+
+        loop.Begin();
+
+        task.Wait();
+    }
+
+    private class EmptyViewModel
+    {
+    }
+
+    private static System.Collections.Specialized.NotifyCollectionChangedEventArgs AddChildAndWatch<T> ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var inner = new Efl.GenericModel(loop);
+        var model = new Efl.GenericModel<T>(inner, loop);
+
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs received = null;
+        System.Collections.Specialized.NotifyCollectionChangedEventHandler handler = (sender, e) => received = e;
+        model.CollectionChanged += handler;
+
+        inner.AddChild();
+
+        model.CollectionChanged -= handler;
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs ret = received;
+        received = null;
+        inner.AddChild();
+
+        Test.AssertNull(received);
+
+        model.Dispose();
+        inner.Dispose();
+        return ret;
+    }
+
+    // A child added to the wrapped model reaches INotifyCollectionChanged
+    // handlers as the T that GetChildrenAsync yields, until the last handler
+    // leaves. It goes through Efl.GenericModel because UserModel<T>.Add raises
+    // ChildAdded before it sets the properties of the child: a handler reads
+    // Error values from it, and the notification is a Reset.
+    public static void collection_changed ()
+    {
+        var received = AddChildAndWatch<EmptyViewModel>();
+
+        Test.AssertNotNull(received);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Add, received.Action);
+        Test.AssertEquals(0, received.NewStartingIndex);
+        Test.Assert(received.NewItems[0] is EmptyViewModel);
+    }
+
+    // A child that does not have the properties of T yet cannot be turned into
+    // one: all that can be said is that the collection moved.
+    public static void collection_changed_without_a_usable_child ()
+    {
+        var received = AddChildAndWatch<VeggieViewModel>();
+
+        Test.AssertNotNull(received);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, received.Action);
+    }
+
     public static void factory_test ()
     {
         string propertyBound = null;
