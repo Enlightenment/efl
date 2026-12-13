@@ -17,12 +17,25 @@
 # include <config.h>
 #endif
 
+#include <Eo.h>
+
 #include "eo_cxx_suite.h"
 #include "../efl_check.h"
 
+/* Anything touching an object needs Eo to be running. */
+SUITE_INIT(eo_cxx)
+{
+   ck_assert_int_eq(efl_object_init(), 1);
+}
+
+SUITE_SHUTDOWN(eo_cxx)
+{
+   ck_assert_int_eq(efl_object_shutdown(), 0);
+}
+
 static const Efl_Test_Case etc[] = {
+   { "Concrete", eo_cxx_test_concrete },
    { NULL, NULL }
-   , { NULL, NULL }
 };
 
 int
@@ -36,7 +49,8 @@ main(int argc, char* argv[])
    putenv(const_cast<char*>("EFL_RUN_IN_TREE=1"));
 
    failed_count = _efl_suite_build_and_run(argc - 1, (const char **)argv + 1,
-                                           "Eo C++", etc, NULL, NULL);
+                                           "Eo C++", etc,
+                                           SUITE_INIT_FN(eo_cxx), SUITE_SHUTDOWN_FN(eo_cxx));
 
    return (failed_count == 0) ? 0 : 255;
 }

@@ -2,7 +2,8 @@ eo_cxx_suite_deps = [check, eina_cxx, eo_cxx]
 
 eo_cxx_suite_src = [
   'eo_cxx_suite.cc',
-  'eo_cxx_suite.h'
+  'eo_cxx_suite.h',
+  'eo_cxx_test_concrete.cc'
 ]
 
 eo_cxx_suite = executable('eo_cxx_suite',
