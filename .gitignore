@@ -99,3 +99,4 @@ efl_libs.csv
 subprojects/*/
 !subprojects/packagefiles/
 !subprojects/efl-full-static-install/
+subprojects/.wraplock

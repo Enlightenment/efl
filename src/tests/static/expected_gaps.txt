@@ -51,8 +51,10 @@ open:/usr/share/mime/magic
 # from the build tree.
 ?open:@BUILD@/data/elementary/*
 
-# Milestone 4: third party libraries are shared libraries. The libraries they
-# pull in are covered by the runner (ldd closure); only dlopened ones need open: gaps.
+# Milestone 4: the third party libraries are in the bundle. What is left is
+# what stays on the system on purpose (libudev, the GL drivers and, with GL,
+# wayland and libdrm, tagged [gl], and what -Dfull-static-system lists) and
+# the data of the host that the bundled libraries read.
 # Optional: eina links libunwind only when it finds it (optional dependency),
 # and full-static only asks for it when libunwind is in -Dfull-static-system.
 [libunwind] ?needed:libunwind*.so*

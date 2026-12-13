@@ -533,7 +533,77 @@ turned off whatever their own option says: `x11`, `gstreamer`, `audio`,
 `pulseaudio`, `pipewire`, `systemd`, `avahi`, `libunwind`, `tslib`, `hyphen`,
 `vnc-server`, `glib` and the `ibus` input method.
 `-Dfull-static-system=x11,gstreamer` turns the listed ones back on, as
-system libraries that are not part of the bundle. The option is refused without `full-static`.
+system libraries that are not part of the bundle. The option is refused
+without `full-static`. Whatever `-Dlua-interpreter` says, LuaJIT is the Lua
+that full-static builds.
+
+#### What is bundled
+
+The third party libraries are compiled from source into `libefl-one.a`, as
+static subprojects, from the wraps in `subprojects/`: zlib, libpng,
+libjpeg-turbo, freetype, harfbuzz, fribidi, fontconfig, expat, LuaJIT,
+openssl, dbus and util-linux (libmount) always, and the ones that the
+enabled features use: giflib, libtiff, libwebp and openjpeg for the image
+loaders that `-Devas-loaders-disabler` leaves on, xkbcommon with `-Dwl` or
+`-Ddrm`, libinput, libevdev and mtdev with `-Ddrm`, and, without GL
+(`-Dopengl=none`), libwayland and libffi with `-Dwl`, and libdrm with
+`-Ddrm`.
+
+Their symbols keep their own names. A program that links its own static copy
+of one of them gets duplicate symbols: let it use the one of the bundle. A
+shared copy is no error, which is worse: the dynamic linker binds it to the
+bundled symbols, which are exported by the binary, silently. The same
+happens to a system library that needs a shared copy: the system libgbm
+links libexpat, so with GL the binary exports the symbols of the bundled
+expat, and Mesa uses them. `efl-static-smoke` reports every such symbol as
+an `export:` entry that `expected_gaps.txt` has to name, with the system
+library that causes it.
+
+These stay on the system: libudev, always; the GL drivers and, with GL (the
+default), the wayland libraries and libdrm, as Mesa links the same ones and
+two copies of libwayland in a process break; wayland-protocols, which is
+only XML read at build time; and what `-Dfull-static-system` lists.
+
+`wrap_mode=nofallback` is the default of this project: a shared build never
+downloads or compiles a subproject, and only full-static does. The first
+full-static configure downloads the sources. To build offline, run
+`meson subprojects download` while online, then configure with
+`--wrap-mode=nodownload`.
+
+Full-static needs meson 1.11.0 or newer, as the wraps do, and stops
+with an error otherwise.
+
+The build needs these tools from the host: python3, gperf (fontconfig),
+bison 3.6 or newer (xkbcommon, util-linux) and flex (util-linux only). The
+`wayland-protocols` package is always needed, at build time. With GL
+`wayland-scanner` comes from the system too; without GL it is the one
+built from the wayland subproject. openssl and LuaJIT need no perl or make:
+openssl uses `as` or `nasm` for its assembly when one is installed, and
+its C code otherwise.
+
+Install the build with `meson install --skip-subprojects`: the libraries,
+headers and `.pc` files of the subprojects must not reach the prefix, where
+they would shadow the development packages of the system. A plain
+`meson install` fails after copying, with a message that names the option,
+and the files stay to be removed from the prefix. EFL
+installs the few bundled headers that its own installed headers include
+(xkbcommon, and wayland without GL) under `<includedir>/efl-1/bundled/`,
+and `efl-one.pc` points the compiler there.
+
+#### What is read from the host at run time
+
+Some of the bundled libraries read data of the machine they run on:
+
+* fontconfig reads `/etc/fonts` and the cache in `/var/cache/fontconfig`.
+  A cache written by another version of fontconfig may cost a font scan at
+  the first start.
+* openssl looks for the CA certificates in `/etc/ssl`. Debian and Ubuntu
+  keep them there. On Fedora and RHEL, if TLS verification fails, set
+  `SSL_CERT_FILE` or `SSL_CERT_DIR`.
+* xkbcommon compiles key maps from `/usr/share/X11/xkb`.
+* libinput reads its device quirks from `<datadir>/efl-one/libinput`,
+  installed with EFL and compiled in at that path. When the prefix is moved
+  after the build, set `LIBINPUT_QUIRKS_DIR`.
 
 The modules of evas, ecore_evas, ecore_imf, elementary, emotion, eeze, ecore,
 ecore_wl2 and ecore_buffer are linked in, and none of them is loaded at
