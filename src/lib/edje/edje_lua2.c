@@ -3703,8 +3703,7 @@ _elua_text_font(lua_State *L) // Stack usage [-(4|6), +(5|7), em]
                }
           }
 
-        if (inlined_font) evas_object_text_font_source_set(elo->evas_obj, obj->ed->path);
-        else evas_object_text_font_source_set(elo->evas_obj, NULL);
+        _edje_text_font_source_set(obj->ed, elo->evas_obj, inlined_font);
 
         evas_object_text_font_set(elo->evas_obj, font, size);
      }

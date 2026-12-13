@@ -10,6 +10,7 @@
 
 #include "edje_suite.h"
 #include <Ecore_Evas.h>
+#include <Eet.h>
 #ifdef _WIN32
 # include <windows.h>
 #endif
@@ -520,6 +521,152 @@ EFL_START_TEST(edje_test_virtual_file_change)
 }
 EFL_END_TEST
 
+static int
+_virtual_edj_text_advance_get(Evas *evas, const Eina_File *file, const char *path, const char *group)
+{
+   Evas_Object *obj;
+   const Evas_Object *text;
+   int advance;
+
+   if (file)
+     obj = _virtual_edj_object_add(evas, file, group);
+   else
+     {
+        obj = edje_object_add(evas);
+        fail_unless(edje_object_file_set(obj, path, group));
+        evas_object_resize(obj, 300, 300);
+        evas_object_show(obj);
+     }
+   evas_render(evas);
+   text = edje_object_part_object_get(obj, "text");
+   fail_if(!text);
+   advance = evas_object_text_horiz_advance_get(text);
+   evas_object_del(obj);
+   return advance;
+}
+
+EFL_START_TEST(edje_test_virtual_file_font)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file;
+   int embedded_virtual, embedded_path, missing;
+   void *data;
+
+   file = _virtual_edj_open("test_virtual_file.edj", &data);
+   embedded_virtual = _virtual_edj_text_advance_get(evas, file, NULL, "font_embedded");
+   embedded_path = _virtual_edj_text_advance_get(evas, NULL, test_layout_get("test_virtual_file.edj"),
+                                                 "font_embedded");
+   missing = _virtual_edj_text_advance_get(evas, file, NULL, "font_missing");
+
+   ck_assert_int_gt(embedded_path, 0);
+   ck_assert_int_eq(embedded_virtual, embedded_path);
+   ck_assert_int_ne(embedded_virtual, missing);
+
+   ecore_evas_free(ee);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+static int
+_virtual_edj_textblock_width_get(Evas_Object *obj)
+{
+   Evas_Coord w = 0, h = 0;
+
+   evas_render(evas_object_evas_get(obj));
+   evas_object_textblock_size_formatted_get(edje_object_part_object_get(obj, "text"),
+                                            &w, &h);
+   return w;
+}
+
+EFL_START_TEST(edje_test_virtual_file_font_same_name)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file_a, *file_b;
+   Evas_Object *text_a, *text_b, *block_a, *block_b, *ref;
+   int expected_text_a, expected_text_b, expected_block_a, expected_block_b;
+   void *data_a, *data_b;
+
+   /* two edje files with the same name, embedding a different font under
+    * the same font name */
+   file_a = _virtual_edj_open("test_virtual_font_a.edj", &data_a);
+   file_b = _virtual_edj_open("test_virtual_font_b.edj", &data_b);
+   fail_if(file_a == file_b);
+
+   expected_text_a = _virtual_edj_text_advance_get(evas, NULL, test_layout_get("test_virtual_font_a.edj"),
+                                                   "font_text");
+   expected_text_b = _virtual_edj_text_advance_get(evas, NULL, test_layout_get("test_virtual_font_b.edj"),
+                                                   "font_text");
+   ck_assert_int_ne(expected_text_a, expected_text_b);
+
+   ref = edje_object_add(evas);
+   fail_unless(edje_object_file_set(ref, test_layout_get("test_virtual_font_a.edj"), "font_textblock"));
+   expected_block_a = _virtual_edj_textblock_width_get(ref);
+   evas_object_del(ref);
+   ref = edje_object_add(evas);
+   fail_unless(edje_object_file_set(ref, test_layout_get("test_virtual_font_b.edj"), "font_textblock"));
+   expected_block_b = _virtual_edj_textblock_width_get(ref);
+   evas_object_del(ref);
+   ck_assert_int_ne(expected_block_a, expected_block_b);
+
+   text_a = _virtual_edj_object_add(evas, file_a, "font_text");
+   text_b = _virtual_edj_object_add(evas, file_b, "font_text");
+   block_a = _virtual_edj_object_add(evas, file_a, "font_textblock");
+   block_b = _virtual_edj_object_add(evas, file_b, "font_textblock");
+   evas_render(evas);
+
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(edje_object_part_object_get(text_a, "text")),
+                    expected_text_a);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(edje_object_part_object_get(text_b, "text")),
+                    expected_text_b);
+   ck_assert_int_eq(_virtual_edj_textblock_width_get(block_a), expected_block_a);
+   ck_assert_int_eq(_virtual_edj_textblock_width_get(block_b), expected_block_b);
+
+   evas_object_del(text_a);
+   evas_object_del(text_b);
+   evas_object_del(block_a);
+   evas_object_del(block_b);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file_a, data_a);
+   _virtual_edj_close(file_b, data_b);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_virtual_file_font_file_change)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file_a, *file_b;
+   Evas_Object *obj;
+   int expected_a, expected_b;
+   void *data_a, *data_b;
+
+   file_a = _virtual_edj_open("test_virtual_font_a.edj", &data_a);
+   file_b = _virtual_edj_open("test_virtual_font_b.edj", &data_b);
+   expected_a = _virtual_edj_text_advance_get(evas, NULL, test_layout_get("test_virtual_font_a.edj"),
+                                              "font_text");
+   expected_b = _virtual_edj_text_advance_get(evas, NULL, test_layout_get("test_virtual_font_b.edj"),
+                                              "font_text");
+   ck_assert_int_ne(expected_a, expected_b);
+
+   /* one object moves from a file to another one of the same name */
+   obj = _virtual_edj_object_add(evas, file_a, "font_text");
+   evas_render(evas);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(edje_object_part_object_get(obj, "text")),
+                    expected_a);
+   fail_unless(edje_object_mmap_set(obj, file_b, "font_text"));
+   evas_render(evas);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(edje_object_part_object_get(obj, "text")),
+                    expected_b);
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file_a, data_a);
+   _virtual_edj_close(file_b, data_b);
+}
+EFL_END_TEST
+
 void edje_test_edje(TCase *tc)
 {
    tcase_add_test(tc, edje_test_edje_init);
@@ -537,4 +684,7 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_virtual_file_embryo);
    tcase_add_test(tc, edje_test_virtual_file_lua);
    tcase_add_test(tc, edje_test_virtual_file_change);
+   tcase_add_test(tc, edje_test_virtual_file_font);
+   tcase_add_test(tc, edje_test_virtual_file_font_same_name);
+   tcase_add_test(tc, edje_test_virtual_file_font_file_change);
 }

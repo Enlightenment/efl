@@ -2519,6 +2519,7 @@ void _edje_signal_callback_free(const Edje_Signal_Callback_Group *gp);
 
 const char *   _set_translated_string(Edje *ed, Edje_Real_Part *ep);
 void           _edje_text_init(void);
+void           _edje_text_font_source_set(Edje *ed, Evas_Object *obj, int inlined_font);
 void           _edje_text_part_on_add(Edje *ed, Edje_Real_Part *ep);
 void           _edje_text_part_on_del(Edje *ed, Edje_Part *ep);
 void           _edje_text_recalc_apply(Edje *ed,

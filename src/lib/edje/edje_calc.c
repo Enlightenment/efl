@@ -1668,11 +1668,7 @@ _edje_part_recalc_single_text(FLOAT_T sc EINA_UNUSED,
           }
         if (ep->part->scale)
           evas_object_scale_set(ep->object, TO_DOUBLE(sc));
-        if (inlined_font)
-          {
-             evas_object_text_font_source_set(ep->object, ed->path);
-          }
-        else evas_object_text_font_source_set(ep->object, NULL);
+        _edje_text_font_source_set(ed, ep->object, inlined_font);
 
         if ((_edje_fontset_append) && (font))
           {

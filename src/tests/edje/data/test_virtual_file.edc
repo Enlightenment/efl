@@ -1,3 +1,7 @@
+fonts {
+   font: "../../evas/fonts/evas_test_font.ttf" "edje-test-embedded";
+}
+
 images {
    image: "bpause.png" COMP;
    vector: "../../edje/data/test_virtual_file.svg";
@@ -81,6 +85,34 @@ collections {
          img:image("", "bpause.png");
          img:geom(0, 0, 10, 10);
          img:show();
+      }
+   }
+
+   group { name: "font_embedded";
+      parts {
+         text { "text";
+            desc { "default";
+               text {
+                  font: "edje-test-embedded";
+                  size: 20;
+                  text: "Wide text sample";
+               }
+            }
+         }
+      }
+   }
+
+   group { name: "font_missing";
+      parts {
+         text { "text";
+            desc { "default";
+               text {
+                  font: "edje-test-missing";
+                  size: 20;
+                  text: "Wide text sample";
+               }
+            }
+         }
       }
    }
 }

@@ -1,0 +1,38 @@
+fonts {
+   font: "../../elementary/fonts/Vera.ttf" "edje-test-embedded";
+}
+
+collections {
+   styles {
+      style { name: "tb_style";
+         base: "font=edje-test-embedded font_size=20 color=#fff";
+      }
+   }
+
+   group { name: "font_text";
+      parts {
+         text { "text";
+            desc { "default";
+               text {
+                  font: "edje-test-embedded";
+                  size: 20;
+                  text: "Wide text sample";
+               }
+            }
+         }
+      }
+   }
+
+   group { name: "font_textblock";
+      parts {
+         textblock { "text";
+            desc { "default";
+               text {
+                  style: "tb_style";
+                  text: "Wide text sample";
+               }
+            }
+         }
+      }
+   }
+}

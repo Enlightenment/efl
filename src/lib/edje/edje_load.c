@@ -1049,7 +1049,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
                      case EDJE_PART_TYPE_TEXT:
                        _edje_text_part_on_add(ed, rp);
                        rp->object = evas_object_text_add(ed->base.evas);
-                       evas_object_text_font_source_set(rp->object, ed->path);
+                       _edje_text_font_source_set(ed, rp->object, EINA_TRUE);
                        break;
 
                      case EDJE_PART_TYPE_GROUP:
@@ -1073,6 +1073,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
                        _edje_textblock_styles_add(ed, rp);
                        textblocks = eina_list_append(textblocks, rp);
                        rp->object = evas_object_textblock_add(ed->base.evas);
+                       evas_object_textblock_font_source_file_set(rp->object, ed->file->f);
                        break;
 
                      case EDJE_PART_TYPE_BOX:

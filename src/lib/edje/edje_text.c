@@ -75,6 +75,13 @@ _edje_text_init(void)
 }
 
 void
+_edje_text_font_source_set(Edje *ed, Evas_Object *obj, int inlined_font)
+{
+   efl_text_font_source_set(obj, inlined_font ? ed->path : NULL);
+   evas_object_text_font_source_file_set(obj, inlined_font ? ed->file->f : NULL);
+}
+
+void
 _edje_text_part_on_add(Edje *ed, Edje_Real_Part *ep)
 {
    Edje_Part *pt = ep->part;
@@ -334,8 +341,7 @@ _edje_text_recalc_apply(Edje *ed, Edje_Real_Part *ep,
    ep->typedata.text->cache.in_size = size;
    if (chosen_desc->text.fit_x && (ep->typedata.text->cache.in_str && eina_stringshare_strlen(ep->typedata.text->cache.in_str) > 0))
      {
-        if (inlined_font) efl_text_font_source_set(ep->object, ed->path);
-        else efl_text_font_source_set(ep->object, NULL);
+        _edje_text_font_source_set(ed, ep->object, inlined_font);
 
         if (ep->part->scale) efl_gfx_entity_scale_set(ep->object, TO_DOUBLE(sc));
 
@@ -368,8 +374,7 @@ _edje_text_recalc_apply(Edje *ed, Edje_Real_Part *ep,
         if (!chosen_desc->text.fit_x) size = sh;
 
         if (size < 1) size = 1;
-        if (inlined_font) efl_text_font_source_set(ep->object, ed->path);
-        else efl_text_font_source_set(ep->object, NULL);
+        _edje_text_font_source_set(ed, ep->object, inlined_font);
 
         if (ep->part->scale) efl_gfx_entity_scale_set(ep->object, TO_DOUBLE(sc));
 
@@ -392,8 +397,7 @@ _edje_text_recalc_apply(Edje *ed, Edje_Real_Part *ep,
                   size += dif;
                   if (size <= 0) break;
 
-                  if (inlined_font) efl_text_font_source_set(ep->object, ed->path);
-                  else efl_text_font_source_set(ep->object, NULL);
+                  _edje_text_font_source_set(ed, ep->object, inlined_font);
 
                   if (ep->part->scale) efl_gfx_entity_scale_set(ep->object, TO_DOUBLE(sc));
                   efl_text_font_family_set(ep->object, font);
@@ -470,8 +474,7 @@ _edje_text_recalc_apply(Edje *ed, Edje_Real_Part *ep,
    /* Handle ellipsis */
    if (!chosen_desc->text.min_x)
      {
-        if (inlined_font) efl_text_font_source_set(ep->object, ed->path);
-        else efl_text_font_source_set(ep->object, NULL);
+        _edje_text_font_source_set(ed, ep->object, inlined_font);
 
         text = _edje_text_fit_x(ed, ep, params, chosen_desc,
                                 text, font, size,
@@ -495,8 +498,7 @@ _edje_text_recalc_apply(Edje *ed, Edje_Real_Part *ep,
    ep->typedata.text->cache.fit_y = chosen_desc->text.fit_y;
 arrange_text:
 
-   if (inlined_font) efl_text_font_source_set(ep->object, ed->path);
-   else efl_text_font_source_set(ep->object, NULL);
+   _edje_text_font_source_set(ed, ep->object, inlined_font);
 
    if (ep->part->scale) efl_gfx_entity_scale_set(ep->object, TO_DOUBLE(sc));
 
