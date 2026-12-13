@@ -155,20 +155,6 @@ struct operations< ::eo::Base> { template <typename T> struct type {}; };
   
 /// @internal
 ///
-/// @brief Provides the operations of an extension as well as its
-/// conversion operator.
-///
-/// @param T The <em>EO C++ Extension</em>
-///
-/// There must be an unique specialization of @ref
-/// efl::eo::detail::extension_inheritance for each known <em>EO C++
-/// Extension</em> -- i.e., @em Interfaces and @em Mixins.
-///
-template <typename T>
-struct extension_inheritance {};
-
-/// @internal
-///
 /// @brief efl::eo::inherit's private data.
 ///
 struct Inherit_Private_Data
