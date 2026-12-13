@@ -2,7 +2,7 @@ ecore_fb_deps = [ecore, ecore_input]
 ecore_fb_pub_deps = [eina]
 ecore_fb_ext_deps = []
 
-if get_option('tslib')
+if efl_opt['tslib']
   ecore_fb_ext_deps += dependency('tslib')
 endif
 

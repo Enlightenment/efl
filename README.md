@@ -525,29 +525,15 @@ single binary. The build tools (`edje_cc`, `edje_codegen`, `elm_prefs_cc`,
 `elementary_codegen`) run from the build tree like in a normal build, as the
 modules they need are linked into the libraries.
 
-When cross compiling, the tools cannot run on the build machine and are taken
-from a native build of the same source version, installed to a prefix:
+Cross builds are refused until the Windows work: configuration stops with
+an error when the build is a cross build.
 
-```sh
-meson setup build-native --prefix=$HOME/efl-native
-ninja -C build-native install
-cat > full-static-tools.ini <<EOF
-[binaries]
-edje_cc = '$HOME/efl-native/bin/edje_cc'
-edje_codegen = '$HOME/efl-native/bin/edje_codegen'
-elm_prefs_cc = '$HOME/efl-native/bin/elm_prefs_cc'
-elementary_codegen = '$HOME/efl-native/bin/elementary_codegen'
-EOF
-export LD_LIBRARY_PATH=$HOME/efl-native/lib
-meson setup build-static -Dfull-static=true --default-library=static --cross-file <your cross file> --native-file full-static-tools.ini
-```
-
-The installed tools find their libraries and modules through the prefix,
-so keep it in `LD_LIBRARY_PATH` while building. The libdir may be `lib64` or
-`lib/<multiarch>` instead of `lib`, adjust the `export` above to it.
-The tools must come from the same source version: configuration stops
-when `edje_cc` does not report the version of the source tree. This
-checks the reported version string only, not the commit.
+With `full-static`, the optional features that link a system library are
+turned off whatever their own option says: `x11`, `gstreamer`, `audio`,
+`pulseaudio`, `pipewire`, `systemd`, `avahi`, `libunwind`, `tslib`, `hyphen`,
+`vnc-server`, `glib` and the `ibus` input method.
+`-Dfull-static-system=x11,gstreamer` turns the listed ones back on, as
+system libraries that are not part of the bundle. The option is refused without `full-static`.
 
 The modules of evas, ecore_evas, ecore_imf, elementary, emotion, eeze, ecore,
 ecore_wl2 and ecore_buffer are linked in, and none of them is loaded at

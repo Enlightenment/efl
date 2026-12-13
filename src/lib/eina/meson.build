@@ -272,7 +272,7 @@ if default_mempool
    eina_config.set('EINA_DEFAULT_MEMPOOL', '1')
 endif
 
-if get_option('systemd') == true
+if efl_opt['systemd'] == true
   config_h.set('HAVE_SYSTEMD', '1')
 endif
 
@@ -354,11 +354,13 @@ eina_config_file = configure_file(
 
 public_headers += eina_config_file
 
-unwind = dependency('libunwind-generic', required: false)
-if unwind.found()
-   config_h.set('HAVE_UNWIND', 1)
-   eina_ext_deps += unwind
-   config_h.set('EINA_LOG_BACKTRACE_ENABLE', 1)
+if efl_opt['libunwind']
+  unwind = dependency('libunwind-generic', required: false)
+  if unwind.found()
+     config_h.set('HAVE_UNWIND', 1)
+     eina_ext_deps += unwind
+     config_h.set('EINA_LOG_BACKTRACE_ENABLE', 1)
+  endif
 endif
 
 #for the case that the iconv library is not part of libc but rather libiconv or smth. like that

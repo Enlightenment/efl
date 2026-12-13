@@ -441,5 +441,12 @@ option('embedded-libunibreak',
 option('full-static',
   type : 'boolean',
   value : false,
-  description : 'Build all of EFL as one static libefl-one.a, with no modules loaded at runtime. Needs --default-library=static and native build tools (see README.md)'
+  description : 'Build all of EFL as one static libefl-one.a, with no modules loaded at runtime. Needs --default-library=static (see README.md)'
+)
+
+option('full-static-system',
+  type : 'array',
+  choices : ['x11', 'gstreamer', 'audio', 'pulseaudio', 'pipewire', 'systemd', 'avahi', 'libunwind', 'tslib', 'hyphen', 'vnc-server', 'glib', 'ibus'],
+  value : [],
+  description : 'With full-static, the optional features to keep, linked as system libraries. Every other one is turned off, whatever its own option says'
 )

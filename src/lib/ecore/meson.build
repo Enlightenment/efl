@@ -194,7 +194,7 @@ else
   ecore_src += files(['ecore_signal.c', 'ecore_exe_posix.c'])
 endif
 
-if get_option('glib') == true and sys_windows == false
+if efl_opt['glib'] == true and sys_windows == false
   ecore_ext_deps += dependency('glib-2.0')
   ecore_ext_deps += dependency('gthread-2.0')
   config_h.set('GLIB_INTEGRATION_ALWAYS', '1')
@@ -202,8 +202,9 @@ if get_option('glib') == true and sys_windows == false
 endif
 
 if get_option('g-mainloop') == true
-  if get_option('glib') == false
-    error('g-mainloop enabled by glib not. Please enable with -Dglib=true')
+  if efl_opt['glib'] == false
+    error('g-mainloop enabled by glib not. Please enable with ' +
+          (full_static ? '-Dfull-static-system=glib' : '-Dglib=true'))
   else
     config_h.set('USE_G_MAIN_LOOP', '1')
   endif

@@ -49,7 +49,7 @@ foreach eo_file : test_eo_files
     test_eo_file_target += _eo_ct[0]
 endforeach
 
-if get_option('audio')
+if efl_opt['audio']
   ecore_suite_deps += ecore_audio
   ecore_suite_src += 'ecore_test_ecore_audio.c'
   ecore_suite_src += test_eo_file_target
@@ -67,7 +67,7 @@ if get_option('drm')
   ecore_suite_drm2_args += '-DBUILD_ECORE_DRM2_TESTS'
 endif
 
-if get_option('x11')
+if efl_opt['x11']
   ecore_suite_src += 'ecore_test_ecore_x.c'
   ecore_suite_deps += ecore_x
 endif

@@ -191,7 +191,7 @@ if (get_option('pixman'))
    evas_ext_none_static_deps += dependency('pixman-1')
 endif
 
-if (get_option('hyphen'))
+if (efl_opt['hyphen'])
    config_h.set('HAVE_HYPHEN', '1')
    hyphen = dependency('hyphen', required : false)
    if hyphen.found() == false

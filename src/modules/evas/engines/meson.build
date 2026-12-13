@@ -56,7 +56,7 @@ foreach engine_conf : engines
   engine = engine_conf[0]
   build = true
   if engine_conf[1].length() > 0
-    build = get_option(engine_conf[1][0])
+    build = efl_opt.get(engine_conf[1][0], get_option(engine_conf[1][0]))
   endif
   if build and full_static and static_unsupported_engines.contains(engine)
     message('full-static: the evas engine ' + engine + ' is not linked in yet')

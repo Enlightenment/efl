@@ -45,7 +45,7 @@ evas_suite_args = [
 # Orientation on a GL native surface needs a real X11 pixmap to import, so it
 # only builds where x11 does. It returns quietly when there is no GL X11
 # canvas to be had at run time.
-if get_option('x11')
+if efl_opt['x11']
   evas_suite_src += 'evas_test_native_orient.c'
   evas_suite_deps += [ecore_x, x11]
   evas_suite_args += '-DHAVE_NATIVE_ORIENT_TEST=1'

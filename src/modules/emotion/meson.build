@@ -5,7 +5,7 @@ foreach emotion_loader : emotion_loaders
   generic_deps = []
   mod_install_dir = join_paths(dir_lib, 'emotion', 'modules', emotion_loader, version_name)
 
-  if get_option('gstreamer') == true
+  if efl_opt['gstreamer'] == true
     mod_builtin_id = 'emotion_' + emotion_loader
     mod_c_args = package_c_args
     if full_static

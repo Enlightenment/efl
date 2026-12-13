@@ -9,11 +9,25 @@ if not embed_theme
   efl_static_smoke_gaps += ['--gaps', files('expected_gaps_no_theme.txt')]
 endif
 
+#the gaps of what the build links as system libraries, see expected_gaps.txt
+efl_static_gap_tags = []
+if full_static_gl
+  efl_static_gap_tags += ['--tag', 'gl']
+endif
+foreach system_option : get_option('full-static-system')
+  efl_static_gap_tags += ['--tag', system_option]
+endforeach
+
+test('efl-static-gaps-tags', python3,
+  args : [files('efl_static_check_tags.py')],
+  timeout : 60
+)
+
 test('efl-static-smoke', python3,
   args : [
     files('efl_static_check.py'),
     '--binary', efl_static_smoke,
-  ] + efl_static_smoke_gaps + [
+  ] + efl_static_smoke_gaps + efl_static_gap_tags + [
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),
@@ -33,7 +47,7 @@ endforeach
 #the ecore_evas engines the build links in, under the names
 #ecore_evas_engines_get() gives them
 efl_static_ecore_evas_engines = []
-if get_option('x11')
+if efl_opt['x11']
   efl_static_ecore_evas_engines += ['software_x11']
   if get_option('opengl') != 'none'
     efl_static_ecore_evas_engines += ['opengl_x11']
@@ -60,7 +74,7 @@ endif
 
 #the ecore_evas modules and what ecore_evas.c looks up in each: <dir>=<symbol>,...
 efl_static_ecore_evas_modules = []
-if get_option('x11')
+if efl_opt['x11']
   x_symbols = ['ecore_evas_software_x11_new_internal',
                'ecore_evas_software_x11_pixmap_new_internal']
   if get_option('opengl') != 'none'
@@ -97,9 +111,10 @@ endif
 
 #the input method modules the build links in
 efl_static_ecore_imf_modules = []
-if get_option('x11')
+if efl_opt['x11']
   foreach imf_module : ['xim', 'ibus']
-    if not get_option('ecore-imf-loaders-disabler').contains(imf_module)
+    if (not get_option('ecore-imf-loaders-disabler').contains(imf_module) and
+        ((imf_module != 'ibus') or get_option('full-static-system').contains('ibus')))
       efl_static_ecore_imf_modules += [imf_module]
     endif
   endforeach
@@ -117,7 +132,7 @@ efl_static_elementary_modules = [
 
 #the emotion engines the build links in
 efl_static_emotion_engines = []
-if get_option('gstreamer')
+if efl_opt['gstreamer']
   efl_static_emotion_engines += ['gstreamer1']
 endif
 
@@ -137,7 +152,7 @@ endif
 efl_static_ecore_system_modules = []
 if sys_windows == false and sys_osx == false
   efl_static_ecore_system_modules += ['upower']
-  if get_option('systemd')
+  if efl_opt['systemd']
     efl_static_ecore_system_modules += ['systemd']
   endif
 endif
@@ -181,6 +196,7 @@ test('efl-static-modules', python3,
     '--binary', efl_static_modules,
     '--gaps', files('expected_gaps.txt'),
     '--allow-unused-gaps',
+  ] + efl_static_gap_tags + [
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),

@@ -1,4 +1,4 @@
-if get_option('systemd')
+if efl_opt['systemd']
   mod_targets = [build_target('systemd',
       'ecore_system_systemd.c',
       target_type : efl_module_type,

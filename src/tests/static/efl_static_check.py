@@ -11,6 +11,12 @@ Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@.
 A line starting with '?' is optional: it may match, but is never reported
 as stale. It is for what depends on the host or on the prefix contents.
 
+A line starting with [tag] is active only when the runner gets --tag tag, as
+for what a build option turns on. The tag comes before the '?':
+[x11] ?needed:libX11.so.*
+Several tags, separated by commas, make a line active when any of them is:
+[ibus,gstreamer] ?needed:libglib-2.0.so.*
+
 An entry is also tried with @PREFIX@ replaced by the real prefix, on both
 sides, so that /usr/share/x and @PREFIX@/share/x name the same file when
 the prefix is /usr.
@@ -136,14 +142,19 @@ def path_allowed(kind, path, norm, sonames):
     return False
 
 
-def read_gaps(path):
-    """List of (glob, optional) from the gaps file."""
+def read_gaps(path, tags=()):
+    """List of (glob, optional) from the gaps file, for the active tags."""
     gaps = []
     with open(path) as f:
         for line in f:
             line = line.split('#', 1)[0].strip()
             if not line:
                 continue
+            m = re.match(r'^\[([^\]]+)\]\s*(.*)$', line)
+            if m:
+                if not any(tag in tags for tag in m.group(1).split(',')):
+                    continue
+                line = m.group(2)
             optional = line.startswith('?')
             gaps.append((line.lstrip('?'), optional))
     return gaps
@@ -156,6 +167,25 @@ def gap_matches(event, gap, prefix):
                                gap.replace('@PREFIX@', prefix))
 
 
+def compare_events(events, gaps, prefix, allow_unused):
+    """The problems found when comparing events with gaps, one text each."""
+    seen = []
+    for e in events:
+        if e not in seen:
+            seen.append(e)
+
+    found = []
+    for e in seen:
+        if not any(gap_matches(e, g, prefix) for g, _ in gaps):
+            found.append('unexpected: ' + e)
+    for g, optional in gaps:
+        if optional or allow_unused:
+            continue
+        if not any(gap_matches(e, g, prefix) for e in seen):
+            found.append('stale gap, remove it: ' + g)
+    return found
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--binary', required=True)
@@ -164,6 +194,9 @@ def main():
     ap.add_argument('--build-root', required=True)
     ap.add_argument('--source-root', required=True)
     ap.add_argument('--prefix', required=True)
+    ap.add_argument('--tag', action='append', default=[],
+                    help='activate the gaps tagged [tag], may be given '
+                    'several times')
     ap.add_argument('--allow-unused-gaps', action='store_true',
                     help='do not report gaps this binary does not hit')
     args = ap.parse_args()
@@ -234,24 +267,11 @@ def run(args, home):
         if m:
             events.append('check:' + m.group(1))
 
-    gaps = [g for path in args.gaps for g in read_gaps(path)]
-    seen = []
-    for e in events:
-        if e not in seen:
-            seen.append(e)
-
-    bad = False
-    for e in seen:
-        if not any(gap_matches(e, g, prefix) for g, _ in gaps):
-            print('unexpected: ' + e)
-            bad = True
-    for g, optional in gaps:
-        if optional or args.allow_unused_gaps:
-            continue
-        if not any(gap_matches(e, g, prefix) for e in seen):
-            print('stale gap, remove it: ' + g)
-            bad = True
-    return 1 if bad else 0
+    gaps = [g for path in args.gaps for g in read_gaps(path, args.tag)]
+    found = compare_events(events, gaps, prefix, args.allow_unused_gaps)
+    for text in found:
+        print(text)
+    return 1 if found else 0
 
 
 if __name__ == '__main__':

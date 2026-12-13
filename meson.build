@@ -73,9 +73,31 @@ if full_static
   if get_option('build-examples')
     error('full-static does not support the examples, use -Dbuild-examples=false')
   endif
+  if meson.is_cross_build()
+    error('full-static does not support cross builds yet, see README.md')
+  endif
   #the static archive needs strong exports, see EFL_STATIC in the headers
   add_project_arguments('-DEFL_STATIC=1', language: ['c', 'cpp'])
+elif get_option('full-static-system').length() > 0
+  error('full-static-system needs full-static')
 endif
+
+#the optional features that stay on: the option, and with full-static also
+#listed in full-static-system, as the others would link a system library
+efl_opt = {}
+foreach name : ['x11', 'gstreamer', 'audio', 'pulseaudio', 'pipewire',
+                'systemd', 'avahi', 'tslib', 'hyphen', 'vnc-server', 'glib']
+  if full_static
+    efl_opt += {name: get_option(name) and get_option('full-static-system').contains(name)}
+  else
+    efl_opt += {name: get_option(name)}
+  endif
+endforeach
+#eina asks for libunwind when it is installed, there is no option
+efl_opt += {'libunwind': (not full_static) or get_option('full-static-system').contains('libunwind')}
+
+#the GL drivers are linked as system libraries until they are bundled
+full_static_gl = full_static and get_option('opengl') != 'none'
 
 module_files = []
 evas_loader_map = []
@@ -310,7 +332,7 @@ else
   config_h.set_quoted('EXE_SUFFIX', '.' + sys_exe_extension)
 endif
 
-if get_option('tslib')
+if efl_opt['tslib']
   config_h.set('HAVE_TSLIB', '1')
 endif
 
@@ -444,7 +466,7 @@ foreach package : subprojects
   package_name = package[0]
   package_version_name = '-'.join(package_name.split('_')) + '-' + version_major
   automatic_pkgfile = true
-  if package[1].length() == 0 or get_option(package[1][0])
+  if package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0]))
     config_h.set('HAVE_' + package_name.to_upper().underscorify(), '1')
 
     dir_package_include = join_paths(dir_include, package_version_name)
@@ -599,7 +621,7 @@ if full_static
   )
   foreach package : subprojects
     package_name = package[0]
-    if package[3] and package[8] and (package[1].length() == 0 or get_option(package[1][0]))
+    if package[3] and package[8] and (package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0])))
       set_variable(package_name, efl_static_headers)
     endif
   endforeach
@@ -610,7 +632,7 @@ if full_static
   efl_static_module_packages = ['evas', 'ecore_evas', 'ecore_imf', 'elementary', 'emotion', 'eeze', 'ecore', 'ecore_wl2', 'ecore_buffer']
   foreach package : subprojects
     package_name = package[0]
-    if package[2] and (package[1].length() == 0 or get_option(package[1][0]))
+    if package[2] and (package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0])))
       if package_name == 'ethumb'
         message('full-static: the ethumb emotion module is not linked in')
         continue
@@ -682,7 +704,7 @@ if full_static
   )
   foreach package : subprojects
     package_name = package[0]
-    if package[3] and package[8] and (package[1].length() == 0 or get_option(package[1][0]))
+    if package[3] and package[8] and (package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0])))
       set_variable(package_name, efl_static_parts)
     endif
   endforeach
@@ -711,7 +733,7 @@ elif (efl_one_enabled)
   #overwrite all the dependencies of subprojects with efl-one, in order to link the modules and binaries to the correct .so
   foreach package : subprojects
     package_name = package[0]
-    if package[1].length() == 0 or get_option(package[1][0])
+    if package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0]))
       if (package[3])
         if (package[8] and efl_one_enabled)
           set_variable(package_name, efl_one)
@@ -724,7 +746,7 @@ endif
 #delayed build of bin, modules, and benchmarks
 foreach package : subprojects
   package_name = package[0]
-  if package[1].length() == 0 or get_option(package[1][0])
+  if package[1].length() == 0 or efl_opt.get(package[1][0], get_option(package[1][0]))
     dir_package_include = join_paths(dir_include, package_version_name)
     dir_package_modules = join_paths(dir_lib, package_name, 'modules')
     package_c_args = [

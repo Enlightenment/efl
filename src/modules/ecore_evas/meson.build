@@ -20,7 +20,7 @@ foreach engine_conf : engines
   engine_deps = []
 
   if engine_conf[1].length() > 0
-    build = get_option(engine_conf[1])
+    build = efl_opt.get(engine_conf[1][0], get_option(engine_conf[1][0]))
   endif
 
   if build and full_static and ['cocoa', 'sdl', 'win32'].contains(engine)
@@ -55,7 +55,7 @@ foreach engine_conf : engines
 endforeach
 
 
-if get_option('vnc-server')
+if efl_opt['vnc-server']
   mod_install_dir = join_paths(dir_lib, package_name, engine, version_name)
 
   mod_c_args = []

@@ -1002,7 +1002,7 @@ if config_h.has('HAVE_DIRENT_H')
   elm_options.set('ELM_DIRENT_H', '1')
 endif
 
-if get_option('x11')
+if efl_opt['x11']
   config_h.set('HAVE_ELEMENTARY_X', '1')
   elementary_deps += ecore_x
 endif

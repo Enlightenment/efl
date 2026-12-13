@@ -72,7 +72,7 @@ ecore_audio_src += files([
 ecore_audio_deps += dependency('sndfile')
 config_h.set('HAVE_SNDFILE', '1')
 
-if get_option('pipewire') and not sys_windows
+if efl_opt['pipewire'] and not sys_windows
   # PipeWire 1.4 exports the core and loop helpers for dynamic symbol loading.
   pipewire = dependency('libpipewire-0.3', version: '>=1.4.0')
   spa = dependency('libspa-0.2')
@@ -84,7 +84,7 @@ if get_option('pipewire') and not sys_windows
   config_h.set('HAVE_PIPEWIRE', '1')
 endif
 
-if get_option('pulseaudio')
+if efl_opt['pulseaudio']
   ecore_audio_ext_deps += dependency('libpulse')
 
   ecore_audio_src += files([

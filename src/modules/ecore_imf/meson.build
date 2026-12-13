@@ -1,6 +1,6 @@
 mods = []
 
-if get_option('x11')
+if efl_opt['x11']
   mods +=['ibus', 'xim', 'scim']
 endif
 
@@ -18,10 +18,13 @@ foreach mod_name : mods
     #its C++ objects and libscim run their constructors when the program
     #starts, in every program: they read the scim configuration files
     message('full-static: the scim input method is not linked in')
+  elif full_static and (mod_name == 'ibus') and not get_option('full-static-system').contains('ibus')
+    message('full-static: the ibus input method is a system library, add ibus to -Dfull-static-system')
   elif loader_disabler.contains(mod_name) == false
     if mod_name == 'ibus'
-      if get_option('glib') == false
-        error('Need glib enabled if ibus is enabled')
+      if efl_opt['glib'] == false
+        error('Need glib enabled if ibus is enabled' +
+              (full_static ? ': add glib to -Dfull-static-system' : ''))
       endif
     endif
     mod_install_dir =  join_paths(dir_package_modules, mod_name, version_name)

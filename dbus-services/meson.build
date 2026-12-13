@@ -5,7 +5,7 @@ org_enlightenment_ethumb_service_config = configuration_data()
 org_enlightenment_ethumb_service_config.set('prefix', dir_prefix)
 
 systemd_dbus_prefix = '# '
-if get_option('systemd') == true
+if efl_opt['systemd'] == true
   systemd_dbus_prefix = ''
 endif
 org_enlightenment_ethumb_service_config.set('systemd_dbus_prefix',

@@ -11,6 +11,11 @@
 # stale. Use it only for what depends on the host or on what is installed in
 # the prefix, and say why on the line above. Everything else is strict.
 #
+# A line starting with [tag] counts only for a build that has the tag: gl with
+# GL on, and each name of -Dfull-static-system. It comes before the ?:
+# [x11] ?needed:libX11.so.*
+# Several tags, separated by commas, make a line active when any is: [a,b].
+#
 # Globs stay free of the architecture and distribution: sonames use .so.*,
 # library directories use lib*.
 #
@@ -44,8 +49,9 @@ open:/usr/share/mime/magic
 
 # Milestone 4: third party libraries are shared libraries. The libraries they
 # pull in are covered by the runner (ldd closure); only dlopened ones need open: gaps.
-# Optional: eina links libunwind only when it finds it (optional dependency).
-?needed:libunwind*.so*
+# Optional: eina links libunwind only when it finds it (optional dependency),
+# and full-static only asks for it when libunwind is in -Dfull-static-system.
+[libunwind] ?needed:libunwind*.so*
 needed:libjpeg.so.*
 needed:libssl.so.*
 needed:libcrypto.so.*
@@ -72,27 +78,42 @@ open:/
 open:*/openssl.cnf
 # Optional: only present for devices the host has.
 ?open:/run/udev/data/*
-# Optional: the X libraries are linked only with -Dx11.
-?needed:libXcomposite.so.*
-?needed:libXdamage.so.*
-?needed:libXext.so.*
-?needed:libXfixes.so.*
-?needed:libXrandr.so.*
-?needed:libXrender.so.*
-?needed:libXtst.so.*
-?needed:libXss.so.*
-?needed:libXpresent.so.*
-?needed:libXi.so.*
-?needed:libX11.so.*
-?needed:libX11-xcb.so.*
-?needed:libXcursor.so.*
-# Optional: the emotion gstreamer engine links gstreamer, with -Dgstreamer.
-?needed:libglib-2.0.so.*
-?needed:libgobject-2.0.so.*
-?needed:libgstreamer-1.0.so.*
-?needed:libgstbase-1.0.so.*
-?needed:libgstvideo-1.0.so.*
-?needed:libgstpbutils-1.0.so.*
+# The X libraries are linked only with -Dx11, which full-static
+# turns off unless x11 is in -Dfull-static-system.
+[x11] needed:libXcomposite.so.*
+[x11] needed:libXdamage.so.*
+[x11] needed:libXext.so.*
+[x11] needed:libXfixes.so.*
+[x11] needed:libXrandr.so.*
+[x11] needed:libXrender.so.*
+[x11] needed:libXtst.so.*
+[x11] needed:libXss.so.*
+[x11] needed:libXpresent.so.*
+[x11] needed:libXi.so.*
+[x11] needed:libX11.so.*
+[x11] needed:libX11-xcb.so.*
+[x11] needed:libXcursor.so.*
+# Optional: the emotion gstreamer engine links gstreamer, and the glib main
+# loop links glib, when they are in -Dfull-static-system.
+[gstreamer,glib,ibus] ?needed:libglib-2.0.so.*
+[gstreamer,glib,ibus] ?needed:libgobject-2.0.so.*
+[gstreamer] ?needed:libgstreamer-1.0.so.*
+[gstreamer] ?needed:libgstbase-1.0.so.*
+[gstreamer] ?needed:libgstvideo-1.0.so.*
+[gstreamer] ?needed:libgstpbutils-1.0.so.*
+# Optional: the other features of -Dfull-static-system link their library,
+# each with the ones it needs itself when it is not linked by name.
+[audio] ?needed:libsndfile.so.*
+[pulseaudio] ?needed:libpulse.so.*
+[avahi] ?needed:libavahi-client.so.*
+[avahi] ?needed:libavahi-common.so.*
+[hyphen] ?needed:libhyphen.so.*
+[tslib] ?needed:libts*.so.*
+[vnc-server] ?needed:libvncserver.so.*
+[ibus] ?needed:libibus-1.0.so.*
+[ibus] ?needed:libgio-2.0.so.*
+# pipewire and systemd link nothing by name: ecore_audio loads libpipewire
+# when it plays, and the systemd module talks to the bus with eldbus.
 # Optional: gstreamer depends on libdw, which loads these when the program
 # starts to be able to ask a debuginfod server.
 ?open:*/libdebuginfod.so.*
@@ -125,12 +146,13 @@ open:*/openssl.cnf
 ?needed:libxkbcommon.so.*
 ?needed:libinput.so.*
 # Optional: the GL engines link the GL drivers, with -Dopengl and, for the
-# engines of wayland and drm, -Dwl and -Ddrm.
-?needed:libEGL.so.*
-?needed:libGLESv2.so.*
-?needed:libGL.so.*
-?needed:libwayland-egl.so.*
-?needed:libgbm.so.*
+# engines of wayland and drm, -Dwl and -Ddrm. The gl tag is given with
+# -Dopengl other than none.
+[gl] ?needed:libEGL.so.*
+[gl] ?needed:libGLESv2.so.*
+[gl] ?needed:libGL.so.*
+[gl] ?needed:libwayland-egl.so.*
+[gl] ?needed:libgbm.so.*
 
 # Optional: the upower and systemd modules of ecore talk to the system bus,
 # when there is one.

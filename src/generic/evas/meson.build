@@ -2,7 +2,7 @@ generic_loaders = [ 'pdf', 'ps', 'raw', 'rsvg', 'xcf' ]
 evas_loader_python = import('python').find_installation()
 evas_loader_copy = files('../../../meson/evas_loader_copy.py')
 
-if get_option('gstreamer') == true
+if efl_opt['gstreamer'] == true
   generic_loaders += [ 'gst' ]
 endif
 

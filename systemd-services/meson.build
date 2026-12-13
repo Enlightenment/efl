@@ -1,4 +1,4 @@
-if get_option('systemd') == true
+if efl_opt['systemd'] == true
   sys_dep = dependency('systemd', required: false)
   if sys_dep.found()
     sys_dir = sys_dep.get_variable(pkgconfig: 'systemduserunitdir')
