@@ -1045,8 +1045,14 @@ internal static class Globals
         return nativeArray;
     }
 
-    internal static void UpdateListFromNativeArray<T>(IList<T> list, IntPtr nativeArray)
+    internal static void UpdateListFromNativeArray<T>(IList<T>? list, IntPtr nativeArray)
     {
+        // A @nullable array given as null has no list to update.
+        if (list == null)
+        {
+            return;
+        }
+
         // Do not update if list Handle is same to nativeArray. They already updated in native code.
         var wrappedArray = list as Eina.Array<T>;
         if (wrappedArray != null && wrappedArray.Handle == nativeArray)

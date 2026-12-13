@@ -398,6 +398,14 @@ class Dummy.Test_Object extends Efl.Object implements Dummy.Test_Iface {
          return: bool;
       }
 
+      eina_array_int_in_nullable {
+         [[Says whether it was given no array at all.]]
+         params {
+            @in arr: array<int> @nullable;
+         }
+         return: bool;
+      }
+
       eina_array_int_in_own {
          params {
             @in arr: array<int> @move; // <int @move>

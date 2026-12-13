@@ -537,6 +537,11 @@ Eina_Bool _dummy_test_object_eina_array_int_in(EINA_UNUSED Eo *obj, EINA_UNUSED 
    return r;
 }
 
+Eina_Bool _dummy_test_object_eina_array_int_in_nullable(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd, Eina_Array *arr)
+{
+   return arr == NULL;
+}
+
 static Eina_Array *_array_int_in_own_to_check = NULL;
 
 Eina_Bool _dummy_test_object_eina_array_int_in_own(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd, Eina_Array *arr)

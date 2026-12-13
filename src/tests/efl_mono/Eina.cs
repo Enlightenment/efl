@@ -931,6 +931,13 @@ class TestEinaArray
         t.Dispose();
     }
 
+    public static void test_eina_array_int_in_nullable()
+    {
+        var t = new Dummy.TestObject();
+        Test.Assert(t.EinaArrayIntInNullable(null));
+        t.Dispose();
+    }
+
     public static void test_eina_array_int_in_own()
     {
         var t = new Dummy.TestObject();
