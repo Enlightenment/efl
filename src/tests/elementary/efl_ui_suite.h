@@ -40,6 +40,7 @@ void efl_ui_test_spotlight(TCase *tc);
 void efl_ui_test_check(TCase *tc);
 void efl_ui_test_property_bind(TCase *tc);
 void efl_ui_test_button(TCase *tc);
+void efl_ui_test_parts(TCase *tc);
 void efl_ui_test_progressbar(TCase *tc);
 void efl_ui_test_calendar(TCase *tc);
 void efl_ui_test_tags(TCase *tc);
