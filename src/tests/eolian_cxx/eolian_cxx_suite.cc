@@ -31,6 +31,7 @@ static const Efl_Test_Case etc[] = {
   { "Eolian-Cxx Cyclic", eolian_cxx_test_cyclic },
   { "Eolian-Cxx Documentation", eolian_cxx_test_documentation },
   { "Eolian-Cxx Callbacks", eolian_cxx_test_callbacks },
+  { "Eolian-Cxx Slices", eolian_cxx_test_slices },
   { NULL, NULL }
 };
 

@@ -7,5 +7,6 @@
 #include <check.h>
 #include "../efl_check.h"
 void ecore_cxx_test_safe_call(TCase* tc);
+void ecore_cxx_test_io_slice(TCase* tc);
 
 #endif /* _ECORE_CXX_SUITE_H */

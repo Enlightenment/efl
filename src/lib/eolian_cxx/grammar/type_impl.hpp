@@ -375,14 +375,31 @@ struct visitor_generate
              (complex, regular_type_def{" ::efl::eina::accessor", complex.outer.base_qualifier, {}});
            }           
           }
+        /* Keep the element type, the way iterator and accessor above do.
+         *
+         * An @optional slice stays a bare Eina_Slice: optionality is applied
+         * around the *outer* type, so it would compose as
+         * optional<slice><ubyte>, and the optional path does not handle complex
+         * types. Efl.Io.Writer.remaining is the only such parameter in tree.
+         */
         , {"slice", nullptr, nullptr, [&]
            {
-             return regular_type_def{" Eina_Slice", complex.outer.base_qualifier, {}};
+             if (complex.outer.base_qualifier & qualifier_info::is_optional)
+               return attributes::type_def::variant_type
+                 (regular_type_def{" Eina_Slice", complex.outer.base_qualifier, {}});
+             return attributes::type_def::variant_type
+               (replace_outer
+                (complex, regular_type_def{" ::efl::eina::slice", complex.outer.base_qualifier, {}}));
            }
           }
         , {"rw_slice", nullptr, nullptr, [&]
            {
-             return regular_type_def{" Eina_Rw_Slice", complex.outer.base_qualifier, {}};
+             if (complex.outer.base_qualifier & qualifier_info::is_optional)
+               return attributes::type_def::variant_type
+                 (regular_type_def{" Eina_Rw_Slice", complex.outer.base_qualifier, {}});
+             return attributes::type_def::variant_type
+               (replace_outer
+                (complex, regular_type_def{" ::efl::eina::rw_slice", complex.outer.base_qualifier, {}}));
            }
           }
       };
@@ -390,6 +407,21 @@ struct visitor_generate
       auto default_match = [&] (attributes::complex_type_def const& complex)
         {
           regular_type_def no_pointer_regular = complex.outer;
+          /* A const templated type is "const T<U>", not "T const<U>". The
+           * regular visitor below appends " const" straight after the name it
+           * prints, which is correct for a plain type and produces something
+           * that does not parse once "<U>" follows it. So the const is written
+           * here, ahead of the name, and taken off the type the visitor sees.
+           * This reaches every templated form: slice, iterator, accessor,
+           * future.
+           */
+          if (no_pointer_regular.base_qualifier & qualifier_info::is_const)
+            {
+              char const const_[] = "const";
+              std::copy(&const_[0], &const_[0] + sizeof(const_) - 1, sink);
+              no_pointer_regular.base_qualifier.qualifier
+                ^= qualifier_info::is_const;
+            }
           // std::vector<attributes::pointer_indirection> pointers;
           // pointers.swap(no_pointer_regular.pointers);
           // if(is_out)

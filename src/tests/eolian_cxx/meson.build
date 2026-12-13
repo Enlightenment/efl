@@ -25,7 +25,9 @@ eolian_cxx_suite_src = files([
   'complex.c',
   'complex_cxx.cc',
   'eolian_cxx_test_callbacks.cc',
+  'eolian_cxx_test_slices.cc',
   'fnptr.c',
+  'slices.c',
   'eolian_cxx_suite.h'
 ])
 
@@ -46,7 +48,8 @@ pub_eo_files = [
   'parts_owner.eo',
   'ns_name.eo',
   'ns_name_other.eo',
-  'simple.eo'
+  'simple.eo',
+  'slices.eo'
 ]
 
 pub_eo_file_target = []

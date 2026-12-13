@@ -1,0 +1,39 @@
+class Slices extends Efl.Object {
+   [[Slices as parameters of a method, in, out and in both directions.
+     @since 1.66]]
+   data: Slices_Data;
+   methods {
+      sum {
+         [[Adds up the bytes of a slice.]]
+         params {
+            @in data: slice<ubyte>; [[The bytes.]]
+         }
+         return: uint; [[The sum of the bytes.]]
+      }
+      take {
+         [[Takes the first byte of a slice and moves the slice past it.]]
+         params {
+            @inout data: slice<ubyte>; [[The bytes: the length coming back is one less.]]
+         }
+         return: ubyte; [[The byte taken.]]
+      }
+      fill {
+         [[Writes the counting sequence into a buffer, as many bytes as it
+           holds up to three.]]
+         params {
+            @inout buf: rw_slice<ubyte>; [[The buffer: the length coming back is the number written.]]
+         }
+      }
+      @property bytes {
+         [[Bytes that the object keeps a view of, and does not own.]]
+         set {}
+         get {}
+         values {
+            bytes: const(slice<ubyte>); [[The bytes.]]
+         }
+      }
+   }
+   implements {
+      Efl.Object.constructor;
+   }
+}

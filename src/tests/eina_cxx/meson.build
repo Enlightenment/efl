@@ -3,6 +3,7 @@ eina_cxx_suite_deps = [check]
 eina_cxx_suite_src = [
   'eina_cxx_suite.cc',
   'eina_cxx_test_inlist.cc',
+  'eina_cxx_test_slice.cc',
   'eina_cxx_test_log.cc',
   'eina_cxx_test_inarray.cc',
   'eina_cxx_test_iterator.cc',

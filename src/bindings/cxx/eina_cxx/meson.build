@@ -3,6 +3,7 @@ eina_cxx_pub_deps = []
 
 eina_cxx_header_src = files(
   'eina_accessor.hh',
+  'eina_slice.hh',
   'eina_aligned_union.hh',
   'eina_array.hh',
   'eina_clone_allocators.hh',

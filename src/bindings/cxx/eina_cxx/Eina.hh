@@ -32,6 +32,7 @@
 #include <eina_strbuf.hh>
 #include <eina_error.hh>
 #include <eina_accessor.hh>
+#include <eina_slice.hh>
 #include <eina_thread.hh>
 #include <eina_value.hh>
 #include <eina_ref.hh>

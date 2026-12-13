@@ -22,6 +22,7 @@
 
 static const Efl_Test_Case etc[] = {
    { "Safe_Call", ecore_cxx_test_safe_call },
+   { "Io_Slice", ecore_cxx_test_io_slice },
    { NULL, NULL }
 };
 

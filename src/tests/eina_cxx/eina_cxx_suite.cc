@@ -29,6 +29,7 @@ static const Efl_Test_Case etc[] = {
    { "Stringshare", eina_test_stringshare },
    { "Error", eina_test_error },
    { "Accessor", eina_test_accessor },
+   { "Slice", eina_test_slice },
    { "Thread", eina_test_thread },
    { "Optional", eina_test_optional },
    { "Value", eina_test_value },

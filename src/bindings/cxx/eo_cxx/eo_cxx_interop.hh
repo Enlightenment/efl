@@ -124,6 +124,20 @@ void assign_out_impl(T const& lhs, T const*& rhs, tag<T const&, T const*>)
 {
   const_cast<T&>(lhs) = *rhs;
 }
+/* An inout slice comes back with its length changed -- that is how a caller
+ * learns how much was filled -- so the native struct has to be written back
+ * into the typed view.
+ */
+template <typename T>
+void assign_out_impl(eina::rw_slice<T>& lhs, Eina_Rw_Slice& rhs, tag<eina::rw_slice<T>&, Eina_Rw_Slice, false>)
+{
+  lhs = eina::rw_slice<T>(rhs);
+}
+template <typename T>
+void assign_out_impl(eina::slice<T>& lhs, Eina_Slice& rhs, tag<eina::slice<T>&, Eina_Slice, false>)
+{
+  lhs = eina::slice<T>(rhs);
+}
 inline void assign_out_impl(void*&, void*&, tag<void*, void*>)
 {
   std::abort(); // out parameter of void type?
@@ -308,6 +322,19 @@ Eo const* convert_inout_impl(T v, tag<T, Eo const*>
 {
   return v._eo_ptr();
 }
+/* A typed slice is a length and a pointer with the element type remembered, so
+ * it converts to and from the native struct by value and costs nothing.
+ */
+template <typename T>
+Eina_Slice convert_inout_impl(eina::slice<T>& v, tag<eina::slice<T>, Eina_Slice>)
+{
+  return v.native_handle();
+}
+template <typename T>
+Eina_Rw_Slice convert_inout_impl(eina::rw_slice<T>& v, tag<eina::rw_slice<T>, Eina_Rw_Slice>)
+{
+  return v.native_handle();
+}
 }
     
 template <typename To, typename From, typename V>
@@ -330,6 +357,16 @@ auto convert_to_c_impl
   return std::forward<V>(v);
 }
 
+template <typename T>
+Eina_Slice convert_to_c_impl(eina::slice<T> const& v, tag<Eina_Slice, eina::slice<T> const&, false>)
+{
+  return v.native_handle();
+}
+template <typename T>
+Eina_Rw_Slice convert_to_c_impl(eina::rw_slice<T> const& v, tag<Eina_Rw_Slice, eina::rw_slice<T> const&, false>)
+{
+  return v.native_handle();
+}
 template <typename T>
 T convert_to_c_impl(T& /*v*/, tag<T, T, true>)
 {
@@ -631,10 +668,17 @@ convert_to_c_impl(std::function<R(Args...)>
 }
 }
 
+/* The tag drops a top-level const on the C type. Such a const says nothing
+   about a by-value parameter -- "const Eina_Slice" and "Eina_Slice" are the
+   same argument -- but it does pick a different overload, and there is no
+   reason to write every conversion twice. Only the outermost const goes; a
+   const char* keeps the const that means something. */
 template <typename T, typename U, bool Own, typename V>
 T convert_to_c(V&& object)
 {
-  return impl::convert_to_c_impl(std::forward<V>(object), impl::tag<T, U, Own>{});
+  return impl::convert_to_c_impl
+    (std::forward<V>(object)
+     , impl::tag<typename std::remove_const<T>::type, U, Own>{});
 }
 namespace impl {
 template <typename T>
@@ -894,6 +938,34 @@ template <typename T, typename U, typename D>
 std::unique_ptr<T, D> convert_to_return(U* value, tag<U*, std::unique_ptr<T, D>>)
 {
   return std::unique_ptr<T, D>{convert_to_return(value, tag<U*, T*>{}), {}};
+}
+/* A returned slice is a view of memory the callee owns; wrapping it keeps the
+ * element type without copying anything.
+ */
+template <typename T>
+eina::slice<T> convert_to_return(Eina_Slice value, tag<Eina_Slice, eina::slice<T>, false>)
+{
+  return eina::slice<T>(value);
+}
+template <typename T>
+eina::rw_slice<T> convert_to_return(Eina_Rw_Slice value, tag<Eina_Rw_Slice, eina::rw_slice<T>, false>)
+{
+  return eina::rw_slice<T>(value);
+}
+/* The same two conversions for a getter declared const(slice<ubyte>). Neither
+   const changes the value returned -- a by-value return is not more const for
+   saying so -- but both are part of the type, so both pick the overload, and
+   the pair has to be spelled out. This follows the const value_view return
+   just above, which exists for exactly the same reason. */
+template <typename T>
+eina::slice<T> convert_to_return(Eina_Slice const value, tag<Eina_Slice const, eina::slice<T> const, false>)
+{
+  return eina::slice<T>(value);
+}
+template <typename T>
+eina::rw_slice<T> convert_to_return(Eina_Rw_Slice const value, tag<Eina_Rw_Slice const, eina::rw_slice<T> const, false>)
+{
+  return eina::rw_slice<T>(value);
 }
 }
 
