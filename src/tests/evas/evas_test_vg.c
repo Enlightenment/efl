@@ -509,6 +509,82 @@ EFL_START_TEST(evas_vg_empty_container_bounds_are_empty)
 }
 EFL_END_TEST
 
+static const char _svg_a[] =
+   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"50\" "
+   "viewBox=\"0 0 50 50\"><rect x=\"0\" y=\"0\" width=\"25\" height=\"25\" "
+   "fill=\"#ffffff\"/></svg>";
+static const char _svg_b[] =
+   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"200\" "
+   "viewBox=\"0 0 200 200\"><rect x=\"0\" y=\"0\" width=\"25\" height=\"25\" "
+   "fill=\"#ffffff\"/></svg>";
+
+// Two different files that carry the same name: only the mapped Eina_File
+// tells them apart.
+EFL_START_TEST(evas_vg_mmap_switch_same_name)
+{
+   Ecore_Evas *ee;
+   Eina_File *svg_a, *svg_b;
+   Eo *vg;
+   Eina_Rect viewbox;
+
+   ee = ecore_evas_new("buffer", 0, 0, WIN_W, WIN_H, NULL);
+   ck_assert_ptr_nonnull(ee);
+
+   svg_a = eina_file_virtualize("vg-same-name.svg", _svg_a,
+                                sizeof(_svg_a) - 1, EINA_TRUE);
+   svg_b = eina_file_virtualize("vg-same-name.svg", _svg_b,
+                                sizeof(_svg_b) - 1, EINA_TRUE);
+   ck_assert_ptr_nonnull(svg_a);
+   ck_assert_ptr_nonnull(svg_b);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+
+   ck_assert_int_eq(efl_file_simple_mmap_load(vg, svg_a, NULL), EINA_TRUE);
+   viewbox = efl_canvas_vg_object_viewbox_get(vg);
+   ck_assert_int_eq(viewbox.w, 50);
+   ck_assert_int_eq(viewbox.h, 50);
+
+   ck_assert_int_eq(efl_file_simple_mmap_load(vg, svg_b, NULL), EINA_TRUE);
+   viewbox = efl_canvas_vg_object_viewbox_get(vg);
+   ck_assert_int_eq(viewbox.w, 200);
+   ck_assert_int_eq(viewbox.h, 200);
+
+   efl_del(vg);
+   eina_file_close(svg_a);
+   eina_file_close(svg_b);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// Changing the key clears the loaded state while the object still holds its
+// entry: loading again must release it. The leaked entry keeps a pointer to
+// the closed file and reads it at evas shutdown: visible under valgrind only.
+EFL_START_TEST(evas_vg_key_change_reload)
+{
+   Ecore_Evas *ee;
+   Eina_File *f;
+   Eo *vg;
+
+   ee = ecore_evas_new("buffer", 0, 0, WIN_W, WIN_H, NULL);
+   ck_assert_ptr_nonnull(ee);
+   f = eina_file_virtualize("vg-key-change.svg", _svg_a,
+                            sizeof(_svg_a) - 1, EINA_TRUE);
+   ck_assert_ptr_nonnull(f);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   ck_assert_int_eq(efl_file_simple_mmap_load(vg, f, NULL), EINA_TRUE);
+   efl_file_key_set(vg, "other");
+   ck_assert_int_eq(efl_file_load(vg), 0);
+   ck_assert_int_eq(efl_canvas_vg_object_viewbox_get(vg).w, 50);
+
+   efl_del(vg);
+   eina_file_close(f);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -522,4 +598,6 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_rotated_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_interpolated_svg_matches_loaded_svg);
    tcase_add_test(tc, evas_vg_empty_container_bounds_are_empty);
+   tcase_add_test(tc, evas_vg_mmap_switch_same_name);
+   tcase_add_test(tc, evas_vg_key_change_reload);
 }
