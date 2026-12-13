@@ -28,3 +28,27 @@ Just add your widget name to the "test-widgets" array and recompile. Next run of
 
 To add a new test you need to create the .c file and include the metadata comment at the top.
 Remember to add the new .c file to the meson.build file.
+
+== How the suite is built ==
+
+The .c files listed in meson.build are handed to generator.py, which reads the
+spec-meta comment out of each one and writes efl_ui_spec_suite_gen.x: for every
+(interface, widget) pair it emits a fixture that creates a window and that widget, and
+a tcase named "<Interface>-<Widget>" that runs the interface's tests against it. The
+suite binary includes that generated file twice -- once with LIST_DECL defined, to
+declare the tcases, once without, to define them.
+
+So there is one thing to understand about failures: a test named
+"Efl.Pack_Linear-Efl.Ui.Menu" is the Pack_Linear tests running against a menu. The test
+body is in efl_test_pack_linear.c and the widget it is running against exists only in
+the metadata.
+
+Two consequences worth knowing:
+
+- Nothing here can test a class that is not a widget. The fixture calls
+  _setup_window_and_widget(), so an Efl.Model implementation or any other plain object
+  has no way into this suite. Conformance for those belongs in the ordinary suites
+  until the fixture grows a second shape.
+- A widget whose items are a custom class needs "custom-mapping", and the class must be
+  one of those spec_suite_setup() pre-creates in efl_ui_spec_suite.c. A class missing
+  from that list is not reported: the harness fails on a NULL lookup.
