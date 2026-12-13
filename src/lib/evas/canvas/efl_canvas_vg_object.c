@@ -303,6 +303,7 @@ _efl_canvas_vg_object_efl_file_unload(Eo *eo_obj, Efl_Canvas_Vg_Object_Data *pd)
    evas_cache_vg_entry_del(pd->vg_entry);
    evas_object_change(eo_obj, obj);
    pd->vg_entry = NULL;
+   efl_file_unload(efl_super(eo_obj, MY_CLASS));
 }
 
 EOLIAN static Eina_Bool

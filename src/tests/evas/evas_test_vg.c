@@ -615,6 +615,57 @@ EFL_START_TEST(evas_vg_file_set_drops_content)
 }
 EFL_END_TEST
 
+// An explicit unload releases the mapping the mixin opened from the name.
+EFL_START_TEST(evas_vg_unload_releases_mapping)
+{
+   Ecore_Evas *ee;
+   Eo *vg;
+
+   ee = ecore_evas_new("buffer", 0, 0, WIN_W, WIN_H, NULL);
+   ck_assert_ptr_nonnull(ee);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   ck_assert_int_eq(efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL),
+                    EINA_TRUE);
+   ck_assert_int_eq(efl_file_loaded_get(vg), EINA_TRUE);
+   ck_assert_ptr_nonnull(efl_file_mmap_get(vg));
+
+   efl_file_unload(vg);
+   ck_assert_int_eq(efl_file_loaded_get(vg), EINA_FALSE);
+   ck_assert_ptr_null(efl_file_mmap_get(vg));
+
+   ck_assert_int_eq(efl_file_load(vg), 0);
+   ck_assert_int_eq(efl_file_loaded_get(vg), EINA_TRUE);
+   ck_assert_ptr_nonnull(efl_file_mmap_get(vg));
+
+   efl_del(vg);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+static void
+_build_unloaded_then_loaded(Evas *e)
+{
+   Eo *vg;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL);
+   efl_file_unload(vg);
+   efl_file_load(vg);
+}
+
+EFL_START_TEST(evas_vg_load_after_unload_draws_again)
+{
+   unsigned int pixel;
+
+   ck_assert(_scene_sample("buffer", _build_unloaded_then_loaded, 1, 64, 64, &pixel));
+   ck_assert_uint_eq(pixel & 0x00ffffff, 0x00ffffff);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -631,4 +682,6 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);
+   tcase_add_test(tc, evas_vg_unload_releases_mapping);
+   tcase_add_test(tc, evas_vg_load_after_unload_draws_again);
 }
