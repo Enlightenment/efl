@@ -1,0 +1,9 @@
+[wrap-file]
+directory = util-linux-2.42.4
+source_url = https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz
+source_filename = util-linux-2.42.4.tar.xz
+source_hash = fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec
+diff_files = util-linux-static-blkid.patch
+
+[provide]
+dependency_names = mount, blkid

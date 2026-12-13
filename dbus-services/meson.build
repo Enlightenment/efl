@@ -15,4 +15,5 @@ configure_file(
   input: 'org.enlightenment.Ethumb.service.in',
   output: 'org.enlightenment.Ethumb.service',
   configuration: org_enlightenment_ethumb_service_config,
-  install_dir: dep.get_variable(pkgconfig : 'session_bus_services_dir'))
+  install_dir: dep.get_variable(pkgconfig : 'session_bus_services_dir',
+                                default_value : get_option('datadir') / 'dbus-1' / 'services'))

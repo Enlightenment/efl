@@ -56,8 +56,6 @@ open:/usr/share/mime/magic
 # Optional: eina links libunwind only when it finds it (optional dependency),
 # and full-static only asks for it when libunwind is in -Dfull-static-system.
 [libunwind] ?needed:libunwind*.so*
-needed:libdbus-1.so.*
-needed:libmount.so.*
 needed:libudev.so.*
 # fontconfig reads the configuration of the host.
 open:/etc/fonts/*
@@ -131,6 +129,11 @@ open:*/openssl.cnf
 [vnc-server,ibus,gstreamer] ?export:zError
 [vnc-server,ibus,gstreamer] ?export:get_crc_table
 [vnc-server] ?export:j*
+# Optional: libpulse and libavahi-client link the shared libdbus, and libgio
+# (ibus) the shared libmount and libblkid: the bundled copies are exported.
+[pulseaudio,avahi] ?export:*dbus_*
+[ibus] ?export:mnt_*
+[ibus] ?export:blkid_*
 # Optional: the other features of -Dfull-static-system link their library,
 # each with the ones it needs itself when it is not linked by name.
 [audio] ?needed:libsndfile.so.*

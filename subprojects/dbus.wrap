@@ -1,0 +1,8 @@
+[wrap-file]
+directory = dbus-1.16.6
+source_url = https://dbus.freedesktop.org/releases/dbus/dbus-1.16.6.tar.xz
+source_filename = dbus-1.16.6.tar.xz
+source_hash = b22886548ec21a2a8347b47f32f0b97ec911c4cac86c421dc1e9ac52ed4d354a
+
+[provide]
+dependency_names = dbus-1

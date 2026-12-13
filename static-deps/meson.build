@@ -139,3 +139,92 @@ full_static_bundled_libs += [
   openssl_project.get_variable('libcrypto_lib'),
   openssl_project.get_variable('libssl_lib'),
 ]
+
+#libdbus for eldbus, without the daemon, the tools and their tests. The
+#session bus address comes from the environment as always, and the system
+#bus is where the host keeps it, not under the prefix of EFL. Without the
+#daemon, libdbus needs no XML parser
+dbus_project = subproject('dbus',
+  default_options : [
+    'default_library=static',
+    'message_bus=false',
+    'tools=false',
+    'modular_tests=disabled',
+    'installed_tests=false',
+    'x11_autolaunch=disabled',
+    'selinux=disabled',
+    'apparmor=disabled',
+    'systemd=disabled',
+    'launchd=disabled',
+    'doxygen_docs=disabled',
+    'ducktype_docs=disabled',
+    'xml_docs=disabled',
+    'runtime_dir=/run',
+    'system_socket=/run/dbus/system_bus_socket',
+  ],
+)
+full_static_bundled_libs += dbus_project.get_variable('libdbus')
+
+#libmount for eeze (it reads the mount table and mounts disks), with the
+#libblkid it needs, and none of the util-linux programs. The list is every
+#build-* option of util-linux 2.42.4 but the two libraries, and every feature
+#that pulls a host library in (systemd, udev, ncurses, readline, nls...),
+#disabled: auto_features does not reach a subproject, so an option left out
+#would build its library and use the host's. Check the list with
+#meson_options.txt when the wrap is bumped. A patch of the wrap builds
+#libblkid static only, as it defines both flavours and libmount would link
+#the shared one
+util_linux_options = ['default_library=static', 'program-tests=false']
+foreach util_linux_option : [
+  'nls', 'build-python', 'build-pylibmount', 'build-libuuid', 'build-liblastlog2',
+  'build-pam-lastlog2', 'build-libsmartcols', 'build-libfdisk', 'build-libmount-udev-support',
+  'build-bash-completion', 'systemd', 'selinux', 'audit', 'smack', 'cryptsetup',
+  'econf', 'magic', 'libutil', 'libutempter', 'libuser', 'readline', 'ncurses',
+  'ncursesw', 'tinfo', 'slang', 'btrfs', 'translate-docs', 'sysvinit',
+  'build-fdisks', 'build-mount', 'build-swapon', 'build-swapoff', 'build-chcpu',
+  'build-losetup', 'build-zramctl', 'build-lsns', 'build-mkfs', 'build-fsck',
+  'build-partx', 'build-script', 'build-scriptutils', 'build-bits', 'build-col',
+  'build-colcrt', 'build-colrm', 'build-rev', 'build-uuidd', 'build-choom',
+  'build-isosize', 'build-waitpid', 'build-wipefs', 'build-mountpoint',
+  'build-fallocate', 'build-unshare', 'build-nsenter', 'build-setpriv',
+  'build-hardlink', 'build-eject', 'build-agetty', 'build-cramfs', 'build-bfs',
+  'build-minix', 'build-fdformat', 'build-blockdev', 'build-hwclock',
+  'build-lslogins', 'build-wdctl', 'build-cal', 'build-logger', 'build-look',
+  'build-mcookie', 'build-namei', 'build-whereis', 'build-lsblk', 'build-lslocks',
+  'build-findmnt', 'build-lsfd', 'build-switch_root', 'build-pivot_root',
+  'build-flock', 'build-lsmem', 'build-lsirq', 'build-irqtop', 'build-chmem',
+  'build-ipcmk', 'build-ipcrm', 'build-ipcs', 'build-rfkill', 'build-tunelp',
+  'build-fstrim', 'build-dmesg', 'build-ctrlaltdel', 'build-exch', 'build-fsfreeze',
+  'build-blkdiscard', 'build-blkzone', 'build-blkpr', 'build-ldattach',
+  'build-rtcwake', 'build-setarch', 'build-kill', 'build-last', 'build-utmpdump',
+  'build-line', 'build-mesg', 'build-raw', 'build-rename', 'build-vipw',
+  'build-newgrp', 'build-chfn-chsh', 'build-login', 'build-nologin',
+  'build-sulogin', 'build-su', 'build-runuser', 'build-ul', 'build-more',
+  'build-pg', 'build-pipesz', 'build-fadvise', 'build-enosys', 'build-lsclocks',
+  'build-getopt', 'build-setterm', 'build-schedutils', 'build-wall', 'build-write',
+  'build-hexdump', 'build-findfs', 'build-getino', 'build-copyfilerange',
+  'build-plymouth-support',
+]
+  util_linux_options += util_linux_option + '=disabled'
+endforeach
+util_linux_project = subproject('util-linux',
+  default_options : util_linux_options,
+)
+full_static_bundled_libs += [
+  util_linux_project.get_variable('lib_mount'),
+  util_linux_project.get_variable('lib_blkid_static'),
+  util_linux_project.get_variable('lib_common'),
+]
+
+#A plain "meson test" runs the tests of EFL only: the tests of a subproject
+#are in a suite named after it, and a failure of a third party test on some
+#host must not turn the gate red. They still run with --suite <name>.
+#Every subproject() above goes in this list.
+full_static_bundled_names = [
+  'zlib', 'libpng', 'libjpeg-turbo', 'freetype2', 'harfbuzz', 'fribidi',
+  'expat', 'fontconfig', 'luajit', 'openssl', 'dbus', 'util-linux',
+]
+add_test_setup('eflonly',
+  exclude_suites : full_static_bundled_names,
+  is_default : true,
+)

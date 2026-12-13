@@ -242,6 +242,7 @@ efl_static_bundled_symbols = [
   'FT_Init_FreeType', 'hb_shape', 'hb_ft_font_create',
   'fribidi_get_par_embedding_levels_ex', 'FcInit', 'XML_ParserCreate',
   'luaL_newstate', 'luaJIT_setmode', 'SSL_new', 'EVP_EncryptInit_ex',
+  'dbus_bus_get', 'dbus_connection_send', 'mnt_new_table',
 ]
 
 test('efl-static-bundled', python3,

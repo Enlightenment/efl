@@ -1,0 +1,22 @@
+--- a/libblkid/meson.build
++++ b/libblkid/meson.build
+@@ -150,7 +150,9 @@
+ 	libblkid_link_args += ['-Wl,--version-script=@0@'.format(libblkid_sym_path)]
+ endif
+ 
+-lib_blkid = both_libraries(
++# full-static: a static library only. Both flavours would put the shared one
++# on every link line through blkid_dep, and the bundle holds the static one
++lib_blkid = library(
+   'blkid',
+   list_h,
+   lib_blkid_sources,
+@@ -163,7 +165,7 @@
+   install : build_libblkid)
+ blkid_dep = declare_dependency(link_with: lib_blkid, include_directories: '.')
+ 
+-lib_blkid_static = lib_blkid.get_static_lib()
++lib_blkid_static = lib_blkid
+ blkid_static_dep = declare_dependency(link_with: lib_blkid_static, include_directories: '.')
+ 
+ pkgconfig.generate(lib_blkid,
