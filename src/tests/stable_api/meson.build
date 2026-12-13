@@ -24,6 +24,9 @@ stable_api_consumers = [
   ['efl-layout',      'consumer_efl_layout.c',      'build_edje',       'edje'],
   ['efl-net',         'consumer_efl_net.c',         'build_ecore_con',  'ecore_con'],
   ['efl-ui',          'consumer_efl_ui.c',          'build_elementary', 'elementary'],
+  # not an umbrella header: the widget trunk exercised through Efl_Ui.h, which is
+  # what "the stable API is usable" has to mean in practice
+  ['widget-trunk',    'consumer_widget_trunk.c',    'build_elementary', 'elementary'],
 ]
 
 foreach consumer : stable_api_consumers
@@ -44,3 +47,27 @@ foreach consumer : stable_api_consumers
     )
   endif
 endforeach
+
+# Widget subclassing from plain C. This one is deliberately NOT built with
+# -UEFL_BETA_API_SUPPORT: everything a subclass overrides on Efl.Ui.Widget is
+# still beta, so the stable-only view has nothing to subclass yet. Once that
+# changes, drop the define in the source and fold it into the loop above.
+#
+# What it pins down is the number of @protected guards a consumer must switch on:
+# exactly the classes whose protected methods it overrides, and no others.
+if get_variable('build_elementary', false)
+  stable_api_subclass = executable('stable_api_widget_subclass',
+    'consumer_widget_subclass.c',
+    dependencies : [elementary],
+    include_directories : config_dir,
+    # a missing guard shows up as an implicitly declared function, which older
+    # compilers only warn about; make it fatal so the gate bites everywhere
+    c_args : ['-Werror=implicit-function-declaration'],
+  )
+
+  test('stable-api-widget-subclass', stable_api_subclass,
+    suite : 'stable-api',
+    env : test_env,
+    timeout : master_timeout,
+  )
+endif

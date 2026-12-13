@@ -39,6 +39,26 @@ for instance add `@beta` to `class Efl.Ui.Button` in
 src/lib/elementary/efl_ui_button.eo -- and rebuild: consumer_efl_ui.c then fails to
 compile with `efl_ui_button_class_get undeclared`.
 
+Protected guards
+----------------
+
+Overriding an `@protected` method requires defining the owning class's
+`EFL_<CLASS>_PROTECTED` macro before including the header.  That part is by
+design.  What is not by design is needing guards for classes a consumer never
+touches, which happens when an unguarded declaration references a type that only
+exists inside somebody else's guard.
+
+consumer_widget_subclass.c pins this down: it subclasses Efl.Ui.Widget in plain
+C, overrides Efl.Ui.Widget.theme_apply, Efl.Ui.Widget.widget_sub_object_add and
+Efl.Ui.Focus.Object.on_focus_update, and defines exactly two guards --
+EFL_UI_WIDGET_PROTECTED and EFL_UI_FOCUS_OBJECT_PROTECTED -- one per class it
+overrides something of.  That is the minimal set, and it is the whole set: a
+binding generated from these headers should not have to define dozens of guards.
+
+Unlike the consumers above, that TU is built with the beta API on, because
+everything a widget subclass overrides is still beta.  When that changes it
+should lose the define and join the loop.
+
 What it does not catch
 ----------------------
 
