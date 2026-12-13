@@ -3125,6 +3125,89 @@ _eet_data_dump_encode(int             parent_type,
 
         return cdata;
 
+      case EET_G_VARIANT:
+        /* As eet_data_put_variant(): the name of the type, then the value,
+         * a structure or the chunks of a group, both in a chunk of the name
+         * of the variant. */
+        if (!node->key)
+          {
+             eet_data_stream_free(ds);
+             return NULL;
+          }
+
+        data = eet_data_put_type(ed, EET_T_STRING, &node->key, &size);
+        if (data)
+          eet_data_encode(ed, ds, data, node->name, size,
+                          EET_T_UNKNOW, node->type, EINA_TRUE);
+
+        if ((node->values) && (node->values->type == EET_G_UNKNOWN))
+          {
+             data = _eet_data_dump_encode(EET_G_UNKNOWN, ed, node->values, &size);
+             if (data)
+               eet_data_encode(ed, ds, data, node->name, size,
+                               EET_T_UNKNOW, node->type, EINA_TRUE);
+          }
+        else if (node->values)
+          {
+             Eet_Data_Stream *lds;
+
+             lds = eet_data_stream_new();
+             for (n = node->values; n; n = n->next)
+               {
+                  data = _eet_data_dump_encode(EET_G_UNKNOWN, ed, n, &size);
+                  if (data)
+                    {
+                       eet_data_stream_write(lds, data, size);
+                       free(data);
+                    }
+               }
+             eet_data_encode(ed, ds, lds->data, node->name, lds->pos,
+                             EET_T_UNKNOW, node->type, EINA_TRUE);
+             lds->data = NULL;
+             lds->size = 0;
+             eet_data_stream_free(lds);
+          }
+        else
+          eet_data_encode(ed, ds, NULL, node->name, 0,
+                          EET_T_NULL, node->type, EINA_TRUE);
+
+        *size_ret = ds->pos;
+        cdata = ds->data;
+
+        ds->data = NULL;
+        ds->size = 0;
+        eet_data_stream_free(ds);
+
+        return cdata;
+
+      case EET_G_UNION:
+        /* As eet_data_put_union(): the name of the type, then the value,
+         * both in a chunk of the name of the union. */
+        if ((!node->key) || (!node->values))
+          {
+             eet_data_stream_free(ds);
+             return NULL;
+          }
+
+        data = eet_data_put_type(ed, EET_T_STRING, &node->key, &size);
+        if (data)
+          eet_data_encode(ed, ds, data, node->name, size,
+                          EET_T_UNKNOW, node->type, EINA_TRUE);
+
+        data = _eet_data_dump_encode(EET_G_UNKNOWN, ed, node->values, &size);
+        if (data)
+          eet_data_encode(ed, ds, data, node->name, size,
+                          EET_T_UNKNOW, node->type, EINA_TRUE);
+
+        *size_ret = ds->pos;
+        cdata = ds->data;
+
+        ds->data = NULL;
+        ds->size = 0;
+        eet_data_stream_free(ds);
+
+        return cdata;
+
       case EET_T_VALUE:
       case EET_T_NULL:
         break;
@@ -3271,6 +3354,10 @@ _eet_data_dump_parse(Eet_Dictionary *ed,
                                               n->type = EET_G_LIST;
                                             else if (!strcmp(tok3, "hash"))
                                               n->type = EET_G_HASH;
+                                            else if (!strcmp(tok3, "union"))
+                                              n->type = EET_G_UNION;
+                                            else if (!strcmp(tok3, "variant"))
+                                              n->type = EET_G_VARIANT;
                                             else
                                               ERR(
                                                 "ERROR: group type '%s' invalid.",
@@ -4205,13 +4292,28 @@ eet_data_get_union(Eet_Free_Context     *context,
      }
    else
      {
-        /* FIXME: generate node structure. */
-        _eet_data_descriptor_decode(context,
-                                    ed, NULL,
-                                    echnk->data, echnk->size,
-                                    NULL, 0);
-        ERR("ERROR!");
-        goto on_error;
+        Eet_Node *value, *n;
+
+        /* Without a descriptor, only a union of structures can be decoded:
+         * the type of a simple value is not stored. */
+        value = _eet_data_descriptor_decode(context,
+                                            ed, NULL,
+                                            echnk->data, echnk->size,
+                                            NULL, 0);
+        EINA_SAFETY_ON_NULL_GOTO(value, on_error);
+
+        n = eet_node_new();
+        if (!n)
+          {
+             eet_node_del(value);
+             goto on_error;
+          }
+        n->type = EET_G_UNION;
+        n->name = eina_stringshare_add(echnk->name);
+        n->key = eina_stringshare_add(union_type);
+        n->values = value;
+        value->parent = n;
+        eet_node_struct_append(*((Eet_Node **)data), n->name, n);
      }
 
    return 1;
@@ -4335,6 +4437,69 @@ eet_data_put_variant(Eet_Dictionary      *ed,
 
             break;
          }
+}
+
+/* The value of a variant, decoded without its descriptor into the children
+ * of n.  A variant mapped to a structure holds one encoded structure, a
+ * variant mapped to a group holds the chunks of that group directly, and
+ * an empty group holds nothing. */
+static Eina_Bool
+_eet_data_variant_node_decode(Eet_Free_Context     *context,
+                              const Eet_Dictionary *ed,
+                              Eet_Data_Chunk       *echnk,
+                              Eet_Node             *n)
+{
+   Eet_Data_Chunk chnk;
+   Eet_Node *value, *it;
+   char *p;
+   int size;
+
+   if (echnk->size <= 0) return EINA_TRUE;
+
+   memset(&chnk, 0, sizeof(Eet_Data_Chunk));
+   eet_data_chunk_get(ed, &chnk, echnk->data, echnk->size);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(chnk.name, EINA_FALSE);
+
+   if (chnk.group_type == EET_G_UNKNOWN)
+     {
+        value = _eet_data_descriptor_decode(context, ed, NULL,
+                                            echnk->data, echnk->size,
+                                            NULL, 0);
+        EINA_SAFETY_ON_NULL_RETURN_VAL(value, EINA_FALSE);
+        n->values = value;
+        value->parent = n;
+        return EINA_TRUE;
+     }
+
+   /* The group codecs append what they decode to a structure. */
+   value = eet_node_struct_new(n->name, NULL);
+   EINA_SAFETY_ON_NULL_RETURN_VAL(value, EINA_FALSE);
+
+   p = echnk->data;
+   size = echnk->size;
+   while (size > 0)
+     {
+        memset(&chnk, 0, sizeof(Eet_Data_Chunk));
+        eet_data_chunk_get(ed, &chnk, p, size);
+        if ((!chnk.name) || (chnk.group_type <= EET_G_UNKNOWN) ||
+            (chnk.group_type >= EET_G_LAST) ||
+            (eet_group_codec[chnk.group_type - 100].get(context, ed, NULL, NULL,
+                                                        &chnk, chnk.type,
+                                                        chnk.group_type, &value,
+                                                        &p, &size) <= 0))
+          {
+             eet_node_del(value);
+             return EINA_FALSE;
+          }
+        NEXT_CHUNK(p, size, chnk, ed);
+     }
+
+   n->values = value->values;
+   value->values = NULL;
+   for (it = n->values; it; it = it->next)
+     it->parent = n;
+   eet_node_del(value);
+   return EINA_TRUE;
 }
 
 static int
@@ -4474,13 +4639,18 @@ eet_data_get_variant(Eet_Free_Context     *context,
      }
    else
      {
-        /* FIXME: dump node structure. */
-        _eet_data_descriptor_decode(context,
-                                    ed, NULL,
-                                    echnk->data, echnk->size,
-                                    NULL, 0);
-        ERR("ERROR!");
-        goto on_error;
+        Eet_Node *n;
+
+        n = eet_node_new();
+        EINA_SAFETY_ON_NULL_GOTO(n, on_error);
+        n->type = EET_G_VARIANT;
+        n->name = eina_stringshare_add(echnk->name);
+        n->key = eina_stringshare_add(union_type);
+        eet_node_struct_append(*((Eet_Node **)data), n->name, n);
+
+        /* On error, n is freed with its parent. */
+        if (!_eet_data_variant_node_decode(context, ed, echnk, n))
+          goto on_error;
      }
 
    return 1;

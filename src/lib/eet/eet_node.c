@@ -391,6 +391,8 @@ eet_node_del(Eet_Node *n)
    switch (n->type)
      {
       case EET_G_HASH:
+      case EET_G_UNION:
+      case EET_G_VARIANT:
         eina_stringshare_del(n->key);
         /* No break here as we want it to fall through and free the resources */
         EINA_FALLTHROUGH;
@@ -428,12 +430,14 @@ eet_node_del(Eet_Node *n)
    eet_node_free(n);
 }
 
-static const char *eet_node_dump_g_name[6] = {
+static const char *eet_node_dump_g_name[8] = {
    "struct",
    "array",
    "var_array",
    "list",
    "hash",
+   "union",
+   "variant",
    "???"
 };
 
@@ -597,7 +601,7 @@ eet_node_dump_group_start(int               level,
 {
    int chnk_type;
 
-   chnk_type = (group_type >= EET_G_UNKNOWN && group_type <= EET_G_HASH) ?
+   chnk_type = (group_type >= EET_G_UNKNOWN && group_type <= EET_G_VARIANT) ?
      group_type : EET_G_UNKNOWN;
 
    eet_node_dump_level(level, dumpfunc, dumpdata);
@@ -635,6 +639,8 @@ eet_node_dump(Eet_Node         *n,
       case EET_G_ARRAY:
       case EET_G_UNKNOWN:
       case EET_G_HASH:
+      case EET_G_UNION:
+      case EET_G_VARIANT:
       case EET_G_LIST:
         eet_node_dump_group_start(dumplevel,
                                   dumpfunc,
@@ -653,7 +659,8 @@ eet_node_dump(Eet_Node         *n,
              dumpfunc(dumpdata, tbuf);
              dumpfunc(dumpdata, ";\n");
           }
-        else if (n->type == EET_G_HASH)
+        else if ((n->type == EET_G_HASH) || (n->type == EET_G_UNION) ||
+                 (n->type == EET_G_VARIANT))
           {
              eet_node_dump_level(dumplevel, dumpfunc, dumpdata);
              dumpfunc(dumpdata, "    key \"");

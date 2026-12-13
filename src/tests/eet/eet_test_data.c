@@ -553,6 +553,21 @@ EFL_START_TEST(eet_test_data_fp)
 }
 EFL_END_TEST
 
+/* blob, through a text dump and back, as eet -d and eet -e do. */
+static void *
+_eet_text_round_trip(const void *blob, int *size)
+{
+   char *text = NULL;
+   void *out;
+
+   fail_if(!eet_data_text_dump(blob, *size, append_string, &text));
+   fail_if(!text);
+   out = eet_data_text_undump(text, strlen(text), size);
+   free(text);
+   fail_if(!out || (*size <= 0));
+   return out;
+}
+
 EFL_START_TEST(eet_test_data_union)
 {
    Eet_Union_Test *eut;
@@ -563,7 +578,7 @@ EFL_START_TEST(eet_test_data_union)
    Eet_Data_Descriptor *m;
    void *blob;
    int size;
-   int i;
+   int i, pass;
 
    EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Union_Test);
    edd = eet_data_descriptor_stream_new(&eddc);
@@ -606,21 +621,27 @@ EFL_START_TEST(eet_test_data_union)
    blob = eet_data_descriptor_encode(m, l, &size);
    fail_if(!blob || size <= 0);
 
-   l = eet_data_descriptor_decode(m, blob, size);
-   fail_if(!l);
-
-   fail_if(eina_list_count(l->list) != 9);
-
 #define EUT_CMP(Type_Index)                             \
   eut = eina_list_nth(l->list, i * 3 + Type_Index - 1); \
   fail_if(eut->type != EET_ST ## Type_Index);           \
   _eet_st ## Type_Index ## _cmp(&(eut->u.st ## Type_Index), i);
 
-   for (i = 0; i < 3; ++i)
+   /* Decoded as encoded, then through its text dump. */
+   for (pass = 0; pass < 2; pass++)
      {
-        EUT_CMP(1);
-        EUT_CMP(2);
-        EUT_CMP(3);
+        if (pass) blob = _eet_text_round_trip(blob, &size);
+
+        l = eet_data_descriptor_decode(m, blob, size);
+        fail_if(!l);
+
+        fail_if(eina_list_count(l->list) != 9);
+
+        for (i = 0; i < 3; ++i)
+          {
+             EUT_CMP(1);
+             EUT_CMP(2);
+             EUT_CMP(3);
+          }
      }
 }
 EFL_END_TEST
@@ -638,7 +659,7 @@ EFL_START_TEST(eet_test_data_variant)
    Eet_Data_Descriptor *m;
    void *blob;
    int size;
-   int i;
+   int i, pass;
 
    EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Variant_Test);
    edd = eet_data_descriptor_stream_new(&eddc);
@@ -703,28 +724,34 @@ EFL_START_TEST(eet_test_data_variant)
    blob = eet_data_descriptor_encode(m, l, &size);
    fail_if(!blob || size <= 0);
 
-   l = eet_data_descriptor_decode(m, blob, size);
-   fail_if(!l);
-
-   fail_if(eina_list_count(l->list) != 9);
-
 #define EVT_CMP(Type_Index)                                            \
   evt = eina_list_nth(l->list, i * 3 + Type_Index - 1);                \
   fail_if(strcmp(evt->t.type, eet_mapping[Type_Index - 1].name) != 0); \
   _eet_st ## Type_Index ## _cmp(evt->data, i);
 
-   for (i = 0; i < 3; ++i)
+   /* Decoded as encoded, then through its text dump. */
+   for (pass = 0; pass < 2; pass++)
      {
-        EVT_CMP(1);
+        if (pass) blob = _eet_text_round_trip(blob, &size);
 
-        fail_if(!evt->data_list);
-        fail_if(eina_list_count(evt->data_list) != 1);
+        l = eet_data_descriptor_decode(m, blob, size);
+        fail_if(!l);
 
-        st1 = eina_list_data_get(evt->data_list);
-        _eet_st1_cmp(st1, i);
+        fail_if(eina_list_count(l->list) != 9);
 
-        EVT_CMP(2);
-        EVT_CMP(3);
+        for (i = 0; i < 3; ++i)
+          {
+             EVT_CMP(1);
+
+             fail_if(!evt->data_list);
+             fail_if(eina_list_count(evt->data_list) != 1);
+
+             st1 = eina_list_data_get(evt->data_list);
+             _eet_st1_cmp(st1, i);
+
+             EVT_CMP(2);
+             EVT_CMP(3);
+          }
      }
 
 } /* EFL_START_TEST */
