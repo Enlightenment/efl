@@ -222,14 +222,16 @@ EINA_API double
 eina_bezier_t_at(const Eina_Bezier *b, double l)
 {
    double len = eina_bezier_length_get(b);
-   double biggest = 1.0;
-   double t = 1.0;
+   double low = 0.0, high = 1.0, mid;
+   double t = 0.5;
 
-   if (l >= len)// || (EINA_DBL_EQ(len, l)))
-     return t;
+   if (l >= len)
+     return 1.0;
+   if (l <= 0.0)
+     return 0.0;
 
-   t *= 0.5;
-
+   /* Lengths are summed in float: l may never be hit exactly, the search
+    * then stops once t can not move anymore. */
    while (1)
      {
         Eina_Bezier right = *b;
@@ -243,14 +245,13 @@ eina_bezier_t_at(const Eina_Bezier *b, double l)
           break;
 
         if (ll < l)
-          {
-             t += (biggest - t) * 0.5;
-          }
+          low = t;
         else
-          {
-             biggest = t;
-             t -= t * 0.5;
-          }
+          high = t;
+        mid = low + ((high - low) * 0.5);
+        if (EINA_DBL_EQ(mid, t))
+          break;
+        t = mid;
      }
 
    return t;

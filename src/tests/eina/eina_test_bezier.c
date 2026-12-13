@@ -122,6 +122,27 @@ EFL_START_TEST(eina_bezier_test_t_at)
 }
 EFL_END_TEST
 
+/* A length the search never lands on exactly, such as the dash length of
+ * a stroke, gives the closest t instead of looping forever. */
+EFL_START_TEST(eina_bezier_test_t_at_inexact)
+{
+   Eina_Bezier b, left;
+   double len, t;
+
+   eina_bezier_values_set(&b,
+                          0, 0,
+                          10, 0,
+                          10, 10,
+                          0, 10);
+   t = eina_bezier_t_at(&b, 4.1234567);
+   ck_assert(t > 0.0);
+   ck_assert(t < 1.0);
+   eina_bezier_split_at_length(&b, 4.1234567, &left, NULL);
+   len = eina_bezier_length_get(&left);
+   ck_assert_msg(fabs(len - 4.1234567) < 1e-4, "%.9g", len);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eina_bezier_test_point_at)
 {
    Eina_Bezier b;
@@ -208,6 +229,7 @@ eina_test_bezier(TCase *tc)
    tcase_add_test(tc, eina_bezier_test_angle);
    tcase_add_test(tc, eina_bezier_test_length);
    tcase_add_test(tc, eina_bezier_test_t_at);
+   tcase_add_test(tc, eina_bezier_test_t_at_inexact);
    tcase_add_test(tc, eina_bezier_test_point_at);
    tcase_add_test(tc, eina_bezier_test_split_at_length);
    tcase_add_test(tc, eina_bezier_test_bounds_get);

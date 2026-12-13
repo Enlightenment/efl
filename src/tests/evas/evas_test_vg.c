@@ -321,6 +321,36 @@ EFL_START_TEST(evas_vg_shape_dash_is_released)
 }
 EFL_END_TEST
 
+// A dash length the dasher can not split a curve at exactly.
+static void
+_build_dashed_curve(Evas *e)
+{
+   Efl_Gfx_Dash dash = { 4.1234567, 2 };
+   Eo *vg, *shape;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   efl_gfx_path_append_move_to(shape, 20, 20);
+   efl_gfx_path_append_cubic_to(shape, 200, 20, 200, 200, 20, 200);
+   efl_gfx_shape_stroke_color_set(shape, 255, 255, 255, 255);
+   efl_gfx_shape_stroke_width_set(shape, 8);
+   efl_gfx_shape_stroke_dash_set(shape, &dash, 1);
+
+   efl_canvas_vg_object_root_node_set(vg, shape);
+}
+
+EFL_START_TEST(evas_vg_dashed_curve_is_drawn)
+{
+   unsigned int px = 0;
+
+   ck_assert(_scene_sample("buffer", _build_dashed_curve, 1, 22, 20, &px));
+   ck_assert_msg((px & 0xff) > 200, "the first dash is not drawn: %08x", px);
+}
+EFL_END_TEST
+
 // A node's transformation moves what it draws, and the surface the shapes
 // are rasterized into has to cover the result, not the untransformed path.
 static void
@@ -465,6 +495,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_tiny_surface_cache);
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
    tcase_add_test(tc, evas_vg_shape_dash_is_released);
+   tcase_add_test(tc, evas_vg_dashed_curve_is_drawn);
    tcase_add_test(tc, evas_vg_translated_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_scaled_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_rotated_shape_is_not_clipped);
