@@ -3702,8 +3702,6 @@ src/tests/eolian/eolian_parsing.c
 src/tests/eolian/eolian_static.c
 src/tests/eolian/eolian_suite.c
 src/tests/eolian/eolian_suite.h
-src/tests/eolian_js/eolian_js_test_constructor_method_impl.c
-src/tests/eolian_js/eolian_js_test_test_object_impl.c
 src/tests/eo/mixin/mixin_inherit.c
 src/tests/eo/mixin/mixin_inherit.h
 src/tests/eo/mixin/mixin_main.c

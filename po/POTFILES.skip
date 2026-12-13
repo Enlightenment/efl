@@ -8,4 +8,3 @@
 ./src/tests/efreet/data/test_type.desktop
 ./src/tests/efreet/data/sub/test.desktop
 ./src/tests/efreet/data/test.desktop
-./src/bin/efl_js/efljslaunch.desktop

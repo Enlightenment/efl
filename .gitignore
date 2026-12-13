@@ -37,7 +37,6 @@ tags
 *.eo.legacy.c
 *.eo.hh
 *.eo.impl.hh
-*.eo.js.cc
 *.eo.cs
 *.eot.cs
 *.eo.lua
