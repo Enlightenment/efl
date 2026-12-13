@@ -222,12 +222,35 @@ else
   lib_csproj_conf_data.set('EFL_WIN32', '')
 endif
 
+descriptor_conf_data = configuration_data()
+if get_option('mono-trim-wrapper-types')
+  # Only what an application could not name even in principle. The Realized
+  # classes are private and nested, so nothing outside the binding can mention
+  # one, and without them Efl.App.AppMain is not an Efl.Loop.
+  descriptor_conf_data.set('WRAPPER_TYPE_ROOTS',
+'''  <assembly fullname="efl_sharp">
+    <type fullname="*Realized*" />
+  </assembly>
+  <assembly fullname="efl_sharp" preserve="all"
+            feature="Efl.Sharp.PreserveAllWrapperTypes" featurevalue="true" />''')
+else
+  descriptor_conf_data.set('WRAPPER_TYPE_ROOTS',
+'''  <assembly fullname="efl_sharp" preserve="all" />''')
+endif
+
+illink_descriptors = configure_file(input: 'ILLink.Descriptors.xml.in',
+                                    output: 'ILLink.Descriptors.xml',
+                                    configuration: descriptor_conf_data)
+
+lib_csproj_conf_data.set('ILLINK_DESCRIPTORS', join_paths(meson.current_build_dir(), 'ILLink.Descriptors.xml'))
+lib_csproj_conf_data.set('TRIM_ANALYZERS', get_option('mono-trim-analyzers') ? 'true' : 'false')
+
 lib_csproj = configure_file(input: 'efl_sharp.csproj.in',
                             output: 'efl_sharp.csproj',
                             configuration: lib_csproj_conf_data)
 
 efl_mono = custom_target('efl_mono',
-  input: mono_generator_target + mono_files + [efl_src] + [lib_csproj] + [ca_ruleset],
+  input: mono_generator_target + mono_files + [efl_src] + [lib_csproj] + [ca_ruleset] + [illink_descriptors],
   output: ['efl_sharp.dll', 'efl_sharp.xml'],
   build_by_default: true,
   command: [dotnet,

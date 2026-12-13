@@ -1,0 +1,31 @@
+<!--
+  Which wrapper types survive trimming.
+
+  A native EFL object can arrive from C at any time: a widget's internal part,
+  a model's child, the application's own main loop. The binding finds the
+  managed type to wrap it in by name, from the native class name, so a trimmer
+  has no way to see that the type is needed and removes whatever the
+  application never mentions. What comes back then is Efl.ObjectRealized: still
+  a working Efl.Object, but a cast to its own class or to an interface it
+  implements answers null. ClassRegister logs a warning naming the class when
+  that happens, which is the thing to read if an object arrives as less than it
+  should be.
+
+  By default every wrapper type is a root, so that cannot happen. Building with
+  -Dmono-trim-wrapper-types=true roots only the types an application could not
+  name even in principle, and lets trimming remove the rest: measured on an
+  application showing a window and a form, 8.6 MB against 20.4 MB.
+
+  The choice is made here rather than by the application because a descriptor
+  can only add roots, never remove them. An entry naming a feature is skipped
+  when that feature is unset, it does not read as false, so whichever entry
+  is unconditional is what every application gets, and "keep everything unless
+  asked otherwise" cannot be written. Applications can always root more, never
+  less, which is why the trimmed build still honours
+  Efl.Sharp.PreserveAllWrapperTypes.
+
+  None of this bears on an ordinary build, which keeps every type regardless.
+-->
+<linker>
+@WRAPPER_TYPE_ROOTS@
+</linker>

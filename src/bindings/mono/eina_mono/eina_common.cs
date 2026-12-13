@@ -171,7 +171,7 @@ public static class MemoryNative
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class PrimitiveConversion
 {
-   public static T PointerToManaged<T>(IntPtr nat)
+   public static T PointerToManaged<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields)] T>(IntPtr nat)
    {
        if (nat == IntPtr.Zero)
        {

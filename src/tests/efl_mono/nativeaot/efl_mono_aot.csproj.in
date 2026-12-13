@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>@TARGET_FRAMEWORK@</TargetFramework>
+    <!-- Not NETCoreSdkRuntimeIdentifier: a distribution's SDK answers with its
+         own name, such as arch-x64, for which there is no runtime pack. -->
+    <RuntimeIdentifier>$(NETCoreSdkPortableRuntimeIdentifier)</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <Nullable>annotations</Nullable>
+    <AssemblyName>efl_mono_aot</AssemblyName>
+    <DefineConstants>$(DefineConstants);@EFL_BETA@</DefineConstants>
+    <!-- Program.cs below is the whole program. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- The assertion this project makes is at run time, not at publish time:
+         the binding roots its wrapper types through ILLink.Descriptors.xml, so
+         the trimmer keeps members it can also see reflection warnings about,
+         and IL2104 says so once for the assembly. The binding's own build runs
+         the trim and AOT analyzers at zero warnings; this one has to publish. -->
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="@AOT_TEST_SRC@/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="efl_sharp">
+      <HintPath>@BINDING_BUILD@/efl_sharp.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

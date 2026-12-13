@@ -309,6 +309,24 @@ option('mono-beta',
   description: 'Mono/C# @beta Eo methods enabled in the efl'
 )
 
+option('mono-trim-wrapper-types',
+  type: 'boolean',
+  value: false,
+  description: 'Let trimming remove the wrapper types an application never names. Smaller PublishTrimmed/PublishAot output, measured 8.6MB against 20.4MB, at the cost that an object arriving from C whose class the application does not name wraps as Efl.ObjectRealized. An application can keep every wrapper type again with <RuntimeHostConfigurationOption Include="Efl.Sharp.PreserveAllWrapperTypes" Value="true" Trim="true" /> in its project. No effect on an ordinary build.'
+)
+
+option('mono-trim-analyzers',
+  type: 'boolean',
+  value: false,
+  description: 'Run the trim and AOT analyzers on the C# binding. Needs the Microsoft.NET.ILLink.Tasks NuGet package, which the build then downloads.'
+)
+
+option('mono-nativeaot-test',
+  type: 'boolean',
+  value: false,
+  description: 'Publish and run the NativeAOT probe. Off by default: the first publish downloads the ILCompiler package from NuGet and takes about a minute.'
+)
+
 option('dotnet-stylecop',
   type: 'string',
   description: 'Dotnet StyleCop checks. Use * for all, or use comma listed: -Ddotnet-stylecop=ca1062,CA1032, sa0001, SA0002, cA2225. Setting it makes the build download the StyleCop.Analyzers NuGet package'

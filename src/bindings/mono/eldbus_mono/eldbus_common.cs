@@ -1627,7 +1627,7 @@ public static class Common
     /// <param name="pending_hdl"></param>
     public static void MessageCbWrapper(IntPtr data, IntPtr msg_hdl, IntPtr pending_hdl)
     {
-        MessageDelegate dlgt = Marshal.GetDelegateForFunctionPointer(data, typeof(MessageDelegate)) as MessageDelegate;
+        MessageDelegate dlgt = Marshal.GetDelegateForFunctionPointer<MessageDelegate>(data);
         if (dlgt == null)
         {
             Eina.Log.Error("Eldbus: invalid delegate pointer from Eldbus_Message_Cb");

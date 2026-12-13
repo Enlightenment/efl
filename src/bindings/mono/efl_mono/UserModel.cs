@@ -24,7 +24,7 @@ internal class ModelHelper
 
     /// <summary>Sets the properties of the <paramref name="child"/> from the properties of the given object
     /// <paramref name="o"/>.</summary>
-    static internal void SetProperties<T>(T o, Efl.IModel child)
+    static internal void SetProperties<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(T o, Efl.IModel child)
     {
         var properties = typeof(T).GetProperties();
         foreach (var prop in properties)
@@ -37,7 +37,7 @@ internal class ModelHelper
     }
 
     /// <summary>Sets the properties of <paramref name="o"/> from the properties of <paramref name="child"/>.</summary>
-    static internal void GetProperties<T>(T o, Efl.IModel child)
+    static internal void GetProperties<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(T o, Efl.IModel child)
     {
         var properties = typeof(T).GetProperties();
         foreach (var prop in properties)
@@ -70,7 +70,7 @@ internal class ModelHelper
 /// </summary>
 /// <typeparam name="T">The enclosed C# model class with the properties to be added to the native model.</typeparam>
 [Efl.Eo.BindingEntity]
-public class UserModel<T> : Efl.MonoModelInternal
+public class UserModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T> : Efl.MonoModelInternal
 {
    /// <summary>
    /// Creates a new root model.

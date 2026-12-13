@@ -55,7 +55,7 @@ struct unpack_event_args_visitor
         }
       else if (type.is_ptr)
         {
-           return as_generator("(" + arg_type + ")Marshal.PtrToStructure(" + arg + ", typeof(" + arg_type + "))")
+           return as_generator("Marshal.PtrToStructure<" + arg_type + ">(" + arg + ")")
                  .generate(sink, attributes::unused, *context);
         }
 
@@ -105,7 +105,7 @@ struct unpack_event_args_visitor
 
            , {"string", [&arg] { return "Eina.StringConversion.NativeUtf8ToManagedString(" + arg + ")"; }}
            , {"stringshare", [&arg] { return "Eina.StringConversion.NativeUtf8ToManagedString(" + arg + ")"; }}
-           , {"Eina.Error", [&arg] { return "(Eina.Error)Marshal.PtrToStructure(" + arg + ", typeof(Eina.Error))"; }}
+           , {"Eina.Error", [&arg] { return "Marshal.PtrToStructure<Eina.Error>(" + arg + ")"; }}
         };
 
       std::string full_type_name = name_helpers::type_full_eolian_name(regular);

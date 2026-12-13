@@ -966,9 +966,9 @@ static class ValueTypeMethods
         switch (val)
         {
             case ValueType.Array:
-                return Marshal.SizeOf(typeof(EinaNative.Value_Array));
+                return Marshal.SizeOf<EinaNative.Value_Array>();
             case ValueType.List:
-                return Marshal.SizeOf(typeof(EinaNative.Value_List));
+                return Marshal.SizeOf<EinaNative.Value_List>();
             default:
                 return 0;
         }
@@ -1391,8 +1391,12 @@ public class Value : IDisposable, IComparable<Value>, IEquatable<Value>
         }
         else
         {
-            // Container type conversion is supported only from IEnumerable<T>
-            if (!obj.GetType().GetInterfaces().Any(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IEnumerable<>)))
+            // Container type conversion is supported only from IEnumerable<T>.
+            // Asked as "is it enumerable, and does it have one type argument"
+            // rather than by walking the interface list, which is the same
+            // question for anything the lines below can actually handle -- the
+            // argument comes from objType either way.
+            if (!objType.IsGenericType || !(obj is System.Collections.IEnumerable))
             {
                 throw new ArgumentException($"Unsupported type for direct construction: {objType}");
             }
@@ -1501,14 +1505,14 @@ public class Value : IDisposable, IComparable<Value>, IEquatable<Value>
             this.Handle = Alloc();
             if (value.Type == IntPtr.Zero) // Got an EINA_VALUE_EMPTY by value.
             {
-                MemoryNative.Memset(this.Handle, 0, Marshal.SizeOf(typeof(ValueNative)));
+                MemoryNative.Memset(this.Handle, 0, Marshal.SizeOf<ValueNative>());
             }
             else
             {
                 // We allocate this intermediate ValueNative using malloc to allow freeing with
                 // free(), avoiding a call to eina_value_flush that would wipe the underlying value contents
                 // for pointer types like string.
-                tmp = MemoryNative.Alloc(Marshal.SizeOf(typeof(ValueNative)));
+                tmp = MemoryNative.Alloc(Marshal.SizeOf<ValueNative>());
                 Marshal.StructureToPtr<ValueNative>(value, tmp, false); // Can't get the address of a struct directly.
 
                 // Copy is used to deep copy the pointed payload (e.g. strings) inside this struct, so we can own this value.
@@ -2186,30 +2190,48 @@ public class Value : IDisposable, IComparable<Value>, IEquatable<Value>
                 {
                     // Eina Array and Lists will be unwrapped into a System.Collections.Generic.List<T>
                     // usually to be handled as IEnumerable<T> through LINQ.
-                    var genericType = ValueTypeBridge.GetStandard(GetValueSubType());
-                    Type[] typeArgs = { genericType };
-                    var containerType = typeof(System.Collections.Generic.List<>);
-                    var retType = containerType.MakeGenericType(typeArgs);
-                    object ret = Activator.CreateInstance(retType);
-
-                    var addMeth = retType.GetMethod("Add");
-
-                    if (addMeth == null)
+                    //
+                    // Which T is only known at run time, but the set it is drawn from
+                    // is known now: it is the same closed set the container indexer
+                    // below can read. Naming every one of them costs a switch and buys
+                    // a List<T> whose native code exists ahead of time, which is a
+                    // promise MakeGenericType cannot make.
+                    switch (GetValueSubType())
                     {
-                        throw new InvalidOperationException("Failed to get Add() method of container to wrap value");
+                        case ValueType.SByte: return UnwrapContainer<sbyte>();
+                        case ValueType.Byte: return UnwrapContainer<byte>();
+                        case ValueType.Short: return UnwrapContainer<short>();
+                        case ValueType.UShort: return UnwrapContainer<ushort>();
+                        case ValueType.Int32: return UnwrapContainer<int>();
+                        case ValueType.UInt32: return UnwrapContainer<uint>();
+                        case ValueType.Long:
+                        case ValueType.Int64: return UnwrapContainer<long>();
+                        case ValueType.ULong:
+                        case ValueType.UInt64: return UnwrapContainer<ulong>();
+                        case ValueType.Float: return UnwrapContainer<float>();
+                        case ValueType.Double: return UnwrapContainer<double>();
+                        case ValueType.String: return UnwrapContainer<string>();
+                        case ValueType.Object: return UnwrapContainer<Efl.Object>();
+                        default:
+                            throw new InvalidOperationException($"Unsupported container element type to unwrap: {GetValueSubType()}");
                     }
-
-                    for (int i = 0; i < Count(); i++)
-                    {
-                        object[] args = new object[]{ this[i] };
-                        addMeth.Invoke(ret, args);
-                    }
-
-                    return ret;
                 }
             default:
                 throw new InvalidOperationException($"Unsupported value type to unwrap: {GetValueType()}");
         }
+    }
+
+    /// <summary>Reads every element of this container as <typeparamref name="T"/>.</summary>
+    private System.Collections.Generic.List<T> UnwrapContainer<T>()
+    {
+        int count = Count();
+        var ret = new System.Collections.Generic.List<T>(count);
+        for (int i = 0; i < count; i++)
+        {
+            ret.Add((T)this[i]);
+        }
+
+        return ret;
     }
 
     // Efl.Object conversions are made explicit to avoid ambiguity between
@@ -2467,7 +2489,7 @@ public class Value : IDisposable, IComparable<Value>, IEquatable<Value>
     public ValueNative GetNative()
     {
         SanityChecks();
-        ValueNative value = (ValueNative)Marshal.PtrToStructure(this.Handle, typeof(ValueNative));
+        ValueNative value = Marshal.PtrToStructure<ValueNative>(this.Handle);
         return value;
     }
 

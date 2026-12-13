@@ -59,15 +59,13 @@ public class BindableProperty<T>
                 throw new InvalidOperationException($"Failed to cast binder {binder} to IPart");
             }
 
-            // We rely on reflection as GetPart is protected and not generated in IPart.
-            var partMethod = partHolder.GetType().GetMethod("GetPart", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-            if (partMethod == null)
-            {
-                throw new InvalidOperationException($"Failed to get 'GetPart' method on property binder");
-            }
-
-            var partBinder = partMethod.Invoke(partHolder, new System.Object[] { this.partName }) as Efl.Ui.IPropertyBind;
+            // Efl.IPart carries no members -- efl_part_get is on the classes that
+            // implement it, not on the interface -- so the entry point the
+            // generated GetPart calls is called directly. That leaves nothing for
+            // a trimmer to look up by name, and Eo dispatch still lands on an
+            // override if there is one.
+            var partBinder = Efl.IPartNativeMethods.efl_part_get_ptr.Value.Delegate(
+                partHolder.NativeHandle, this.partName) as Efl.Ui.IPropertyBind;
             if (partBinder != null)
             {
                 return partBinder.BindProperty(this.propertyName, modelProperty);

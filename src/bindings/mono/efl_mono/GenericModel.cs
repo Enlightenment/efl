@@ -21,7 +21,7 @@ namespace Efl {
 /// </summary>
 /// <typeparam name="T">The type of the child model. It is the type used when adding/removing/getting items to this
 /// model.</typeparam>
-public class GenericModel<T> : Efl.Object, Efl.IModel, INotifyPropertyChanged, INotifyCollectionChanged
+public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T> : Efl.Object, Efl.IModel, INotifyPropertyChanged, INotifyCollectionChanged
 {
    private Efl.IModel model;
    private readonly object subscriptionLock = new object();

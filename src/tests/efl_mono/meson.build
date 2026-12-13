@@ -156,6 +156,10 @@ test('efl-mono-suite',
   env: env_mono,
 )
 
+if get_option('mono-nativeaot-test')
+  subdir('nativeaot')
+endif
+
 eolian_mono_helpers_suite = executable('eolian-mono-suite',
   ['eolian_mono_suite.cc'],
   include_directories : config_dir,

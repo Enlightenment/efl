@@ -609,7 +609,7 @@ internal class EflObjectElementTraits<T> : IBaseElementTraits<T>
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal abstract class PrimitiveElementTraits<T>
+internal abstract class PrimitiveElementTraits<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields)] T>
 {
     private Eina.Callbacks.EinaCompareCb dlgt = null;
 
@@ -711,7 +711,7 @@ internal abstract class PrimitiveElementTraits<T>
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal abstract class Primitive32ElementTraits<T> : PrimitiveElementTraits<T>, IBaseElementTraits<T>
+internal abstract class Primitive32ElementTraits<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields)] T> : PrimitiveElementTraits<T>, IBaseElementTraits<T>
 {
     private static IBaseElementTraits<Int32> int32Traits = null;
 
@@ -750,7 +750,7 @@ internal abstract class Primitive32ElementTraits<T> : PrimitiveElementTraits<T>,
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal abstract class Primitive64ElementTraits<T> : PrimitiveElementTraits<T>, IBaseElementTraits<T>
+internal abstract class Primitive64ElementTraits<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields)] T> : PrimitiveElementTraits<T>, IBaseElementTraits<T>
 {
     private static IBaseElementTraits<Int64> int64Traits = null;
 

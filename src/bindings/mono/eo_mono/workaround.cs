@@ -216,7 +216,7 @@ internal struct Event
     /// <param name="ptr">Native pointer to be converted.</param>
     public static implicit operator Event(IntPtr ptr)
     {
-        var tmp = (Event) Marshal.PtrToStructure(ptr, typeof(Event));
+        var tmp = Marshal.PtrToStructure<Event>(ptr);
         return tmp;
     }
 }

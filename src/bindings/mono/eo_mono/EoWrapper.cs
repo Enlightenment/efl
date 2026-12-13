@@ -96,6 +96,11 @@ public abstract class EoWrapper : IWrapper, IDisposable
     /// <param name="parent">The Efl.Object parent of this instance.</param>
     /// <param name="file">Name of the file from where the constructor is called.</param>
     /// <param name="line">Number of the line from where the constructor is called.</param>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification =
+        "The type is this object's own, and the object is being constructed, so a "
+        + "trimmer has kept whatever of it survives. What is asked of it -- the "
+        + "BindingEntity attribute, and the class registration for a user subclass -- "
+        + "is reached through Type.GetType(), which carries no annotations.")]
     protected EoWrapper(IntPtr baseKlass, Efl.Object? parent,
                         [CallerFilePath] string file = null,
                         [CallerLineNumber] int line = 0)
@@ -548,7 +553,7 @@ public abstract class EoWrapper : IWrapper, IDisposable
         /// <para>Since EFL 1.23.</para>
         /// </summary>
         /// <returns>The list of Eo operations to be overload.</returns>
-        internal override System.Collections.Generic.List<EflOpDescription> GetEoOps(Type type, bool includeInherited)
+        internal override System.Collections.Generic.List<EflOpDescription> GetEoOps([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Efl.Eo.TrimSafe.EoClass)] Type type, bool includeInherited)
         {
             var descs = new System.Collections.Generic.List<EflOpDescription>();
 

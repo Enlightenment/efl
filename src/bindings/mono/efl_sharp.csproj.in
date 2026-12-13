@@ -10,6 +10,15 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- These analyzers make restore download Microsoft.NET.ILLink.Tasks from
+       NuGet, which the SDK does not carry. -->
+  <PropertyGroup Condition="'@TRIM_ANALYZERS@'=='true'">
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
   <PropertyGroup>
     <PackageId>Efl.Csharp</PackageId>
     <Version>@EFL_VERSION@</Version>
@@ -28,6 +37,14 @@
     <DefineConstants>$(DefineConstants);@EFL_BETA@</DefineConstants>
     <DefineConstants>$(DefineConstants);@EFL_WIN32@</DefineConstants>
   </PropertyGroup>
+
+  <!-- Travels inside the assembly, so an application publishing trimmed or
+       AOT picks it up without having to know it needs to. -->
+  <ItemGroup>
+    <EmbeddedResource Include="@ILLINK_DESCRIPTORS@">
+      <LogicalName>ILLink.Descriptors.xml</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Include="@BINDING_SRC@/efl_mono/*.cs" />
