@@ -3,9 +3,11 @@
 the efl-one.pc of an installed EFL, and run them.
 
 The build is installed to a scratch directory, as the generated .eo.h headers
-are not tagged as development files, and pkg-config is pointed at it. Exits
-77 (skipped) without pkg-config, without a compiler or when the .pc file is
-not there.
+are not tagged as development files, and pkg-config is pointed at it. The
+bundled third party libraries are inside libefl-one.a: their subprojects are
+not installed, so a program links with what efl-one.pc names and nothing
+more. Exits 77 (skipped) without pkg-config, without a compiler or when the
+.pc file is not there.
 """
 
 import argparse
@@ -74,10 +76,21 @@ def main():
         stage = os.path.join(tmp, 'stage')
         proc = run_capture([args.meson, 'install', '-C', args.build_root,
                             '--no-rebuild',
+                            '--skip-subprojects',
                             '--destdir', stage])
         if proc.returncode != 0:
             print(proc.stdout + proc.stderr)
             print('cannot stage the development files')
+            return 1
+
+        #without --skip-subprojects the files of the bundled libraries land
+        #in the prefix, which the install must refuse
+        plain = run_capture([args.meson, 'install', '-C', args.build_root,
+                             '--no-rebuild', '--quiet',
+                             '--destdir', os.path.join(tmp, 'plain-stage')])
+        if (plain.returncode == 0) or ('--skip-subprojects' not in plain.stdout + plain.stderr):
+            print(plain.stdout + plain.stderr)
+            print('an install of the subprojects was not refused')
             return 1
 
         pcs = glob.glob(os.path.join(stage, '**', 'pkgconfig', 'efl-one.pc'),
@@ -94,6 +107,24 @@ def main():
                 if line.startswith('prefix='):
                     installed_prefix = line.split('=', 1)[1].strip()
         prefix = stage + installed_prefix
+
+        #the development packages of the system may hold the files of the
+        #bundled libraries: an install that skips the subprojects must not
+        #look at them
+        shadow = os.path.join(tmp, 'shadow-stage')
+        for path in (os.path.join(installed_prefix, 'include', 'zlib.h'),
+                     os.path.join(pc_dir[len(stage):], 'zlib.pc')):
+            os.makedirs(os.path.dirname(shadow + path), exist_ok=True)
+            with open(shadow + path, 'w') as f:
+                f.write('the system zlib\n')
+        proc = run_capture([args.meson, 'install', '-C', args.build_root,
+                            '--no-rebuild', '--skip-subprojects',
+                            '--destdir', shadow])
+        if proc.returncode != 0:
+            print(proc.stdout + proc.stderr)
+            print('an install into a prefix that holds the development '
+                  'packages of the system failed')
+            return 1
 
         env = dict(os.environ)
         env['PKG_CONFIG_PATH'] = pc_dir

@@ -18,6 +18,12 @@ foreach system_option : get_option('full-static-system')
   efl_static_gap_tags += ['--tag', system_option]
 endforeach
 
+#what the binaries must not export of the bundled libraries, see expected_gaps.txt
+efl_static_export_args = ['--nm', efl_nm.full_path()]
+foreach bundled_lib : full_static_bundled_libs
+  efl_static_export_args += ['--bundled-archive', bundled_lib]
+endforeach
+
 test('efl-static-gaps-tags', python3,
   args : [files('efl_static_check_tags.py')],
   timeout : 60
@@ -27,7 +33,7 @@ test('efl-static-smoke', python3,
   args : [
     files('efl_static_check.py'),
     '--binary', efl_static_smoke,
-  ] + efl_static_smoke_gaps + efl_static_gap_tags + [
+  ] + efl_static_smoke_gaps + efl_static_gap_tags + efl_static_export_args + [
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),
@@ -196,7 +202,7 @@ test('efl-static-modules', python3,
     '--binary', efl_static_modules,
     '--gaps', files('expected_gaps.txt'),
     '--allow-unused-gaps',
-  ] + efl_static_gap_tags + [
+  ] + efl_static_gap_tags + efl_static_export_args + [
     '--build-root', meson.build_root(),
     '--source-root', meson.source_root(),
     '--prefix', get_option('prefix'),
@@ -225,6 +231,22 @@ test('efl-static-unique-symbols', python3,
     '--nm', efl_nm.full_path(),
     efl_one_lib,
   ],
+  timeout : 120
+)
+
+#the symbols the bundled third party libraries of this configuration define
+efl_static_bundled_symbols = [
+  'inflate', 'deflate',
+  'png_create_read_struct', 'png_create_write_struct',
+  'jpeg_CreateDecompress', 'jpeg_start_compress',
+]
+
+test('efl-static-bundled', python3,
+  args : [
+    files('efl_static_bundled.py'),
+    '--nm', efl_nm.full_path(),
+    efl_one_lib,
+  ] + efl_static_bundled_symbols,
   timeout : 120
 )
 
@@ -258,6 +280,6 @@ if not meson.is_cross_build()
   test('efl-static-pc-consumer', python3,
     args : efl_static_consumer_args,
     depends : [efl_static_smoke, efl_static_modules],
-    timeout : 120
+    timeout : 300
   )
 endif

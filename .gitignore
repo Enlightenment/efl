@@ -94,3 +94,8 @@ Session.vim
 efl_libs.csv
 .vscode/
 .uuid
+
+# meson subprojects: the wraps are tracked, what they download is not
+subprojects/*/
+!subprojects/packagefiles/
+!subprojects/efl-full-static-install/

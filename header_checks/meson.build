@@ -234,7 +234,7 @@ config_h.set('VREV', '0')
 
 #jpeg detection ... life is a bit more complex there
 
-jpeg = dependency('libjpeg', required: false)
+jpeg = dependency('libjpeg', required: full_static)
 if jpeg.found() == false
   jpeg = cc.find_library('jpeg')
 endif

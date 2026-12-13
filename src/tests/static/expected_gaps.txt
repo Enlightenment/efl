@@ -1,7 +1,11 @@
 # What the full-static bundle still needs from outside itself.
 #
 # One entry per line: <kind>:<glob>, kinds needed, open, exec, connect, stat,
-# check. A stat entry is a probe of a path that has a modules directory in it.
+# check, export. A stat entry is a probe of a path that has a modules
+# directory in it. An export entry is a symbol of a bundled library that the
+# binary exports: a system library that links the shared copy of the bundled
+# library, or needs one that does, makes the dynamic linker bind to the
+# bundled copy (see README.md). The entry names the library that causes it.
 # Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@. An entry also matches
 # with @PREFIX@ replaced by the real prefix, so entries work for /usr too.
 # Every milestone that removes a dependency must delete its lines here: the
@@ -52,14 +56,11 @@ open:/usr/share/mime/magic
 # Optional: eina links libunwind only when it finds it (optional dependency),
 # and full-static only asks for it when libunwind is in -Dfull-static-system.
 [libunwind] ?needed:libunwind*.so*
-needed:libjpeg.so.*
 needed:libssl.so.*
 needed:libcrypto.so.*
-needed:libz.so.*
 needed:libdbus-1.so.*
 needed:libmount.so.*
 needed:libudev.so.*
-needed:libpng*.so*
 needed:liblua*.so*
 needed:libfreetype.so.*
 needed:libfontconfig.so.*
@@ -101,6 +102,36 @@ open:*/openssl.cnf
 [gstreamer] ?needed:libgstbase-1.0.so.*
 [gstreamer] ?needed:libgstvideo-1.0.so.*
 [gstreamer] ?needed:libgstpbutils-1.0.so.*
+# Transient, until the image loaders are bundled: the system libraries that are
+# not bundled yet (freetype, libtiff, ...) link the shared libz, libpng and
+# libjpeg, which bind to the bundled copies exported by the binary.
+?export:png_*
+?export:j*
+?export:adler32*
+?export:crc32*
+?export:compress*
+?export:uncompress*
+?export:deflate*
+?export:inflate*
+?export:gz*
+?export:zlib*
+?export:zError
+?export:get_crc_table
+# Optional: libvncserver, libgio (ibus) and libdw (gstreamer) link the shared
+# libz, and libvncserver the shared libjpeg: the bundled copies are exported
+# and the shared libraries bind to them. The jpeg8 ABI of the system library
+# differs from the bundled jpeg62 one.
+[vnc-server,ibus,gstreamer] ?export:adler32*
+[vnc-server,ibus,gstreamer] ?export:crc32*
+[vnc-server,ibus,gstreamer] ?export:compress*
+[vnc-server,ibus,gstreamer] ?export:uncompress*
+[vnc-server,ibus,gstreamer] ?export:deflate*
+[vnc-server,ibus,gstreamer] ?export:inflate*
+[vnc-server,ibus,gstreamer] ?export:gz*
+[vnc-server,ibus,gstreamer] ?export:zlib*
+[vnc-server,ibus,gstreamer] ?export:zError
+[vnc-server,ibus,gstreamer] ?export:get_crc_table
+[vnc-server] ?export:j*
 # Optional: the other features of -Dfull-static-system link their library,
 # each with the ones it needs itself when it is not linked by name.
 [audio] ?needed:libsndfile.so.*

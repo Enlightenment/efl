@@ -1,6 +1,6 @@
 project('efl', ['c','cpp'],
   version: '1.29.99',
-  default_options : ['buildtype=plain', 'warning_level=1', 'cpp_std=c++11'],
+  default_options : ['buildtype=plain', 'warning_level=1', 'cpp_std=c++11', 'wrap_mode=nofallback'],
   meson_version : '>=0.60'
 )
 
@@ -98,6 +98,11 @@ efl_opt += {'libunwind': (not full_static) or get_option('full-static-system').c
 
 #the GL drivers are linked as system libraries until they are bundled
 full_static_gl = full_static and get_option('opengl') != 'none'
+
+#the third party libraries are compiled from source, before any dependency()
+if full_static
+  subdir('static-deps')
+endif
 
 module_files = []
 evas_loader_map = []
@@ -795,7 +800,7 @@ subdir(join_paths('data'))
 if full_static
   #everything the tools did not need is linked into one archive last
   efl_one_lib = static_library('efl-one',
-    link_whole : efl_one_parts,
+    link_whole : efl_one_parts + full_static_bundled_libs,
     install : true,
   )
 

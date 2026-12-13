@@ -3,10 +3,16 @@
 touches with the gaps file.
 
 Gaps file: one entry per line, <kind>:<glob>, '#' starts a comment.
-Kinds: needed, open, exec, connect, stat, check. A stat is a probe of a path
-by stat, access and the like: only the probes of a path with a modules
+Kinds: needed, open, exec, connect, stat, check, export. A stat is a probe of
+a path by stat, access and the like: only the probes of a path with a modules
 directory in it are reported, as that is how a library looks for the
-modules it should have linked in.
+modules it should have linked in. An export is a symbol that a bundled
+library defines (--bundled-archive) and that the binary also exports in
+its dynamic symbol table: a shared library the binary links, and that
+needs the same library, would bind to the bundled copy instead of the
+one it was built against. It happens when a system library depends on a
+library that is bundled (libgbm on libexpat), and it is a gap to be
+named, with the system library that causes it.
 Path tokens: @BUILD@, @SOURCE@, @PREFIX@, @HOME@.
 A line starting with '?' is optional: it may match, but is never reported
 as stale. It is for what depends on the host or on the prefix contents.
@@ -71,6 +77,27 @@ def allowed_sonames(binary):
                   LOADER_SONAME.match(m.group(1))):
             names.add(m.group(1))
     return names
+
+
+def defined_symbols(nm, path, dynamic):
+    """Names of the global symbols file defines, an archive or a binary."""
+    cmd = [nm, '--defined-only', '--format=posix']
+    cmd += ['-D'] if dynamic else ['-g']
+    out = subprocess.run(cmd + [path], capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit('%s failed on %s: %s' % (nm, path, out.stderr.strip()))
+    names = set()
+    for line in out.stdout.splitlines():
+        fields = line.split()
+        #an archive member header ("member.o:") has no type column
+        if len(fields) >= 2 and not line.endswith(':'):
+            names.add(fields[0].split('@', 1)[0])
+    return names
+
+
+def export_events(exported, bundled):
+    """One export event per symbol of bundled that exported contains."""
+    return ['export:' + name for name in sorted(exported & bundled)]
 
 
 def library_closure(binary):
@@ -197,6 +224,10 @@ def main():
     ap.add_argument('--tag', action='append', default=[],
                     help='activate the gaps tagged [tag], may be given '
                     'several times')
+    ap.add_argument('--nm', help='nm, needed by --bundled-archive')
+    ap.add_argument('--bundled-archive', action='append', default=[],
+                    help='a static library the build bundles, whose symbols '
+                    'the binary must not export, may be given several times')
     ap.add_argument('--allow-unused-gaps', action='store_true',
                     help='do not report gaps this binary does not hit')
     args = ap.parse_args()
@@ -262,6 +293,11 @@ def run(args, home):
         if path_allowed(kind, path, norm, sonames):
             continue
         events.append('%s:%s' % (kind, norm))
+    if args.bundled_archive:
+        bundled = set()
+        for archive in args.bundled_archive:
+            bundled |= defined_symbols(args.nm, archive, False)
+        events += export_events(defined_symbols(args.nm, binary, True), bundled)
     for line in stdout.splitlines():
         m = re.match(r'^check:(.*):fail$', line)
         if m:
