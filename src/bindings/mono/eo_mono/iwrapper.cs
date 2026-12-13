@@ -550,6 +550,65 @@ internal static class Globals
         handle.Free();
     }
 
+    /// <summary>Wraps a future whose payload type is known, so that awaiting it
+    /// yields that type rather than an Eina.Value to unpack by hand.
+    /// <para>Eolian records the element type of every future, so a generated
+    /// Async method can say what it resolves to. Futures declared as an
+    /// untyped value still come back as a value through the overload below,
+    /// because there is nothing more specific to say about them.</para>
+    /// </summary>
+    /// <typeparam name="T">The type the future resolves to.</typeparam>
+    /// <param name="future">The future to wrap.</param>
+    /// <param name="token">Token to cancel the operation.</param>
+    /// <returns>A task resolving to the future's payload.</returns>
+    internal static async System.Threading.Tasks.Task<T> WrapAsync<T>(Eina.Future future, CancellationToken token)
+    {
+        using (Eina.Value value = await WrapAsync(future, token).ConfigureAwait(false))
+        {
+            object unwrapped = value.Unwrap();
+
+            if (unwrapped is T typed)
+            {
+                return typed;
+            }
+
+            if (unwrapped == null)
+            {
+                return default(T);
+            }
+
+            // Numeric payloads arrive as whatever width the future declared,
+            // which is not always the width the managed signature asks for.
+            return (T)System.Convert.ChangeType(unwrapped, typeof(T),
+                                                System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Wraps a future resolving to an array or a list of objects.
+    /// <para>The value unwraps to a List&lt;Efl.Object&gt; whatever class the
+    /// .eo names, so each element is cast to <typeparamref name="T"/> here
+    /// rather than the list as a whole.</para>
+    /// </summary>
+    /// <typeparam name="T">The class or interface of the elements.</typeparam>
+    /// <param name="future">The future to wrap.</param>
+    /// <param name="token">Token to cancel the operation.</param>
+    /// <returns>A task resolving to the elements.</returns>
+    internal static async System.Threading.Tasks.Task<IList<T>> WrapObjectListAsync<T>(Eina.Future future, CancellationToken token)
+    {
+        using (Eina.Value value = await WrapAsync(future, token).ConfigureAwait(false))
+        {
+            var objects = (IList<Efl.Object>)value.Unwrap();
+            var ret = new List<T>(objects.Count);
+
+            foreach (Efl.Object obj in objects)
+            {
+                ret.Add((T)(object)obj);
+            }
+
+            return ret;
+        }
+    }
+
     internal static System.Threading.Tasks.Task<Eina.Value> WrapAsync(Eina.Future future, CancellationToken token)
     {
         // Creates a task that will wait for SetResult for completion.

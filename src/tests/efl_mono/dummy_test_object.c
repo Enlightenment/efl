@@ -4657,6 +4657,42 @@ Eina_Future* _dummy_test_object_get_future(EINA_UNUSED Eo *obj, Dummy_Test_Objec
     return eina_future_new(pd->promise);
 }
 
+Eina_Future* _dummy_test_object_get_typed_future(Eo *obj, Dummy_Test_Object_Data *pd)
+{
+    return _dummy_test_object_get_future(obj, pd);
+}
+
+static Eina_Future* _resolved_future(Eina_Value value)
+{
+    Eina_Future_Scheduler *scheduler = efl_loop_future_scheduler_get(efl_app_main_get());
+    return eina_future_resolved(scheduler, value);
+}
+
+Eina_Future* _dummy_test_object_get_resolved_uint64(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    return _resolved_future(eina_value_uint64_init(7));
+}
+
+Eina_Future* _dummy_test_object_get_resolved_string(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    return _resolved_future(eina_value_string_init("resolved"));
+}
+
+Eina_Future* _dummy_test_object_get_resolved_object(Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    return _resolved_future(eina_value_object_init(obj));
+}
+
+Eina_Future* _dummy_test_object_get_resolved_objects(Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    Eina_Value value;
+
+    eina_value_array_setup(&value, EINA_VALUE_TYPE_OBJECT, 2);
+    eina_value_array_append(&value, obj);
+    eina_value_array_append(&value, obj);
+    return _resolved_future(value);
+}
+
 Eina_Future* _dummy_test_object_get_resolved_rect(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
 {
     Eina_Value value;
@@ -4666,6 +4702,11 @@ Eina_Future* _dummy_test_object_get_resolved_rect(EINA_UNUSED Eo *obj, EINA_UNUS
     eina_value_setup(&value, EINA_VALUE_TYPE_RECTANGLE);
     eina_value_set(&value, rect);
     return eina_future_resolved(scheduler, value);
+}
+
+Eina_Future* _dummy_test_object_get_resolved_error(EINA_UNUSED Eo *obj, EINA_UNUSED Dummy_Test_Object_Data *pd)
+{
+    return _resolved_future(eina_value_error_init(ENOMEM));
 }
 
 void _dummy_test_object_fulfill_promise(Eo *obj EINA_UNUSED, Dummy_Test_Object_Data *pd, int data)

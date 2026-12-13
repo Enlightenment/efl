@@ -74,6 +74,20 @@ inline bool is_function_blacklisted(std::string const& c_name)
     ;
 }
 
+/* Stable futures whose Async wrapper shipped as Task<Eina.Value> before the
+ * wrappers were typed. Changing a return type breaks every caller that
+ * unpacks the value, and every external class that implements Efl.IModel,
+ * so these three stay as they are. Every other future is typed.
+ */
+inline bool is_async_untyped_frozen(std::string const& c_name)
+{
+  return
+    c_name == "efl_model_children_slice_get"
+    || c_name == "efl_model_children_index_get"
+    || c_name == "efl_ui_factory_create"
+    ;
+}
+
 template<typename Context>
 inline bool is_function_blacklisted(attributes::function_def const& func, Context const& context)
 {

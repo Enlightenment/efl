@@ -1613,10 +1613,42 @@ class Dummy.Test_Object extends Efl.Object implements Dummy.Test_Iface {
          return: future<any_value_ref>;
       }
 
+      get_typed_future {
+         [[A future that says what it resolves to, so that the binding can
+           generate an Async returning that type rather than a value to
+           unpack by hand.]]
+         return: future<int>;
+      }
+
+      /* Already resolved futures, one for each payload shape an Async method
+         can see. */
+
+      get_resolved_uint64 {
+         return: future<uint64>;
+      }
+
+      get_resolved_string {
+         return: future<string>;
+      }
+
+      get_resolved_object {
+         [[Resolves to this object.]]
+         return: future<Dummy.Test_Object>;
+      }
+
+      get_resolved_objects {
+         [[Resolves to an array holding this object twice.]]
+         return: future<array<Efl.Object>>;
+      }
+
       get_resolved_rect {
          [[An already resolved future of a struct, a type Eina.Value has no
            managed counterpart for.]]
          return: future<Eina.Rect>;
+      }
+
+      get_resolved_error {
+         return: future<Eina.Error>;
       }
 
       fulfill_promise {
