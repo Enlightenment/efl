@@ -847,6 +847,12 @@ if get_option('build-examples') and get_option('bindings').contains('mono')
   subdir(join_paths(local_examples, 'efl_mono'))
 endif
 
+# The TypeScript examples are only declared (they are copied into the staged
+# package), nothing is compiled.
+if get_option('build-examples') and get_option('bindings').contains('ts')
+  subdir(join_paths(local_examples, 'efl_ts'))
+endif
+
 if get_option('build-examples')
   foreach example : example_dirs
     package_c_args = [

@@ -13,6 +13,14 @@ endif
 ts_package_name = 'efl-ts-' + version_major
 ts_install_dir = join_paths(get_option('libdir'), ts_package_name)
 
+ts_package_conf = configuration_data()
+ts_package_conf.set('VERSION', meson.project_version())
+ts_package_json = configure_file(
+  input: 'efl/package.json.in',
+  output: 'package.json',
+  configuration: ts_package_conf,
+)
+
 # The generator is plain C on libeolian and Eina, like eolian_cxx and
 # eolian_mono are on theirs.
 eolian_ts_gen_bin = executable('eolian_ts',
@@ -82,3 +90,56 @@ efl_ts_native = shared_module('efl_native',
   install_dir: ts_install_dir,
 )
 
+ts_stage = files('stage.sh')
+ts_package_dir = join_paths(meson.current_build_dir(), 'package')
+
+ts_sources = files(
+  'efl/index.ts',
+  'efl/native.ts',
+  'efl/loop.ts',
+  'efl/renderer.ts',
+  'efl/testing.ts',
+  'efl/solid-plugin.ts',
+  'efl/preload.ts',
+  'efl/tsconfig.json',
+  'efl/bun.lock',
+  '../../examples/efl_ts/app.tsx',
+  '../../examples/efl_ts/thermostat.tsx',
+  '../../examples/efl_ts/snapshot.tsx',
+)
+
+efl_ts_package = custom_target('efl_ts_package',
+  input: [ts_package_json],
+  output: 'package.stamp',
+  command: [
+    find_program('sh'), ts_stage, 'build', ts_package_dir,
+    meson.project_source_root(), meson.current_build_dir(),
+    '@OUTPUT@',
+  ],
+  depends: [efl_ts_native, efl_ts_gen],
+  depend_files: ts_sources,
+  build_by_default: true,
+)
+
+bun = find_program('bun', required: false)
+node = find_program('node', required: false)
+
+# Installs the npm packages into the staged package only, never the source tree.
+if bun.found()
+  run_target('efl-ts-deps',
+    command: [bun, 'install', '--frozen-lockfile', '--cwd', ts_package_dir],
+    depends: [efl_ts_package],
+  )
+else
+  message('bun not found: the efl-ts-deps target is not available')
+endif
+
+meson.add_install_script(ts_stage, 'install', ts_install_dir,
+                         meson.project_source_root(), meson.current_build_dir())
+
+pkgconfig.generate(
+  name: 'efl-ts',
+  description: 'Efl TypeScript bindings',
+  version: version_major + '.' + version_minor + '.' + version_micro,
+  variables: ['package_dir=${libdir}/' + ts_package_name],
+)
