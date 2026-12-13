@@ -32,7 +32,10 @@ int main()
    {
       efl::Loop loop(efl_ref(efl_main_loop_get()));
 
+      efl::eina::future<void> pending = loop.timeout(3600.0);
+
       loop.iterate();
+      pending.cancel();
    }
    ecore_shutdown();
    return 0;

@@ -353,8 +353,9 @@ struct visitor_generate
            }}
         , {"promise", nullptr, nullptr, [&]
            {
+             /* The writing end of an efl::eina::future. */
              return replace_outer
-             (complex, regular_type_def{" ::efl::promise", complex.outer.base_qualifier, {}});
+             (complex, regular_type_def{" ::efl::eina::promise", complex.outer.base_qualifier, {}});
            }           
           }
         , {"future", nullptr, nullptr, [&]

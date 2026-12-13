@@ -357,6 +357,22 @@ auto convert_to_c_impl
   return std::forward<V>(v);
 }
 
+/* A future handed back by a callback goes to C as the Eina_Future* it wraps,
+   and C owns it from then on: release() empties the C++ object, so it no
+   longer refers to a future that now belongs to C and is waited on there. The argument
+   is an lvalue because the generated caller holds the callback's answer in a
+   local before converting it. */
+template <typename T>
+Eina_Future* convert_to_c_impl(eina::future<T>& f, tag<Eina_Future*, eina::future<T>>)
+{
+  return f.release();
+}
+template <typename T>
+Eina_Future* convert_to_c_impl(eina::future<T>&& f, tag<Eina_Future*, eina::future<T>>)
+{
+  return f.release();
+}
+
 template <typename T>
 Eina_Slice convert_to_c_impl(eina::slice<T> const& v, tag<Eina_Slice, eina::slice<T> const&, false>)
 {
@@ -784,6 +800,11 @@ template <typename T>
 T convert_to_return(Eo const* value, tag<Eo const*, T>, typename std::enable_if<eo::is_eolian_object<T>::value>::type* = 0)
 {
   return T{const_cast<Eo*>(eo::detail::ref(value))};
+}
+template <typename T>
+eina::future<T> convert_to_return(Eina_Future* value, tag<Eina_Future*, eina::future<T>>)
+{
+  return eina::future<T>{value};
 }
 template <typename T>
 eina::list<T> convert_to_return(Eina_List* value, tag<Eina_List*, eina::list<T>>)

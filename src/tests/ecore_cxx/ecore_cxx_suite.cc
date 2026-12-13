@@ -24,6 +24,11 @@ static const Efl_Test_Case etc[] = {
    { "Safe_Call", ecore_cxx_test_safe_call },
    { "Io_Slice", ecore_cxx_test_io_slice },
    { "Class", ecore_cxx_test_class },
+   { "Scheduler", ecore_cxx_test_scheduler },
+   { "Future", ecore_cxx_test_future },
+#ifdef ECORE_CXX_HAVE_COROUTINES
+   { "Coroutine", ecore_cxx_test_coroutine },
+#endif
    { NULL, NULL }
 };
 

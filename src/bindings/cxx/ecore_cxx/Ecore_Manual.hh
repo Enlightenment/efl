@@ -16,6 +16,12 @@
 #ifndef _EFL_ECORE_CXX_ECORE_MANUAL_HH
 #define _EFL_ECORE_CXX_ECORE_MANUAL_HH
 
+/* Efl.hh before Ecore.h, see Ecore.hh. */
+#include <Efl.hh>
+
+/* future_scheduler_get takes an efl::Loop. */
+#include <efl_loop.eo.hh>
+
 #include <Ecore.h>
 
 #include <Eina.hh>
@@ -172,6 +178,21 @@ main_loop_thread_safe_call_sync(F&& f)
   ::ecore_main_loop_thread_safe_call_sync
       (&ecore::_ecore_main_loop_thread_safe_call_sync_callback<F>, &data);
   return _get_return_value(data, _identity<result_type>());
+}
+
+/**
+ * @brief The scheduler of @p loop, for building an @c efl::eina::promise whose
+ * future's handlers run on that loop.
+ *
+ * @code
+ * efl::eina::promise<int> p(efl::ecore::future_scheduler_get(loop));
+ * @endcode
+ *
+ * The scheduler belongs to the loop and lives as long as it does.
+ */
+inline Eina_Future_Scheduler* future_scheduler_get(::efl::Loop const& loop)
+{
+  return ::efl_loop_future_scheduler_get(loop._eo_ptr());
 }
 
 struct ecore_init

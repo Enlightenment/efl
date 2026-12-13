@@ -20,6 +20,8 @@
 #endif
 
 #include <Efl_Ui.hh>
+/* Efl.Filter_Model comes through Ecore, not the Efl_Ui umbrella. */
+#include <Ecore.hh>
 
 #include <iostream>
 
@@ -30,3 +32,23 @@ widget_as_canvas_object(efl::ui::Button const& button)
    return button;
 }
 
+/* A callback that answers with a future: the filter of Efl.Filter_Model.
+ *
+ * The generated function_wrapper lives in a class template, so nothing
+ * compiles its caller until somebody takes func_to_c(), which is what a call
+ * to filter_set does. Taking it here keeps the conversion from
+ * eina::future<T> to the Eina_Future* the C side wants, which releases the
+ * handle, from going missing unnoticed.
+ */
+namespace {
+
+__attribute__((unused)) void future_callback_wrapper_instantiates()
+{
+   auto filter = [] ( ::efl::Filter_Model, ::efl::Model)
+     { return ::efl::eina::future<bool>{}; };
+   ::efl::eolian::function_wrapper< ::EflFilterModel, decltype(filter),
+     struct ::efl::eolian::EflFilterModel__function_tag> filter_wrapper(filter);
+   (void) filter_wrapper.func_to_c();
+}
+
+} // namespace

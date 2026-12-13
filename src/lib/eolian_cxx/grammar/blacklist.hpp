@@ -40,9 +40,7 @@ struct type_blacklisted_visitor
    }
    bool operator()(attributes::complex_type_def const& c) const
    {
-       if (c.outer.base_type == "future")
-         return true;
-
+       /* future<T> is bindable as far as T is. */
        return std::any_of(c.subtypes.begin(), c.subtypes.end(), is_blacklisted);
    }
 };

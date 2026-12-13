@@ -10,6 +10,7 @@ eina_cxx_header_src = files(
   'eina_deleter.hh',
   'eina_error.hh',
   'eina_future.hh',
+  'eina_promise.hh',
   'eina_eo_concrete_fwd.hh',
   'eina_fold.hh',
   'eina_function.hh',

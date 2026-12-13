@@ -9,5 +9,8 @@
 void ecore_cxx_test_safe_call(TCase* tc);
 void ecore_cxx_test_io_slice(TCase* tc);
 void ecore_cxx_test_class(TCase* tc);
+void ecore_cxx_test_scheduler(TCase* tc);
+void ecore_cxx_test_future(TCase* tc);
+void ecore_cxx_test_coroutine(TCase* tc);
 
 #endif /* _ECORE_CXX_SUITE_H */
