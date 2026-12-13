@@ -156,7 +156,7 @@ class TestEolianError
         // the managed code
         var  obj = new Dummy.TestObject();
         Listener listener = new Listener();
-        obj.EvtWithIntEvent += listener.callback;
+        obj.EvtWithInt += listener.callback;
 
         Test.AssertRaises<Efl.EflException>(() =>
         { obj.EmitEventWithInt(2); });

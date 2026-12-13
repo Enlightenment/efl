@@ -133,7 +133,7 @@ class TestEldbusObject
         AssertEquals(pending.GetMethod(), methodName);
 
         var timer = new Efl.LoopTimer(app, 2.0);
-        timer.TimerTickEvent += (object sender, EventArgs e) => {
+        timer.TimerTick += (object sender, EventArgs e) => {
             app.Quit(0);
         };
 
@@ -190,7 +190,7 @@ class TestEldbusObject
         AssertEquals(pending.GetMethod(), "Introspect");
 
         var timer = new Efl.LoopTimer(app, 2.0);
-        timer.TimerTickEvent += (object sender, EventArgs e) => {
+        timer.TimerTick += (object sender, EventArgs e) => {
             app.Quit(0);
         };
 
@@ -223,7 +223,7 @@ class TestEldbusMessage
         AssertEquals(pending.GetMethod(), "ListActivatableNames");
 
         var timer = new Efl.LoopTimer(app, 2.0);
-        timer.TimerTickEvent += (object sender, EventArgs e) => {
+        timer.TimerTick += (object sender, EventArgs e) => {
             app.Quit(0);
         };
 
@@ -333,7 +333,7 @@ class TestEldbusMessage
         AssertEquals(pending.GetMethod(), methodName);
 
         var timer = new Efl.LoopTimer(app, 2.0);
-        timer.TimerTickEvent += (object sender, EventArgs e) => {
+        timer.TimerTick += (object sender, EventArgs e) => {
             app.Quit(0);
         };
 

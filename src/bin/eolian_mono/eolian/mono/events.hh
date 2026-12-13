@@ -275,7 +275,7 @@ struct event_argument_wrapper_generator
       if (blacklist::is_event_blacklisted(evt, context))
         return true;
 
-      std::string evt_name = name_helpers::managed_event_name(evt.name);
+      std::string evt_name = helpers::managed_event_name(evt);
 
       if (!as_generator(scope_tab << "/// <summary>Event argument wrapper for event <see cref=\""
                         << join_namespaces(evt.klass.namespaces, '.', managed_namespace)
@@ -349,7 +349,7 @@ struct event_declaration_generator
    bool generate(OutputIterator sink, attributes::event_def const& evt, Context const& context) const
    {
       std::string wrapper_args_type;
-      std::string evt_name = name_helpers::managed_event_name(evt.name);
+      std::string evt_name = helpers::managed_event_name(evt);
 
       if (blacklist::is_event_blacklisted(evt, context))
         return true;
@@ -385,7 +385,7 @@ struct event_definition_generator
         return true;
 
       auto library_name = context_find_tag<library_context>(context).actual_library_name(klass.filename);
-      std::string managed_evt_name = name_helpers::managed_event_name(evt.name);
+      std::string managed_evt_name = helpers::managed_event_name(evt);
       auto const& indent = current_indentation(context);
 
       bool is_unique = helpers::is_unique_event(evt, leaf_klass);

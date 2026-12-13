@@ -96,7 +96,7 @@ public static class AotProbe
                  Efl.Loop loop = Efl.App.AppMain;
                  bool ticked = false;
                  var timer = new Efl.LoopTimer(loop, 0.01);
-                 timer.TimerTickEvent += (s, e) => { ticked = true; loop.End(); };
+                 timer.TimerTick += (s, e) => { ticked = true; loop.End(); };
                  loop.Begin();
                  timer.Dispose();
                  if (!ticked)

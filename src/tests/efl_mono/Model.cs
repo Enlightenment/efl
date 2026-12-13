@@ -236,7 +236,7 @@ public static class TestModel {
         var parent = new Efl.Ui.Win(null, winName: "", accelPreference: "");
         parent.Visible = false;
         var factory = new Efl.Ui.ItemFactory<Efl.Ui.Button>(parent);
-        factory.PropertyBoundEvent += (object sender, Efl.Ui.PropertyBindPropertyBoundEventArgs args) => {
+        factory.PropertyBound += (object sender, Efl.Ui.PropertyBindPropertyBoundEventArgs args) => {
             propertyBound = args.Arg;
             callbackCalled = true;
         };

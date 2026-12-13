@@ -16,6 +16,7 @@
 #ifndef EOLIAN_MONO_HELPERS_HH
 #define EOLIAN_MONO_HELPERS_HH
 
+#include <map>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -395,6 +396,145 @@ inline bool is_managed_interface(Klass const& klass)
            || klass.type == attributes::class_type::mixin;
 }
 
+
+/*
+ * The event names that cannot be spelled bare.
+ *
+ * An event's managed name must be a function of the event's name and nothing
+ * else -- Efl.Ui.Combobox and Efl.Ui.Menu both raising `closed` have to call it
+ * the same thing, or nobody can predict either from the .eo. So the question is
+ * asked once, of the whole API: does this name collide with a member anywhere?
+ * If it does, every event of that name takes the suffix; if not, none do.
+ *
+ * The collision is not always where the event is declared. Efl.Loop_Fd declares
+ * a `read` event and has no `read` member, while Efl.Io.File extends it and
+ * implements Efl.Io.Reader.read as a method -- naming the event from Loop_Fd
+ * alone gives `Read` to both and the method then hides the event, leaving an
+ * Efl.Io.File unable to subscribe to it at all. So each class is examined for
+ * what it exposes, events and members together, and the answers are unioned.
+ *
+ * Built once from the whole unit, which eolian_mono parses in full beforehand.
+ */
+inline std::set<std::string>& colliding_event_names()
+{
+   static std::set<std::string> names;
+   return names;
+}
+
+inline void compute_colliding_event_names(Eolian_Unit const* unit)
+{
+   auto full_name = [] (std::vector<std::string> const& ns, std::string const& name)
+     {
+        std::string out;
+        for (auto&& n : ns)
+          {
+             out += n + ".";
+          }
+        return out + name;
+     };
+
+   // One klass_def per class, and no more: what a class exposes is its own
+   // members plus those of everything it inherits, and rebuilding the closure
+   // per class would be quadratic for no reason.
+   std::map<std::string, std::set<std::string>> own_members, own_events;
+   std::map<std::string, std::vector<std::string>> ancestors;
+
+   Eina_Iterator *it = ::eolian_unit_classes_get(unit);
+   Eolian_Class const *raw;
+
+   EINA_ITERATOR_FOREACH(it, raw)
+     {
+        attributes::klass_def cls(raw, unit);
+        std::string const me = full_name(cls.namespaces, cls.eolian_name);
+
+        auto& members = own_members[me];
+        for (auto&& f : cls.functions)
+          members.insert(name_helpers::managed_method_name(f));
+        for (auto&& p : cls.properties)
+          members.insert(name_helpers::property_managed_name(p));
+
+        auto& events = own_events[me];
+        for (auto&& e : cls.events)
+          events.insert(name_helpers::managed_event_name(e.name));
+
+        auto& mine = ancestors[me];
+        for (auto&& a : cls.inherits)
+          mine.push_back(full_name(a.namespaces, a.eolian_name));
+     }
+   ::eina_iterator_free(it);
+
+   for (auto&& entry : ancestors)
+     {
+        std::set<std::string> members = own_members[entry.first];
+        std::set<std::string> events  = own_events[entry.first];
+
+        for (auto&& a : entry.second)
+          {
+             auto m = own_members.find(a);
+             if (m != own_members.end())
+               {
+                  members.insert(m->second.begin(), m->second.end());
+               }
+             auto e = own_events.find(a);
+             if (e != own_events.end())
+               {
+                  events.insert(e->second.begin(), e->second.end());
+               }
+          }
+
+        // Anything this class exposes both ways cannot be spelled bare.
+        for (auto&& e : events)
+          {
+             if (members.count(e))
+               {
+                  colliding_event_names().insert(e);
+               }
+          }
+     }
+
+   // Members of Efl.Eo.EoWrapper, which every generated class derives from and
+   // which no .eo file mentions. Efl.Object's `del` event collides with
+   // EoWrapper.Del(), the C# counterpart of efl_del.
+   static char const* const wrapper_members[] =
+     { "Del", "Dispose", "Equals", "FinishInstantiation", "GetHashCode"
+     , "GetKeyValue", "IsGeneratedBindingClass", "NativeClass", "NativeHandle"
+     , "SetKeyValue", "ToString" };
+   for (auto&& n : wrapper_members)
+     {
+        for (auto&& entry : own_events)
+          {
+             if (entry.second.count(n))
+               {
+                  colliding_event_names().insert(n);
+                  break;
+               }
+          }
+     }
+}
+
+/*
+ * The managed name of an event, disambiguated only where it has to be.
+ *
+ * C# will not let a type declare an event and something else under one name,
+ * and EFL classes do it: Efl.Loop has a `quit` event beside a Quit method. The
+ * suffix goes only on names that collide somewhere in the API, which keeps an
+ * event's name a function of the event rather than of the class that happened
+ * to raise it. See colliding_event_names. A bool property that collides yields
+ * instead, see name_helpers::compute_event_colliding_bool_properties.
+ */
+inline std::string managed_event_name(std::string const& event_name)
+{
+   std::string const bare = name_helpers::managed_event_name(event_name);
+
+   return colliding_event_names().count(bare)
+     ? bare + name_helpers::event_disambiguator()
+     : bare;
+}
+
+inline std::string managed_event_name(attributes::event_def const& evt)
+{
+   return managed_event_name(evt.name);
+}
 
 /*
  * Gets all methods that this class should register (i.e. that comes from it and non-public interface methods

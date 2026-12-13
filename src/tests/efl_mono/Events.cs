@@ -65,7 +65,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         string received_string = null;
 
-        obj.EvtWithStringEvent += (object sender, Dummy.TestObjectEvtWithStringEventArgs e) => {
+        obj.EvtWithString += (object sender, Dummy.TestObjectEvtWithStringEventArgs e) => {
             received_string = e.Arg;
         };
 
@@ -80,7 +80,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         int received_int= 0;
 
-        obj.EvtWithIntEvent += (object sender, Dummy.TestObjectEvtWithIntEventArgs e) => {
+        obj.EvtWithInt += (object sender, Dummy.TestObjectEvtWithIntEventArgs e) => {
             received_int = e.Arg;
         };
 
@@ -95,7 +95,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         bool received_bool = false;
 
-        obj.EvtWithBoolEvent += (object sender, Dummy.TestObjectEvtWithBoolEventArgs e) => {
+        obj.EvtWithBool += (object sender, Dummy.TestObjectEvtWithBoolEventArgs e) => {
             received_bool = e.Arg;
         };
 
@@ -113,7 +113,7 @@ class TestEoEvents
     {
         var obj = new Dummy.TestObject();
         uint received_uint = 0;
-        obj.EvtWithUintEvent += (object sender, Dummy.TestObjectEvtWithUintEventArgs e) => {
+        obj.EvtWithUint += (object sender, Dummy.TestObjectEvtWithUintEventArgs e) => {
             received_uint = e.Arg;
         };
 
@@ -127,7 +127,7 @@ class TestEoEvents
     {
         var obj = new Dummy.TestObject();
         float received_float = 0;
-        obj.EvtWithFloatEvent += (object sender, Dummy.TestObjectEvtWithFloatEventArgs e) => {
+        obj.EvtWithFloat += (object sender, Dummy.TestObjectEvtWithFloatEventArgs e) => {
             received_float = e.Arg;
         };
 
@@ -142,7 +142,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         double received_double = 0;
         double reference = float.MaxValue + 42;
-        obj.EvtWithDoubleEvent += (object sender, Dummy.TestObjectEvtWithDoubleEventArgs e) => {
+        obj.EvtWithDouble += (object sender, Dummy.TestObjectEvtWithDoubleEventArgs e) => {
             received_double = e.Arg;
         };
 
@@ -157,7 +157,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         Dummy.TestObject received_obj = null;
 
-        obj.EvtWithObjEvent += (object sender, Dummy.TestObjectEvtWithObjEventArgs e) => {
+        obj.EvtWithObj += (object sender, Dummy.TestObjectEvtWithObjEventArgs e) => {
             received_obj = e.Arg;
         };
 
@@ -175,7 +175,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         Eina.Error received_error = 0;
 
-        obj.EvtWithErrorEvent += (object sender, Dummy.TestObjectEvtWithErrorEventArgs e) => {
+        obj.EvtWithError += (object sender, Dummy.TestObjectEvtWithErrorEventArgs e) => {
             received_error = e.Arg;
         };
 
@@ -192,7 +192,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         Dummy.StructSimple received_struct = default(Dummy.StructSimple);
 
-        obj.EvtWithStructEvent += (object sender, Dummy.TestObjectEvtWithStructEventArgs e) => {
+        obj.EvtWithStruct += (object sender, Dummy.TestObjectEvtWithStructEventArgs e) => {
             received_struct = e.Arg;
         };
 
@@ -210,7 +210,7 @@ class TestEoEvents
         var obj = new Dummy.TestObject();
         Dummy.StructComplex received_struct = default(Dummy.StructComplex);
 
-        obj.EvtWithStructComplexEvent += (object sender, Dummy.TestObjectEvtWithStructComplexEventArgs e) => {
+        obj.EvtWithStructComplex += (object sender, Dummy.TestObjectEvtWithStructComplexEventArgs e) => {
             received_struct = e.Arg;
         };
 
@@ -233,7 +233,7 @@ class TestEoEvents
         sent.Append("Def");
         sent.Append("Ghi");
 
-        obj.EvtWithArrayEvent += (object sender, Dummy.TestObjectEvtWithArrayEventArgs e) => {
+        obj.EvtWithArray += (object sender, Dummy.TestObjectEvtWithArrayEventArgs e) => {
             received = e.Arg as List<string>;
         };
 
@@ -261,12 +261,12 @@ class TestEventAddRemove
             called = true;
         };
 
-        obj.EvtWithIntEvent += evtCb;
+        obj.EvtWithInt += evtCb;
         obj.EmitEventWithInt(42);
         Test.Assert(called);
 
         called = false;
-        obj.EvtWithIntEvent -= evtCb;
+        obj.EvtWithInt -= evtCb;
         obj.EmitEventWithInt(42);
         Test.Assert(!called);
         obj.Dispose();
@@ -284,7 +284,7 @@ class TestInterfaceEvents
             called = true;
         };
 
-        obj.NonconflictedEvent += cb;
+        obj.Nonconflicted += cb;
         obj.EmitNonconflicted();
         Test.Assert(called);
         obj.Dispose();
@@ -303,7 +303,7 @@ class TestEventNaming
             test_called = true;
         };
 
-        obj.EvtWithUnderEvent += cb;
+        obj.EvtWithUnder += cb;
 
         obj.EmitEventWithUnder();
 
@@ -321,7 +321,7 @@ class TestEventWithDeadWrappers
         var obj = new Dummy.TestObject();
         manager.SetEmitter(obj);
 
-        obj.EvtWithIntEvent += cb;
+        obj.EvtWithInt += cb;
         return new WeakReference(obj);
     }
 

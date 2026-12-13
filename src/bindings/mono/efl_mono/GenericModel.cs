@@ -123,7 +123,7 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
    /// <summary>Raised when a property of the wrapped model changed.
    ///
    /// <para>This is the <see cref="INotifyPropertyChanged"/> half of
-   /// <see cref="PropertiesChangedEvent"/>, so a view-model written against the BCL
+   /// <see cref="PropertiesChanged"/>, so a view-model written against the BCL
    /// or against an MVVM toolkit can bind to this model without knowing
    /// anything about EFL.</para>
    /// </summary>
@@ -134,7 +134,7 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
           {
               if (propertyChanged == null)
               {
-                  model.PropertiesChangedEvent += OnModelPropertiesChanged;
+                  model.PropertiesChanged += OnModelPropertiesChanged;
               }
               propertyChanged += value;
           }
@@ -145,7 +145,7 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
               propertyChanged -= value;
               if (propertyChanged == null)
               {
-                  model.PropertiesChangedEvent -= OnModelPropertiesChanged;
+                  model.PropertiesChanged -= OnModelPropertiesChanged;
               }
           }
       }
@@ -154,7 +154,7 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
    /// <summary>Raised when a child is added to or removed from the wrapped model.
    ///
    /// <para>The <see cref="INotifyCollectionChanged"/> half of
-   /// <see cref="ChildAddedEvent"/> and <see cref="ChildRemovedEvent"/>. The item is a
+   /// <see cref="ChildAdded"/> and <see cref="ChildRemoved"/>. The item is a
    /// <typeparamref name="T"/>, as <see cref="GetChildrenAsync"/> yields. The
    /// listing is asynchronous, so a child arrives when the model says so and
    /// not when it was asked for.</para>
@@ -166,8 +166,8 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
           {
               if (collectionChanged == null)
               {
-                  model.ChildAddedEvent += OnModelChildAdded;
-                  model.ChildRemovedEvent += OnModelChildRemoved;
+                  model.ChildAdded += OnModelChildAdded;
+                  model.ChildRemoved += OnModelChildRemoved;
               }
               collectionChanged += value;
           }
@@ -178,8 +178,8 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
               collectionChanged -= value;
               if (collectionChanged == null)
               {
-                  model.ChildAddedEvent -= OnModelChildAdded;
-                  model.ChildRemovedEvent -= OnModelChildRemoved;
+                  model.ChildAdded -= OnModelChildAdded;
+                  model.ChildRemoved -= OnModelChildRemoved;
               }
           }
       }
@@ -373,46 +373,46 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
    }
 
    /// <summary>Event triggered when properties on the wrapped model changes.</summary>
-   public event EventHandler<Efl.ModelPropertiesChangedEventArgs> PropertiesChangedEvent
+   public event EventHandler<Efl.ModelPropertiesChangedEventArgs> PropertiesChanged
    {
       add {
-          model.PropertiesChangedEvent += value;
+          model.PropertiesChanged += value;
       }
       remove {
-          model.PropertiesChangedEvent -= value;
+          model.PropertiesChanged -= value;
       }
    }
 
    /// <summary>Event triggered when a child is added from the wrapped model.</summary>
-   public event EventHandler<Efl.ModelChildAddedEventArgs> ChildAddedEvent
+   public event EventHandler<Efl.ModelChildAddedEventArgs> ChildAdded
    {
       add {
-          model.ChildAddedEvent += value;
+          model.ChildAdded += value;
       }
       remove {
-          model.ChildAddedEvent -= value;
+          model.ChildAdded -= value;
       }
    }
 
    /// <summary>Event triggered when a child is removed from the wrapped model.</summary>
-   public event EventHandler<Efl.ModelChildRemovedEventArgs> ChildRemovedEvent
+   public event EventHandler<Efl.ModelChildRemovedEventArgs> ChildRemoved
    {
       add {
-          model.ChildRemovedEvent += value;
+          model.ChildRemoved += value;
       }
       remove {
-          model.ChildRemovedEvent -= value;
+          model.ChildRemoved -= value;
       }
    }
 
    /// <summary>Event triggered when the number of children changes.</summary>
-   public event EventHandler ChildrenCountChangedEvent
+   public event EventHandler ChildrenCountChanged
    {
       add {
-          model.ChildrenCountChangedEvent += value;
+          model.ChildrenCountChanged += value;
       }
       remove {
-          model.ChildrenCountChangedEvent -= value;
+          model.ChildrenCountChanged -= value;
       }
    }
 }

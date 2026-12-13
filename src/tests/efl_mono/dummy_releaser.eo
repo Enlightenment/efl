@@ -1,0 +1,11 @@
+interface Dummy.Releaser
+{
+   [[Raises an event named like the method of Dummy.Lockable, without having
+     that method itself.
+
+     @since 1.66
+   ]]
+   events {
+      release: void;
+   }
+}

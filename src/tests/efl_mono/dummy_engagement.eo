@@ -1,0 +1,11 @@
+interface Dummy.Engagement
+{
+   [[An event named like the bool property of Dummy.Engager, which it never
+     meets in a class.
+
+     @since 1.66
+   ]]
+   events {
+      engaged: void;
+   }
+}

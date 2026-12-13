@@ -1,0 +1,16 @@
+interface Dummy.Engager
+{
+   [[A bool property named like the event of Dummy.Engagement, which it never
+     meets in a class.
+
+     @since 1.66
+   ]]
+   methods {
+      @property engaged {
+         get {}
+         values {
+            engaged: bool;
+         }
+      }
+   }
+}

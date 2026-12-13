@@ -64,6 +64,10 @@
 
 #include "dummy_test_iface.eo.h"
 #include "dummy_nullable_iface.eo.h"
+#include "dummy_lockable.eo.h"
+#include "dummy_releaser.eo.h"
+#include "dummy_engager.eo.h"
+#include "dummy_engagement.eo.h"
 #include "dummy_inherit_iface.eo.h"
 #include "dummy_numberwrapper.eo.h"
 #include "dummy_test_object.eo.h"

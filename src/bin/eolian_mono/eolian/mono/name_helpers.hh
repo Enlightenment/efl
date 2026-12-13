@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include "utils.hh"
 
 #include "grammar/integral.hpp"
@@ -337,6 +338,28 @@ inline std::string to_field_name(std::string const& in)
 
 
 
+/// Bool properties that share a name with an event on a class carrying both.
+///
+/// C# puts properties and events in one member namespace, so Efl.Io.Closer's
+/// `closed` property and its `closed` event cannot both be Closed. C, C++ and
+/// Go have no such problem -- efl_io_closer_closed_get() and
+/// EFL_IO_CLOSER_EVENT_CLOSED do not compete -- so this is a mapping question
+/// and is answered on the mapping side rather than by renaming anything in the
+/// .eo, which would only make the C worse.
+///
+/// The property yields, not the event, so that an event's managed name stays a
+/// function of its .eo name on every class that raises it. A bool property is
+/// also the side with somewhere to go: the BCL asks for an affirmative phrase,
+/// so Closed becomes IsClosed. Two of these .eo files already name the value
+/// is_closed and is_eos, which is the same instinct.
+///
+/// Populated once, from the whole unit, before any generation happens.
+inline std::set<std::string>& event_colliding_bool_properties()
+{
+   static std::set<std::string> names;
+   return names;
+}
+
 template<typename T>
 inline std::string property_managed_name(T const& klass, std::string const& name)
 {
@@ -349,12 +372,131 @@ inline std::string property_managed_name(T const& klass, std::string const& name
   if (managed_name == "Type")
     managed_name = managed_klass_name + managed_name;
 
+  if (event_colliding_bool_properties().count(managed_name))
+    managed_name = "Is" + managed_name;
+
   return managed_name;
 }
 
 inline std::string property_managed_name(attributes::property_def const& property)
 {
   return property_managed_name(property.klass, property.name);
+}
+
+inline std::string managed_event_name(std::string const& name);
+
+/// Fills @ref event_colliding_bool_properties by reading the whole unit.
+///
+/// Two passes, because the cheap question and the expensive one are different.
+/// First, by name: which classes declare a bool property called N, and which
+/// declare an event called N. Across EFL that leaves eleven names. Second, only
+/// for those: are the two declarations ever inherited into one class? Three are
+/// not -- Hold, Pause and Pressed are a property on one branch of the tree and
+/// an event on another, and never meet -- so renaming them would be churn for
+/// a collision that cannot happen.
+inline void compute_event_colliding_bool_properties(Eolian_Unit const* unit)
+{
+   std::map<std::string, std::vector<Eolian_Class const*>> bool_props, events;
+
+   Eina_Iterator *cls_it = ::eolian_unit_classes_get(unit);
+   Eolian_Class const *kls;
+
+   EINA_ITERATOR_FOREACH(cls_it, kls)
+     {
+        Eina_Iterator *ev_it = ::eolian_class_events_get(kls);
+        Eolian_Event const *ev;
+        EINA_ITERATOR_FOREACH(ev_it, ev)
+          {
+             events[managed_event_name(::eolian_event_name_get(ev))].push_back(kls);
+          }
+        ::eina_iterator_free(ev_it);
+
+        Eina_Iterator *fn_it = ::eolian_class_functions_get(kls, EOLIAN_PROPERTY);
+        Eolian_Function const *fn;
+        EINA_ITERATOR_FOREACH(fn_it, fn)
+          {
+             // A property is "bool" here when reading it yields exactly one
+             // value and that value is a bool -- which is what makes IsFoo the
+             // right rename rather than a guess.
+             Eina_Iterator *v_it = ::eolian_property_values_get(fn, EOLIAN_PROP_GET);
+             Eolian_Function_Parameter const *param;
+             int values = 0;
+             bool is_bool = false;
+             EINA_ITERATOR_FOREACH(v_it, param)
+               {
+                  ++values;
+                  Eolian_Type const *t = ::eolian_parameter_type_get(param);
+                  char const *tn = t ? ::eolian_type_short_name_get(t) : NULL;
+                  is_bool = tn && std::string(tn) == "bool";
+               }
+             ::eina_iterator_free(v_it);
+
+             if (values == 1 && is_bool)
+               {
+                  auto names = utils::split(std::string(::eolian_function_name_get(fn)), '_');
+                  bool_props[utils::to_pascal_case(names)].push_back(kls);
+               }
+          }
+        ::eina_iterator_free(fn_it);
+     }
+   ::eina_iterator_free(cls_it);
+
+   for (auto&& entry : bool_props)
+     {
+        auto found = events.find(entry.first);
+        if (found == events.end())
+          {
+             continue;
+          }
+
+        // Do the two ever land on one class? Equal counts, and so does either
+        // being an ancestor of the other: Efl.Ui.Select_Model raises `selected`
+        // while the property comes from Efl.Ui.Selectable, which it implements.
+        bool meet = false;
+        for (auto&& ev_kls : found->second)
+          {
+             attributes::klass_def ev_def(ev_kls, unit);
+             for (auto&& prop_kls : entry.second)
+               {
+                  if (ev_kls == prop_kls)
+                    {
+                       meet = true;
+                       break;
+                    }
+
+                  // klass_name::eolian_name is the short name, so the full one
+                  // has to be rebuilt from the namespaces beside it.
+                  std::string const prop_name = ::eolian_class_name_get(prop_kls);
+                  for (auto&& inherit : ev_def.inherits)
+                    {
+                       std::string full;
+                       for (auto&& ns : inherit.namespaces)
+                         {
+                            full += ns + ".";
+                         }
+                       full += inherit.eolian_name;
+                       if (full == prop_name)
+                         {
+                            meet = true;
+                            break;
+                         }
+                    }
+                  if (meet)
+                    {
+                       break;
+                    }
+               }
+             if (meet)
+               {
+                  break;
+               }
+          }
+
+        if (meet)
+          {
+             event_colliding_bool_properties().insert(entry.first);
+          }
+     }
 }
 
 inline std::string managed_part_name(attributes::part_def const& part)
@@ -499,14 +641,25 @@ inline std::string klass_get_full_name(T const& clsname)
 }
 
 // Events
+
+/// The suffix an event name takes when its bare name is already used by
+/// something else on the same class. See helpers::managed_event_name.
+inline std::string const& event_disambiguator()
+{
+   static std::string const s = "Event";
+   return s;
+}
+
+/// The bare managed name of an event. Whether it also needs
+/// @ref event_disambiguator appended is answered by helpers::managed_event_name.
 inline std::string managed_event_name(std::string const& name)
 {
-   return utils::to_pascal_case(utils::split(name, "_,"), "") + "Event";
+   return utils::to_pascal_case(utils::split(name, "_,"), "");
 }
 
 inline std::string managed_event_args_short_name(attributes::event_def const& evt)
 {
-   return utils::remove_all(evt.klass.eolian_name, '_') + name_helpers::managed_event_name(evt.name) + "Args";
+   return utils::remove_all(evt.klass.eolian_name, '_') + name_helpers::managed_event_name(evt.name) + "EventArgs";
 }
 
 inline std::string managed_event_args_name(attributes::event_def evt)
@@ -517,7 +670,11 @@ inline std::string managed_event_args_name(attributes::event_def evt)
 
 inline std::string translate_inherited_event_name(const attributes::event_def &evt, const attributes::klass_def &klass)
 {
-   return join_namespaces(klass.namespaces, '_') + klass_interface_name(klass) + "_" + managed_event_name(evt.name);
+   // Keeps the disambiguator unconditionally: this is a flattened name for an
+   // explicit interface implementation, not something anyone reads, and being
+   // unmistakably an event matters more here than being short.
+   return join_namespaces(klass.namespaces, '_') + klass_interface_name(klass)
+          + "_" + managed_event_name(evt.name) + event_disambiguator();
 }
 
 // Open/close namespaces

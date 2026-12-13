@@ -464,6 +464,16 @@ int main(int argc, char **argv)
         opts.state = eolian_state.value;
         opts.unit = eolian_state.as_unit();
         eolian_mono::database_load(opts);
+        // An event and the member it collides with are not always declared in
+        // one file's closure: Efl.Ui.Selectable declares the `selected`
+        // property and knows nothing of Efl.Ui.Select_Model, which raises the
+        // event. So every .eo of the include path is parsed before naming.
+        if (!::eolian_state_all_eo_files_parse(opts.state))
+          throw std::runtime_error("Failed parsing the .eo files of the include path");
+        // The bool properties take their Is prefix first, so that the event
+        // collisions are computed on the names the properties end up with.
+        eolian_mono::name_helpers::compute_event_colliding_bool_properties(opts.unit);
+        eolian_mono::helpers::compute_colliding_event_names(opts.unit);
         eolian_mono::run(opts);
      }
    catch(std::exception const& e)

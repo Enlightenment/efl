@@ -5,6 +5,10 @@ eo_files = [
     'dummy_test_object.eo',
     'dummy_test_iface.eo',
     'dummy_nullable_iface.eo',
+    'dummy_lockable.eo',
+    'dummy_releaser.eo',
+    'dummy_engager.eo',
+    'dummy_engagement.eo',
     'dummy_inherit_helper.eo',
     'dummy_inherit_iface.eo',
     'dummy_part_holder.eo',
@@ -50,12 +54,13 @@ eo_file_targets = []
 
 foreach mono_gen_file : eo_files
   eo_file_targets += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
-    input : mono_gen_file,
+    input : [mono_gen_file, eolian_include_stamp],
+    depend_files : eo_files,
     output : [mono_gen_file + '.cs'],
     command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
                                 '--dllimport', 'efl_mono_native_test',
                                 '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
-                                '@INPUT@'])
+                                '@INPUT0@'])
 endforeach
 
 efl_mono_src = [
@@ -75,6 +80,7 @@ efl_mono_src = [
       'FunctionPointerMarshalling.cs',
       'Model.cs',
       'Nullable.cs',
+      'EventNames.cs',
       'Parts.cs',
       'Promises.cs',
       'Strbuf.cs',
@@ -182,3 +188,18 @@ test('eolian-mono-nullable-binbuf',
           '--dllimport', 'efl_mono_native_test',
           '-o', join_paths(meson.current_build_dir(), 'dummy_nullable_binbuf.refused'),
           join_paths(meson.current_source_dir(), 'dummy_nullable_binbuf.eo')])
+
+# The generator names events after every .eo of the include path, so one that
+# does not parse has to stop it rather than quietly change the names.
+configure_file(input : 'unparsable.eo.in',
+               output : 'unparsable.eo',
+               copy : true)
+
+test('eolian-mono-unparsable-include-path',
+  python3,
+  args : [files('expect_generator_error.py'), 'Failed parsing the .eo files of the include path',
+          eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+          '-I', meson.current_build_dir(),
+          '--dllimport', 'efl_mono_native_test',
+          '-o', join_paths(meson.current_build_dir(), 'unparsable_include_path.refused'),
+          join_paths(meson.current_source_dir(), 'dummy_releaser.eo')])

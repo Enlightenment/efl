@@ -23,6 +23,7 @@
 #include "name_helpers.hh"
 #include "generation_contexts.hh"
 #include "blacklist.hh"
+#include "helpers.hh"
 #include "property_definition.hh"
 
 #include <Eina.h>
@@ -284,7 +285,8 @@ struct documentation_generator
          case ::EOLIAN_OBJECT_EVENT:
            ref = object_ref_conversion(data);
            ref += ".";
-           ref += name_helpers::managed_event_name(::eolian_object_name_get(data2));
+           // The suffix included, so that the cref names the member generated.
+           ref += helpers::managed_event_name(std::string(::eolian_object_name_get(data2)));
            is_beta = eolian_object_is_beta(data) || eolian_object_is_beta(data2);
            break;
          case ::EOLIAN_OBJECT_ENUM_FIELD:

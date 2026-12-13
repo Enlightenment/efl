@@ -72,6 +72,30 @@ endif
 
 nullable_option = '--nullable'
 
+# Eolian_mono names the events of a class, and the bool properties they collide
+# with, after every class of the include path: a change to any .eo of it can
+# rename something in a file whose own .eo did not change. The stamp stands for
+# all of them, so that the generated files depend on one file rather than each
+# on a thousand. It is an input after the .eo, which is why the generator is
+# given @INPUT0@.
+eolian_include_dirs = []
+foreach dir : eolian_include_directories
+  if dir != '-I'
+    eolian_include_dirs += dir
+  endif
+endforeach
+
+eolian_include_files = run_command(find_program('python3'),
+                                   files('list_eo_files.py'),
+                                   eolian_include_dirs,
+                                   check: true).stdout().strip().split('\n')
+
+eolian_include_stamp = custom_target('eolian_mono_include_stamp',
+  input : eolian_include_files,
+  output : 'eolian_include.stamp',
+  command : [find_program('python3'), '-c',
+             'import sys; open(sys.argv[1], "w").close()', '@OUTPUT@'])
+
 mono_generator_target = []
 mono_files = []
 foreach lib : mono_sublibs
@@ -100,13 +124,13 @@ foreach lib : mono_sublibs
             partial = '-p'
           endif
           mono_generator_target += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
-            input : join_paths(subdir_file_location, mono_gen_file),
+            input : [join_paths(subdir_file_location, mono_gen_file), eolian_include_stamp],
             output : [mono_gen_file + '.cs'],
             command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
                                        '--dllimport', dllimport,
                                        '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
                                        '-e', get_option('mono-examples-dir'), partial,
-                                       '@INPUT@'])
+                                       '@INPUT0@'])
         endif
       endforeach
     endforeach

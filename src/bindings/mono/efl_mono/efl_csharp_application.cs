@@ -203,7 +203,7 @@ public abstract class Application
         // was given, and it only accepts being filled once -- setting it again
         // was refused every time, and the empty list this used to pass would
         // have thrown the real arguments away if it had ever succeeded.
-        app.ArgumentsEvent += (object sender, LoopArgumentsEventArgs evt) =>
+        app.Arguments += (object sender, LoopArgumentsEventArgs evt) =>
         {
             if (evt.Arg.Initialization)
             {
@@ -220,15 +220,15 @@ public abstract class Application
 
             OnArguments(evt.Arg);
         };
-        app.PauseEvent += (object sender, EventArgs e) =>
+        app.Pause += (object sender, EventArgs e) =>
         {
             OnPause();
         };
-        app.ResumeEvent += (object sender, EventArgs e) =>
+        app.Resume += (object sender, EventArgs e) =>
         {
             OnResume();
         };
-        app.TerminateEvent += (object sender, EventArgs e) =>
+        app.Terminate += (object sender, EventArgs e) =>
         {
             OnTerminate();
         };
