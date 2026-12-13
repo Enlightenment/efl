@@ -156,6 +156,59 @@ _eet_image_loads(Evas *e)
    return ok;
 }
 
+/* The few libtiff calls the test needs, declared here: the application side
+ * has no header of the bundled copy. The tags and values are those of
+ * tiff.h. The evas saver of tiff is not reachable by the extension of a
+ * file, so the file the loader reads is written with libtiff itself. */
+extern void *TIFFOpen(const char *path, const char *mode);
+extern int TIFFSetField(void *tif, unsigned int tag, ...);
+extern int TIFFWriteScanline(void *tif, void *buf, unsigned int row, unsigned short sample);
+extern void TIFFClose(void *tif);
+
+static Eina_Bool
+_tiff_loads(Evas *e)
+{
+   char path[] = "/tmp/efl-static-modules-XXXXXX.tiff";
+   unsigned char row[16 * 3];
+   void *tif;
+   Eina_Bool ok = EINA_FALSE;
+   int fd;
+   int i;
+
+   fd = mkstemps(path, 5);
+   if (fd < 0)
+     return EINA_FALSE;
+   close(fd);
+
+   for (i = 0; i < (int)sizeof(row); i++)
+     {
+        row[i] = 0x66;
+     }
+   tif = TIFFOpen(path, "w");
+   if (tif)
+     {
+        Eina_Bool written = EINA_TRUE;
+
+        TIFFSetField(tif, 256, 16);   /* image width */
+        TIFFSetField(tif, 257, 16);   /* image length */
+        TIFFSetField(tif, 258, 8);    /* bits per sample */
+        TIFFSetField(tif, 259, 8);    /* deflate, which is the bundled zlib */
+        TIFFSetField(tif, 262, 2);    /* RGB */
+        TIFFSetField(tif, 277, 3);    /* samples per pixel */
+        TIFFSetField(tif, 278, 16);   /* rows per strip */
+        TIFFSetField(tif, 284, 1);    /* contiguous planes */
+        for (i = 0; i < 16; i++)
+          {
+             if (TIFFWriteScanline(tif, row, i, 0) < 0)
+               written = EINA_FALSE;
+          }
+        TIFFClose(tif);
+        ok = written && _image_loads(e, path, NULL);
+     }
+   unlink(path);
+   return ok;
+}
+
 /* a saver is a module chosen by the extension of the file */
 static Eina_Bool
 _image_saves(Evas *e, const char *extension)
@@ -822,6 +875,16 @@ main(void)
         if (!strcmp(name, "eet"))
           {
              ok = _eet_image_loads(e);
+          }
+        else if (!strcmp(name, "tiff"))
+          {
+             ok = _tiff_loads(e);
+          }
+        else if (!strcmp(name, "jp2k"))
+          {
+             snprintf(path, sizeof(path), "%s/src/tests/evas/images/train.j2k",
+                      TESTS_ROOT_DIR);
+             ok = _image_loads(e, path, NULL);
           }
         else
           {

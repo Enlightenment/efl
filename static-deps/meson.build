@@ -216,6 +216,77 @@ full_static_bundled_libs += [
   util_linux_project.get_variable('lib_common'),
 ]
 
+#The image libraries of the loaders that are enabled: a loader that is
+#disabled brings none of its library in
+loaders_disabled = get_option('evas-loaders-disabler')
+
+#libtiff takes zlib and libjpeg from the ones above, and nothing else: the
+#codecs of the other libraries (jbig, lerc, lzma, webp, zstd) are left out,
+#so that none of them stays a system dependency of the tiff loader
+if not loaders_disabled.contains('tiff')
+  libtiff_project = subproject('libtiff',
+    default_options : [
+      'default_library=static',
+      'jbig=disabled',
+      'jpeg=enabled',
+      'lerc=disabled',
+      'lzma=disabled',
+      'webp=disabled',
+      'zlib=enabled',
+      'zstd=disabled',
+    ],
+  )
+  full_static_bundled_libs += libtiff_project.get_variable('tiff4_lib')
+endif
+
+#libwebp and its demuxer (animations), which is what the webp loader and
+#saver use, with the sharpyuv library the encoder needs
+if not loaders_disabled.contains('webp')
+  libwebp_project = subproject('libwebp',
+    default_options : [
+      'default_library=static',
+      'libsharpyuv=enabled',
+      'libwebp=enabled',
+      'libwebpdemux=enabled',
+      'libwebpmux=disabled',
+      'libwebpdecoder=disabled',
+      'cwebp=disabled',
+      'dwebp=disabled',
+      'webpinfo=disabled',
+      'webpmux=disabled',
+    ],
+  )
+  full_static_bundled_libs += [
+    libwebp_project.get_variable('webp_lib'),
+    libwebp_project.get_variable('webpdemux_lib'),
+    libwebp_project.get_variable('sharpyuv_lib'),
+  ]
+endif
+
+if not loaders_disabled.contains('gif')
+  giflib_project = subproject('giflib',
+    default_options : ['default_library=static', 'progs=disabled', 'tests=disabled'],
+  )
+  full_static_bundled_libs += giflib_project.get_variable('gif_lib')
+endif
+
+if not loaders_disabled.contains('jp2k')
+  libopenjp2_project = subproject('libopenjp2',
+    default_options : [
+      'default_library=static',
+      'build_codec_apps=false',
+      'build_unit_tests=false',
+      'build_jpip=false',
+      'build_jpip_server=false',
+      'build_viewer=disabled',
+      'bin_png=disabled',
+      'bin_tiff=disabled',
+      'bin_lcms2=disabled',
+    ],
+  )
+  full_static_bundled_libs += libopenjp2_project.get_variable('openjp2_lib')
+endif
+
 #A plain "meson test" runs the tests of EFL only: the tests of a subproject
 #are in a suite named after it, and a failure of a third party test on some
 #host must not turn the gate red. They still run with --suite <name>.
@@ -223,6 +294,7 @@ full_static_bundled_libs += [
 full_static_bundled_names = [
   'zlib', 'libpng', 'libjpeg-turbo', 'freetype2', 'harfbuzz', 'fribidi',
   'expat', 'fontconfig', 'luajit', 'openssl', 'dbus', 'util-linux',
+  'libtiff', 'libwebp', 'giflib', 'libopenjp2',
 ]
 add_test_setup('eflonly',
   exclude_suites : full_static_bundled_names,

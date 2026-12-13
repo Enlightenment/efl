@@ -44,7 +44,7 @@ test('efl-static-smoke', python3,
 #the loaders that are separate modules in a normal build, and that the test
 #has an image for
 efl_static_loaders = []
-foreach loader : ['png', 'jpeg', 'gif', 'webp', 'eet']
+foreach loader : ['png', 'jpeg', 'gif', 'webp', 'tiff', 'jp2k', 'eet']
   if not get_option('evas-loaders-disabler').contains(loader)
     efl_static_loaders += loader
   endif
@@ -244,6 +244,18 @@ efl_static_bundled_symbols = [
   'luaL_newstate', 'luaJIT_setmode', 'SSL_new', 'EVP_EncryptInit_ex',
   'dbus_bus_get', 'dbus_connection_send', 'mnt_new_table',
 ]
+if not get_option('evas-loaders-disabler').contains('tiff')
+  efl_static_bundled_symbols += ['TIFFOpen']
+endif
+if not get_option('evas-loaders-disabler').contains('webp')
+  efl_static_bundled_symbols += ['WebPDecode', 'WebPAnimDecoderNewInternal']
+endif
+if not get_option('evas-loaders-disabler').contains('gif')
+  efl_static_bundled_symbols += ['DGifOpen']
+endif
+if not get_option('evas-loaders-disabler').contains('jp2k')
+  efl_static_bundled_symbols += ['opj_create_decompress']
+endif
 
 test('efl-static-bundled', python3,
   args : [

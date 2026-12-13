@@ -59,12 +59,6 @@ open:/usr/share/mime/magic
 needed:libudev.so.*
 # fontconfig reads the configuration of the host.
 open:/etc/fonts/*
-# Optional: the image loader libraries depend on -Devas-loaders-disabler.
-?needed:libtiff.so.*
-?needed:libwebp.so.*
-?needed:libwebpdemux.so.*
-?needed:libgif.so.*
-?needed:libopenjp2.so.*
 # libudev walks sysfs from the root directory (eeze_udev_find_by_type() from
 # ecore_input_joystick_init()).
 open:/
@@ -99,21 +93,6 @@ open:*/openssl.cnf
 [gstreamer] ?needed:libgstbase-1.0.so.*
 [gstreamer] ?needed:libgstvideo-1.0.so.*
 [gstreamer] ?needed:libgstpbutils-1.0.so.*
-# Transient, until the image loaders are bundled: the system libraries that are
-# not bundled yet (freetype, libtiff, ...) link the shared libz, libpng and
-# libjpeg, which bind to the bundled copies exported by the binary.
-?export:png_*
-?export:j*
-?export:adler32*
-?export:crc32*
-?export:compress*
-?export:uncompress*
-?export:deflate*
-?export:inflate*
-?export:gz*
-?export:zlib*
-?export:zError
-?export:get_crc_table
 # Optional: libvncserver, libgio (ibus) and libdw (gstreamer) link the shared
 # libz, and libvncserver the shared libjpeg: the bundled copies are exported
 # and the shared libraries bind to them. The jpeg8 ABI of the system library
