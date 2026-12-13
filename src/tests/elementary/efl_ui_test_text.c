@@ -6,6 +6,7 @@
 #include <Efl_Ui.h>
 #include "efl_ui_suite.h"
 #include "Evas_Legacy.h"
+#include "efl_ui_internal_text_interactive.eo.h"
 
 static void
 increment_int_changed(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
@@ -728,10 +729,33 @@ EFL_START_TEST(text_editable_signal)
 }
 EFL_END_TEST
 
+// The text of a mapped file is loaded, whichever way the mapping was set.
+EFL_START_TEST(text_interactive_mmap_load)
+{
+   Eo *win, *txt;
+   Eina_File *file;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   txt = efl_add(EFL_UI_INTERNAL_TEXT_INTERACTIVE_CLASS, win);
+
+   file = eina_file_virtualize("text-interactive-test", "hello", 5, EINA_TRUE);
+   ck_assert_ptr_ne(file, NULL);
+   ck_assert(efl_file_simple_mmap_load(txt, file, NULL));
+   ck_assert_str_eq(efl_file_get(txt), "text-interactive-test");
+   ck_assert_str_eq(efl_text_get(txt), "hello");
+   eina_file_close(file);
+
+   ck_assert(efl_file_simple_mmap_load(txt, NULL, NULL));
+   ck_assert_ptr_eq(efl_file_get(txt), NULL);
+   ck_assert_str_eq(efl_text_get(txt), "");
+}
+EFL_END_TEST
+
 void efl_ui_test_text(TCase *tc)
 {
    tcase_add_test(tc, text_scrollable_cursor_stack);
    tcase_add_test(tc, text_cnp);
+   tcase_add_test(tc, text_interactive_mmap_load);
    tcase_add_test(tc, text_cnp_keeps_scroll_holds);
    tcase_add_test(tc, text_all_select_all_unselect);
    tcase_add_test(tc, text_selection);

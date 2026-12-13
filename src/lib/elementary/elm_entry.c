@@ -200,7 +200,7 @@ _load_do(Evas_Object *obj)
 
    ELM_ENTRY_DATA_GET(obj, sd);
 
-   if (!sd->file)
+   if (!efl_file_get(obj))
      {
         elm_object_text_set(obj, "");
         return 0;
@@ -283,17 +283,20 @@ _utf8_plain_save(const char *file,
 static void
 _save_do(Evas_Object *obj)
 {
+   const char *file;
+
    ELM_ENTRY_DATA_GET(obj, sd);
 
    if (!efl_file_loaded_get(obj)) return;
+   file = efl_file_get(obj);
    switch (sd->format)
      {
       case ELM_TEXT_FORMAT_PLAIN_UTF8:
-        _utf8_plain_save(sd->file, elm_object_text_get(obj));
+        _utf8_plain_save(file, elm_object_text_get(obj));
         break;
 
       case ELM_TEXT_FORMAT_MARKUP_UTF8:
-        _utf8_markup_save(sd->file, elm_object_text_get(obj));
+        _utf8_markup_save(file, elm_object_text_get(obj));
         break;
 
       default:
@@ -2225,7 +2228,7 @@ _entry_changed_handle(void *data,
    ELM_SAFE_FREE(sd->delay_write, ecore_timer_del);
    evas_event_thaw(evas_object_evas_get(data));
    evas_event_thaw_eval(evas_object_evas_get(data));
-   if ((sd->auto_save) && (sd->file))
+   if ((sd->auto_save) && (efl_file_get(data)))
      sd->delay_write = ecore_timer_add(ELM_ENTRY_DELAY_WRITE_TIME,
                                        _delay_write, data);
 
@@ -4084,8 +4087,6 @@ _elm_entry_efl_canvas_group_group_del(Eo *obj, Elm_Entry_Data *sd)
 
    evas_event_freeze(evas_object_evas_get(obj));
 
-   eina_stringshare_del(sd->file);
-
    ecore_job_del(sd->hov_deljob);
    if ((sd->api) && (sd->api->obj_unhook))
      sd->api->obj_unhook(obj);  // module - unhook
@@ -5104,8 +5105,16 @@ _elm_entry_efl_file_file_set(Eo *obj, Elm_Entry_Data *sd, const char *file)
 {
    if (!sd->file_setting)
      CRI("EO methods should not be used directly on legacy objects!");
-   eina_stringshare_replace(&sd->file, file);
    return efl_file_set(efl_super(obj, MY_CLASS), file);
+}
+
+EOLIAN static Eina_Error
+_elm_entry_efl_file_mmap_set(Eo *obj, Elm_Entry_Data *sd, const Eina_File *f)
+{
+   /* A mapping dropped by unload is not an application call. */
+   if (f && (!sd->file_setting))
+     CRI("EO methods should not be used directly on legacy objects!");
+   return efl_file_mmap_set(efl_super(obj, MY_CLASS), f);
 }
 
 EAPI void

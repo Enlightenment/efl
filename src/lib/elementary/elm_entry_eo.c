@@ -979,6 +979,9 @@ const Efl_Access_Action_Data *_elm_entry_efl_access_widget_action_elm_actions_ge
 Eina_Error _elm_entry_efl_file_file_set(Eo *obj, Elm_Entry_Data *pd, const char *file);
 
 
+Eina_Error _elm_entry_efl_file_mmap_set(Eo *obj, Elm_Entry_Data *pd, const Eina_File *f);
+
+
 Eina_Error _elm_entry_efl_file_load(Eo *obj, Elm_Entry_Data *pd);
 
 void _elm_entry_efl_file_unload(Eo *obj, Elm_Entry_Data *pd);
@@ -1145,6 +1148,7 @@ _elm_entry_class_initializer(Efl_Class *klass)
       EFL_OBJECT_OP_FUNC(efl_access_editable_text_paste, _elm_entry_efl_access_editable_text_paste),
       EFL_OBJECT_OP_FUNC(efl_access_widget_action_elm_actions_get, _elm_entry_efl_access_widget_action_elm_actions_get),
       EFL_OBJECT_OP_FUNC(efl_file_set, _elm_entry_efl_file_file_set),
+      EFL_OBJECT_OP_FUNC(efl_file_mmap_set, _elm_entry_efl_file_mmap_set),
       EFL_OBJECT_OP_FUNC(efl_file_load, _elm_entry_efl_file_load),
       EFL_OBJECT_OP_FUNC(efl_file_unload, _elm_entry_efl_file_unload),
       EFL_OBJECT_OP_FUNC(efl_part_get, _elm_entry_efl_part_part_get),

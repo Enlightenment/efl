@@ -52,7 +52,6 @@ struct _Elm_Entry_Data
    /* Only for clipboard */
    const char                           *cut_sel;
    const char                           *text;
-   const char                           *file;
    Elm_Text_Format                       format;
    Evas_Coord                            last_w, ent_mw, ent_mh;
    Evas_Coord                            downx, downy;

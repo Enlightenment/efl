@@ -539,6 +539,105 @@ EFL_START_TEST(elm_entry_file_get_set)
 }
 EFL_END_TEST
 
+static void
+_entry_test_file_read(const char *path, char *content, size_t size)
+{
+   FILE *f;
+   size_t len;
+
+   content[0] = 0;
+   f = fopen(path, "rb");
+   if (!f) return;
+   len = fread(content, 1, size - 1, f);
+   content[len] = 0;
+   fclose(f);
+}
+
+// A file that does not exist yet is not loaded, so there is nothing to save.
+EFL_START_TEST(elm_entry_file_set_new_file)
+{
+   Evas_Object *win, *entry;
+   char dir[PATH_MAX], path[PATH_MAX];
+   const char *file_path = NULL;
+   Elm_Text_Format format;
+
+   snprintf(dir, sizeof(dir), "%s/elm-entry-test-XXXXXX", eina_environment_tmp_get());
+   ck_assert_ptr_ne(mkdtemp(dir), NULL);
+   snprintf(path, sizeof(path), "%s/new.txt", dir);
+
+   win = win_add(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+
+   ck_assert(!elm_entry_file_set(entry, path, ELM_TEXT_FORMAT_PLAIN_UTF8));
+   elm_entry_file_get(entry, &file_path, &format);
+   ck_assert_str_eq(file_path, path);
+
+   elm_object_text_set(entry, "saved text");
+   elm_entry_file_save(entry);
+   ck_assert(!ecore_file_exists(path));
+
+   /* drops the delayed write file_save armed */
+   elm_entry_file_set(entry, NULL, ELM_TEXT_FORMAT_PLAIN_UTF8);
+   ecore_file_rmdir(dir);
+}
+EFL_END_TEST
+
+// The text is saved to the file the entry reports.
+EFL_START_TEST(elm_entry_file_save_loaded_file)
+{
+   Evas_Object *win, *entry;
+   char dir[PATH_MAX], path[PATH_MAX], content[32];
+   FILE *f;
+
+   snprintf(dir, sizeof(dir), "%s/elm-entry-test-XXXXXX", eina_environment_tmp_get());
+   ck_assert_ptr_ne(mkdtemp(dir), NULL);
+   snprintf(path, sizeof(path), "%s/saved.txt", dir);
+   f = fopen(path, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   fputs("old", f);
+   fclose(f);
+
+   win = win_add(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+
+   ck_assert(elm_entry_file_set(entry, path, ELM_TEXT_FORMAT_PLAIN_UTF8));
+   ck_assert_str_eq(elm_object_text_get(entry), "old");
+
+   elm_object_text_set(entry, "saved text");
+   elm_entry_file_save(entry);
+   _entry_test_file_read(path, content, sizeof(content));
+   ck_assert_str_eq(content, "saved text");
+
+   /* drops the delayed write file_save armed */
+   elm_entry_file_set(entry, NULL, ELM_TEXT_FORMAT_PLAIN_UTF8);
+   ecore_file_unlink(path);
+   ecore_file_rmdir(dir);
+}
+EFL_END_TEST
+
+// A mapped file is loaded as text, whichever way the mapping was set. The
+// legacy entry warns about the EO file API, as it always did.
+EFL_START_TEST(elm_entry_mmap_load)
+{
+   Evas_Object *win, *entry;
+   Eina_File *file;
+
+   win = win_add(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+
+   file = eina_file_virtualize("entry-mmap-test", "hello", 5, EINA_TRUE);
+   ck_assert_ptr_ne(file, NULL);
+
+   DISABLE_ABORT_ON_CRITICAL_START;
+   ck_assert(efl_file_simple_mmap_load(entry, file, NULL));
+   DISABLE_ABORT_ON_CRITICAL_END;
+   eina_file_close(file);
+
+   ck_assert_str_eq(efl_file_get(entry), "entry-mmap-test");
+   ck_assert_str_eq(elm_object_text_get(entry), "hello");
+}
+EFL_END_TEST
+
 EFL_START_TEST(elm_entry_test_text_class)
 {
    Evas_Object *win, *entry1, *entry2, *entry3, *entry4;
@@ -714,6 +813,9 @@ void elm_test_entry(TCase *tc)
    tcase_add_test(tc, elm_entry_guide_text_set);
    tcase_add_test(tc, elm_entry_magnifier);
    tcase_add_test(tc, elm_entry_file_get_set);
+   tcase_add_test(tc, elm_entry_file_set_new_file);
+   tcase_add_test(tc, elm_entry_file_save_loaded_file);
+   tcase_add_test(tc, elm_entry_mmap_load);
    tcase_add_test(tc, elm_entry_test_text_class);
    tcase_add_test(tc, elm_entry_test_burmese);
    tcase_add_test(tc, elm_entry_keycode);

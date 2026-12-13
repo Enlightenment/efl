@@ -20,7 +20,6 @@ typedef struct _Efl_Ui_Internal_Text_Interactive_Data
    Ecore_Timer                           *pw_timer;
    Eina_List                             *seq;
    char                                  *selection;
-   const char                            *file;
    Elm_Text_Format                        format;
    Eina_Bool                              composing : 1;
    Eina_Bool                              selecting : 1;
@@ -1819,14 +1818,6 @@ _efl_ui_internal_text_interactive_efl_object_constructor(Eo *obj, Efl_Ui_Interna
    return obj;
 }
 
-EOLIAN static void
-_efl_ui_internal_text_interactive_efl_object_destructor(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *sd)
-{
-   eina_stringshare_del(sd->file);
-   sd->file = NULL;
-   efl_destructor(efl_super(obj, MY_CLASS));
-}
-
 EOLIAN static Efl_Object *
 _efl_ui_internal_text_interactive_efl_object_finalize(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *en)
 {
@@ -2374,7 +2365,7 @@ _load_do(Evas_Object *obj)
 
    Efl_Ui_Internal_Text_Interactive_Data * sd = efl_data_scope_get(obj, MY_CLASS);
 
-   if (!sd->file)
+   if (!efl_file_get(obj))
      {
         efl_text_set(obj, "");
         return 0;
@@ -2435,13 +2426,15 @@ static void
 _save_do(Evas_Object *obj)
 {
    Efl_Ui_Internal_Text_Interactive_Data * sd = efl_data_scope_get(obj, MY_CLASS);
+   const char *file;
 
-   if (!sd->file) return;
+   file = efl_file_get(obj);
+   if (!file) return;
    switch (sd->format)
      {
       /* Only supported format */
       case ELM_TEXT_FORMAT_PLAIN_UTF8:
-        _text_save(sd->file, efl_text_get(obj));
+        _text_save(file, efl_text_get(obj));
         break;
 
       case ELM_TEXT_FORMAT_MARKUP_UTF8:
@@ -2450,13 +2443,6 @@ _save_do(Evas_Object *obj)
      }
 }
 
-
-EOLIAN static Eina_Error
-_efl_ui_internal_text_interactive_efl_file_file_set(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *sd, const char *file)
-{
-   eina_stringshare_replace(&sd->file, file);
-   return efl_file_set(efl_super(obj, MY_CLASS), file);
-}
 
 EOLIAN static void
 _efl_ui_internal_text_interactive_efl_file_unload(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *sd EINA_UNUSED)
