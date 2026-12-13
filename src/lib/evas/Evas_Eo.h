@@ -9,11 +9,6 @@ typedef Eo Efl_Canvas_Vg_Node;
 
 #endif
 
-struct _Efl_Canvas_Animation_Player_Event_Running
-{
-   double progress;
-};
-
 struct _Efl_Canvas_Object_Animation_Event
 {
    const Efl_Event_Description *event_desc;
