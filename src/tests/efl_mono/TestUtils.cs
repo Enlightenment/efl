@@ -30,6 +30,7 @@ public class AssertionException : Exception
     /// <summary> Wraps an inner exception.</summary>
     public AssertionException(string msg, Exception inner) : base(msg, inner) { }
     /// <summary> Serializable constructor.</summary>
+    [Obsolete("Formatter-based serialization is obsolete in .NET, so is this constructor.")]
     protected AssertionException(SerializationInfo info, StreamingContext context) : base(info, context) { }
 }
 

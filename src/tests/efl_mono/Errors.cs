@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 using System;
+using System.Reflection;
+using System.Runtime.Serialization;
 
 namespace TestSuite
 {
@@ -30,6 +32,28 @@ class TestEinaError
         Eina.Error.Set(Eina.Error.ENOENT);
         Eina.Error err = Eina.Error.Get();
         Test.AssertEquals(err, Eina.Error.ENOENT);
+    }
+}
+
+/// <summary>The serialization constructors documented since 1.23 stay.</summary>
+class TestSerializableExceptions
+{
+    private static void AssertSerializable(Type type)
+    {
+        Test.Assert(Attribute.IsDefined(type, typeof(SerializableAttribute), false));
+        Test.AssertNotNull(type.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
+                                               new Type[] { typeof(SerializationInfo), typeof(StreamingContext) },
+                                               null));
+    }
+
+    public static void test_set_item_failed_exception_is_serializable()
+    {
+        AssertSerializable(typeof(Eina.SetItemFailedException));
+    }
+
+    public static void test_invalid_value_type_exception_is_serializable()
+    {
+        AssertSerializable(typeof(Eina.InvalidValueTypeException));
     }
 }
 

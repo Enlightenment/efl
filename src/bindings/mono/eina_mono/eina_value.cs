@@ -714,6 +714,7 @@ public class SetItemFailedException : Exception
     /// <param name="info">Serialized object data about the exception.</param>
     /// <param name="context">Contextual information about the source or destination.</param>
     /// </summary>
+    [Obsolete("Formatter-based serialization is obsolete in .NET, so is this constructor.")]
     protected SetItemFailedException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
     }
@@ -763,6 +764,7 @@ public class InvalidValueTypeException: Exception
     /// <param name="info">Serialized object data about the exception.</param>
     /// <param name="context">Contextual information about the source or destination.</param>
     /// </summary>
+    [Obsolete("Formatter-based serialization is obsolete in .NET, so is this constructor.")]
     protected InvalidValueTypeException(SerializationInfo info, StreamingContext context) : base(info, context)
     {
     }
