@@ -50,12 +50,7 @@ efl_src = configure_file(
 friend_assemblies = ''
 mono_friend_assemblies = get_option('mono-friend-assemblies')
 if get_option('build-tests')
-  if get_option('dotnet')
-     mono_friend_assemblies += 'efl_sharp_test_suite'
-  else
-     mono_friend_assemblies += 'efl_mono_test'
-     mono_friend_assemblies += 'efl-mono-suite'
-  endif
+  mono_friend_assemblies += 'efl_sharp_test_suite'
 endif
 
 foreach f : mono_friend_assemblies

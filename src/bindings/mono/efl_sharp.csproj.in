@@ -2,7 +2,11 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>netstandard@NETSTANDARD_VERSION@</TargetFramework>
+    <TargetFramework>@TARGET_FRAMEWORK@</TargetFramework>
+    <!-- Without this, restore downloads the ASP.NET Core targeting pack from
+         NuGet for a project that never uses it. -->
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -42,8 +46,7 @@
   </ItemGroup>
 
   <!-- Code style configuration -->
-  <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.FxCopAnalyzers" Version="2.9.6" />
+  <ItemGroup Condition="'@STYLECOP_ANALYZERS@'=='true'">
     <!-- PrivateAssets="all": this is how the binding is checked, not part of
          what it offers. Without it the analyzer is listed as a dependency of
          the Efl.Csharp package, and every application that references the

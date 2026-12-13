@@ -2,7 +2,12 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>netcoreapp@NETCOREAPP_VERSION@</TargetFramework>
+    <TargetFramework>@TARGET_FRAMEWORK@</TargetFramework>
+    <!-- Without this, restore downloads the ASP.NET Core targeting pack from
+         NuGet for a project that never uses it. -->
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <!-- Run on a newer runtime when the targeted one is not installed. -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -311,7 +311,7 @@ option('mono-beta',
 
 option('dotnet-stylecop',
   type: 'string',
-  description: 'Dotnet StyleCop checks. Use * for all, or use comma listed: -Ddotnet-stylecop=ca1062,CA1032, sa0001, SA0002, cA2225'
+  description: 'Dotnet StyleCop checks. Use * for all, or use comma listed: -Ddotnet-stylecop=ca1062,CA1032, sa0001, SA0002, cA2225. Setting it makes the build download the StyleCop.Analyzers NuGet package'
 )
 
 option('dotnet-stylecop-severity',
@@ -330,7 +330,8 @@ option('mono-examples-dir',
 option('dotnet',
   type: 'boolean',
   value: false,
-  description: 'Enable building C# bindings with dotnet instead of mono'
+  deprecated: true,
+  description: 'Deprecated, ignored: the C# bindings are always built with the .NET SDK'
 )
 
 option('lua-interpreter',
