@@ -23,7 +23,7 @@ ecore_cxx_suite_link = []
 if meson.get_compiler('cpp').has_header('coroutine', args : '-std=c++20')
   ecore_cxx_suite_args += '-DECORE_CXX_HAVE_COROUTINES=1'
   ecore_cxx_suite_link += static_library('ecore_cxx_coroutine_tests',
-    ['ecore_cxx_test_coroutine.cc'],
+    ['ecore_cxx_test_coroutine.cc', 'ecore_cxx_test_task.cc'],
     dependencies : [ecore_cxx_suite_deps, check],
     include_directories : config_dir,
     cpp_args : ecore_cxx_suite_args,

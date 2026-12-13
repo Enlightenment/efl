@@ -28,6 +28,7 @@ static const Efl_Test_Case etc[] = {
    { "Future", ecore_cxx_test_future },
 #ifdef ECORE_CXX_HAVE_COROUTINES
    { "Coroutine", ecore_cxx_test_coroutine },
+   { "Task", ecore_cxx_test_task },
 #endif
    { NULL, NULL }
 };
