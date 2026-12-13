@@ -10,15 +10,32 @@ struct _Efl_File_Data
    Eina_Stringshare *vpath; /* efl_file_set */
    Eina_Stringshare *key; /* efl_file_key_set */
    Eina_File *file; /* efl_file_mmap_set */
-   time_t mtime;
-#ifdef _STAT_VER_LINUX
-   unsigned long int mtime_nsec;
-#endif
-   Eina_Bool file_opened : 1; /* if `file` was opened implicitly during load */
-   Eina_Bool setting : 1; /* set when this file is internally calling methods to avoid infinite recursion */
+   Eina_Bool file_opened : 1; /* if `file` was opened implicitly from the name */
    Eina_Bool loaded : 1; /* whether the currently set file properties have been loaded */
    Eina_Bool no_io : 1; /* i/o will be avoided on file_set */
 };
+
+/* Maps f, but keeps name as the file name instead of the one of f. */
+static Eina_Error
+_efl_file_mmap_set_named(Eo *obj, Efl_File_Data *pd, const Eina_File *f, const char *name)
+{
+   Eina_Stringshare *keep = eina_stringshare_add(name);
+   Eina_Error err;
+
+   err = efl_file_mmap_set(obj, f);
+   eina_stringshare_replace(&pd->vpath, keep);
+   eina_stringshare_del(keep);
+   return err;
+}
+
+/* Drops the mapping and keeps the name. The classes that override mmap_set
+ * hear about it while the old file is still set. */
+static void
+_efl_file_mapping_drop(Eo *obj, Efl_File_Data *pd)
+{
+   _efl_file_mmap_set_named(obj, pd, NULL, pd->vpath);
+   pd->loaded = EINA_FALSE;
+}
 
 EOLIAN static void
 _efl_file_unload(Eo *obj, Efl_File_Data *pd)
@@ -26,12 +43,7 @@ _efl_file_unload(Eo *obj, Efl_File_Data *pd)
    if (!pd->loaded) return;
    if (!pd->file) return;
    if (!pd->file_opened) return;
-   pd->setting = 1;
-   eina_file_close(pd->file); // close matching open (dup in _efl_file_mmap_set) OK
-   pd->file = NULL;
-   efl_file_mmap_set(obj, NULL);
-   pd->setting = 0;
-   pd->loaded = pd->file_opened = EINA_FALSE;
+   _efl_file_mapping_drop(obj, pd);
 }
 
 EOLIAN static Eina_Error
@@ -47,11 +59,8 @@ _efl_file_load(Eo *obj, Efl_File_Data *pd)
         Eina_File *f;
         f = eina_file_open(pd->vpath, EINA_FALSE);
         if (!f) return errno ?: ENOENT;
-        pd->file_opened = EINA_TRUE;
-        pd->setting = 1;
-        ret = efl_file_mmap_set(obj, f);
-        pd->setting = 0;
-        if (ret) pd->file_opened = EINA_FALSE;
+        ret = _efl_file_mmap_set_named(obj, pd, f, pd->vpath);
+        pd->file_opened = !ret;
         eina_file_close(f); // close matching open OK
      }
    pd->loaded = !ret;
@@ -59,12 +68,11 @@ _efl_file_load(Eo *obj, Efl_File_Data *pd)
 }
 
 EOLIAN static Eina_Error
-_efl_file_mmap_set(Eo *obj, Efl_File_Data *pd, const Eina_File *f)
+_efl_file_mmap_set(Eo *obj EINA_UNUSED, Efl_File_Data *pd, const Eina_File *f)
 {
-   Eina_Error err = 0;
    Eina_File *file = NULL;
 
-   if (f == pd->file) return 0;
+   if (f && (f == pd->file)) return 0;
    if (f)
      {
         file = eina_file_dup(f);
@@ -72,16 +80,10 @@ _efl_file_mmap_set(Eo *obj, Efl_File_Data *pd, const Eina_File *f)
      }
    if (pd->file) eina_file_close(pd->file); // close matching open (dup above) OK
    pd->file = file;
+   pd->file_opened = EINA_FALSE;
    pd->loaded = EINA_FALSE;
-
-   if (!pd->setting)
-     {
-        /* avoid infinite recursion */
-        pd->setting = 1;
-        err = efl_file_set(obj, pd->file ? eina_file_filename_get(pd->file) : NULL);
-        pd->setting = 0;
-     }
-   return err;
+   eina_stringshare_replace(&pd->vpath, file ? eina_file_filename_get(file) : NULL);
+   return 0;
 }
 
 EOLIAN static const Eina_File *
@@ -90,72 +92,57 @@ _efl_file_mmap_get(const Eo *obj EINA_UNUSED, Efl_File_Data *pd)
    return pd->file;
 }
 
-/* A file can be written again within the second it was loaded in: its
- * nanoseconds have to be compared too, as eina_file_open() does. */
-static Eina_Bool
-_efl_file_mtime_same(const Efl_File_Data *pd, const struct stat *st)
-{
-   if (st->st_mtime != pd->mtime) return EINA_FALSE;
-#ifdef _STAT_VER_LINUX
-# ifdef st_mtime
-   if ((unsigned long int)st->st_mtim.tv_nsec != pd->mtime_nsec) return EINA_FALSE;
-# else
-   if ((unsigned long int)st->st_mtimensec != pd->mtime_nsec) return EINA_FALSE;
-# endif
-#endif
-   return EINA_TRUE;
-}
-
-static void
-_efl_file_mtime_set(Efl_File_Data *pd, const struct stat *st)
-{
-   pd->mtime = st ? st->st_mtime : 0;
-#ifdef _STAT_VER_LINUX
-# ifdef st_mtime
-   pd->mtime_nsec = st ? (unsigned long int)st->st_mtim.tv_nsec : 0;
-# else
-   pd->mtime_nsec = st ? (unsigned long int)st->st_mtimensec : 0;
-# endif
-#endif
-}
-
 EOLIAN static Eina_Error
 _efl_file_file_set(Eo *obj, Efl_File_Data *pd, const char *file)
 {
+   Eina_Stringshare *name;
+   Eina_File *f;
+   Eina_Error err;
    char *tmp;
-   Eina_Error err = 0;
-   Eina_Bool same;
-   struct stat st;
 
-   tmp = (char*)(file);
-   if (tmp)
-     tmp = eina_vpath_resolve(tmp);
-
-   same = !eina_stringshare_replace(&pd->vpath, tmp ?: file);
-   free(tmp);
-   if (pd->setting)
+   if (!file)
      {
-        /* From mmap_set, which compared the files: the name may be the same
-         * as before and may not exist on disk, as for a virtual file. */
-        pd->mtime = 0;
-        pd->loaded = EINA_FALSE;
+        _efl_file_mapping_drop(obj, pd);
+        eina_stringshare_replace(&pd->vpath, NULL);
         return 0;
      }
-   if ((!pd->no_io) && (file))
+
+   tmp = eina_vpath_resolve(file);
+   name = eina_stringshare_add(tmp ?: file);
+   free(tmp);
+
+   /* A name that is not a file (a URI) or that must not be probed is only
+    * remembered, load() opens it. */
+   if (pd->no_io || strstr(name, "://"))
      {
-        err = stat(pd->vpath, &st);
-        if (same && (!err)) same = _efl_file_mtime_same(pd, &st);
+        _efl_file_mapping_drop(obj, pd);
+        eina_stringshare_replace(&pd->vpath, name);
+        eina_stringshare_del(name);
+        return 0;
      }
-   if (!pd->no_io)
+
+   errno = 0;
+   f = eina_file_open(name, EINA_FALSE);
+   if (f)
      {
-        if (same) return err;
-        _efl_file_mtime_set(pd, file && (!err) ? &st : NULL);
+        Eina_Bool changed = (f != pd->file);
+
+        err = _efl_file_mmap_set_named(obj, pd, f, name);
+        if (changed) pd->file_opened = !err;
+        eina_file_close(f); // close matching open OK
      }
-   else _efl_file_mtime_set(pd, NULL);
-   pd->loaded = EINA_FALSE;
-   pd->setting = 1;
-   err = efl_file_mmap_set(obj, NULL);
-   pd->setting = 0;
+   else if (pd->file && (!strcmp(eina_file_filename_get(pd->file), name)))
+     {
+        /* a virtual file mapped with mmap_set and set again by its name */
+        err = 0;
+     }
+   else
+     {
+        err = errno ?: ENOENT;
+        _efl_file_mapping_drop(obj, pd);
+        eina_stringshare_replace(&pd->vpath, name);
+     }
+   eina_stringshare_del(name);
    return err;
 }
 
@@ -222,17 +209,18 @@ _efl_file_efl_object_finalize(Eo *obj, Efl_File_Data *pd)
 EAPI Eina_Bool
 efl_file_simple_load(Eo *obj, const char *file, const char *key)
 {
+   Eina_Error err;
+
    EINA_SAFETY_ON_NULL_RETURN_VAL(obj, EINA_FALSE);
    efl_ref(obj);
-   if (efl_file_set(obj, file))
-     {
-        EINA_LOG_ERR("File set to '%s' on '%s' failed.", file, efl_debug_name_get(obj));
-        goto fail;
-     }
+   err = efl_file_set(obj, file);
+   if (err && (err != ENOENT))
+     EINA_LOG_ERR("File set to '%s' on '%s' failed.", file, efl_debug_name_get(obj));
    efl_file_key_set(obj, key);
    if (file)
      {
-        if (efl_file_load(obj)) goto fail;
+        /* load also after a failed set: the classes undo their state there */
+        if (efl_file_load(obj) || err) goto fail;
         efl_unref(obj);
         return EINA_TRUE;
      }

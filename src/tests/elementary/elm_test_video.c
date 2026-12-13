@@ -159,6 +159,22 @@ EFL_START_TEST(elm_video_engine_after_shutdown)
 }
 EFL_END_TEST
 
+/* The name goes to emotion unchanged: nothing is opened when it is set. */
+EFL_START_TEST(elm_video_file_set_is_lazy)
+{
+   Eo *win, *video;
+
+   win = win_add(NULL, "video", ELM_WIN_BASIC);
+   video = elm_video_add(win);
+   ck_assert(video != NULL);
+
+   ck_assert(!efl_file_io_get(video));
+   ck_assert_int_eq(efl_file_set(video, "/nonexistent/video.avi"), 0);
+   ck_assert_str_eq(efl_file_get(video), "/nonexistent/video.avi");
+   ck_assert_ptr_eq(efl_file_mmap_get(video), NULL);
+}
+EFL_END_TEST
+
 void elm_test_video(TCase *tc)
 {
    tcase_add_test(tc, elm_video_legacy_type_check);
@@ -166,5 +182,6 @@ void elm_test_video(TCase *tc)
    tcase_add_test(tc, efl_canvas_video_test_audio_control);
    tcase_add_test(tc, efl_canvas_video_test_image_properties);
    tcase_add_test(tc, elm_video_engine_after_shutdown);
+   tcase_add_test(tc, elm_video_file_set_is_lazy);
 //   tcase_add_test(tc, elm_atspi_role_get);
 }

@@ -245,6 +245,8 @@ _efl_canvas_video_efl_object_constructor(Eo *obj, Efl_Canvas_Video_Data *pd)
 {
    efl_canvas_group_clipped_set(obj, EINA_TRUE);
    obj = efl_constructor(efl_super(obj, MY_CLASS));
+   /* only the name is used, the engine opens the file or URI */
+   efl_file_io_set(obj, EINA_FALSE);
    efl_canvas_object_type_set(obj, E_OBJ_NAME);
 
    eina_stringshare_replace(&(pd->engine), "gstreamer1");

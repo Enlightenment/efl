@@ -585,6 +585,36 @@ EFL_START_TEST(evas_vg_key_change_reload)
 }
 EFL_END_TEST
 
+// A name that cannot be opened, or no name, drops what the object draws.
+static const char *_dropped_name;
+
+static void
+_build_loaded_then_dropped(Evas *e)
+{
+   Eo *vg;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(WIN_W, WIN_H));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   efl_file_simple_load(vg, TESTS_SRC_DIR "/images/vg_quarter_square.svg", NULL);
+   evas_render(e);
+   efl_file_set(vg, _dropped_name);
+}
+
+EFL_START_TEST(evas_vg_file_set_drops_content)
+{
+   const char *names[] = { NULL, "/nonexistent/vg-missing.svg" };
+   unsigned int i, pixel;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(names); i++)
+     {
+        _dropped_name = names[i];
+        ck_assert(_scene_sample("buffer", _build_loaded_then_dropped, 1, 64, 64, &pixel));
+        ck_assert_uint_eq(pixel & 0x00ffffff, 0);
+     }
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -600,4 +630,5 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_empty_container_bounds_are_empty);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
+   tcase_add_test(tc, evas_vg_file_set_drops_content);
 }

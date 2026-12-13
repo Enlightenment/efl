@@ -5,6 +5,10 @@
 #define EFL_BETA_API_SUPPORT
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "efl_app_suite.h"
 #include "../efl_check.h"
 
@@ -52,8 +56,38 @@ EFL_START_TEST(efl_io_test_copier_source_set_after_construction)
 }
 EFL_END_TEST
 
+/* A file that does not exist yet is created by the open flags, not by set. */
+EFL_START_TEST(efl_io_test_file_create_new)
+{
+   char path[PATH_MAX];
+   Eina_Slice slice = EINA_SLICE_STR_LITERAL("created");
+   Eina_Slice remaining;
+   Eo *file;
+   Eina_Error err = ENOENT;
+   struct stat st;
+
+   snprintf(path, sizeof(path), "%s/efl-io-file-%d.txt",
+            eina_environment_tmp_get(), (int)getpid());
+   unlink(path);
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  err = efl_file_set(efl_added, path),
+                  efl_io_file_flags_set(efl_added, O_CREAT | O_WRONLY),
+                  efl_io_file_mode_set(efl_added, 0600));
+   fail_if(!file);
+   ck_assert_int_eq(err, 0);
+   ck_assert_int_eq(efl_io_writer_write(file, &slice, &remaining), 0);
+   efl_del(file);
+
+   ck_assert_int_eq(stat(path, &st), 0);
+   ck_assert_int_eq(st.st_size, (int)slice.len);
+   unlink(path);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_io(TCase *tc)
 {
    tcase_add_test(tc, efl_io_test_copier_source_set_after_construction);
+   tcase_add_test(tc, efl_io_test_file_create_new);
 }

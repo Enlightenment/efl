@@ -715,6 +715,256 @@ EFL_START_TEST(edje_test_virtual_file_font_file_change)
 }
 EFL_END_TEST
 
+static Eina_Bool
+_file_copy(const char *src, const char *dst)
+{
+   Eina_File *f;
+   FILE *out;
+   void *map;
+   size_t size;
+   Eina_Bool ok;
+
+   f = eina_file_open(src, EINA_FALSE);
+   fail_if(!f);
+   size = eina_file_size_get(f);
+   map = eina_file_map_all(f, EINA_FILE_SEQUENTIAL);
+   fail_if(!map);
+   out = fopen(dst, "wb");
+   fail_if(!out);
+   ok = (fwrite(map, 1, size, out) == size);
+   fclose(out);
+   eina_file_map_free(f, map);
+   eina_file_close(f);
+   return ok;
+}
+
+static const char *
+_file_tmp_path_get(const char *name)
+{
+   static char path[PATH_MAX];
+
+   snprintf(path, sizeof(path), "%s/efl-file-test-%d-%s",
+            eina_environment_tmp_get(), (int)getpid(), name);
+   return path;
+}
+
+static Eo *
+_file_object_add(Evas *evas)
+{
+   Eo *obj = efl_add(EFL_CANVAS_LAYOUT_CLASS, evas);
+
+   fail_if(!obj);
+   return obj;
+}
+
+EFL_START_TEST(edje_test_file_set_same_path_no_reload)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const Eo *part;
+
+   fail_unless(efl_file_simple_load(obj, test_layout_get("test_layout.edj"), "test_group"));
+   part = edje_object_part_object_get(obj, "background");
+   fail_if(!part);
+
+   fail_unless(efl_file_simple_load(obj, test_layout_get("test_layout.edj"), "test_group"));
+   ck_assert_ptr_eq(edje_object_part_object_get(obj, "background"), part);
+
+   efl_del(obj);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_rewritten_reloads)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const char *path = _file_tmp_path_get("rewritten.edj");
+
+   fail_unless(_file_copy(test_layout_get("test_layout.edj"), path));
+   fail_unless(efl_file_simple_load(obj, path, "test_group"));
+   fail_unless(edje_object_part_exists(obj, "access_1"));
+   fail_if(edje_object_part_exists(obj, "rect"));
+
+   /* same group name, another content */
+   unlink(path);
+   fail_unless(_file_copy(test_layout_get("test_size_class.edj"), path));
+   eina_file_statgen_next();
+   fail_unless(efl_file_simple_load(obj, path, "test_group"));
+   fail_unless(edje_object_part_exists(obj, "rect"));
+   fail_if(edje_object_part_exists(obj, "access_1"));
+
+   efl_del(obj);
+   unlink(path);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_missing_fails_at_set)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+
+   ck_assert_int_ne(efl_file_set(obj, "/nonexistent/x.edj"), 0);
+   ck_assert_str_eq(efl_file_get(obj), "/nonexistent/x.edj");
+   ck_assert_int_eq(edje_object_load_error_get(obj), EDJE_LOAD_ERROR_DOES_NOT_EXIST);
+
+   efl_del(obj);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_io_disabled_is_lazy)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+
+   efl_file_io_set(obj, EINA_FALSE);
+   ck_assert_int_eq(efl_file_set(obj, "/nonexistent/x.edj"), 0);
+   ck_assert_str_eq(efl_file_get(obj), "/nonexistent/x.edj");
+   ck_assert_int_ne(efl_file_load(obj), 0);
+
+   efl_del(obj);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_vpath_name)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   char vpath[PATH_MAX];
+   char *resolved;
+
+   snprintf(vpath, sizeof(vpath), "(:tmp:)/efl-file-test-vpath-%d.edj", (int)getpid());
+   resolved = eina_vpath_resolve(vpath);
+
+   fail_unless(_file_copy(test_layout_get("test_layout.edj"), resolved));
+   ck_assert_int_eq(efl_file_set(obj, vpath), 0);
+   ck_assert_str_eq(efl_file_get(obj), resolved);
+
+   efl_del(obj);
+   unlink(resolved);
+   free(resolved);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_virtual_name_keeps_mmap)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const Eina_File *file;
+   const Eo *part;
+   void *data;
+
+   file = _virtual_edj_open("test_layout.edj", &data);
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+   part = edje_object_part_object_get(obj, "background");
+   fail_if(!part);
+
+   ck_assert_int_eq(efl_file_set(obj, eina_file_filename_get(file)), 0);
+   fail_unless(efl_file_loaded_get(obj));
+   ck_assert_ptr_eq(edje_object_part_object_get(obj, "background"), part);
+
+   efl_del(obj);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_set_path_between_mmaps)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const Eina_File *file;
+   void *data;
+
+   file = _virtual_edj_open("test_layout.edj", &data);
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+
+   fail_unless(efl_file_simple_load(obj, test_layout_get("test_size_class.edj"), "test_group"));
+   fail_unless(edje_object_part_exists(obj, "rect"));
+   fail_if(edje_object_part_exists(obj, "access_1"));
+
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+   fail_unless(edje_object_part_exists(obj, "access_1"));
+   fail_if(edje_object_part_exists(obj, "rect"));
+   ck_assert_str_eq(efl_file_get(obj), eina_file_filename_get(file));
+   ck_assert_ptr_eq(efl_file_mmap_get(obj), file);
+
+   efl_del(obj);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_mmap_set_same_file_no_reload)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const Eina_File *file;
+   const Eo *part;
+   void *data;
+
+   file = _virtual_edj_open("test_layout.edj", &data);
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+   part = edje_object_part_object_get(obj, "background");
+   fail_if(!part);
+
+   fail_unless(efl_file_simple_mmap_load(obj, file, "test_group"));
+   ck_assert_ptr_eq(edje_object_part_object_get(obj, "background"), part);
+
+   efl_del(obj);
+   _virtual_edj_close(file, data);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_file_unload_reload)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+   const char *path = _file_tmp_path_get("unload.edj");
+   char *name;
+
+   fail_unless(_file_copy(test_layout_get("test_layout.edj"), path));
+   fail_unless(efl_file_simple_load(obj, path, "test_group"));
+   fail_unless(edje_object_part_exists(obj, "access_1"));
+   name = strdup(efl_file_get(obj));
+
+   efl_file_unload(obj);
+   ck_assert_str_eq(efl_file_get(obj), name);
+   fail_if(efl_file_loaded_get(obj));
+
+   unlink(path);
+   fail_unless(_file_copy(test_layout_get("test_size_class.edj"), path));
+   eina_file_statgen_next();
+   ck_assert_int_eq(efl_file_load(obj), 0);
+   fail_unless(edje_object_part_exists(obj, "rect"));
+   fail_if(edje_object_part_exists(obj, "access_1"));
+   ck_assert_str_eq(efl_file_get(obj), name);
+
+   free(name);
+   efl_del(obj);
+   unlink(path);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_mmap_set_null_clears_name)
+{
+   Evas *evas = _setup_evas();
+   Eo *obj = _file_object_add(evas);
+
+   fail_unless(efl_file_simple_load(obj, test_layout_get("test_layout.edj"), "test_group"));
+   fail_if(!efl_file_get(obj));
+
+   fail_unless(efl_file_simple_mmap_load(obj, NULL, NULL));
+   ck_assert_ptr_eq(efl_file_get(obj), NULL);
+
+   /* also a name that was only stored, with nothing mapped */
+   efl_file_io_set(obj, EINA_FALSE);
+   ck_assert_int_eq(efl_file_set(obj, "/nonexistent/x.edj"), 0);
+   ck_assert_ptr_eq(efl_file_mmap_get(obj), NULL);
+   fail_if(efl_file_simple_mmap_load(obj, NULL, NULL) == EINA_FALSE);
+   ck_assert_ptr_eq(efl_file_get(obj), NULL);
+
+   efl_del(obj);
+}
+EFL_END_TEST
+
 void edje_test_edje(TCase *tc)
 {
    tcase_add_test(tc, edje_test_edje_init);
@@ -738,4 +988,14 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_virtual_file_font);
    tcase_add_test(tc, edje_test_virtual_file_font_same_name);
    tcase_add_test(tc, edje_test_virtual_file_font_file_change);
+   tcase_add_test(tc, edje_test_file_set_same_path_no_reload);
+   tcase_add_test(tc, edje_test_file_set_rewritten_reloads);
+   tcase_add_test(tc, edje_test_file_set_missing_fails_at_set);
+   tcase_add_test(tc, edje_test_file_set_io_disabled_is_lazy);
+   tcase_add_test(tc, edje_test_file_set_vpath_name);
+   tcase_add_test(tc, edje_test_file_set_virtual_name_keeps_mmap);
+   tcase_add_test(tc, edje_test_file_set_path_between_mmaps);
+   tcase_add_test(tc, edje_test_mmap_set_same_file_no_reload);
+   tcase_add_test(tc, edje_test_file_unload_reload);
+   tcase_add_test(tc, edje_test_mmap_set_null_clears_name);
 }

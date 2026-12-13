@@ -107,6 +107,8 @@ _efl_io_file_efl_object_constructor(Eo *o, Efl_Io_File_Data *pd)
 
    o = efl_constructor(efl_super(o, MY_CLASS));
 
+   /* only the name is used, the file is opened with open(2) in finalize */
+   efl_file_io_set(o, EINA_FALSE);
    efl_io_closer_close_on_exec_set(o, EINA_TRUE);
    efl_io_closer_close_on_invalidate_set(o, EINA_TRUE);
    efl_io_positioner_fd_set(o, -1);

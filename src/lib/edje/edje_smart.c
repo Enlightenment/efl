@@ -425,6 +425,28 @@ _efl_canvas_layout_efl_file_unload(Eo *obj, Edje *ed)
    eina_stringshare_replace(&ed->parent, NULL);
 }
 
+static void
+_edje_load_error_from_errno(Edje *ed, Eina_Error err)
+{
+   if (err == ENOENT)
+     ed->load_error = EDJE_LOAD_ERROR_DOES_NOT_EXIST;
+   else if (err == ENOMEM)
+     ed->load_error = EDJE_LOAD_ERROR_RESOURCE_ALLOCATION_FAILED;
+   else if ((err == EPERM) || (err == EACCES))
+     ed->load_error = EDJE_LOAD_ERROR_PERMISSION_DENIED;
+   else
+     ed->load_error = EDJE_LOAD_ERROR_GENERIC;
+}
+
+EOLIAN static Eina_Error
+_efl_canvas_layout_efl_file_file_set(Eo *obj, Edje *ed, const char *file)
+{
+   Eina_Error err = efl_file_set(efl_super(obj, MY_CLASS), file);
+
+   if (err) _edje_load_error_from_errno(ed, err);
+   return err;
+}
+
 EOLIAN static Eina_Error
 _efl_canvas_layout_efl_file_load(Eo *obj, Edje *ed)
 {
@@ -436,14 +458,7 @@ _efl_canvas_layout_efl_file_load(Eo *obj, Edje *ed)
    err = efl_file_load(efl_super(obj, MY_CLASS));
    if (err)
      {
-        if (err == ENOENT)
-          ed->load_error = EDJE_LOAD_ERROR_DOES_NOT_EXIST;
-        else if (err == ENOMEM)
-          ed->load_error = EDJE_LOAD_ERROR_RESOURCE_ALLOCATION_FAILED;
-        else if ((err == EPERM) || (err == EACCES))
-          ed->load_error = EDJE_LOAD_ERROR_PERMISSION_DENIED;
-        else
-          ed->load_error = EDJE_LOAD_ERROR_GENERIC;
+        _edje_load_error_from_errno(ed, err);
         return err;
      }
 
@@ -466,7 +481,6 @@ edje_object_mmap_set(Edje_Object *obj, const Eina_File *file, const char *group)
 EAPI Eina_Bool
 edje_object_file_set(Edje_Object *obj, const char *file, const char *group)
 {
-   /* mtime checking of file is handled in efl.file mixin */
    return efl_file_simple_load(obj, file, group);
 }
 

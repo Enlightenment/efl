@@ -2,7 +2,11 @@ class @beta Efl.Ui.Video extends Efl.Ui.Layout_Base
    implements Efl.File, Efl.Access.Widget.Action
    composites Efl.Player
 {
-   [[Efl UI video class]]
+   [[Efl UI video class
+
+     File I/O is disabled by default: the file name or URI is passed to the
+     emotion object unchanged.
+   ]]
    methods {
       @property remember_position {
          [[Whether the object can remember the last played position.

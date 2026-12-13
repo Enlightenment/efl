@@ -1,4 +1,5 @@
 
+Eina_Error _evas_image_efl_file_file_set(Eo *obj, void *pd, const char *file);
 Eina_Error _evas_image_efl_file_load(Eo *obj, void *pd);
 
 
@@ -16,6 +17,7 @@ _evas_image_class_initializer(Efl_Class *klass)
    EFL_OPS_DEFINE(ops,
       EFL_OBJECT_OP_FUNC(efl_file_loaded_get, _evas_image_efl_file_loaded_get),
       EFL_OBJECT_OP_FUNC(efl_file_mmap_get, _evas_image_efl_file_mmap_get),
+      EFL_OBJECT_OP_FUNC(efl_file_set, _evas_image_efl_file_file_set),
       EFL_OBJECT_OP_FUNC(efl_file_load, _evas_image_efl_file_load),
       EFL_OBJECT_OP_FUNC(efl_file_unload, _evas_image_efl_file_unload),
       EVAS_IMAGE_EXTRA_OPS

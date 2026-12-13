@@ -1432,6 +1432,8 @@ elm_image_async_open_set(Eo *obj, Eina_Bool async)
    pd = efl_data_scope_get(obj, MY_CLASS);
    if (pd->async_enable == async) return;
    pd->async_enable = async;
+   /* the file is opened by the async thread, not by file_set */
+   efl_file_io_set(obj, !async);
    if (!async) _async_cancel(pd);
 }
 

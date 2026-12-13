@@ -6,6 +6,9 @@ class @beta Efl.Io.File extends Efl.Loop_Fd
       @Efl.Io.Closer.close_on_exec and
       @Efl.Io.Closer.close_on_invalidate are respected and default to
       $true. @Efl.Io.Closer.close_on_exec.set sets flag O_CLOEXEC.
+
+      @Efl.File.file_io is disabled by default: the file is opened with the
+      @.flags and not when the name is set.
     ]]
 
     methods {

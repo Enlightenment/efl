@@ -10,6 +10,11 @@ mixin Efl.File requires Efl.Object {
          [[The mmaped file from where an object will fetch the real
            data (it must be an @Eina.File).
 
+           Setting it also sets the name returned by @.file.get to the
+           name of the @Eina.File, or to $null when it is $null. Setting
+           the same @Eina.File again does nothing. This never calls
+           @.file.set.
+
            If mmap is set during object construction, the object will automatically
            call @.load during the finalize phase of construction.
          ]]
@@ -24,6 +29,14 @@ mixin Efl.File requires Efl.Object {
       }
       @property file {
          [[The file path from where an object will fetch the data.
+
+           When file I/O is enabled (see @.file_io) and the path is not a
+           URI (it does not contain "://"), the file is opened by this call
+           and set with @.mmap.set, so a file that cannot be opened is
+           reported here. The name is kept in that case, and @.load tries
+           again. Setting the path of a file that has not changed, as
+           @Eina.File decides, keeps what is loaded. Otherwise the name is
+           only stored and @.load opens it.
 
            If file is set during object construction, the object will automatically
            call @.load during the finalize phase of construction.
@@ -42,20 +55,20 @@ mixin Efl.File requires Efl.Object {
       @property file_io {
          [[If any I/O will take place when setting file
 
-           If file is set, there may be disk/file I/O done on the actual
-           resulting file path to see if it exists or is valid etc. to
-           avoid repeated settings of file to the same file causing
-           repeated loads of that file unless it keeps changing.
+           If file is set, the file is opened at once, which tells whether it
+           exists or is valid and lets repeated settings of the same unchanged
+           file keep what is loaded.
 
-           This will ddisable that I/O and thus any optimizations
-           avoiding re-loads etc.
+           This will disable that I/O: setting a file only stores its name,
+           and the file is opened by @.load.
          ]]
          set {
          }
          get {
          }
          values {
-            enabled: bool; [[If I/O is enabled. True by default.]]
+            enabled: bool; [[If I/O is enabled. True by default, but the classes that only
+                            use the name of the file default to $false.]]
          }
       }
       @property key {
@@ -92,8 +105,10 @@ mixin Efl.File requires Efl.Object {
          [[Perform all necessary operations to open and load file data into the object
            using the @.file (or @.mmap) and @.key properties.
 
-           In the case where @.file.set has been called on an object, this will internally
-           open the file and call @.mmap.set on the object using the opened file handle.
+           In the case where @.file.set has been called on an object and no file
+           is mapped (file I/O disabled, a URI, after @.unload or after a set that
+           could not open the file), this will internally open the file and call
+           @.mmap.set on the object using the opened file handle.
 
            Calling @.load on an object which has already performed file operations based on
            the currently set properties will have no effect.
@@ -106,7 +121,8 @@ mixin Efl.File requires Efl.Object {
          [[Perform all necessary operations to unload file data from the object.
 
            In the case where @.mmap.set has been externally called on an object, the file handle
-           stored in the object will be preserved.
+           stored in the object will be preserved. Otherwise the file handle is
+           released and the name is kept, so a later @.load opens the file again.
 
            Calling @.unload on an object which is not currently loaded will have no effect.
          ]]

@@ -60,6 +60,21 @@ static const char *exts[] = {
 #endif
 };
 
+EFL_START_TEST(evas_object_image_missing_file_error)
+{
+   Evas *e = _setup_evas();
+   Evas_Object *o = evas_object_image_add(e);
+
+   evas_object_image_file_set(o, "/nonexistent/missing.png", NULL);
+   ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_DOES_NOT_EXIST);
+
+   evas_object_image_file_set(o, TESTS_IMG_DIR "/Light-50.png", NULL);
+   ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_NONE);
+
+   evas_object_del(o);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_object_image_loader)
 {
    Evas *e = _setup_evas();
@@ -1967,6 +1982,7 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_save_from_proxy);
    tcase_add_test(tc, evas_object_image_proxy_source_null);
    tcase_add_test(tc, evas_object_image_load_head_skip);
+   tcase_add_test(tc, evas_object_image_missing_file_error);
 #ifdef BUILD_ENGINE_BUFFER
    tcase_add_test(tc, evas_object_image_buffer_crop_property);
    tcase_add_test(tc, evas_object_image_buffer_crop_render);

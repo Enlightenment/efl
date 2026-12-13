@@ -2,7 +2,11 @@ class @beta Efl.Canvas.Video extends Efl.Canvas.Group
                              implements Efl.File, Efl.Audio_Control, Efl.Player, Efl.Playable,
                                         Efl.Gfx.Image, Efl.Gfx.Image_Load_Controller
 {
-   [[Efl canvas video class]]
+   [[Efl canvas video class
+
+     File I/O is disabled by default: the file name or URI is passed to the
+     engine unchanged.
+   ]]
    methods {
         @property option {
              [[Sets options for the current module.
