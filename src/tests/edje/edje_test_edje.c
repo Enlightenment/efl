@@ -487,6 +487,39 @@ EFL_START_TEST(edje_test_virtual_file_lua)
 }
 EFL_END_TEST
 
+EFL_START_TEST(edje_test_virtual_file_change)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(500, 500);
+   Evas *evas = ecore_evas_get(ee);
+   const Eina_File *file_a, *file_b;
+   Evas_Object *obj, *background;
+   void *data_a, *data_b;
+
+   /* two edje files with the same name and a different content */
+   file_a = _virtual_edj_open("test_virtual_file.edj", &data_a);
+   file_b = _virtual_edj_open("test_layout.edj", &data_b);
+   fail_if(file_a == file_b);
+
+   obj = _virtual_edj_object_add(evas, file_a, "entry");
+   fail_if(edje_object_part_exists(obj, "background"));
+
+   fail_unless(edje_object_mmap_set(obj, file_b, "test_group"));
+   ck_assert_int_eq(edje_object_load_error_get(obj), EDJE_LOAD_ERROR_NONE);
+   fail_unless(edje_object_part_exists(obj, "background"));
+   fail_if(edje_object_part_exists(obj, "text"));
+
+   /* the same file again keeps what is loaded */
+   background = edje_object_part_object_get(obj, "background");
+   fail_unless(edje_object_mmap_set(obj, file_b, "test_group"));
+   ck_assert_ptr_eq(edje_object_part_object_get(obj, "background"), background);
+
+   evas_object_del(obj);
+   ecore_evas_free(ee);
+   _virtual_edj_close(file_a, data_a);
+   _virtual_edj_close(file_b, data_b);
+}
+EFL_END_TEST
+
 void edje_test_edje(TCase *tc)
 {
    tcase_add_test(tc, edje_test_edje_init);
@@ -503,4 +536,5 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_virtual_file_vector);
    tcase_add_test(tc, edje_test_virtual_file_embryo);
    tcase_add_test(tc, edje_test_virtual_file_lua);
+   tcase_add_test(tc, edje_test_virtual_file_change);
 }

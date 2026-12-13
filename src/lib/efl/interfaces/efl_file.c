@@ -101,6 +101,14 @@ _efl_file_file_set(Eo *obj, Efl_File_Data *pd, const char *file)
 
    same = !eina_stringshare_replace(&pd->vpath, tmp ?: file);
    free(tmp);
+   if (pd->setting)
+     {
+        /* From mmap_set, which compared the files: the name may be the same
+         * as before and may not exist on disk, as for a virtual file. */
+        pd->mtime = 0;
+        pd->loaded = EINA_FALSE;
+        return 0;
+     }
    if ((!pd->no_io) && (file))
      {
         err = stat(pd->vpath, &st);
@@ -113,14 +121,9 @@ _efl_file_file_set(Eo *obj, Efl_File_Data *pd, const char *file)
      }
    else pd->mtime = 0;
    pd->loaded = EINA_FALSE;
-   if (pd->setting)
-     err = 0; /* this is from mmap_set, which may provide a virtual file */
-   else
-     {
-        pd->setting = 1;
-        err = efl_file_mmap_set(obj, NULL);
-        pd->setting = 0;
-     }
+   pd->setting = 1;
+   err = efl_file_mmap_set(obj, NULL);
+   pd->setting = 0;
    return err;
 }
 
