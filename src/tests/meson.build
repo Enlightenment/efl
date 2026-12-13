@@ -45,4 +45,10 @@ if python3_prog.found()
        workdir: meson.project_source_root(),
        suite: 'lint',
        timeout: 600)
+
+  test('check-theme-includes', python3_prog,
+       args: [join_paths(meson.project_source_root(), 'scripts', 'check-theme-includes.py')],
+       workdir: meson.project_source_root(),
+       suite: 'lint',
+       timeout: master_timeout)
 endif
