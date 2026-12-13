@@ -85,9 +85,39 @@ EFL_START_TEST(efl_io_test_file_create_new)
 }
 EFL_END_TEST
 
+/* The file is opened by the class itself: the Efl.File mixin must not map it
+ * a second time. */
+EFL_START_TEST(efl_io_test_file_not_mapped_twice)
+{
+   char path[PATH_MAX];
+   char buf[sizeof(payload)];
+   Eina_Rw_Slice rw = { .mem = buf, .len = sizeof(buf) };
+   FILE *f;
+   Eo *file;
+
+   snprintf(path, sizeof(path), "%s/efl-io-file-map-%d.txt",
+            eina_environment_tmp_get(), (int)getpid());
+   f = fopen(path, "w");
+   fail_if(!f);
+   fputs(payload, f);
+   fclose(f);
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  efl_file_set(efl_added, path));
+   fail_if(!file);
+   ck_assert_ptr_null(efl_file_mmap_get(file));
+   ck_assert_int_eq(efl_io_reader_read(file, &rw), 0);
+   ck_assert_int_eq(rw.len, sizeof(payload) - 1);
+   ck_assert(!memcmp(rw.mem, payload, rw.len));
+   efl_del(file);
+   unlink(path);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_io(TCase *tc)
 {
    tcase_add_test(tc, efl_io_test_copier_source_set_after_construction);
    tcase_add_test(tc, efl_io_test_file_create_new);
+   tcase_add_test(tc, efl_io_test_file_not_mapped_twice);
 }

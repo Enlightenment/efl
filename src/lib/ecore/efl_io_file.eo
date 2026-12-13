@@ -56,6 +56,7 @@ class @beta Efl.Io.File extends Efl.Loop_Fd
         Efl.Object.constructor;
         Efl.Object.destructor;
         Efl.Object.finalize;
+        Efl.File.load;
         Efl.Loop_Fd.fd_file { set; }
         Efl.Io.Reader.read;
         Efl.Io.Writer.write;

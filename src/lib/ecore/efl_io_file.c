@@ -134,6 +134,14 @@ _efl_io_file_efl_object_destructor(Eo *o, Efl_Io_File_Data *pd EINA_UNUSED)
    efl_destructor(efl_super(o, MY_CLASS));
 }
 
+/* The file is opened with open(2) in finalize: loading it through the
+ * mixin would map the same file a second time. */
+EOLIAN static Eina_Error
+_efl_io_file_efl_file_load(Eo *o EINA_UNUSED, Efl_Io_File_Data *pd EINA_UNUSED)
+{
+   return 0;
+}
+
 EOLIAN static Efl_Object *
 _efl_io_file_efl_object_finalize(Eo *o, Efl_Io_File_Data *pd)
 {
