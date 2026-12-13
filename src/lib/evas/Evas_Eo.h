@@ -2,13 +2,6 @@
 # error You shall not include this header directly
 #endif
 
-#ifndef _EFL_CANVAS_VG_NODE_EO_CLASS_TYPE
-#define _EFL_CANVAS_VG_NODE_EO_CLASS_TYPE
-
-typedef Eo Efl_Canvas_Vg_Node;
-
-#endif
-
 struct _Efl_Canvas_Object_Animation_Event
 {
    const Efl_Event_Description *event_desc;

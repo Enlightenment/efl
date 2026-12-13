@@ -92,6 +92,19 @@ test('evas-stable-headers', evas_stable_headers,
   timeout : master_timeout
 )
 
+# The stable Evas classes must be reachable from <Evas.h> alone, without the
+# beta macro, which the project adds to every target.
+evas_stable_evas_h = executable('evas_stable_evas_h',
+  'evas_test_stable_evas_h.c',
+  dependencies: [evas],
+  c_args : ['-UEFL_BETA_API_SUPPORT']
+)
+
+test('evas-stable-evas-h', evas_stable_evas_h,
+  env : test_env,
+  timeout : master_timeout
+)
+
 evas_cpu_disable = executable('evas_cpu_disable',
   ['evas_test_cpu_disable.c'],
   dependencies: [evas_bin, evas, evas_ext_none_static_deps, eet], #internal headers, as below
