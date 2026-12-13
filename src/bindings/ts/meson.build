@@ -48,3 +48,37 @@ efl_ts_gen = custom_target('efl_ts_gen',
   build_by_default: true,
 )
 
+# An addon is loaded into the host process, which provides the napi_* symbols,
+# so it is a shared_module and is not linked against libnode.
+#
+# The addon is copied into package/ (one directory below the build dir), where
+# the $ORIGIN-relative RUNPATH meson generates for the build tree no longer
+# points at the in-tree libraries and the loader would fall back to a system
+# EFL. build_rpath adds absolute in-tree directories; meson drops build_rpath
+# when it installs the addon, so the installed one carries no build path.
+ts_rpath = []
+foreach d : ['elementary', 'eina', 'eet', 'emile', 'efl', 'eo', 'evas', 'ector',
+             'ecore', 'ecore_evas', 'ecore_input_evas', 'ecore_input', 'eeze',
+             'ecore_file', 'ecore_con', 'eldbus', 'ecore_imf', 'edje', 'embryo',
+             'efreet', 'ecore_ipc', 'eio', 'ecore_audio', 'ecore_imf_evas',
+             'ethumb_client', 'ethumb', 'emotion', 'ecore_x', 'ecore_wl2',
+             'ecore_drm2', 'elput']
+  ts_rpath += join_paths(meson.project_build_root(), 'src', 'lib', d)
+endforeach
+
+efl_ts_native = shared_module('efl_native',
+  'native/loop.c',
+  'native/objects.c',
+  'native/module.c',
+  efl_ts_gen[0],
+  efl_ts_gen[1],
+  include_directories: include_directories(ts_api_dir, '.', 'native'),
+  dependencies: [elementary, dependency('threads')],
+  name_prefix: '',
+  name_suffix: 'node',
+  build_rpath: ':'.join(ts_rpath),
+  # Installed by meson itself, so its RPATH is rewritten for the install tree.
+  install: true,
+  install_dir: ts_install_dir,
+)
+
