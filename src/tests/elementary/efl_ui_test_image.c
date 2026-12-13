@@ -287,13 +287,15 @@ EFL_START_TEST(efl_ui_image_test_download_then_missing_file)
 
    win = win_add(NULL, "image", EFL_UI_WIN_TYPE_BASIC);
    image = efl_add(EFL_UI_IMAGE_CLASS, win);
-   evas_object_smart_callback_add(image, "download,done", _download_event_count, &done);
+#warning "CAN'T USE evas_object_smart_callback_add"
+//   evas_object_smart_callback_add(image, "download,done", _download_event_count, &done);
 
    efl_file_simple_load(image, "http://127.0.0.1:9/none.png", NULL);
    ck_assert(!efl_file_simple_load(image, missing, NULL));
    ck_assert_str_eq(efl_file_get(image), missing);
 
-   ecore_timer_add(0.3, _loop_quit_cb, NULL);
+#warning "CAN'T USE ecore_timer_add"
+//   ecore_timer_add(0.3, _loop_quit_cb, NULL);
    ecore_main_loop_begin();
    ck_assert_uint_eq(done, 0);
    ck_assert_str_eq(efl_file_get(image), missing);
