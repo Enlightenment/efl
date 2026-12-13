@@ -71,6 +71,12 @@ EFL_START_TEST(evas_object_image_missing_file_error)
    evas_object_image_file_set(o, TESTS_IMG_DIR "/Light-50.png", NULL);
    ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_NONE);
 
+   evas_object_image_file_set(o, "/nonexistent/missing.png", NULL);
+   ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_DOES_NOT_EXIST);
+
+   evas_object_image_file_set(o, TESTS_IMG_DIR "/Light-50.png", NULL);
+   ck_assert_int_eq(evas_object_image_load_error_get(o), EVAS_LOAD_ERROR_NONE);
+
    evas_object_del(o);
 }
 EFL_END_TEST

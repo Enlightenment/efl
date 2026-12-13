@@ -47,10 +47,12 @@ _evas_image_file_load(Eo *eo_obj, Evas_Image_Data *o)
 
    if (f && (o->cur->f == f))
      {
-        if ((!o->cur->key) && (!key))
-          return EINA_TRUE;
-        if ((o->cur->key) && (key) && (!strcmp(o->cur->key, key)))
-          return EINA_TRUE;
+        if (((!o->cur->key) && (!key)) ||
+            ((o->cur->key) && (key) && (!strcmp(o->cur->key, key))))
+          {
+             if (o->engine_data) o->load_error = EFL_GFX_IMAGE_LOAD_ERROR_NONE;
+             return EINA_TRUE;
+          }
      }
 
    obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
