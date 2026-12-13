@@ -171,7 +171,6 @@ src/bin/elementary/test_events.c
 src/bin/elementary/test_explode.c
 src/bin/elementary/test_explode.h
 src/bin/elementary/test_external.c
-src/bin/elementary/test_factory.c
 src/bin/elementary/test_fileselector_button.c
 src/bin/elementary/test_fileselector.c
 src/bin/elementary/test_fileselector_entry.c
@@ -1955,8 +1954,6 @@ src/lib/elementary/elm_entry_eo.legacy.c
 src/lib/elementary/elm_entry_eo.legacy.h
 src/lib/elementary/elm_entry.h
 src/lib/elementary/elm_entry_legacy.h
-src/lib/elementary/elm_factory.c
-src/lib/elementary/elm_factory.h
 src/lib/elementary/elm_fileselector_button_eo.c
 src/lib/elementary/elm_fileselector_button_eo.h
 src/lib/elementary/elm_fileselector_button_eo.legacy.h

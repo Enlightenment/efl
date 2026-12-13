@@ -220,7 +220,6 @@ EAPI extern Elm_Version *elm_version;
 #include <elm_debug.h>
 #include <elm_diskselector.h>
 
-//#include <elm_factory.h>
 #include <elm_finger.h>
 #include <elm_flip.h>
 #include <elm_flipselector.h>

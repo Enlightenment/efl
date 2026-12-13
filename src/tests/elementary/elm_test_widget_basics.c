@@ -73,7 +73,6 @@ static const Simple_Test_Widget simple_widgets[] = {
   //{elm_combobox_add, "button"}, This is a beta widget which was never public and is written in a few ways that break basic assertions of widgets base class
   //{elm_thumb_add, "button"}, This dies because of a ethumb bug, where the log domain is not correctly inited
   //{elm_systray_add, "button"}, This is not a elm widget, but matches the API regax
-  //{elm_factory_add, "button"}, This is a beta widget which was never public but matches the API regax
   {NULL, NULL},
 };
 
