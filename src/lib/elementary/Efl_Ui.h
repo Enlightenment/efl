@@ -279,7 +279,6 @@ typedef Eo Efl_Ui_Spotlight_Indicator;
 # include <efl_ui_spin_button.eo.h>
 # include <efl_ui_slider.eo.h>
 # include <efl_ui_slider_interval.eo.h>
-# include <efl_ui_item.eo.h>
 # include <efl_ui_position_manager_entity.eo.h>
 # include <efl_ui_position_manager_data_access_v1.eo.h>
 # include <canvas/efl_input_clickable.eo.h>
@@ -307,7 +306,6 @@ typedef Eo Efl_Ui_Spotlight_Indicator;
 # include <efl_ui_tab_pager.eo.h>
 # include <efl_ui_select_model.eo.h>
 
-# include <efl_ui_list_view.eo.h>
 # include <efl_ui_view_model.eo.h>
 # include <efl_ui_collection_view.eo.h>
 # include <efl_ui_list_view.eo.h>

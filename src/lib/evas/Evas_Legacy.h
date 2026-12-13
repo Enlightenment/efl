@@ -4012,8 +4012,6 @@ EVAS_API void evas_vg_node_raise(Evas_Vg_Node *obj);
  */
 EVAS_API void evas_vg_node_lower(Evas_Vg_Node *obj);
 
-#include "canvas/efl_canvas_vg_node_eo.legacy.h"
-
 /**
  * @brief Get the stroke scaling factor used for stroking this path.
  *
@@ -4516,8 +4514,6 @@ EVAS_API void evas_vg_shape_stroke_fill_set(Evas_Vg_Shape *obj, Evas_Vg_Node *f)
  * @since 1.24
  */
 EVAS_API Evas_Vg_Node* evas_vg_shape_stroke_fill_get(const Evas_Vg_Shape *obj);
-
-#include "canvas/efl_canvas_vg_shape_eo.legacy.h"
 
 /**
  * @brief Set the list of color stops for the gradient.

@@ -39,7 +39,6 @@
 #include "using_decl.hh"
 #include "generation_contexts.hh"
 #include "blacklist.hh"
-#include "documentation.hh"
 
 namespace eolian_mono {
 

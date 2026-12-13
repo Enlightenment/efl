@@ -38,7 +38,6 @@
 #include "events.hh"
 #include "grammar/string.hpp"
 #include "grammar/attribute_replace.hpp"
-#include "grammar/integral.hpp"
 #include "grammar/case.hpp"
 #include "using_decl.hh"
 #include "utils.hh"
