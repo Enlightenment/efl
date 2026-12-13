@@ -150,6 +150,9 @@ endif
 if get_option('wl')
   efl_static_optional_args += ['-DEFL_STATIC_WL2=1']
 endif
+if get_option('drm')
+  efl_static_optional_args += ['-DEFL_STATIC_DRM2=1']
+endif
 if get_option('buffer')
   efl_static_optional_args += ['-DEFL_STATIC_BUFFER=1']
 endif
@@ -271,6 +274,13 @@ endif
 if full_static_xkbcommon and efl_opt['x11']
   efl_static_bundled_symbols += ['xkb_x11_keymap_new_from_device']
 endif
+if full_static_wayland
+  efl_static_bundled_symbols += ['wl_display_connect', 'wl_display_create',
+                                 'wl_cursor_theme_load', 'ffi_call']
+endif
+if full_static_libdrm
+  efl_static_bundled_symbols += ['drmModeGetResources']
+endif
 if full_static_libinput
   efl_static_bundled_symbols += ['libevdev_new', 'mtdev_open', 'libinput_udev_create_context']
 endif
@@ -307,6 +317,25 @@ if not meson.is_cross_build()
   foreach cc_word : meson.get_compiler('c').cmd_array()
     efl_static_consumer_args += ['--cc', cc_word]
   endforeach
+  #the packages efl-one.pc names are all that pkg-config may see, when the
+  #build has no system library but libudev: nothing else can come in
+  if (not full_static_gl) and (get_option('full-static-system').length() == 0)
+    efl_static_consumer_args += ['--only-listed-pkgs']
+    foreach system_pkg : efl_one_pc_requires
+      efl_static_consumer_args += ['--system-pkg=' + system_pkg]
+    endforeach
+  endif
+  if full_static_xkbcommon
+    efl_static_consumer_args += ['--bundled-header=xkbcommon/xkbcommon.h']
+  endif
+  if full_static_wayland
+    foreach header : ['wayland-util.h', 'wayland-version.h', 'wayland-client.h',
+                      'wayland-client-core.h', 'wayland-client-protocol.h',
+                      'wayland-server.h', 'wayland-server-core.h',
+                      'wayland-server-protocol.h', 'wayland-cursor.h']
+      efl_static_consumer_args += ['--bundled-header=' + header]
+    endforeach
+  endif
   if full_static_libinput
     efl_static_consumer_args += ['--libinput-quirks=' + full_static_libinput_quirks]
   endif

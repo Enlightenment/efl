@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <ctype.h>
 #include <sys/stat.h>
+#include <stdint.h>
 
 #include <Eina.h>
 #include <Eet.h>
@@ -22,6 +23,9 @@
 #endif
 #ifdef EFL_STATIC_XKB
 # include <xkbcommon/xkbcommon.h>
+#endif
+#ifdef EFL_STATIC_DRM2
+# include <Ecore_Drm2.h>
 #endif
 #ifdef EFL_STATIC_BUFFER
 # include <Ecore_Buffer.h>
@@ -830,6 +834,36 @@ _check_xkbcommon(void)
 }
 #endif
 
+#ifdef EFL_STATIC_DRM2
+/* ecore_drm2 calls libdrm through pointers that, in a build of shared
+ * libraries, are looked up in a libdrm opened by name. In the bundle they are
+ * the functions linked in: the pointers must be the addresses of the
+ * functions of this program, a libdrm of the system opened by name has
+ * others. libdrm has no header on the application side, so it is declared
+ * here. */
+extern void *(*sym_drmModeGetResources)(int fd);
+extern int (*sym_drmIoctl)(int fd, unsigned long request, void *arg);
+extern int (*sym_drmGetCap)(int fd, uint64_t capability, uint64_t *value);
+extern void *drmModeGetResources(int fd);
+extern int drmIoctl(int fd, unsigned long request, void *arg);
+extern int drmGetCap(int fd, uint64_t capability, uint64_t *value);
+
+static void
+_check_ecore_drm2(void)
+{
+   Eina_Bool init = ecore_drm2_init() > 0;
+
+   _check("ecore_drm2-init", init);
+   _check("ecore_drm2-libdrm-linked",
+          init &&
+          ((void *)sym_drmModeGetResources == (void *)drmModeGetResources) &&
+          ((void *)sym_drmIoctl == (void *)drmIoctl) &&
+          ((void *)sym_drmGetCap == (void *)drmGetCap));
+   if (init)
+     ecore_drm2_shutdown();
+}
+#endif
+
 #ifdef EFL_STATIC_LIBINPUT
 # include <stdarg.h>
 
@@ -967,6 +1001,9 @@ main(void)
 #endif
 #ifdef EFL_STATIC_EEZE
    _check_eeze();
+#endif
+#ifdef EFL_STATIC_DRM2
+   _check_ecore_drm2();
 #endif
 #ifdef EFL_STATIC_WL2
    _check_ecore_wl2();

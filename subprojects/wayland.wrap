@@ -1,0 +1,12 @@
+[wrap-file]
+directory = wayland-1.26.0
+source_url = https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz
+source_filename = wayland-1.26.0.tar.xz
+source_hash = 64176eaa46e4969903e286f8e5ef8331affc17fdf03ac9b58381d2b23162b7a3
+source_fallback_url = https://wrapdb.mesonbuild.com/v2/wayland_1.26.0-1/get_source/wayland-1.26.0.tar.xz
+wrapdb_version = 1.26.0-1
+diff_files = wayland-full-static.patch
+
+[provide]
+dependency_names = wayland-client, wayland-cursor, wayland-egl, wayland-server
+program_names = wayland-scanner

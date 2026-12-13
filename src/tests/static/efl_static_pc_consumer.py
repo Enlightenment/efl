@@ -62,6 +62,16 @@ def main():
     ap.add_argument('--libinput-quirks', default=None,
                     help='where the bundled libinput is built to read its '
                     'quirks, which the install must fill')
+    ap.add_argument('--bundled-header', action='append', default=[],
+                    help='a header of a bundled library that the install '
+                    'must provide, as the headers of the system could hide '
+                    'its absence')
+    ap.add_argument('--only-listed-pkgs', action='store_true',
+                    help='pkg-config sees nothing but efl-one.pc and the '
+                    '--system-pkg packages, so that a third party library the '
+                    'bundle should hold cannot come from the system')
+    ap.add_argument('--system-pkg', action='append', default=[],
+                    help='a package of the system that efl-one.pc may need')
     ap.add_argument('--cflag', action='append', default=[],
                     help='extra compiler flag, given for every program')
     args = ap.parse_args()
@@ -129,9 +139,26 @@ def main():
                   'packages of the system failed')
             return 1
 
+        for header in args.bundled_header:
+            if not glob.glob(os.path.join(stage, '**', 'efl-*', 'bundled', header),
+                             recursive=True):
+                print('the install has no bundled header ' + header)
+                return 1
+
         env = dict(os.environ)
         env['PKG_CONFIG_PATH'] = pc_dir
         env.pop('PKG_CONFIG_LIBDIR', None)
+        if args.only_listed_pkgs:
+            only_pc = os.path.join(tmp, 'only-pc')
+            os.mkdir(only_pc)
+            for pkg in args.system_pkg:
+                found = run_capture([pkg_config, '--variable=pcfiledir', pkg])
+                if found.returncode != 0:
+                    print('pkg-config does not know ' + pkg)
+                    return SKIP
+                shutil.copy(os.path.join(found.stdout.strip(), pkg + '.pc'), only_pc)
+            env['PKG_CONFIG_LIBDIR'] = pc_dir + os.pathsep + only_pc
+            env.pop('PKG_CONFIG_PATH')
         flags = run_capture([pkg_config, '--static', '--cflags', '--libs',
                              '--define-variable=prefix=' + prefix, 'efl-one'],
                             env=env)

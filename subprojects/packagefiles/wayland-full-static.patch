@@ -1,0 +1,76 @@
+--- a/meson.build
++++ b/meson.build
+@@ -143,3 +143,14 @@
+ 		install_dir: join_paths(get_option('prefix'), get_option('datadir'), 'aclocal'),
+ 	)
+ endif
++
++# full-static: the headers that the installed headers of EFL include, for the
++# parent project to install (it may not name files of a subproject itself)
++efl_wayland_headers = files(
++	'src/wayland-util.h',
++	'src/wayland-client.h',
++	'src/wayland-client-core.h',
++	'src/wayland-server.h',
++	'src/wayland-server-core.h',
++	'cursor/wayland-cursor.h',
++)
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -7,7 +7,7 @@
+ wayland_version_h.set('WAYLAND_VERSION_MAJOR', wayland_version[0].to_int())
+ wayland_version_h.set('WAYLAND_VERSION_MINOR', wayland_version[1].to_int())
+ wayland_version_h.set('WAYLAND_VERSION_MICRO', wayland_version[2].to_int())
+-configure_file(
++wayland_version_file = configure_file(
+ 	input: 'wayland-version.h.in',
+ 	output: 'wayland-version.h',
+ 	configuration: wayland_version_h,
+@@ -160,6 +160,15 @@
+ 		output: 'wayland-protocol.c'
+ 	)
+ 
++	# full-static: one copy of the interfaces for the client and the server,
++	# as a static link of both would define them twice
++	wayland_protocol = static_library(
++		'wayland-protocol',
++		sources: wayland_protocol_c,
++		include_directories: root_inc,
++		dependencies: wayland_util_dep,
++	)
++
+ 	if wayland_version[0] != '1'
+ 		# The versioning used for the shared libraries assumes that the major
+ 		# version of Wayland as a whole will increase to 2 if and only if there
+@@ -174,7 +183,6 @@
+ 		sources: [
+ 			wayland_server_protocol_core_h,
+ 			wayland_server_protocol_h,
+-			wayland_protocol_c,
+ 			'wayland-server.c',
+ 			'wayland-shm.c',
+ 			'event-loop.c'
+@@ -186,6 +194,7 @@
+ 			epoll_dep,
+ 			ffi_dep,
+ 			wayland_private_dep,
++			declare_dependency(link_with: wayland_protocol),
+ 			wayland_util_dep,
+ 			mathlib_dep,
+ 			threads_dep,
+@@ -227,7 +236,6 @@
+ 		sources: [
+ 			wayland_client_protocol_core_h,
+ 			wayland_client_protocol_h,
+-			wayland_protocol_c,
+ 			'wayland-client.c'
+ 		],
+ 		# To avoid an unnecessary SONAME bump, wayland 1.x.y produces
+@@ -237,6 +245,7 @@
+ 			epoll_dep,
+ 			ffi_dep,
+ 			wayland_private_dep,
++			declare_dependency(link_with: wayland_protocol),
+ 			wayland_util_dep,
+ 			mathlib_dep,
+ 			threads_dep

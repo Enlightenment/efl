@@ -358,6 +358,77 @@ if full_static_libinput
   full_static_libinput_quirks_src = libinput_project.get_variable('libinput_quirks_dir')
 endif
 
+#wayland and libdrm are the ones of the system while the GL drivers are
+#(Mesa links them, and an application that mixes two copies of libwayland
+#breaks). Without GL they are compiled from source. Only the libraries
+#the build uses come in, and the wayland-scanner of the subproject, built
+#for the build machine, generates the protocol code. wayland-protocols stays
+#a package of the system: it is the XML of the protocols and nothing else.
+#libffi is what libwayland builds on.
+full_static_wayland = (not full_static_gl) and (get_option('wl') or
+                       get_option('wl-deprecated') or get_option('drm-deprecated'))
+full_static_libdrm = (not full_static_gl) and (get_option('drm') or get_option('drm-deprecated'))
+
+if full_static_wayland
+  libffi_project = subproject('libffi',
+    default_options : [
+      'default_library=static',
+      'tests=false',
+      'doc=false',
+      'ffi-debug=false',
+      'purify_safety=false',
+      'pax_emutramp=false',
+    ],
+  )
+  full_static_bundled_libs += libffi_project.get_variable('ffi_lib')
+
+  wayland_project = subproject('wayland',
+    default_options : [
+      'default_library=static',
+      'libraries=true',
+      'scanner=true',
+      'tests=false',
+      'documentation=false',
+      'dtd_validation=false',
+    ],
+  )
+  full_static_bundled_libs += [
+    wayland_project.get_variable('wayland_protocol'),
+    wayland_project.get_variable('wayland_client'),
+    wayland_project.get_variable('wayland_server'),
+    wayland_project.get_variable('wayland_cursor'),
+  ]
+endif
+
+#the core of libdrm, not the drivers' own libraries (the GPU drivers are
+#Mesa's, and EFL uses none of them)
+if full_static_libdrm
+  libdrm_project = subproject('libdrm',
+    default_options : [
+      'default_library=static',
+      'intel=disabled',
+      'radeon=disabled',
+      'amdgpu=disabled',
+      'nouveau=disabled',
+      'vmwgfx=disabled',
+      'omap=disabled',
+      'exynos=disabled',
+      'freedreno=disabled',
+      'tegra=disabled',
+      'vc4=disabled',
+      'etnaviv=disabled',
+      'cairo-tests=disabled',
+      'man-pages=disabled',
+      'valgrind=disabled',
+      'freedreno-kgsl=false',
+      'install-test-programs=false',
+      'udev=false',
+      'tests=false',
+    ],
+  )
+  full_static_bundled_libs += libdrm_project.get_variable('libdrm')
+endif
+
 #A plain "meson test" runs the tests of EFL only: the tests of a subproject
 #are in a suite named after it, and a failure of a third party test on some
 #host must not turn the gate red. They still run with --suite <name>.
@@ -366,7 +437,7 @@ full_static_bundled_names = [
   'zlib', 'libpng', 'libjpeg-turbo', 'freetype2', 'harfbuzz', 'fribidi',
   'expat', 'fontconfig', 'luajit', 'openssl', 'dbus', 'util-linux',
   'libtiff', 'libwebp', 'giflib', 'libopenjp2', 'libxkbcommon', 'mtdev',
-  'libevdev', 'libinput',
+  'libevdev', 'libinput', 'libffi', 'wayland', 'libdrm',
 ]
 add_test_setup('eflonly',
   exclude_suites : full_static_bundled_names,

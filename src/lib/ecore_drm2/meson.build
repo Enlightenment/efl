@@ -1,6 +1,10 @@
 ecore_drm2_deps = [eeze, elput]
 ecore_drm2_pub_deps = [ecore]
 ecore_drm2_ext_deps = [dl, libdrm]
+#the symbols of libdrm are linked, not looked up in a library opened at run time
+if full_static
+  ecore_drm2_ext_deps += dependency('libdrm')
+endif
 
 ecore_drm2_header_src = [
   'Ecore_Drm2.h'
