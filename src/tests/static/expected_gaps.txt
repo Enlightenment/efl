@@ -56,12 +56,9 @@ open:/usr/share/mime/magic
 # Optional: eina links libunwind only when it finds it (optional dependency),
 # and full-static only asks for it when libunwind is in -Dfull-static-system.
 [libunwind] ?needed:libunwind*.so*
-needed:libssl.so.*
-needed:libcrypto.so.*
 needed:libdbus-1.so.*
 needed:libmount.so.*
 needed:libudev.so.*
-needed:liblua*.so*
 # fontconfig reads the configuration of the host.
 open:/etc/fonts/*
 # Optional: the image loader libraries depend on -Devas-loaders-disabler.
@@ -75,6 +72,10 @@ open:/etc/fonts/*
 open:/
 # The OpenSSL configuration directory depends on the distribution.
 open:*/openssl.cnf
+# Optional: the default CA file and directory of OpenSSL, which depend on
+# the host.
+?open:/etc/ssl/cert.pem
+?open:/etc/ssl/certs
 # Optional: only present for devices the host has.
 ?open:/run/udev/data/*
 # The X libraries are linked only with -Dx11, which full-static

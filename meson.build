@@ -365,7 +365,8 @@ luaold_interpreters = [
 lua_pc_name = ''
 have_elua = get_option('elua')
 
-if get_option('lua-interpreter') == 'lua'
+#full-static always builds LuaJIT, whatever lua-interpreter says
+if get_option('lua-interpreter') == 'lua' and not full_static
   config_h.set('ENABLE_LUA_OLD', '1')
   foreach l : luaold_interpreters
     lua = dependency(l[0], version: l[1], required:false)
@@ -381,7 +382,7 @@ if get_option('lua-interpreter') == 'lua'
     message('Using experimental Elua with interpreter support...')
   endif
 else
-  lua = dependency(get_option('lua-interpreter'))
+  lua = dependency(full_static ? 'luajit' : get_option('lua-interpreter'))
   lua_pc_name = 'luajit'
 endif
 

@@ -6,6 +6,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <ctype.h>
 #include <sys/stat.h>
 
 #include <Eina.h>
@@ -652,6 +654,106 @@ _check_fontconfig(void)
      FcPatternDestroy(pattern);
 }
 
+/* The few LuaJIT and OpenSSL calls the test needs, declared here: the
+ * application side has no header of the bundled copies. */
+extern void *luaL_newstate(void);
+extern int luaJIT_setmode(void *state, int index, int mode);
+extern void lua_close(void *state);
+extern void *TLS_client_method(void);
+extern void *SSL_CTX_new(const void *method);
+extern void SSL_CTX_free(void *ctx);
+extern void *SSL_new(void *ctx);
+extern void SSL_free(void *ssl);
+extern void *EVP_CIPHER_CTX_new(void);
+extern void EVP_CIPHER_CTX_free(void *ctx);
+extern const void *EVP_aes_128_cbc(void);
+extern int EVP_EncryptInit_ex(void *ctx, const void *cipher, void *engine,
+                              const unsigned char *key, const unsigned char *iv);
+extern const char *X509_get_default_cert_dir(void);
+extern int SSL_CTX_set_default_verify_paths(void *ctx);
+extern void *SSL_CTX_get_cert_store(const void *ctx);
+extern void *X509_STORE_get1_all_certs(void *store);
+extern int OPENSSL_sk_num(const void *stack);
+extern void OPENSSL_sk_pop_free(void *stack, void (*free_func)(void *));
+extern void X509_free(void *cert);
+
+/* a CA directory is read lazily by hash, so it is checked for the
+ * hash-named entries (eight hexadecimal digits, a dot, a number) that
+ * OpenSSL looks certificates up by */
+static Eina_Bool
+_ca_dir_has_hashed_entry(const char *dir)
+{
+   struct dirent *entry;
+   Eina_Bool found = EINA_FALSE;
+   DIR *handle;
+
+   if (!dir)
+     return EINA_FALSE;
+   handle = opendir(dir);
+   if (!handle)
+     return EINA_FALSE;
+   while (!found && (entry = readdir(handle)))
+     {
+        const char *name = entry->d_name;
+        int i;
+
+        for (i = 0; i < 8; i++)
+          {
+             if (!isxdigit((unsigned char)name[i]))
+               break;
+          }
+        found = (i == 8) && (name[8] == '.') && isdigit((unsigned char)name[9]);
+     }
+   closedir(handle);
+   return found;
+}
+
+/* the bundled LuaJIT runs a state, and the bundled OpenSSL creates a
+ * session and a cipher, and finds CA certificates where the host keeps
+ * them rather than under the prefix of EFL: the default verify paths load,
+ * and either the default CA file filled the store with certificates or the
+ * default CA directory holds hashed entries */
+static void
+_check_luajit_openssl(void)
+{
+   const unsigned char key[16] = { 0 };
+   const unsigned char iv[16] = { 0 };
+   void *state = luaL_newstate();
+   void *ctx = SSL_CTX_new(TLS_client_method());
+   void *ssl = ctx ? SSL_new(ctx) : NULL;
+   void *cipher_ctx = EVP_CIPHER_CTX_new();
+   void *certs;
+   Eina_Bool ca_ok = EINA_FALSE;
+
+   _check("luajit-state", state && luaJIT_setmode(state, 0, 0x0100));
+   if (state)
+     lua_close(state);
+
+   _check("openssl-session", ssl != NULL);
+   if (ssl)
+     SSL_free(ssl);
+
+   _check("openssl-cipher",
+          cipher_ctx && EVP_EncryptInit_ex(cipher_ctx, EVP_aes_128_cbc(), NULL, key, iv));
+   if (cipher_ctx)
+     EVP_CIPHER_CTX_free(cipher_ctx);
+
+   if (ctx && (SSL_CTX_set_default_verify_paths(ctx) == 1))
+     {
+        certs = X509_STORE_get1_all_certs(SSL_CTX_get_cert_store(ctx));
+        if (certs)
+          {
+             ca_ok = (OPENSSL_sk_num(certs) > 0);
+             OPENSSL_sk_pop_free(certs, X509_free);
+          }
+        if (!ca_ok)
+          ca_ok = _ca_dir_has_hashed_entry(X509_get_default_cert_dir());
+     }
+   _check("openssl_default_ca_path_exists", ca_ok);
+   if (ctx)
+     SSL_CTX_free(ctx);
+}
+
 int
 main(void)
 {
@@ -694,6 +796,7 @@ main(void)
    _check_elementary();
    _check_emotion();
    _check_fontconfig();
+   _check_luajit_openssl();
 #ifdef EFL_STATIC_EEZE
    _check_eeze();
 #endif

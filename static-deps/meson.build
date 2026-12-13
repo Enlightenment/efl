@@ -120,3 +120,22 @@ full_static_bundled_libs += fontconfig_project.get_variable('libfontconfig')
 #the fontconfig wrap only provides its dependency to a lookup that finds no
 #system copy, so the override is made here
 meson.override_dependency('fontconfig', fontconfig_project.get_variable('fontconfig_dep'))
+
+#LuaJIT for the edje scripts and the evas filters, without its command line
+#interpreter. Its build runs tools on the build machine, which is why
+#full-static refuses a cross build
+luajit_project = subproject('luajit',
+  default_options : ['default_library=static', 'luajit=false'],
+)
+full_static_bundled_libs += luajit_project.get_variable('luajit_static_lib')
+
+#OpenSSL for emile and ecore_con, without its command line tool. The wrap
+#looks for the certificates in /etc/ssl, where the host keeps them (the
+#OPENSSLDIR of Linux builds), not under the prefix of EFL
+openssl_project = subproject('openssl',
+  default_options : ['default_library=static'],
+)
+full_static_bundled_libs += [
+  openssl_project.get_variable('libcrypto_lib'),
+  openssl_project.get_variable('libssl_lib'),
+]

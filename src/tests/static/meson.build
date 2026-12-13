@@ -241,6 +241,7 @@ efl_static_bundled_symbols = [
   'jpeg_CreateDecompress', 'jpeg_start_compress',
   'FT_Init_FreeType', 'hb_shape', 'hb_ft_font_create',
   'fribidi_get_par_embedding_levels_ex', 'FcInit', 'XML_ParserCreate',
+  'luaL_newstate', 'luaJIT_setmode', 'SSL_new', 'EVP_EncryptInit_ex',
 ]
 
 test('efl-static-bundled', python3,
