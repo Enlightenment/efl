@@ -29,6 +29,7 @@
 #include "elm_part_helper.h"
 #include "efl_ui_win_part.eo.h"
 #include "elm_plug_eo.h"
+#include "eo_internal.h"
 #include "efl_ui_win_legacy_eo.h"
 #include "efl_ui_win_socket_legacy_eo.h"
 #include "efl_ui_win_inlined_legacy_eo.h"
@@ -6007,7 +6008,7 @@ _efl_ui_win_efl_object_constructor(Eo *obj, Efl_Ui_Win_Data *pd)
 
    // For bindings: if no parent, allow simple unref
    if (!efl_parent_get(obj))
-     efl_allow_parent_unref_set(obj, EINA_TRUE);
+     ___efl_allow_parent_unref_set(obj, EINA_TRUE);
 
    if (!elm_widget_is_legacy(obj))
      pd->type = EFL_UI_WIN_TYPE_BASIC;

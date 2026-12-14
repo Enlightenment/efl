@@ -17,6 +17,12 @@ EO_API const Efl_Event_Description *efl_object_legacy_only_event_description_get
 
 EO_API void ___efl_auto_unref_set(Eo *obj_id, Eina_Bool enable);
 
+/* Let efl_unref() take an object to zero while it still has a parent,
+ * without the error that normally reports it. For objects whose owner is
+ * the caller rather than the parent: input events handed out to bindings,
+ * and windows created without a parent. */
+EO_API void ___efl_allow_parent_unref_set(Eo *obj_id, Eina_Bool allow);
+
 EO_API int ___efl_ref2_count(const Eo *obj_id);
 EO_API void ___efl_ref2_reset(const Eo *obj_id);
 

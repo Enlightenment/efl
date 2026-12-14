@@ -2906,19 +2906,16 @@ err_parent:
    goto err_parent_back;
 }
 
-EOLIAN static void
-_efl_object_allow_parent_unref_set(Eo *obj_id, Efl_Object_Data *pd, Eina_Bool allow)
+EO_API void
+___efl_allow_parent_unref_set(Eo *obj_id, Eina_Bool allow)
 {
+   Efl_Object_Data *pd;
+
    EO_OBJ_POINTER_RETURN(obj_id, obj);
+   pd = efl_data_scope_get(obj_id, EFL_OBJECT_CLASS);
    obj->allow_parent_unref = !!allow;
    pd->allow_parent_unref = !!allow;
    EO_OBJ_DONE(obj_id);
-}
-
-EOLIAN static Eina_Bool
-_efl_object_allow_parent_unref_get(const Eo *obj_id EINA_UNUSED, Efl_Object_Data *pd)
-{
-   return pd->allow_parent_unref;
 }
 
 EO_API void

@@ -6,6 +6,7 @@
 
 #include "evas_common_private.h"
 #include "evas_private.h"
+#include "eo_internal.h"
 
 #define MY_CLASS EFL_INPUT_POINTER_CLASS
 
@@ -120,7 +121,7 @@ _efl_input_pointer_efl_duplicate_duplicate(const Eo *obj, Efl_Input_Pointer_Data
         return NULL;
      }
    evt = efl_add(MY_CLASS, efl_parent_get(obj),
-                 efl_allow_parent_unref_set(efl_added, EINA_TRUE));
+                 ___efl_allow_parent_unref_set(efl_added, EINA_TRUE));
    ev = efl_data_scope_get(evt, MY_CLASS);
    if (!ev) return NULL;
 
