@@ -34,13 +34,13 @@ _setup(void)
    snprintf(buf, sizeof(buf), FAKE_SERVER_BUS ".%s", basename(__FILE__));
    fake_server = fake_server_start(&fake_server_data, buf);
 
-   fake_server_object = efl_add(ELDBUS_MODEL_OBJECT_CLASS, efl_main_loop_get(),
+   fake_server_object = efl_add(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
                                 eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION, NULL, EINA_FALSE),
-                                eldbus_model_object_bus_set(efl_added, buf),
-                                eldbus_model_object_path_set(efl_added, FAKE_SERVER_PATH));
+                                eldbus_object_model_bus_set(efl_added, buf),
+                                eldbus_object_model_path_set(efl_added, FAKE_SERVER_PATH));
    ck_assert_ptr_ne(NULL, fake_server_object);
 
-   fake_server_proxy = eldbus_model_proxy_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
+   fake_server_proxy = eldbus_proxy_model_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
 }
 
 static void
@@ -160,13 +160,13 @@ EFL_END_TEST
 
 EFL_START_TEST(children_slice_get)
 {
-   Eldbus_Model_Arguments *method1 = efl_model_nth_child_get(fake_server_proxy, 0);
-   Eldbus_Model_Arguments *method2 = efl_model_nth_child_get(fake_server_proxy, 1);
-   Eldbus_Model_Arguments *signal1 = efl_model_nth_child_get(fake_server_proxy, 2);
+   Eldbus_Arguments_Model *method1 = efl_model_nth_child_get(fake_server_proxy, 0);
+   Eldbus_Arguments_Model *method2 = efl_model_nth_child_get(fake_server_proxy, 1);
+   Eldbus_Arguments_Model *signal1 = efl_model_nth_child_get(fake_server_proxy, 2);
 
-   const char *actual_method1_name = eldbus_model_arguments_arg_name_get(method1);
-   const char *actual_method2_name = eldbus_model_arguments_arg_name_get(method2);
-   const char *actual_signal1_name = eldbus_model_arguments_arg_name_get(signal1);
+   const char *actual_method1_name = eldbus_arguments_model_member_name_get(method1);
+   const char *actual_method2_name = eldbus_arguments_model_member_name_get(method2);
+   const char *actual_signal1_name = eldbus_arguments_model_member_name_get(signal1);
 
    ck_assert_ptr_ne(NULL, actual_method1_name);
    ck_assert_ptr_ne(NULL, actual_method2_name);
@@ -214,7 +214,7 @@ EFL_START_TEST(child_del)
 }
 EFL_END_TEST
 
-void eldbus_test_fake_server_eldbus_model_proxy(TCase *tc)
+void eldbus_test_fake_server_eldbus_proxy_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, NULL);
    tcase_add_test(tc, properties_get);

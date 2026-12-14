@@ -30,16 +30,16 @@ _setup(void)
    snprintf(buf, sizeof(buf), FAKE_SERVER_BUS ".%s", basename(__FILE__));
    fake_server = fake_server_start(&fake_server_data, buf);
 
-   fake_server_object = efl_add(ELDBUS_MODEL_OBJECT_CLASS, efl_main_loop_get(),
+   fake_server_object = efl_add(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
                                 eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION, NULL, EINA_FALSE),
-                                eldbus_model_object_bus_set(efl_added, buf),
-                                eldbus_model_object_path_set(efl_added, FAKE_SERVER_PATH));
+                                eldbus_object_model_bus_set(efl_added, buf),
+                                eldbus_object_model_path_set(efl_added, FAKE_SERVER_PATH));
    ck_assert_ptr_ne(NULL, fake_server_object);
 
-   fake_server_proxy = eldbus_model_proxy_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
+   fake_server_proxy = eldbus_proxy_model_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
    ck_assert_ptr_ne(NULL, fake_server_proxy);
 
-   method = eldbus_model_method_from_proxy_get(fake_server_proxy, FAKE_SERVER_SUM_METHOD_NAME);
+   method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_SUM_METHOD_NAME);
    ck_assert_ptr_ne(NULL, method);
 }
 
@@ -172,14 +172,14 @@ EFL_START_TEST(call)
    check_efl_model_property_int_set(method, ARGUMENT_A, 12345678);
    check_efl_model_property_int_set(method, ARGUMENT_B, 87654321);
 
-   eldbus_model_method_call(method);
+   eldbus_method_model_call(method);
 
-   efl_model_wait_for_event(method, ELDBUS_MODEL_METHOD_EVENT_SUCCESSFUL_CALL);
+   efl_model_wait_for_event(method, ELDBUS_METHOD_MODEL_EVENT_SUCCESSFUL_CALL);
    check_efl_model_property_int_eq(method, ARGUMENT_RESULT, 99999999);
 }
 EFL_END_TEST
 
-void eldbus_test_eldbus_model_method(TCase *tc)
+void eldbus_test_eldbus_method_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
    tcase_add_test(tc, properties_get);

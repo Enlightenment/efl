@@ -1,16 +1,16 @@
-#ifndef _ELDBUS_MODEL_PROXY_PRIVATE_H
-#define _ELDBUS_MODEL_PROXY_PRIVATE_H
+#ifndef _ELDBUS_PROXY_MODEL_PRIVATE_H
+#define _ELDBUS_PROXY_MODEL_PRIVATE_H
 
 #include "Eldbus_Model.h"
 
 #include <stdbool.h>
 
-typedef struct _Eldbus_Model_Proxy_Data Eldbus_Model_Proxy_Data;
+typedef struct _Eldbus_Proxy_Model_Data Eldbus_Proxy_Model_Data;
 
 /**
- * eldbus_model_proxy
+ * eldbus_proxy_model
  */
-struct _Eldbus_Model_Proxy_Data
+struct _Eldbus_Proxy_Model_Data
 {
    Eo *obj;
 

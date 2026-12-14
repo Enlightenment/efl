@@ -80,9 +80,8 @@
 #include <stdarg.h>
 #include <Efl_Config.h>
 #include <Eo.h>
-#ifdef EFL_BETA_API_SUPPORT
+/* The model classes below are built on Efl.Model, which Efl.h declares. */
 #include <Efl.h>
-#endif
 #ifdef EAPI
 # undef EAPI
 #endif
@@ -242,17 +241,15 @@ typedef struct _Eldbus_Object Eldbus_Object;
 #include "eldbus_service.h"
 #include "eldbus_introspection.h"
 
-#ifdef EFL_BETA_API_SUPPORT
-
+/* The model classes are not behind EFL_BETA_API_SUPPORT. Only their members
+   that take a C handle are, each one on its own. */
 #include "eldbus_model.eo.h"
-#include "eldbus_model_arguments.eo.h"
-#include "eldbus_model_connection.eo.h"
-#include "eldbus_model_method.eo.h"
-#include "eldbus_model_object.eo.h"
-#include "eldbus_model_proxy.eo.h"
-#include "eldbus_model_signal.eo.h"
-
-#endif
+#include "eldbus_arguments_model.eo.h"
+#include "eldbus_connection_model.eo.h"
+#include "eldbus_method_model.eo.h"
+#include "eldbus_object_model.eo.h"
+#include "eldbus_proxy_model.eo.h"
+#include "eldbus_signal_model.eo.h"
 
 #ifdef __cplusplus
 }

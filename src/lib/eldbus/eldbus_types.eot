@@ -2,9 +2,18 @@ struct @beta @extern Eldbus.Proxy; [[Represents a client object bound to an inte
 struct @beta @extern Eldbus.Connection; [[Represents a connection of one the type of connection with the DBus daemon.]]
 struct @beta @extern Eldbus.Object; [[Represents an object path already attached with bus name or unique id]]
 
-enum @beta @extern Eldbus.Connection.Type
+enum @extern Eldbus.Connection_Type
 {
-    [[Eldbus connection type]]
+    [[Which bus a connection is to.
+
+      This is the one eldbus type an application names rather than receives:
+      @Eldbus.Model.connect takes it to say which bus a model tree is on. The
+      rest of eldbus_types stays beta -- the connection, object and proxy
+      handles and the introspection structs are how the models work, not how a
+      caller addresses one.
+
+      @since 1.30
+    ]]
     unknown = 0, [[Sentinel, not a real type]]
     session, [[Regular user session bus, used for applications and services running per user]]
     system, [[System-wide connection bus, used for system services]]

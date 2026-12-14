@@ -1,0 +1,34 @@
+class Eldbus.Signal_Model extends Eldbus.Arguments_Model {
+    [[One signal of one D-Bus interface, as a model.
+
+      Reached as a child of an @Eldbus.Proxy_Model, and named by
+      @Eldbus.Arguments_Model.member_name. When the signal arrives its
+      arguments become readable properties and
+      @[Efl.Model.properties,changed] is emitted.
+
+      @since 1.30
+    ]]
+
+    methods {
+        signal_constructor @beta {
+              [[Construct from an Eldbus_Proxy and introspection data.
+
+                Note: stays beta. It takes C handles, and the proxy model that
+                creates this one supplies them. See @Eldbus.Model.connection.
+
+                Present as beta API since 1.16.
+                ]]
+            params {
+                @in proxy: ptr(Eldbus.Proxy); [[Eldbus proxy]]
+                @in signal: ptr(const(Eldbus.Introspection.Signal)); [[The introspected method]]
+            }
+        }
+    }
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.invalidate;
+    }
+    constructors {
+        .signal_constructor;
+    }
+}

@@ -1,0 +1,51 @@
+class Eldbus.Object_Model extends Eldbus.Model {
+    [[One object path on one bus name, as a model.
+
+      Set @.bus and @.path to say which; its children are the interfaces that
+      object implements, each an @Eldbus.Proxy_Model, discovered by
+      introspecting it.
+
+      @since 1.30
+    ]]
+
+    data: Eldbus_Object_Model_Data;
+    methods {
+        @property bus {
+            [[The D-Bus name of the peer the object is on: a well-known name
+              such as $org.freedesktop.DBus, or a unique name such as $:1.42.
+
+              The model cannot be finalized without it.]]
+            get { }
+            set { }
+            values {
+                bus: string @nullable; [[The name. $null until it is set.]]
+            }
+        }
+        @property path {
+            [[The object path of the object on that peer, such as
+              $/org/freedesktop/DBus.
+
+              The model cannot be finalized without it.]]
+            get { }
+            set { }
+            values {
+                path: string @nullable; [[The path. $null until it is set.]]
+            }
+        }
+    }
+    constructors {
+        /* finalize refuses to complete without both, so both are
+           constructors: a C caller may set any property inside efl_add, but
+           a generated binding only gets the ones this block names. */
+        .bus;
+        .path;
+    }
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.finalize;
+        Efl.Object.invalidate;
+        Efl.Object.destructor;
+        Efl.Model.children_slice_get;
+        Efl.Model.children_count { get; }
+    }
+}

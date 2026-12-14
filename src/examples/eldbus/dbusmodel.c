@@ -71,7 +71,7 @@ process(Eo *child, unsigned int index)
 
    buf = eina_strbuf_new();
 
-   const char *name = eldbus_model_proxy_name_get(child);
+   const char *name = eldbus_proxy_model_interface_name_get(child);
 
    EINA_ITERATOR_FOREACH(properties, property)
      {
@@ -156,7 +156,7 @@ static const Ecore_Getopt options = {
   "(C) 2016 Enlightenment Project", /* copyright */
   "BSD 2-Clause", /* license */
   /* long description, may be multiline and contain \n */
-  "Example of Eldbus.Model.Object to fetch children and properties.\n",
+  "Example of Eldbus.Object_Model to fetch children and properties.\n",
   EINA_FALSE,
   {
     ECORE_GETOPT_STORE_TRUE('s', "system", "connect to the system bus, not user session."),
@@ -226,10 +226,10 @@ main(int argc, char **argv EINA_UNUSED)
                 ELDBUS_CONNECTION_TYPE_SYSTEM :
                 ELDBUS_CONNECTION_TYPE_SESSION);
 
-   root = efl_add_ref(ELDBUS_MODEL_OBJECT_CLASS, efl_main_loop_get(),
+   root = efl_add_ref(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
                       eldbus_model_connect(efl_added, conn_type, NULL, EINA_FALSE),
-                      eldbus_model_object_bus_set(efl_added, bus_name),
-                      eldbus_model_object_path_set(efl_added, path),
+                      eldbus_object_model_bus_set(efl_added, bus_name),
+                      eldbus_object_model_path_set(efl_added, path),
                       efl_event_callback_array_add(efl_added, event_cbs(), NULL));
 
    if (efl_model_children_count_get(root))

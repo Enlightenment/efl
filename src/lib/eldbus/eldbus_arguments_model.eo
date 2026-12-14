@@ -1,0 +1,54 @@
+import eldbus_types;
+
+class Eldbus.Arguments_Model extends Eldbus.Model {
+    [[The shared half of @Eldbus.Method_Model and @Eldbus.Signal_Model: a named
+      member of an interface whose arguments are model properties.
+
+      Each argument is one property, named $arg0, $arg1 and so on in the order
+      the interface declares them. A method's input arguments are set before
+      calling it and its output arguments are read after; a signal's arguments
+      are read when it arrives.
+
+      @since 1.30
+    ]]
+
+    methods {
+        custom_constructor @beta {
+            [[Construct from an Eldbus_Proxy and introspection data.
+
+              Note: stays beta. It takes C handles, and the proxy model that
+              creates this one supplies them. See @Eldbus.Model.connection.
+
+            Present as beta API since 1.16.
+            ]]
+            params {
+                @in proxy: ptr(Eldbus.Proxy); [[Eldbus proxy]]
+                @in name: string; [[Name]]
+                @in arguments: const(list<Eldbus.Introspection.Argument>); [[The introspected arguments]]
+            }
+        }
+    @property member_name {
+            [[The name of the interface member this model stands for: a method
+              name for an @Eldbus.Method_Model, a signal name for an
+              @Eldbus.Signal_Model.
+
+              D-Bus calls both a "member", which is what this is named after.
+              It is not the name of an argument; the arguments are properties.
+            ]]
+            get {}
+            values {
+                name: string; [[Member name.]]
+            }
+        }
+    }
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.finalize;
+        Efl.Object.invalidate;
+        Efl.Model.properties { get; }
+        Efl.Model.property { set; get; }
+    }
+    constructors {
+        .custom_constructor;
+    }
+}

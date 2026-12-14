@@ -2,35 +2,35 @@
 # include <config.h>
 #endif
 
-#include "eldbus_model_arguments_private.h"
+#include "eldbus_arguments_model_private.h"
 #include "eldbus_model_private.h"
 
 #include <Ecore.h>
 #include <Eina.h>
 #include <Eldbus.h>
 
-#define MY_CLASS ELDBUS_MODEL_ARGUMENTS_CLASS
-#define MY_CLASS_NAME "Eldbus_Model_Arguments"
+#define MY_CLASS ELDBUS_ARGUMENTS_MODEL_CLASS
+#define MY_CLASS_NAME "Eldbus_Arguments_Model"
 
-static void _eldbus_model_arguments_properties_load(Eldbus_Model_Arguments_Data *);
-static void _eldbus_model_arguments_unload(Eldbus_Model_Arguments_Data *);
-static Eina_Bool _eldbus_model_arguments_is_input_argument(Eldbus_Model_Arguments_Data *, const char *);
-static Eina_Bool _eldbus_model_arguments_is_output_argument(Eldbus_Model_Arguments_Data *, const char *);
-static Eina_Bool _eldbus_model_arguments_property_set(Eldbus_Model_Arguments_Data *, Eina_Value *, const char *);
-static unsigned int _eldbus_model_arguments_argument_index_get(Eldbus_Model_Arguments_Data *, const char *);
+static void _eldbus_arguments_model_properties_load(Eldbus_Arguments_Model_Data *);
+static void _eldbus_arguments_model_unload(Eldbus_Arguments_Model_Data *);
+static Eina_Bool _eldbus_arguments_model_is_input_argument(Eldbus_Arguments_Model_Data *, const char *);
+static Eina_Bool _eldbus_arguments_model_is_output_argument(Eldbus_Arguments_Model_Data *, const char *);
+static Eina_Bool _eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *, Eina_Value *, const char *);
+static unsigned int _eldbus_arguments_model_argument_index_get(Eldbus_Arguments_Model_Data *, const char *);
 
 static void
-_eldbus_model_arguments_hash_free(Eina_Value *value)
+_eldbus_arguments_model_hash_free(Eina_Value *value)
 {
    eina_value_free(value);
 }
 
 static Efl_Object*
-_eldbus_model_arguments_efl_object_constructor(Eo *obj, Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_efl_object_constructor(Eo *obj, Eldbus_Arguments_Model_Data *pd)
 {
    pd->obj = obj;
    // We do keep strings here as some of our API are looking for arg%u as a key instead of just indexes.
-   pd->properties = eina_hash_string_superfast_new(EINA_FREE_CB(_eldbus_model_arguments_hash_free));
+   pd->properties = eina_hash_string_superfast_new(EINA_FREE_CB(_eldbus_arguments_model_hash_free));
    pd->pending_list = NULL;
    pd->proxy = NULL;
    pd->arguments = NULL;
@@ -42,13 +42,13 @@ _eldbus_model_arguments_efl_object_constructor(Eo *obj, Eldbus_Model_Arguments_D
 static void
 _cleanup_proxy_cb(void *data, const void *deadptr)
 {
-   Eldbus_Model_Arguments_Data *pd = data;
+   Eldbus_Arguments_Model_Data *pd = data;
 
    if (pd->proxy == deadptr) pd->proxy = NULL;
 }
 
 static Efl_Object *
-_eldbus_model_arguments_efl_object_finalize(Eo *obj, Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_efl_object_finalize(Eo *obj, Eldbus_Arguments_Model_Data *pd)
 {
    if (!pd->proxy) return NULL;
    if (!eldbus_model_connection_get(obj))
@@ -61,8 +61,8 @@ _eldbus_model_arguments_efl_object_finalize(Eo *obj, Eldbus_Model_Arguments_Data
 }
 
 static void
-_eldbus_model_arguments_custom_constructor(Eo *obj EINA_UNUSED,
-                                    Eldbus_Model_Arguments_Data *pd,
+_eldbus_arguments_model_custom_constructor(Eo *obj EINA_UNUSED,
+                                    Eldbus_Arguments_Model_Data *pd,
                                     Eldbus_Proxy *proxy,
                                     const char *name,
                                     const Eina_List *arguments)
@@ -76,9 +76,9 @@ _eldbus_model_arguments_custom_constructor(Eo *obj EINA_UNUSED,
 }
 
 static void
-_eldbus_model_arguments_efl_object_invalidate(Eo *obj, Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_efl_object_invalidate(Eo *obj, Eldbus_Arguments_Model_Data *pd)
 {
-   _eldbus_model_arguments_unload(pd);
+   _eldbus_arguments_model_unload(pd);
 
    eina_hash_free(pd->properties);
 
@@ -94,17 +94,17 @@ _eldbus_model_arguments_efl_object_invalidate(Eo *obj, Eldbus_Model_Arguments_Da
 }
 
 static Eina_Iterator *
-_eldbus_model_arguments_efl_model_properties_get(const Eo *obj EINA_UNUSED,
-                                                 Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_efl_model_properties_get(const Eo *obj EINA_UNUSED,
+                                                 Eldbus_Arguments_Model_Data *pd)
 {
    EINA_SAFETY_ON_NULL_RETURN_VAL(pd, NULL);
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
    return eina_hash_iterator_key_new(pd->properties);
 }
 
 static void
-_eldbus_model_arguments_properties_load(Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_properties_load(Eldbus_Arguments_Model_Data *pd)
 {
    unsigned int arguments_count;
    unsigned int i;
@@ -132,8 +132,8 @@ _eldbus_model_arguments_properties_load(Eldbus_Model_Arguments_Data *pd)
 }
 
 static Eina_Future *
-_eldbus_model_arguments_efl_model_property_set(Eo *obj,
-                                               Eldbus_Model_Arguments_Data *pd,
+_eldbus_arguments_model_efl_model_property_set(Eo *obj,
+                                               Eldbus_Arguments_Model_Data *pd,
                                                const char *property, Eina_Value *value)
 {
    Eina_Value *prop_value;
@@ -145,10 +145,10 @@ _eldbus_model_arguments_efl_model_property_set(Eo *obj,
    err = EFL_MODEL_ERROR_NOT_FOUND;
    if (!property || !value) goto on_error;
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
 
    err = EFL_MODEL_ERROR_READ_ONLY;
-   ret = _eldbus_model_arguments_is_input_argument(pd, property);
+   ret = _eldbus_arguments_model_is_input_argument(pd, property);
    if (!ret) goto on_error;
 
    err = EFL_MODEL_ERROR_NOT_FOUND;
@@ -166,7 +166,7 @@ _eldbus_model_arguments_efl_model_property_set(Eo *obj,
 }
 
 static Eina_Value *
-_eldbus_model_arguments_efl_model_property_get(const Eo *obj, Eldbus_Model_Arguments_Data *pd, const char *property)
+_eldbus_arguments_model_efl_model_property_get(const Eo *obj, Eldbus_Arguments_Model_Data *pd, const char *property)
 {
    Eina_Value *value;
    Eina_Bool ret;
@@ -174,25 +174,25 @@ _eldbus_model_arguments_efl_model_property_get(const Eo *obj, Eldbus_Model_Argum
    DBG("(%p): property=%s", obj, property);
    if (!property) return eina_value_error_new(EFL_MODEL_ERROR_INCORRECT_VALUE);
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
 
    value = eina_hash_find(pd->properties, property);
    if (!value) return eina_value_error_new(EFL_MODEL_ERROR_NOT_FOUND);
 
-   ret = _eldbus_model_arguments_is_output_argument(pd, property);
+   ret = _eldbus_arguments_model_is_output_argument(pd, property);
    if (!ret) return eina_value_error_new(EFL_MODEL_ERROR_PERMISSION_DENIED);
 
    return eina_value_dup(value);
 }
 
 static const char *
-_eldbus_model_arguments_arg_name_get(const Eo *obj EINA_UNUSED, Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_member_name_get(const Eo *obj EINA_UNUSED, Eldbus_Arguments_Model_Data *pd)
 {
    return pd->name;
 }
 
 static void
-_eldbus_model_arguments_unload(Eldbus_Model_Arguments_Data *pd)
+_eldbus_arguments_model_unload(Eldbus_Arguments_Model_Data *pd)
 {
    Eldbus_Pending *pending;
 
@@ -205,7 +205,7 @@ _eldbus_model_arguments_unload(Eldbus_Model_Arguments_Data *pd)
 }
 
 Eina_Bool
-eldbus_model_arguments_process_arguments(Eldbus_Model_Arguments_Data *pd,
+eldbus_arguments_model_process_arguments(Eldbus_Arguments_Model_Data *pd,
                                          const Eldbus_Message *msg,
                                          Eldbus_Pending *pending)
 {
@@ -218,7 +218,7 @@ eldbus_model_arguments_process_arguments(Eldbus_Model_Arguments_Data *pd,
    Eina_Stringshare *property;
    Eina_Bool result = EINA_FALSE;
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
 
    pd->pending_list = eina_list_remove(pd->pending_list, pending);
    if (eldbus_message_error_get(msg, &error_name, &error_text))
@@ -248,7 +248,7 @@ eldbus_model_arguments_process_arguments(Eldbus_Model_Arguments_Data *pd,
              ret = eina_array_push(changed_properties, property);
              EINA_SAFETY_ON_FALSE_GOTO(ret, on_error);
 
-             ret = _eldbus_model_arguments_property_set(pd, value_struct, property);
+             ret = _eldbus_arguments_model_property_set(pd, value_struct, property);
              EINA_SAFETY_ON_FALSE_GOTO(ret, on_error);
           }
 
@@ -273,7 +273,7 @@ on_error:
 }
 
 static Eina_Bool
-_eldbus_model_arguments_property_set(Eldbus_Model_Arguments_Data *pd,
+_eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *pd,
                                      Eina_Value *value_struct,
                                      const char *property)
 {
@@ -281,7 +281,7 @@ _eldbus_model_arguments_property_set(Eldbus_Model_Arguments_Data *pd,
    Eina_Value value;
    Eina_Bool ret;
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
 
    prop_value = eina_hash_find(pd->properties, property);
    EINA_SAFETY_ON_NULL_RETURN_VAL(prop_value, EINA_FALSE);
@@ -298,16 +298,16 @@ _eldbus_model_arguments_property_set(Eldbus_Model_Arguments_Data *pd,
 }
 
 static Eina_Bool
-_eldbus_model_arguments_is(Eldbus_Model_Arguments_Data *pd,
+_eldbus_arguments_model_is(Eldbus_Arguments_Model_Data *pd,
                            const char *argument,
                            Eldbus_Introspection_Argument_Direction direction)
 {
    Eldbus_Introspection_Argument *argument_introspection;
    unsigned int i;
 
-   _eldbus_model_arguments_properties_load(pd);
+   _eldbus_arguments_model_properties_load(pd);
 
-   i = _eldbus_model_arguments_argument_index_get(pd, argument);
+   i = _eldbus_arguments_model_argument_index_get(pd, argument);
    if ((i > 0x7fffffff) || ((int)i >= eina_hash_population(pd->properties)))
      {
         WRN("Argument not found: %s", argument);
@@ -321,20 +321,20 @@ _eldbus_model_arguments_is(Eldbus_Model_Arguments_Data *pd,
 }
 
 static Eina_Bool
-_eldbus_model_arguments_is_input_argument(Eldbus_Model_Arguments_Data *pd, const char *argument)
+_eldbus_arguments_model_is_input_argument(Eldbus_Arguments_Model_Data *pd, const char *argument)
 {
-   return _eldbus_model_arguments_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_IN);
+   return _eldbus_arguments_model_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_IN);
 }
 
 static Eina_Bool
-_eldbus_model_arguments_is_output_argument(Eldbus_Model_Arguments_Data *pd, const char *argument)
+_eldbus_arguments_model_is_output_argument(Eldbus_Arguments_Model_Data *pd, const char *argument)
 {
-   return _eldbus_model_arguments_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_OUT) ||
-     _eldbus_model_arguments_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_NONE);
+   return _eldbus_arguments_model_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_OUT) ||
+     _eldbus_arguments_model_is(pd, argument, ELDBUS_INTROSPECTION_ARGUMENT_DIRECTION_NONE);
 }
 
 static unsigned int
-_eldbus_model_arguments_argument_index_get(Eldbus_Model_Arguments_Data *pd, const char *argument)
+_eldbus_arguments_model_argument_index_get(Eldbus_Arguments_Model_Data *pd, const char *argument)
 {
    unsigned int i = 0;
 
@@ -343,4 +343,4 @@ _eldbus_model_arguments_argument_index_get(Eldbus_Model_Arguments_Data *pd, cons
    return eina_hash_population(pd->properties);
 }
 
-#include "eldbus_model_arguments.eo.c"
+#include "eldbus_arguments_model.eo.c"

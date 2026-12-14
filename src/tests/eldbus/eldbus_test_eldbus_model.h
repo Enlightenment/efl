@@ -24,8 +24,8 @@ void check_efl_model_future_error(Eina_Future *future, Eina_Error *err);
 Eina_Value *efl_model_future_then(Eina_Future *future);
 int efl_model_future_then_u(Eina_Future *future);
 
-Eldbus_Model_Proxy *eldbus_model_proxy_from_object_get(Eldbus_Model_Object *object, const char *interface_name);
-Eldbus_Model_Method *eldbus_model_method_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *method_name);
-Eldbus_Model_Signal *eldbus_model_signal_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *signal_name);
+Eldbus_Proxy_Model *eldbus_proxy_model_from_object_get(Eldbus_Object_Model *object, const char *interface_name);
+Eldbus_Method_Model *eldbus_method_model_from_proxy_get(Eldbus_Proxy_Model *proxy, const char *method_name);
+Eldbus_Signal_Model *eldbus_signal_model_from_proxy_get(Eldbus_Proxy_Model *proxy, const char *signal_name);
 
 #endif

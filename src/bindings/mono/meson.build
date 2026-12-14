@@ -90,33 +90,31 @@ foreach lib : mono_sublibs
     dllimport = 'lib' + dllimport + '-' + version_major
   endif
 
-  if (package_name != 'eldbus')
-    foreach eo_file_subdir : eo_file_subdirs
-      if eo_file_subdir != ''
-        mono_pub_eo_files = get_variable(package_name + '_' + eo_file_subdir +'_eo_files') + get_variable(package_name + '_' + eo_file_subdir + '_eot_files')
-      else
-        mono_pub_eo_files = get_variable(package_name +'_eo_files') + get_variable(package_name + '_eot_files')
-      endif
+  foreach eo_file_subdir : eo_file_subdirs
+    if eo_file_subdir != ''
+      mono_pub_eo_files = get_variable(package_name + '_' + eo_file_subdir +'_eo_files') + get_variable(package_name + '_' + eo_file_subdir + '_eot_files')
+    else
+      mono_pub_eo_files = get_variable(package_name +'_eo_files') + get_variable(package_name + '_eot_files')
+    endif
 
-      subdir_file_location = join_paths(file_location, eo_file_subdir)
-      foreach mono_gen_file : mono_pub_eo_files
-        if not blacklisted_files.contains(mono_gen_file)
-          partial = []
-          if manual_inheritance_files.contains(mono_gen_file)
-            partial = '-p'
-          endif
-          mono_generator_target += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
-            input : [join_paths(subdir_file_location, mono_gen_file), eolian_include_stamp],
-            output : [mono_gen_file + '.cs'],
-            command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
-                                       '--dllimport', dllimport,
-                                       '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
-                                       '-e', get_option('mono-examples-dir'), partial,
-                                       '@INPUT0@'])
+    subdir_file_location = join_paths(file_location, eo_file_subdir)
+    foreach mono_gen_file : mono_pub_eo_files
+      if not blacklisted_files.contains(mono_gen_file)
+        partial = []
+        if manual_inheritance_files.contains(mono_gen_file)
+          partial = '-p'
         endif
-      endforeach
+        mono_generator_target += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
+          input : [join_paths(subdir_file_location, mono_gen_file), eolian_include_stamp],
+          output : [mono_gen_file + '.cs'],
+          command : [eolian_mono_gen, beta_option, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+                                     '--dllimport', dllimport,
+                                     '-o', join_paths(meson.current_build_dir(), mono_gen_file + '.cs'),
+                                     '-e', get_option('mono-examples-dir'), partial,
+                                     '@INPUT0@'])
+      endif
     endforeach
-  endif
+  endforeach
   if lib[1]
     subdir(package_name + '_mono')
   endif

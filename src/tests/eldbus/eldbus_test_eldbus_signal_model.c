@@ -28,16 +28,16 @@ _setup(void)
    snprintf(buf, sizeof(buf), FAKE_SERVER_BUS ".%s", basename(__FILE__));
    fake_server = fake_server_start(&fake_server_data, buf);
 
-   fake_server_object = efl_add(ELDBUS_MODEL_OBJECT_CLASS, efl_main_loop_get(),
+   fake_server_object = efl_add(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
                                 eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION, NULL, EINA_FALSE),
-                                eldbus_model_object_bus_set(efl_added, buf),
-                                eldbus_model_object_path_set(efl_added, FAKE_SERVER_PATH));
+                                eldbus_object_model_bus_set(efl_added, buf),
+                                eldbus_object_model_path_set(efl_added, FAKE_SERVER_PATH));
    ck_assert_ptr_ne(NULL, fake_server_object);
 
-   fake_server_proxy = eldbus_model_proxy_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
+   fake_server_proxy = eldbus_proxy_model_from_object_get(fake_server_object, FAKE_SERVER_INTERFACE);
    ck_assert_ptr_ne(NULL, fake_server_proxy);
 
-   pong_signal = eldbus_model_signal_from_proxy_get(fake_server_proxy, FAKE_SERVER_PONG_SIGNAL_NAME);
+   pong_signal = eldbus_signal_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PONG_SIGNAL_NAME);
    ck_assert_ptr_ne(NULL, pong_signal);
 }
 
@@ -136,12 +136,12 @@ EFL_END_TEST
 
 EFL_START_TEST(signals)
 {
-   Eldbus_Model_Method *ping_method = eldbus_model_method_from_proxy_get(fake_server_proxy, FAKE_SERVER_PING_METHOD_NAME);
+   Eldbus_Method_Model *ping_method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PING_METHOD_NAME);
    ck_assert_ptr_ne(NULL, ping_method);
 
    check_efl_model_property_int_set(ping_method, ARGUMENT_A, 99);
 
-   eldbus_model_method_call(ping_method);
+   eldbus_method_model_call(ping_method);
 
    efl_model_wait_for_event(pong_signal, EFL_MODEL_EVENT_PROPERTIES_CHANGED);
 
@@ -149,7 +149,7 @@ EFL_START_TEST(signals)
 }
 EFL_END_TEST
 
-void eldbus_test_eldbus_model_signal(TCase *tc)
+void eldbus_test_eldbus_signal_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
    tcase_add_test(tc, properties_get);

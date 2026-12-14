@@ -1,21 +1,54 @@
 import eldbus_types;
 
-class @beta Eldbus.Model extends Efl.Loop_Model {
+class Eldbus.Model extends Efl.Loop_Model {
+    [[The base of the D-Bus model tree: something reached over a connection.
+
+      Every Eldbus model is one of these, and what they share is which bus they
+      are on. Say it by description with @.connect -- a session bus, a system
+      bus, or an address -- rather than by handing over a connection you already
+      have, which is what @.connection is for and why that one stays beta.
+
+      The tree above this is @Eldbus.Connection_Model for a whole bus,
+      @Eldbus.Object_Model for one object path on it, @Eldbus.Proxy_Model for
+      one interface of that object, and @Eldbus.Method_Model and
+      @Eldbus.Signal_Model for its members. Each is reached as a child of the
+      one before it, through @Efl.Model, rather than constructed directly.
+
+      @since 1.30
+    ]]
     methods {
         connect {
-            [[Define connection parameters.
+            [[Says which bus this model is on, by description.
 
-              @since 1.21]]
+              The connection is opened from it when the model is finalized,
+              and is the one shared with everything else in the process that
+              asked for the same bus, unless $priv asks for one of its own.
+              The models reached from this one use the same connection.
+
+              It does not say anything on a model that was given a
+              @.connection, which keeps the one it was given.
+
+              @since 1.30]]
             params {
-                @in type: Eldbus.Connection.Type; [[The connection type]]
-                @in address: string; [[Remote address of DBus]]
-                @in priv: bool; [[Non shared dbus connection]]
+                @in type: Eldbus.Connection_Type; [[Which bus: the session, the system or the one that started
+                                                    the application. $address is read only for
+                                                    @Eldbus.Connection_Type.address.]]
+                @in address: string @nullable; [[Where the bus is, as a D-Bus address. $null for any other
+                                                 $type.]]
+                @in priv: bool; [[$true to open a connection of its own, which nothing else shares, instead of
+                                  the shared one.]]
             }
         }
-        @property connection {
-            [[Define the connection.
+        @property connection @beta {
+            [[Define the connection, as an already-open Eldbus_Connection.
 
-              @since 1.21]]
+              Note: stays beta. It hands over a C handle, which is of no use
+              from any binding but C; @.connect names a connection instead and
+              is the supported way to say which bus. This is here for code that
+              already holds one.
+
+              Present as beta API since 1.21.
+              ]]
             get { }
             set { }
             values {
@@ -23,24 +56,42 @@ class @beta Eldbus.Model extends Efl.Loop_Model {
             }
         }
         @property type {
-            [[Connection type]]
+            [[Which bus @.connect was given.
+
+              @Eldbus.Connection_Type.unknown until it has been called, and on
+              a model that was reached as a child of another rather than
+              constructed: those share the connection of the one they came
+              from without repeating how it was described.
+
+              @since 1.30]]
             get { }
             values {
-                type: Eldbus.Connection.Type; [[Connection type]]
+                type: Eldbus.Connection_Type; [[The kind of bus]]
             }
         }
         @property address {
-            [[Remote DBus address]]
+            [[The D-Bus address @.connect was given.
+
+              $null unless the type is @Eldbus.Connection_Type.address, and
+              for a model that was reached as a child of another.
+
+              @since 1.30]]
             get { }
             values {
-                address: string @nullable; [[Address. Can be $null.]]
+                address: string @nullable; [[The address, or $null.]]
             }
         }
         @property private {
-            [[Indicate if the DBus connection is shared or private]]
+            [[Whether @.connect asked for a connection of its own.
+
+              $false when it asked for the shared one, and for a model that was
+              reached as a child of another, which uses the connection it was
+              given whatever that was.
+
+              @since 1.30]]
             get { }
             values {
-                private_: bool; [[Private DBus connection]]
+                private_: bool; [[$true if the connection is not shared.]]
             }
         }
     }
@@ -57,6 +108,6 @@ class @beta Eldbus.Model extends Efl.Loop_Model {
     }
     constructors {
         .connect;
-	.connection;
+        .connection @optional;
     }
 }

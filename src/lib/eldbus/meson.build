@@ -3,12 +3,12 @@ eldbus_pub_deps = [eina, eo, efl]
 eldbus_ext_deps = []
 
 pub_eo_files = [
-  'eldbus_model_connection.eo',
-  'eldbus_model_object.eo',
-  'eldbus_model_proxy.eo',
-  'eldbus_model_method.eo',
-  'eldbus_model_arguments.eo',
-  'eldbus_model_signal.eo',
+  'eldbus_connection_model.eo',
+  'eldbus_object_model.eo',
+  'eldbus_proxy_model.eo',
+  'eldbus_method_model.eo',
+  'eldbus_arguments_model.eo',
+  'eldbus_signal_model.eo',
   'eldbus_model.eo'
 ]
 
@@ -72,12 +72,12 @@ eldbus_src = files([
   'eldbus_private.h',
   'eldbus_private_types.h',
   'eldbus_model_private.h',
-  'eldbus_model_proxy_private.h',
-  'eldbus_model_object_private.h',
-  'eldbus_model_arguments_private.h',
-  'eldbus_model_connection_private.h',
-  'eldbus_model_signal_private.h',
-  'eldbus_model_method_private.h',
+  'eldbus_proxy_model_private.h',
+  'eldbus_object_model_private.h',
+  'eldbus_arguments_model_private.h',
+  'eldbus_connection_model_private.h',
+  'eldbus_signal_model_private.h',
+  'eldbus_method_model_private.h',
   'eldbus_proxy.c',
   'eldbus_core.c',
   'eldbus_message.c',
@@ -90,12 +90,12 @@ eldbus_src = files([
   'eldbus_message_to_eina_value.c',
   'eldbus_message_from_eina_value.c',
   'eldbus_model.c',
-  'eldbus_model_connection.c',
-  'eldbus_model_object.c',
-  'eldbus_model_proxy.c',
-  'eldbus_model_method.c',
-  'eldbus_model_arguments.c',
-  'eldbus_model_signal.c',
+  'eldbus_connection_model.c',
+  'eldbus_object_model.c',
+  'eldbus_proxy_model.c',
+  'eldbus_method_model.c',
+  'eldbus_arguments_model.c',
+  'eldbus_signal_model.c',
   'eldbus_introspection.c'
 ])
 
@@ -117,14 +117,11 @@ eldbus = declare_dependency(
   dependencies: eldbus_pub_deps,
 )
 
-#
-# Only enable that again when the namespace problems are fixed. ref T8648
-#
-#if get_option('install-eo-files')
-#  install_data(pub_eo_files + pub_eo_types_files,
-#    install_dir: join_paths(eolian_include_dir, package_version_name)
-#  )
-#endif
+if get_option('install-eo-files')
+  install_data(pub_eo_files + pub_eo_types_files,
+    install_dir: join_paths(eolian_include_dir, package_version_name)
+  )
+endif
 
 install_headers(eldbus_header_src,
   install_dir : dir_package_include,

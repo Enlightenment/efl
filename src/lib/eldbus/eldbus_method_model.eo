@@ -1,0 +1,65 @@
+import eldbus_types;
+
+class Eldbus.Method_Model extends Eldbus.Arguments_Model {
+    [[One method of one D-Bus interface, as a model.
+
+      Reached as a child of an @Eldbus.Proxy_Model, and named by
+      @Eldbus.Arguments_Model.member_name. Set its input arguments as
+      properties, call @.call, and read the output arguments back as properties
+      when @[.successful,call] arrives.
+
+      @since 1.30
+    ]]
+    methods {
+        @property proxy @beta {
+            [[The Eldbus_Proxy this method is called on.
+
+              Note: stays beta. It is a C handle, and the proxy model that
+              creates this one supplies it. See @Eldbus.Model.connection.
+
+              Present as beta API since 1.21.
+              ]]
+	    set {}
+            values {
+                proxy: ptr(Eldbus.Proxy); [[Eldbus proxy]]
+            }
+        }
+        @property method @beta {
+            [[The introspection data describing this method.
+
+              Note: stays beta, for the same reason as @.proxy.
+            ]]
+            set {}
+            values {
+                method: ptr(const(Eldbus.Introspection.Method)); [[The introspected interface]]
+            }
+        }
+        call {
+            [[Calls the method, with whatever its input arguments have been set
+              to as properties.
+
+              On success @[.successful,call] is emitted and the output
+              arguments have become readable properties, which
+              @[Efl.Model.properties,changed] reports.
+
+              Note: a call that fails emits nothing at all. There is no error
+              event and no failed future to wait on, so the only signal of
+              failure is @[.successful,call] not arriving. That is a gap rather
+              than a design, recorded in plan doc 24.
+
+              @since 1.30]]
+        }
+    }
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.finalize;
+    }
+    constructors {
+        .proxy;
+        .method;
+    }
+    events {
+      successful,call: void; [[Event dispatched for a successful method call.]]
+   }
+
+}

@@ -4,29 +4,29 @@
 
 #include <Eina.h>
 
-#include "eldbus_model_proxy_private.h"
+#include "eldbus_proxy_model_private.h"
 #include "eldbus_model_private.h"
 
-#define MY_CLASS ELDBUS_MODEL_PROXY_CLASS
-#define MY_CLASS_NAME "Eldbus_Model_Proxy"
+#define MY_CLASS ELDBUS_PROXY_MODEL_CLASS
+#define MY_CLASS_NAME "Eldbus_Proxy_Model"
 
-static void _eldbus_model_proxy_property_get_all_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
-static void _eldbus_model_proxy_property_set_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
-static void _eldbus_model_proxy_property_set_load_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
-static void _eldbus_model_proxy_start_monitor(Eldbus_Model_Proxy_Data *);
-static void _eldbus_model_proxy_property_changed_cb(void *, Eldbus_Proxy *, void *);
-static void _eldbus_model_proxy_property_invalidated_cb(void *, Eldbus_Proxy *, void *);
-static const char *_eldbus_model_proxy_property_type_get(Eldbus_Model_Proxy_Data *, const char *);
-static void _eldbus_model_proxy_create_methods_children(Eldbus_Model_Proxy_Data *);
-static void _eldbus_model_proxy_create_signals_children(Eldbus_Model_Proxy_Data *);
+static void _eldbus_proxy_model_property_get_all_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
+static void _eldbus_proxy_model_property_set_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
+static void _eldbus_proxy_model_property_set_load_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
+static void _eldbus_proxy_model_start_monitor(Eldbus_Proxy_Model_Data *);
+static void _eldbus_proxy_model_property_changed_cb(void *, Eldbus_Proxy *, void *);
+static void _eldbus_proxy_model_property_invalidated_cb(void *, Eldbus_Proxy *, void *);
+static const char *_eldbus_proxy_model_property_type_get(Eldbus_Proxy_Model_Data *, const char *);
+static void _eldbus_proxy_model_create_methods_children(Eldbus_Proxy_Model_Data *);
+static void _eldbus_proxy_model_create_signals_children(Eldbus_Proxy_Model_Data *);
 
 
-typedef struct _Eldbus_Model_Proxy_Property_Set_Data Eldbus_Model_Proxy_Property_Set_Data;
+typedef struct _Eldbus_Proxy_Model_Property_Set_Data Eldbus_Proxy_Model_Property_Set_Data;
 typedef struct _Eldbus_Property_Promise Eldbus_Property_Promise;
 
-struct _Eldbus_Model_Proxy_Property_Set_Data
+struct _Eldbus_Proxy_Model_Property_Set_Data
 {
-   Eldbus_Model_Proxy_Data *pd;
+   Eldbus_Proxy_Model_Data *pd;
 
    Eina_Stringshare *property;
    Eina_Promise *promise;
@@ -40,7 +40,7 @@ struct _Eldbus_Property_Promise
 };
 
 static Eina_Bool
-_eldbus_model_proxy_load(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_load(Eldbus_Proxy_Model_Data *pd)
 {
    Eldbus_Introspection_Property *property;
    Eina_List *it;
@@ -68,7 +68,7 @@ _eldbus_model_proxy_load(Eldbus_Model_Proxy_Data *pd)
 }
 
 static void
-_eldbus_model_proxy_unload(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_unload(Eldbus_Proxy_Model_Data *pd)
 {
    Eldbus_Pending *pending;
 
@@ -79,11 +79,11 @@ _eldbus_model_proxy_unload(Eldbus_Model_Proxy_Data *pd)
      {
         eldbus_proxy_event_callback_del(pd->proxy,
                                         ELDBUS_PROXY_EVENT_PROPERTY_CHANGED,
-                                        _eldbus_model_proxy_property_changed_cb,
+                                        _eldbus_proxy_model_property_changed_cb,
                                         pd);
         eldbus_proxy_event_callback_del(pd->proxy,
                                         ELDBUS_PROXY_EVENT_PROPERTY_REMOVED,
-                                        _eldbus_model_proxy_property_invalidated_cb,
+                                        _eldbus_proxy_model_property_invalidated_cb,
                                         pd);
      }
    pd->monitoring = EINA_FALSE;
@@ -93,15 +93,15 @@ _eldbus_model_proxy_unload(Eldbus_Model_Proxy_Data *pd)
 }
 
 static void
-_eldbus_model_proxy_object_del(void *data, Eldbus_Object *object EINA_UNUSED, void *event_info EINA_UNUSED)
+_eldbus_proxy_model_object_del(void *data, Eldbus_Object *object EINA_UNUSED, void *event_info EINA_UNUSED)
 {
-   Eldbus_Model_Proxy_Data *pd = data;
+   Eldbus_Proxy_Model_Data *pd = data;
 
    pd->object = NULL;
 }
 
 static Efl_Object*
-_eldbus_model_proxy_efl_object_constructor(Eo *obj, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_object_constructor(Eo *obj, Eldbus_Proxy_Model_Data *pd)
 {
    obj = efl_constructor(efl_super(obj, MY_CLASS));
 
@@ -112,34 +112,34 @@ _eldbus_model_proxy_efl_object_constructor(Eo *obj, Eldbus_Model_Proxy_Data *pd)
 }
 
 static Efl_Object*
-_eldbus_model_proxy_efl_object_finalize(Eo *obj, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_object_finalize(Eo *obj, Eldbus_Proxy_Model_Data *pd)
 {
    if (!pd->object ||
        !pd->name ||
        !pd->interface)
      return NULL;
 
-   if (!_eldbus_model_proxy_load(pd)) return NULL;
+   if (!_eldbus_proxy_model_load(pd)) return NULL;
 
    if (!eldbus_model_connection_get(obj))
      eldbus_model_connection_set(obj, eldbus_object_connection_get(pd->object));
 
-   eldbus_object_event_callback_add(pd->object, ELDBUS_OBJECT_EVENT_DEL, _eldbus_model_proxy_object_del, pd);
+   eldbus_object_event_callback_add(pd->object, ELDBUS_OBJECT_EVENT_DEL, _eldbus_proxy_model_object_del, pd);
 
    return efl_finalize(efl_super(obj, MY_CLASS));
 }
 
 static void
-_eldbus_model_proxy_object_set(Eo *obj EINA_UNUSED,
-                               Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_object_set(Eo *obj EINA_UNUSED,
+                               Eldbus_Proxy_Model_Data *pd,
                                Eldbus_Object *object)
 {
    pd->object = eldbus_object_ref(object);
 }
 
 static void
-_eldbus_model_proxy_interface_set(Eo *obj EINA_UNUSED,
-                                  Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_interface_set(Eo *obj EINA_UNUSED,
+                                  Eldbus_Proxy_Model_Data *pd,
                                   const Eldbus_Introspection_Interface *interface)
 {
    pd->name = eina_stringshare_add(interface->name);
@@ -147,18 +147,18 @@ _eldbus_model_proxy_interface_set(Eo *obj EINA_UNUSED,
 }
 
 static void
-_eldbus_model_proxy_efl_object_invalidate(Eo *obj, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_object_invalidate(Eo *obj, Eldbus_Proxy_Model_Data *pd)
 {
    Eo *child;
 
    EINA_LIST_FREE(pd->childrens, child)
      efl_unref(child);
 
-   _eldbus_model_proxy_unload(pd);
+   _eldbus_proxy_model_unload(pd);
 
    if (pd->object)
      {
-        eldbus_object_event_callback_del(pd->object, ELDBUS_OBJECT_EVENT_DEL, _eldbus_model_proxy_object_del, pd);
+        eldbus_object_event_callback_del(pd->object, ELDBUS_OBJECT_EVENT_DEL, _eldbus_proxy_model_object_del, pd);
         eldbus_object_unref(pd->object);
      }
 
@@ -166,7 +166,7 @@ _eldbus_model_proxy_efl_object_invalidate(Eo *obj, Eldbus_Model_Proxy_Data *pd)
 }
 
 static void
-_eldbus_model_proxy_efl_object_destructor(Eo *obj, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_object_destructor(Eo *obj, Eldbus_Proxy_Model_Data *pd)
 {
    Eina_Hash_Tuple *tuple;
    Eina_Iterator *it;
@@ -189,8 +189,8 @@ _eldbus_model_proxy_efl_object_destructor(Eo *obj, Eldbus_Model_Proxy_Data *pd)
 }
 
 static Eina_Iterator *
-_eldbus_model_proxy_efl_model_properties_get(const Eo *obj EINA_UNUSED,
-                                             Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_model_properties_get(const Eo *obj EINA_UNUSED,
+                                             Eldbus_Proxy_Model_Data *pd)
 {
    return eina_hash_iterator_key_new(pd->properties);
 }
@@ -200,7 +200,7 @@ _eldbus_model_proxy_efl_model_properties_get(const Eo *obj EINA_UNUSED,
 #define PROPERTY_WRITE 4
 
 static unsigned char
-eldbus_model_proxy_property_check(Eldbus_Model_Proxy_Data *pd,
+eldbus_proxy_model_property_check(Eldbus_Proxy_Model_Data *pd,
                                   const char *property)
 {
     Eldbus_Introspection_Property *property_introspection =
@@ -227,11 +227,11 @@ eldbus_model_proxy_property_check(Eldbus_Model_Proxy_Data *pd,
 }
 
 static void
-_eldbus_model_proxy_cancel_cb(Efl_Loop_Consumer *consumer EINA_UNUSED,
+_eldbus_proxy_model_cancel_cb(Efl_Loop_Consumer *consumer EINA_UNUSED,
                               void *data,
                               const Eina_Future *dead_future EINA_UNUSED)
 {
-   Eldbus_Model_Proxy_Property_Set_Data *sd = data;
+   Eldbus_Proxy_Model_Property_Set_Data *sd = data;
 
    sd->promise = NULL;
    eina_stringshare_del(sd->property);
@@ -240,7 +240,7 @@ _eldbus_model_proxy_cancel_cb(Efl_Loop_Consumer *consumer EINA_UNUSED,
 }
 
 static Eldbus_Pending *
-_eldbus_model_proxy_load_all(Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_load_all(Eldbus_Proxy_Model_Data *pd,
                              Eina_Promise *promise, const char *property,
                              Eldbus_Message_Cb callback,
                              void *data)
@@ -267,12 +267,12 @@ _eldbus_model_proxy_load_all(Eldbus_Model_Proxy_Data *pd,
 }
 
 static Eina_Future *
-_eldbus_model_proxy_efl_model_property_set(Eo *obj EINA_UNUSED,
-                                           Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_efl_model_property_set(Eo *obj EINA_UNUSED,
+                                           Eldbus_Proxy_Model_Data *pd,
                                            const char *property,
                                            Eina_Value *value)
 {
-   Eldbus_Model_Proxy_Property_Set_Data *data = NULL;
+   Eldbus_Proxy_Model_Property_Set_Data *data = NULL;
    const char *signature;
    Eldbus_Pending *pending;
    unsigned char access;
@@ -280,18 +280,18 @@ _eldbus_model_proxy_efl_model_property_set(Eo *obj EINA_UNUSED,
 
    DBG("(%p): property=%s", obj, property);
 
-   access = eldbus_model_proxy_property_check(pd, property);
+   access = eldbus_proxy_model_property_check(pd, property);
    err = EFL_MODEL_ERROR_NOT_FOUND;
    if (!access) goto on_error;
    err = EFL_MODEL_ERROR_READ_ONLY;
    if (!(access & PROPERTY_WRITE)) goto on_error;
 
    err = EFL_MODEL_ERROR_UNKNOWN;
-   signature = _eldbus_model_proxy_property_type_get(pd, property);
+   signature = _eldbus_proxy_model_property_type_get(pd, property);
    if (!signature) goto on_error;
 
    err = ENOMEM;
-   data = calloc(1, sizeof (Eldbus_Model_Proxy_Property_Set_Data));
+   data = calloc(1, sizeof (Eldbus_Proxy_Model_Property_Set_Data));
    if (!data) goto on_error;
 
    data->pd = pd;
@@ -301,18 +301,18 @@ _eldbus_model_proxy_efl_model_property_set(Eo *obj EINA_UNUSED,
 
    if (!pd->is_loaded)
      {
-        pending = _eldbus_model_proxy_load_all(pd, data->promise, property,
-                                               _eldbus_model_proxy_property_set_load_cb, data);
+        pending = _eldbus_proxy_model_load_all(pd, data->promise, property,
+                                               _eldbus_proxy_model_property_set_load_cb, data);
      }
    else
      {
         pending = eldbus_proxy_property_value_set(pd->proxy, property, signature, (Eina_Value*)value,
-                                                  _eldbus_model_proxy_property_set_cb, data);
+                                                  _eldbus_proxy_model_property_set_cb, data);
      }
 
    if (pending) pd->pendings = eina_list_append(pd->pendings, pending);
    return efl_future_then(obj, eina_future_new(data->promise),
-                          .data = data, .free = _eldbus_model_proxy_cancel_cb);
+                          .data = data, .free = _eldbus_proxy_model_cancel_cb);
 
  on_error:
    free(data);
@@ -320,15 +320,15 @@ _eldbus_model_proxy_efl_model_property_set(Eo *obj EINA_UNUSED,
 }
 
 static Eina_Value *
-_eldbus_model_proxy_efl_model_property_get(const Eo *obj EINA_UNUSED,
-                                           Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_efl_model_property_get(const Eo *obj EINA_UNUSED,
+                                           Eldbus_Proxy_Model_Data *pd,
                                            const char *property)
 {
    Eldbus_Pending *pending;
    unsigned char access;
    Eina_Error err = 0;
 
-   access = eldbus_model_proxy_property_check(pd, property);
+   access = eldbus_proxy_model_property_check(pd, property);
    err = EFL_MODEL_ERROR_NOT_FOUND;
    if (!access) goto on_error;
    if (!(access & PROPERTY_READ)) goto on_error;
@@ -349,8 +349,8 @@ _eldbus_model_proxy_efl_model_property_get(const Eo *obj EINA_UNUSED,
 
    err = ENOMEM;
 
-   pending = _eldbus_model_proxy_load_all(pd, NULL, property,
-                                          _eldbus_model_proxy_property_get_all_cb, pd);
+   pending = _eldbus_proxy_model_load_all(pd, NULL, property,
+                                          _eldbus_proxy_model_property_get_all_cb, pd);
    if (pending) pd->pendings = eina_list_append(pd->pendings, pending);
    else goto on_error;
 
@@ -361,12 +361,12 @@ _eldbus_model_proxy_efl_model_property_get(const Eo *obj EINA_UNUSED,
 }
 
 static void
-_eldbus_model_proxy_listed(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_listed(Eldbus_Proxy_Model_Data *pd)
 {
    if (!pd->is_listed)
      {
-        _eldbus_model_proxy_create_methods_children(pd);
-        _eldbus_model_proxy_create_signals_children(pd);
+        _eldbus_proxy_model_create_methods_children(pd);
+        _eldbus_proxy_model_create_signals_children(pd);
 
         efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
         pd->is_listed = EINA_TRUE;
@@ -374,29 +374,29 @@ _eldbus_model_proxy_listed(Eldbus_Model_Proxy_Data *pd)
 }
 
 static Eina_Future*
-_eldbus_model_proxy_efl_model_children_slice_get(Eo *obj EINA_UNUSED,
-                                                 Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_efl_model_children_slice_get(Eo *obj EINA_UNUSED,
+                                                 Eldbus_Proxy_Model_Data *pd,
                                                  unsigned start,
                                                  unsigned count)
 {
    Eina_Value v;
 
-   _eldbus_model_proxy_listed(pd);
+   _eldbus_proxy_model_listed(pd);
 
    v = efl_model_list_value_get(pd->childrens, start, count);
    return efl_loop_future_resolved(obj, v);
 }
 
 static unsigned int
-_eldbus_model_proxy_efl_model_children_count_get(const Eo *obj EINA_UNUSED,
-                                                 Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_efl_model_children_count_get(const Eo *obj EINA_UNUSED,
+                                                 Eldbus_Proxy_Model_Data *pd)
 {
-   _eldbus_model_proxy_listed(pd);
+   _eldbus_proxy_model_listed(pd);
    return eina_list_count(pd->childrens);
 }
 
 static void
-_eldbus_model_proxy_create_methods_children(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_create_methods_children(Eldbus_Proxy_Model_Data *pd)
 {
    Eldbus_Introspection_Method *method;
    Eina_List *it;
@@ -424,9 +424,9 @@ _eldbus_model_proxy_create_methods_children(Eldbus_Model_Proxy_Data *pd)
         INF("(%p) Creating method child: bus = %s, path = %s, method = %s::%s",
                        pd->obj, bus, path, interface_name, method_name);
 
-        child = efl_add_ref(ELDBUS_MODEL_METHOD_CLASS, pd->obj,
-                            eldbus_model_method_proxy_set(efl_added, pd->proxy),
-                            eldbus_model_method_set(efl_added, method));
+        child = efl_add_ref(ELDBUS_METHOD_MODEL_CLASS, pd->obj,
+                            eldbus_method_model_proxy_set(efl_added, pd->proxy),
+                            eldbus_method_model_method_set(efl_added, method));
 
         if (child) pd->childrens = eina_list_append(pd->childrens, child);
         else ERR("Could not create method child: bus = %s, path = %s method = %s::%s.",
@@ -435,7 +435,7 @@ _eldbus_model_proxy_create_methods_children(Eldbus_Model_Proxy_Data *pd)
 }
 
 static void
-_eldbus_model_proxy_create_signals_children(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_create_signals_children(Eldbus_Proxy_Model_Data *pd)
 {
    Eina_List *it;
    Eldbus_Introspection_Signal *signal;
@@ -463,7 +463,7 @@ _eldbus_model_proxy_create_signals_children(Eldbus_Model_Proxy_Data *pd)
         DBG("(%p) Creating signal child: bus = %s, path = %s, signal = %s::%s",
                        pd->obj, bus, path, interface_name, signal_name);
 
-        child = efl_add_ref(ELDBUS_MODEL_SIGNAL_CLASS, pd->obj, eldbus_model_signal_constructor(efl_added, pd->proxy, signal));
+        child = efl_add_ref(ELDBUS_SIGNAL_MODEL_CLASS, pd->obj, eldbus_signal_model_signal_constructor(efl_added, pd->proxy, signal));
 
         if (child) pd->childrens = eina_list_append(pd->childrens, child);
         else ERR("Could not create signal child: bus = %s, path = %s signal = %s::%s.",
@@ -472,13 +472,13 @@ _eldbus_model_proxy_create_signals_children(Eldbus_Model_Proxy_Data *pd)
 }
 
 static const char *
-_eldbus_model_proxy_proxy_name_get(const Eo *obj EINA_UNUSED, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_interface_name_get(const Eo *obj EINA_UNUSED, Eldbus_Proxy_Model_Data *pd)
 {
    return pd->name;
 }
 
 static void
-_eldbus_model_proxy_start_monitor(Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_start_monitor(Eldbus_Proxy_Model_Data *pd)
 {
    if (pd->monitoring)
      return;
@@ -487,21 +487,21 @@ _eldbus_model_proxy_start_monitor(Eldbus_Model_Proxy_Data *pd)
 
    eldbus_proxy_event_callback_add(pd->proxy,
                                    ELDBUS_PROXY_EVENT_PROPERTY_CHANGED,
-                                   _eldbus_model_proxy_property_changed_cb,
+                                   _eldbus_proxy_model_property_changed_cb,
                                    pd);
 
    eldbus_proxy_event_callback_add(pd->proxy,
                                    ELDBUS_PROXY_EVENT_PROPERTY_REMOVED,
-                                   _eldbus_model_proxy_property_invalidated_cb,
+                                   _eldbus_proxy_model_property_invalidated_cb,
                                    pd);
 }
 
 static void
-_eldbus_model_proxy_property_changed_cb(void *data,
+_eldbus_proxy_model_property_changed_cb(void *data,
                                         Eldbus_Proxy *proxy EINA_UNUSED,
                                         void *event_info)
 {
-   Eldbus_Model_Proxy_Data *pd = (Eldbus_Model_Proxy_Data*)data;
+   Eldbus_Proxy_Model_Data *pd = (Eldbus_Proxy_Model_Data*)data;
    Eldbus_Object_Event_Property_Changed *event = (Eldbus_Object_Event_Property_Changed*)event_info;
    Eina_Value *prop_value;
    Eina_Bool ret;
@@ -516,18 +516,18 @@ _eldbus_model_proxy_property_changed_cb(void *data,
 }
 
 static void
-_eldbus_model_proxy_property_invalidated_cb(void *data,
+_eldbus_proxy_model_property_invalidated_cb(void *data,
                                             Eldbus_Proxy *proxy EINA_UNUSED,
                                             void *event_info)
 {
-   Eldbus_Model_Proxy_Data *pd = (Eldbus_Model_Proxy_Data*)data;
+   Eldbus_Proxy_Model_Data *pd = (Eldbus_Proxy_Model_Data*)data;
    Eldbus_Proxy_Event_Property_Changed *event = (Eldbus_Proxy_Event_Property_Changed*)event_info;
 
    efl_model_property_invalidated_notify(pd->obj, event->name);
 }
 
 static Eina_Array *
-_eldbus_model_proxy_property_get_all_load(const Eldbus_Message *msg, Eldbus_Model_Proxy_Data *pd)
+_eldbus_proxy_model_property_get_all_load(const Eldbus_Message *msg, Eldbus_Proxy_Model_Data *pd)
 {
    Eldbus_Message_Iter *values = NULL;
    Eldbus_Message_Iter *entry;
@@ -595,7 +595,7 @@ _eldbus_model_proxy_property_get_all_load(const Eldbus_Message *msg, Eldbus_Mode
 }
 
 static void
-_eldbus_model_proxy_promise_clean(Eldbus_Property_Promise* p,
+_eldbus_proxy_model_promise_clean(Eldbus_Property_Promise* p,
                                   Eina_Error err)
 {
    if (p->promise) eina_promise_reject(p->promise, err);
@@ -604,11 +604,11 @@ _eldbus_model_proxy_promise_clean(Eldbus_Property_Promise* p,
 }
 
 static void
-_eldbus_model_proxy_property_get_all_cb(void *data,
+_eldbus_proxy_model_property_get_all_cb(void *data,
                                         const Eldbus_Message *msg,
                                         Eldbus_Pending *pending)
 {
-   Eldbus_Model_Proxy_Data *pd = (Eldbus_Model_Proxy_Data*)data;
+   Eldbus_Proxy_Model_Data *pd = (Eldbus_Proxy_Model_Data*)data;
    Eldbus_Property_Promise* p;
    Eina_Stringshare *sp;
    Eina_Array *properties;
@@ -616,18 +616,18 @@ _eldbus_model_proxy_property_get_all_cb(void *data,
 
    pd->pendings = eina_list_remove(pd->pendings, pending);
 
-   properties = _eldbus_model_proxy_property_get_all_load(msg, pd);
+   properties = _eldbus_proxy_model_property_get_all_load(msg, pd);
    if (!properties)
      {
         EINA_LIST_FREE(pd->promises, p)
-          _eldbus_model_proxy_promise_clean(p, EFL_MODEL_ERROR_NOT_FOUND);
+          _eldbus_proxy_model_promise_clean(p, EFL_MODEL_ERROR_NOT_FOUND);
         return ;
      }
 
    EINA_LIST_FREE(pd->promises, p)
-     _eldbus_model_proxy_promise_clean(p, EFL_MODEL_ERROR_READ_ONLY);
+     _eldbus_proxy_model_promise_clean(p, EFL_MODEL_ERROR_READ_ONLY);
 
-   _eldbus_model_proxy_start_monitor(pd);
+   _eldbus_proxy_model_start_monitor(pd);
 
    evt.changed_properties = properties;
    efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_PROPERTIES_CHANGED, &evt);
@@ -638,21 +638,21 @@ _eldbus_model_proxy_property_get_all_cb(void *data,
 
 
 static void
-_eldbus_model_proxy_property_set_load_cb(void *data,
+_eldbus_proxy_model_property_set_load_cb(void *data,
                                          const Eldbus_Message *msg,
                                          Eldbus_Pending *pending)
 {
-   Eldbus_Model_Proxy_Property_Set_Data *set_data = (Eldbus_Model_Proxy_Property_Set_Data *)data;
-   Eldbus_Model_Proxy_Data *pd = set_data->pd;
+   Eldbus_Proxy_Model_Property_Set_Data *set_data = (Eldbus_Proxy_Model_Property_Set_Data *)data;
+   Eldbus_Proxy_Model_Data *pd = set_data->pd;
    Eina_Array *properties;
    Eina_Stringshare *sp;
    const char *signature;
 
    pd->pendings = eina_list_remove(pd->pendings, pending);
 
-   signature = _eldbus_model_proxy_property_type_get(pd, set_data->property);
+   signature = _eldbus_proxy_model_property_type_get(pd, set_data->property);
 
-   properties = _eldbus_model_proxy_property_get_all_load(msg, pd);
+   properties = _eldbus_proxy_model_property_get_all_load(msg, pd);
    if (!signature || !properties)
      {
         eina_promise_reject(set_data->promise, EFL_MODEL_ERROR_UNKNOWN);
@@ -661,7 +661,7 @@ _eldbus_model_proxy_property_set_load_cb(void *data,
 
    pending = eldbus_proxy_property_value_set(pd->proxy, set_data->property,
                                              signature, set_data->value,
-                                             _eldbus_model_proxy_property_set_cb, set_data);
+                                             _eldbus_proxy_model_property_set_cb, set_data);
    pd->pendings = eina_list_append(pd->pendings, pending);
 
 end:
@@ -673,12 +673,12 @@ end:
 
 
 static void
-_eldbus_model_proxy_property_set_cb(void *data,
+_eldbus_proxy_model_property_set_cb(void *data,
                                     const Eldbus_Message *msg,
                                     Eldbus_Pending *pending)
 {
-   Eldbus_Model_Proxy_Property_Set_Data *sd = (Eldbus_Model_Proxy_Property_Set_Data *)data;
-   Eldbus_Model_Proxy_Data *pd = sd->pd;
+   Eldbus_Proxy_Model_Property_Set_Data *sd = (Eldbus_Proxy_Model_Property_Set_Data *)data;
+   Eldbus_Proxy_Model_Data *pd = sd->pd;
    const char *error_name, *error_text;
    Eina_Value *value;
 
@@ -708,7 +708,7 @@ _eldbus_model_proxy_property_set_cb(void *data,
 }
 
 static const char *
-_eldbus_model_proxy_property_type_get(Eldbus_Model_Proxy_Data *pd,
+_eldbus_proxy_model_property_type_get(Eldbus_Proxy_Model_Data *pd,
                                       const char *property)
 {
    Eldbus_Introspection_Property *property_introspection =
@@ -723,4 +723,4 @@ _eldbus_model_proxy_property_type_get(Eldbus_Model_Proxy_Data *pd,
    return property_introspection->type;
 }
 
-#include "eldbus_model_proxy.eo.c"
+#include "eldbus_proxy_model.eo.c"

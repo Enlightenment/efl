@@ -8,16 +8,16 @@
 extern "C" {
 #endif
 
-#ifdef EFL_BETA_API_SUPPORT
+/* The model classes are not behind EFL_BETA_API_SUPPORT. Only their members
+   that take a C handle are, each one on its own. */
 #include <Efl.h>
-#include <eldbus_model_connection.eo.h>
-#include <eldbus_model_object.eo.h>
-#include <eldbus_model_proxy.eo.h>
-#include <eldbus_model_arguments.eo.h>
-#include <eldbus_model_method.eo.h>
-#include <eldbus_model_signal.eo.h>
-
-#endif
+#include <eldbus_model.eo.h>
+#include <eldbus_connection_model.eo.h>
+#include <eldbus_object_model.eo.h>
+#include <eldbus_proxy_model.eo.h>
+#include <eldbus_arguments_model.eo.h>
+#include <eldbus_method_model.eo.h>
+#include <eldbus_signal_model.eo.h>
 
 #ifdef __cplusplus
 }

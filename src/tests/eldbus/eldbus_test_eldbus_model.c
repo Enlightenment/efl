@@ -170,7 +170,7 @@ check_property(Eo *object, const char *property_name, const char *expected_value
 Eo *
 create_connection(void)
 {
-   Eo *connection = efl_add(ELDBUS_MODEL_CONNECTION_CLASS, efl_main_loop_get(),
+   Eo *connection = efl_add(ELDBUS_CONNECTION_MODEL_CLASS, efl_main_loop_get(),
                             eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION, NULL, EINA_FALSE));
    ck_assert_ptr_ne(NULL, connection);
    return connection;
@@ -179,10 +179,10 @@ create_connection(void)
 Eo *
 create_object(void)
 {
-   Eo *object = efl_add(ELDBUS_MODEL_OBJECT_CLASS, efl_main_loop_get(),
+   Eo *object = efl_add(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
                         eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION, NULL, EINA_FALSE),
-                        eldbus_model_object_bus_set(efl_added, ELDBUS_FDO_BUS),
-                        eldbus_model_object_path_set(efl_added, ELDBUS_FDO_PATH));
+                        eldbus_object_model_bus_set(efl_added, ELDBUS_FDO_BUS),
+                        eldbus_object_model_path_set(efl_added, ELDBUS_FDO_PATH));
    ck_assert_ptr_ne(NULL, object);
    return object;
 }
@@ -272,6 +272,20 @@ EFL_START_TEST(smoke)
 }
 EFL_END_TEST
 
+/* A session or system bus has no address: NULL says so, and reads back as
+ * NULL rather than as an empty string. */
+EFL_START_TEST(connect_without_address)
+{
+   Eo *connection = create_connection();
+
+   ck_assert_int_eq(ELDBUS_CONNECTION_TYPE_SESSION, eldbus_model_type_get(connection));
+   ck_assert_ptr_eq(NULL, eldbus_model_address_get(connection));
+   ck_assert(!eldbus_model_private_get(connection));
+
+   efl_del(connection);
+}
+EFL_END_TEST
+
 EFL_START_TEST(object)
 {
    Eo *root = create_object();
@@ -337,16 +351,82 @@ EFL_START_TEST(proxy)
 }
 EFL_END_TEST
 
+/* The whole tree, named by string and walked by Efl.Model, with no C handle
+ * anywhere. This is what the stable surface is meant to be, so it is what
+ * says whether the promotion is honest: a caller that never touches an
+ * Eldbus_Connection, Eldbus_Object or Eldbus_Proxy can still say which bus,
+ * which path, and find out which interface and which method it has arrived at.
+ */
+EFL_START_TEST(walk_the_tree_by_name)
+{
+   Eina_Future *future;
+   Eina_Value *interfaces, *members;
+   Eo *root, *proxy = NULL, *member = NULL;
+   unsigned int i, len;
+   Eina_Bool saw_named_interface = EINA_FALSE;
+   Eina_Bool saw_named_member = EINA_FALSE;
+
+   /* the bus by description, the object by name and path */
+   root = efl_add(ELDBUS_OBJECT_MODEL_CLASS, efl_main_loop_get(),
+                  eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_SESSION,
+                                       NULL, EINA_FALSE),
+                  eldbus_object_model_bus_set(efl_added, ELDBUS_FDO_BUS),
+                  eldbus_object_model_path_set(efl_added, ELDBUS_FDO_PATH));
+   ck_assert_ptr_ne(NULL, root);
+   ck_assert_str_eq(ELDBUS_FDO_BUS, eldbus_object_model_bus_get(root));
+   ck_assert_str_eq(ELDBUS_FDO_PATH, eldbus_object_model_path_get(root));
+
+   future = _async_slice_get(root);
+   ck_assert_ptr_ne(NULL, future);
+   interfaces = efl_model_future_then(future);
+   ck_assert_ptr_ne(NULL, interfaces);
+
+   EINA_VALUE_ARRAY_FOREACH(interfaces, len, i, proxy)
+     {
+        const char *name = eldbus_proxy_model_interface_name_get(proxy);
+
+        ck_assert_ptr_ne(NULL, name);
+        if (!strcmp(name, ELDBUS_FDO_INTERFACE)) saw_named_interface = EINA_TRUE;
+     }
+   ck_assert(saw_named_interface);
+
+   /* and one level further down, where the children are methods and signals */
+   proxy = eldbus_proxy_model_from_object_get(root, ELDBUS_FDO_INTERFACE);
+   ck_assert_ptr_ne(NULL, proxy);
+
+   future = _async_slice_get(proxy);
+   ck_assert_ptr_ne(NULL, future);
+   members = efl_model_future_then(future);
+   ck_assert_ptr_ne(NULL, members);
+
+   EINA_VALUE_ARRAY_FOREACH(members, len, i, member)
+     {
+        const char *name = eldbus_arguments_model_member_name_get(member);
+
+        ck_assert_ptr_ne(NULL, name);
+        /* every bus has this one */
+        if (!strcmp(name, "GetId")) saw_named_member = EINA_TRUE;
+     }
+   ck_assert(saw_named_member);
+
+   eina_value_free(members);
+   eina_value_free(interfaces);
+   efl_del(root);
+}
+EFL_END_TEST
+
 void
 eldbus_test_eldbus_model(TCase *tc)
 {
    tcase_add_test(tc, smoke);
+   tcase_add_test(tc, connect_without_address);
    tcase_add_test(tc, object);
    tcase_add_test(tc, proxy);
+   tcase_add_test(tc, walk_the_tree_by_name);
 }
 
-Eldbus_Model_Proxy *
-eldbus_model_proxy_from_object_get(Eldbus_Model_Object *object, const char *interface_name)
+Eldbus_Proxy_Model *
+eldbus_proxy_model_from_object_get(Eldbus_Object_Model *object, const char *interface_name)
 {
    Eina_Future *future = NULL;
    Eo *proxy = NULL;
@@ -361,7 +441,7 @@ eldbus_model_proxy_from_object_get(Eldbus_Model_Object *object, const char *inte
      {
         const char *name;
 
-        name = eldbus_model_proxy_name_get(proxy);
+        name = eldbus_proxy_model_interface_name_get(proxy);
         ck_assert_ptr_ne(NULL, name);
         if (strcmp(name, interface_name) == 0)
           goto end;
@@ -373,8 +453,8 @@ end:
    return proxy;
 }
 
-static Eldbus_Model_Arguments *
-_eldbus_model_arguments_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *method_name, const Efl_Class *klass)
+static Eldbus_Arguments_Model *
+_eldbus_arguments_model_from_proxy_get(Eldbus_Proxy_Model *proxy, const char *method_name, const Efl_Class *klass)
 {
    Eina_Future *future = NULL;
    Eo *child = NULL;
@@ -393,7 +473,7 @@ _eldbus_model_arguments_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *me
         if (!efl_isa(child, klass))
           continue;
 
-        name = eldbus_model_arguments_arg_name_get(child);
+        name = eldbus_arguments_model_member_name_get(child);
         ck_assert_ptr_ne(NULL, name);
         if (strcmp(name, method_name) == 0)
           goto end;
@@ -405,16 +485,16 @@ end:
    return child;
 }
 
-Eldbus_Model_Method *
-eldbus_model_method_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *method_name)
+Eldbus_Method_Model *
+eldbus_method_model_from_proxy_get(Eldbus_Proxy_Model *proxy, const char *method_name)
 {
-   return _eldbus_model_arguments_from_proxy_get(proxy, method_name, ELDBUS_MODEL_METHOD_CLASS);
+   return _eldbus_arguments_model_from_proxy_get(proxy, method_name, ELDBUS_METHOD_MODEL_CLASS);
 }
 
-Eldbus_Model_Signal *
-eldbus_model_signal_from_proxy_get(Eldbus_Model_Proxy *proxy, const char *signal_name)
+Eldbus_Signal_Model *
+eldbus_signal_model_from_proxy_get(Eldbus_Proxy_Model *proxy, const char *signal_name)
 {
-   return _eldbus_model_arguments_from_proxy_get(proxy, signal_name, ELDBUS_MODEL_SIGNAL_CLASS);
+   return _eldbus_arguments_model_from_proxy_get(proxy, signal_name, ELDBUS_SIGNAL_MODEL_CLASS);
 }
 
 void

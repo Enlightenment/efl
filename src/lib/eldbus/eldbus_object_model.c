@@ -2,20 +2,20 @@
 # include <config.h>
 #endif
 
-#include "eldbus_model_object_private.h"
+#include "eldbus_object_model_private.h"
 #include "eldbus_model_private.h"
 
 #include <Ecore.h>
 #include <Eina.h>
 
-#define MY_CLASS ELDBUS_MODEL_OBJECT_CLASS
-#define MY_CLASS_NAME "Eldbus_Model_Object"
+#define MY_CLASS ELDBUS_OBJECT_MODEL_CLASS
+#define MY_CLASS_NAME "Eldbus_Object_Model"
 
-static void _eldbus_model_object_introspect_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
-static void _eldbus_model_object_create_children(Eldbus_Model_Object_Data *, Eldbus_Object *, Eina_List *);
+static void _eldbus_object_model_introspect_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
+static void _eldbus_object_model_create_children(Eldbus_Object_Model_Data *, Eldbus_Object *, Eina_List *);
 
 static Efl_Object*
-_eldbus_model_object_efl_object_constructor(Eo *obj, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_efl_object_constructor(Eo *obj, Eldbus_Object_Model_Data *pd)
 {
    obj = efl_constructor(efl_super(obj, MY_CLASS));
 
@@ -25,23 +25,23 @@ _eldbus_model_object_efl_object_constructor(Eo *obj, Eldbus_Model_Object_Data *p
 }
 
 static void
-_eldbus_model_object_bus_set(Eo *obj EINA_UNUSED,
-                             Eldbus_Model_Object_Data *pd,
+_eldbus_object_model_bus_set(Eo *obj EINA_UNUSED,
+                             Eldbus_Object_Model_Data *pd,
                              const char *bus)
 {
    pd->bus = eina_stringshare_add(bus);
 }
 
 static void
-_eldbus_model_object_path_set(Eo *obj EINA_UNUSED,
-                              Eldbus_Model_Object_Data *pd,
+_eldbus_object_model_path_set(Eo *obj EINA_UNUSED,
+                              Eldbus_Object_Model_Data *pd,
                               const char *path)
 {
    pd->path = eina_stringshare_add(path);
 }
 
 static Efl_Object*
-_eldbus_model_object_efl_object_finalize(Eo *obj, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_efl_object_finalize(Eo *obj, Eldbus_Object_Model_Data *pd)
 {
    if (!pd->bus || !pd->path)
      return NULL;
@@ -50,7 +50,7 @@ _eldbus_model_object_efl_object_finalize(Eo *obj, Eldbus_Model_Object_Data *pd)
 }
 
 static void
-_eldbus_model_object_efl_object_invalidate(Eo *obj, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_efl_object_invalidate(Eo *obj, Eldbus_Object_Model_Data *pd)
 {
    Eldbus_Pending *pending;
    Eldbus_Object *object;
@@ -75,7 +75,7 @@ _eldbus_model_object_efl_object_invalidate(Eo *obj, Eldbus_Model_Object_Data *pd
 }
 
 static void
-_eldbus_model_object_efl_object_destructor(Eo *obj, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_efl_object_destructor(Eo *obj, Eldbus_Object_Model_Data *pd)
 {
    eina_stringshare_del(pd->bus);
    eina_stringshare_del(pd->path);
@@ -84,8 +84,8 @@ _eldbus_model_object_efl_object_destructor(Eo *obj, Eldbus_Model_Object_Data *pd
 }
 
 static Eina_Bool
-_eldbus_model_object_introspect(const Eo *obj,
-                                Eldbus_Model_Object_Data *pd,
+_eldbus_object_model_introspect(const Eo *obj,
+                                Eldbus_Object_Model_Data *pd,
                                 const char *bus,
                                 const char *path)
 {
@@ -104,15 +104,15 @@ _eldbus_model_object_introspect(const Eo *obj,
    pd->objects = eina_list_append(pd->objects, object);
 
    // TODO: Register for interface added/removed event
-   pending = eldbus_object_introspect(object, &_eldbus_model_object_introspect_cb, pd);
+   pending = eldbus_object_introspect(object, &_eldbus_object_model_introspect_cb, pd);
    eldbus_pending_data_set(pending, "object", object);
    pd->pendings = eina_list_append(pd->pendings, pending);
    return EINA_TRUE;
 }
 
 static Eina_Future *
-_eldbus_model_object_efl_model_children_slice_get(Eo *obj EINA_UNUSED,
-                                                  Eldbus_Model_Object_Data *pd,
+_eldbus_object_model_efl_model_children_slice_get(Eo *obj EINA_UNUSED,
+                                                  Eldbus_Object_Model_Data *pd,
                                                   unsigned start,
                                                   unsigned count)
 {
@@ -137,33 +137,33 @@ _eldbus_model_object_efl_model_children_slice_get(Eo *obj EINA_UNUSED,
    pd->requests = eina_list_prepend(pd->requests, slice);
 
    if (!pd->pendings)
-     _eldbus_model_object_introspect(obj, pd, pd->bus, pd->path);
+     _eldbus_object_model_introspect(obj, pd, pd->bus, pd->path);
    return efl_future_then(obj, eina_future_new(p));;
 }
 
 static unsigned int
-_eldbus_model_object_efl_model_children_count_get(const Eo *obj EINA_UNUSED,
-                                                  Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_efl_model_children_count_get(const Eo *obj EINA_UNUSED,
+                                                  Eldbus_Object_Model_Data *pd)
 {
    if (!pd->is_listed && !pd->pendings)
-     _eldbus_model_object_introspect(obj, pd, pd->bus, pd->path);
+     _eldbus_object_model_introspect(obj, pd, pd->bus, pd->path);
    return eina_list_count(pd->childrens);
 }
 
 static const char *
-_eldbus_model_object_bus_get(const Eo *obj EINA_UNUSED, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_bus_get(const Eo *obj EINA_UNUSED, Eldbus_Object_Model_Data *pd)
 {
    return pd->bus;
 }
 
 static const char *
-_eldbus_model_object_path_get(const Eo *obj EINA_UNUSED, Eldbus_Model_Object_Data *pd)
+_eldbus_object_model_path_get(const Eo *obj EINA_UNUSED, Eldbus_Object_Model_Data *pd)
 {
    return pd->path;
 }
 
 static char *
-_eldbus_model_object_concatenate_path(const char *root_path,
+_eldbus_object_model_concatenate_path(const char *root_path,
                                       const char *relative_path)
 {
    Eina_Strbuf *buffer;
@@ -179,7 +179,7 @@ _eldbus_model_object_concatenate_path(const char *root_path,
 }
 
 static void
-_eldbus_model_object_introspect_nodes(Eldbus_Model_Object_Data *pd,
+_eldbus_object_model_introspect_nodes(Eldbus_Object_Model_Data *pd,
                                       const char *current_path,
                                       Eina_List *nodes)
 {
@@ -194,17 +194,17 @@ _eldbus_model_object_introspect_nodes(Eldbus_Model_Object_Data *pd,
         relative_path = node->name;
         if (!relative_path) continue;
 
-        absolute_path = _eldbus_model_object_concatenate_path(current_path, relative_path);
+        absolute_path = _eldbus_object_model_concatenate_path(current_path, relative_path);
         if (!absolute_path) continue;
 
-        _eldbus_model_object_introspect(pd->obj, pd, pd->bus, absolute_path);
+        _eldbus_object_model_introspect(pd->obj, pd, pd->bus, absolute_path);
 
         free(absolute_path);
      }
 }
 
 static void
-_eldbus_model_object_create_children(Eldbus_Model_Object_Data *pd, Eldbus_Object *object, Eina_List *interfaces)
+_eldbus_object_model_create_children(Eldbus_Object_Model_Data *pd, Eldbus_Object *object, Eina_List *interfaces)
 {
    Eldbus_Introspection_Interface *interface;
    const char *current_path;
@@ -221,20 +221,20 @@ _eldbus_model_object_create_children(Eldbus_Model_Object_Data *pd, Eldbus_Object
             pd->obj, pd->bus, current_path, interface->name);
 
         // TODO: increment reference to keep 'interface' in memory
-        child = efl_add_ref(ELDBUS_MODEL_PROXY_CLASS, pd->obj,
-                            eldbus_model_proxy_object_set(efl_added, object),
-                            eldbus_model_proxy_interface_set(efl_added, interface));
+        child = efl_add_ref(ELDBUS_PROXY_MODEL_CLASS, pd->obj,
+                            eldbus_proxy_model_object_set(efl_added, object),
+                            eldbus_proxy_model_interface_set(efl_added, interface));
 
         if (child) pd->childrens = eina_list_append(pd->childrens, child);
      }
 }
 
 static void
-_eldbus_model_object_introspect_cb(void *data,
+_eldbus_object_model_introspect_cb(void *data,
                                    const Eldbus_Message *msg,
                                    Eldbus_Pending *pending)
 {
-   Eldbus_Model_Object_Data *pd = (Eldbus_Model_Object_Data*)data;
+   Eldbus_Object_Model_Data *pd = (Eldbus_Object_Model_Data*)data;
    Eldbus_Children_Slice_Promise* slice;
    Eldbus_Object *object;
    const char *error_name;
@@ -269,8 +269,8 @@ _eldbus_model_object_introspect_cb(void *data,
 
    DBG("(%p): introspect of bus = %s, path = %s =>\n%s", pd->obj, pd->bus, current_path, xml);
 
-   _eldbus_model_object_introspect_nodes(pd, current_path, pd->introspection->nodes);
-   _eldbus_model_object_create_children(pd, object, pd->introspection->interfaces);
+   _eldbus_object_model_introspect_nodes(pd, current_path, pd->introspection->nodes);
+   _eldbus_object_model_create_children(pd, object, pd->introspection->interfaces);
 
    if (eina_list_count(pd->pendings) != 0) return ;
 
@@ -289,4 +289,4 @@ _eldbus_model_object_introspect_cb(void *data,
      }
 }
 
-#include "eldbus_model_object.eo.c"
+#include "eldbus_object_model.eo.c"

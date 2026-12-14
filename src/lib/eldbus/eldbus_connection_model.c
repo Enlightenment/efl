@@ -3,16 +3,16 @@
 #endif
 
 #include <Ecore.h>
-#include "eldbus_model_connection_private.h"
+#include "eldbus_connection_model_private.h"
 #include "eldbus_model_private.h"
 
-#define MY_CLASS ELDBUS_MODEL_CONNECTION_CLASS
-#define MY_CLASS_NAME "Eldbus_Model_Connection"
+#define MY_CLASS ELDBUS_CONNECTION_MODEL_CLASS
+#define MY_CLASS_NAME "Eldbus_Connection_Model"
 
-static void _eldbus_model_connection_names_list_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
+static void _eldbus_connection_model_names_list_cb(void *, const Eldbus_Message *, Eldbus_Pending *);
 
 static Efl_Object*
-_eldbus_model_connection_efl_object_constructor(Eo *obj, Eldbus_Model_Connection_Data *pd)
+_eldbus_connection_model_efl_object_constructor(Eo *obj, Eldbus_Connection_Model_Data *pd)
 {
    obj = efl_constructor(efl_super(obj, MY_CLASS));
 
@@ -22,7 +22,7 @@ _eldbus_model_connection_efl_object_constructor(Eo *obj, Eldbus_Model_Connection
 }
 
 static void
-_eldbus_model_connection_efl_object_invalidate(Eo *obj, Eldbus_Model_Connection_Data *pd)
+_eldbus_connection_model_efl_object_invalidate(Eo *obj, Eldbus_Connection_Model_Data *pd)
 {
    Eldbus_Children_Slice_Promise *slice;
 
@@ -36,11 +36,11 @@ _eldbus_model_connection_efl_object_invalidate(Eo *obj, Eldbus_Model_Connection_
 
    pd->childrens = eina_list_free(pd->childrens);
 
-   efl_invalidate(efl_super(obj, ELDBUS_MODEL_CONNECTION_CLASS));
+   efl_invalidate(efl_super(obj, ELDBUS_CONNECTION_MODEL_CLASS));
 }
 
 static void
-_eldbus_model_children_list(const Eo *obj, Eldbus_Model_Connection_Data *pd)
+_eldbus_model_children_list(const Eo *obj, Eldbus_Connection_Model_Data *pd)
 {
    Eldbus_Model_Data *sd;
 
@@ -49,13 +49,13 @@ _eldbus_model_children_list(const Eo *obj, Eldbus_Model_Connection_Data *pd)
    sd = efl_data_scope_get(obj, ELDBUS_MODEL_CLASS);
 
    pd->pending = eldbus_names_list(sd->connection,
-                                   &_eldbus_model_connection_names_list_cb,
+                                   &_eldbus_connection_model_names_list_cb,
                                    pd);
 }
 
 static Eina_Future *
-_eldbus_model_connection_efl_model_children_slice_get(Eo *obj,
-                                                      Eldbus_Model_Connection_Data *pd,
+_eldbus_connection_model_efl_model_children_slice_get(Eo *obj,
+                                                      Eldbus_Connection_Model_Data *pd,
                                                       unsigned int start,
                                                       unsigned int count)
 {
@@ -84,19 +84,19 @@ _eldbus_model_connection_efl_model_children_slice_get(Eo *obj,
 }
 
 static unsigned int
-_eldbus_model_connection_efl_model_children_count_get(const Eo *obj,
-                                                      Eldbus_Model_Connection_Data *pd)
+_eldbus_connection_model_efl_model_children_count_get(const Eo *obj,
+                                                      Eldbus_Connection_Model_Data *pd)
 {
    _eldbus_model_children_list(obj, pd);
    return eina_list_count(pd->childrens);
 }
 
 static void
-_eldbus_model_connection_names_list_cb(void *data,
+_eldbus_connection_model_names_list_cb(void *data,
                                        const Eldbus_Message *msg,
                                        Eldbus_Pending *pending EINA_UNUSED)
 {
-   Eldbus_Model_Connection_Data *pd = (Eldbus_Model_Connection_Data*) data;
+   Eldbus_Connection_Model_Data *pd = (Eldbus_Connection_Model_Data*) data;
    Eldbus_Model_Data *sd;
    Eldbus_Children_Slice_Promise *slice;
    const char *error_name, *error_text;
@@ -125,10 +125,10 @@ _eldbus_model_connection_names_list_cb(void *data,
 
         DBG("(%p): bus = %s", pd->obj, bus);
 
-        child = efl_add(ELDBUS_MODEL_OBJECT_CLASS, pd->obj,
+        child = efl_add(ELDBUS_OBJECT_MODEL_CLASS, pd->obj,
                         eldbus_model_connection_set(efl_added, sd->connection),
-                        eldbus_model_object_bus_set(efl_added, bus),
-                        eldbus_model_object_path_set(efl_added, "/"));
+                        eldbus_object_model_bus_set(efl_added, bus),
+                        eldbus_object_model_path_set(efl_added, "/"));
 
         pd->childrens = eina_list_append(pd->childrens, child);
      }
@@ -149,4 +149,4 @@ _eldbus_model_connection_names_list_cb(void *data,
      }
 }
 
-#include "eldbus_model_connection.eo.c"
+#include "eldbus_connection_model.eo.c"

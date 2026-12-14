@@ -1,15 +1,15 @@
-#ifndef _ELDBUS_MODEL_OBJECT_PRIVATE_H
-#define _ELDBUS_MODEL_OBJECT_PRIVATE_H
+#ifndef _ELDBUS_OBJECT_MODEL_PRIVATE_H
+#define _ELDBUS_OBJECT_MODEL_PRIVATE_H
 
 #include "Eldbus_Model.h"
 
 #include <stdbool.h>
 
 /**
- * eldbus_model_object
+ * eldbus_object_model
  */
-typedef struct _Eldbus_Model_Object_Data Eldbus_Model_Object_Data;
-struct _Eldbus_Model_Object_Data
+typedef struct _Eldbus_Object_Model_Data Eldbus_Object_Model_Data;
+struct _Eldbus_Object_Model_Data
 {
    Eo *obj;
 

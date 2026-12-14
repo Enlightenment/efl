@@ -1,16 +1,16 @@
-#ifndef _ELDBUS_MODEL_CONNECTION_PRIVATE_H
-#define _ELDBUS_MODEL_CONNECTION_PRIVATE_H
+#ifndef _ELDBUS_CONNECTION_MODEL_PRIVATE_H
+#define _ELDBUS_CONNECTION_MODEL_PRIVATE_H
 
 #include "Eldbus_Model.h"
 
 #include <stdbool.h>
 
-typedef struct _Eldbus_Model_Connection_Data Eldbus_Model_Connection_Data;
+typedef struct _Eldbus_Connection_Model_Data Eldbus_Connection_Model_Data;
 
 /**
- * eldbus_model_connection
+ * eldbus_connection_model
  */
-struct _Eldbus_Model_Connection_Data
+struct _Eldbus_Connection_Model_Data
 {
    Eo *obj;
 

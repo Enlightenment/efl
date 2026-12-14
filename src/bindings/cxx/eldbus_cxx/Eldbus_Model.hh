@@ -18,10 +18,9 @@
 
 #include <Eldbus_Model.h>
 
-#ifdef EFL_BETA_API_SUPPORT
-
+/* The wrappers of the model classes are not behind EFL_BETA_API_SUPPORT. The
+ * members that take a C handle are, each one on its own. */
 #include <Eldbus.eo.hh>
 
-#endif
 #endif
 

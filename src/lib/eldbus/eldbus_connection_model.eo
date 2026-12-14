@@ -1,0 +1,16 @@
+class Eldbus.Connection_Model extends Eldbus.Model {
+    [[A whole bus, as a model.
+
+      Its children are the names currently on the bus, each an
+      @Eldbus.Object_Model. Which bus it is comes from @Eldbus.Model.connect.
+
+      @since 1.30
+    ]]
+
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.invalidate;
+        Efl.Model.children_slice_get;
+        Efl.Model.children_count { get; }
+    }
+}

@@ -71,6 +71,7 @@ efl_mono_src = [
       'BasicDirection.cs',
       'Eina.cs',
       'Eldbus.cs',
+      'EldbusModel.cs',
       'Eo.cs',
       'EoPromises.cs',
       'EoConstruction.cs',

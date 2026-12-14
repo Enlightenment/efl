@@ -42,7 +42,7 @@ _setup(void)
 
    ecore_main_loop_begin();
 
-   dbus_proxy = eldbus_model_proxy_from_object_get(dbus_object1, ELDBUS_FDO_INTERFACE);
+   dbus_proxy = eldbus_proxy_model_from_object_get(dbus_object1, ELDBUS_FDO_INTERFACE);
    ck_assert_ptr_ne(NULL, dbus_proxy);
 }
 
@@ -155,7 +155,7 @@ EFL_START_TEST(child_del)
 EFL_END_TEST
 #endif
 
-void eldbus_test_eldbus_model_proxy(TCase *tc)
+void eldbus_test_eldbus_proxy_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
    tcase_add_test(tc, properties_get);

@@ -178,7 +178,7 @@ EFL_START_TEST(child_del)
 }
 EFL_END_TEST
 
-void eldbus_test_eldbus_model_connection(TCase *tc)
+void eldbus_test_eldbus_connection_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
    tcase_add_test(tc, properties_get);

@@ -1,0 +1,63 @@
+import eldbus_types;
+
+class Eldbus.Proxy_Model extends Eldbus.Model {
+    [[One interface of one D-Bus object, as a model.
+
+      Reached as a child of an @Eldbus.Object_Model, which knows the bus and
+      the path; @.interface_name says which interface this one is. Its own
+      properties are the interface's D-Bus properties, and its children are its
+      methods and signals -- @Eldbus.Method_Model and @Eldbus.Signal_Model.
+
+      @since 1.30
+    ]]
+
+    methods {
+        @property object @beta {
+            [[The D-Bus object this interface belongs to, as an Eldbus_Object.
+
+              Note: stays beta. It is a C handle, and the object model that
+              creates this one already sets it. See @Eldbus.Model.connection.
+            ]]
+            set {}
+            values {
+                object: ptr(Eldbus.Object); [[Eldbus object]]
+            }
+        }
+        @property interface @beta {
+            [[The introspection data describing this interface.
+
+              Note: stays beta. This is how the class learns what the interface
+              offers, not how a caller names one; the object model that creates
+              this one supplies it from its own introspection.
+            ]]
+            set {}
+            values {
+                interface: ptr(const(Eldbus.Introspection.Interface)); [[The introspected interface]]
+            }
+        }
+        @property interface_name {
+            [[The name of the D-Bus interface this model stands for, such as
+              $org.freedesktop.DBus.Properties.
+            ]]
+            get {}
+            values {
+                name: string @nullable; [[Interface name. $null before the
+                                          object it belongs to has been
+                                          introspected.]]
+            }
+        }
+    }
+    implements {
+        Efl.Object.constructor;
+        Efl.Object.finalize;
+        Efl.Object.invalidate;
+        Efl.Object.destructor;
+        Efl.Model.properties { get; }
+        Efl.Model.property { set; get; }
+        Efl.Model.children_slice_get;
+        Efl.Model.children_count { get; }
+    }
+    constructors {
+        .interface;
+    }
+}
