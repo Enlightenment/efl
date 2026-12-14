@@ -4050,8 +4050,8 @@ _efl_canvas_object_pass_events_get(const Eo *eo_obj EINA_UNUSED, Evas_Object_Pro
    return obj->pass_events;
 }
 
-EOLIAN void
-_efl_canvas_object_event_rects_set(Eo *obj, Evas_Object_Protected_Data *pd, const Eina_Rect *region)
+void
+_evas_object_event_rects_set(Eo *obj, Evas_Object_Protected_Data *pd, const Eina_Rect *region)
 {
    Eina_Rect *new_rects;
    const Eina_Rect *r;
@@ -4084,8 +4084,8 @@ _efl_canvas_object_event_rects_set(Eo *obj, Evas_Object_Protected_Data *pd, cons
    _feed_mouse_move_eval_internal(obj, pd);
 }
 
-EOLIAN const Eina_Rect *
-_efl_canvas_object_event_rects_get(const Eo *obj EINA_UNUSED, Evas_Object_Protected_Data *pd)
+const Eina_Rect *
+_evas_object_event_rects_get(const Evas_Object_Protected_Data *pd)
 {
    return pd->event_rects;
 }

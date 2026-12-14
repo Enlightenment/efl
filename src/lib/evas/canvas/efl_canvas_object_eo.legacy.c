@@ -87,13 +87,19 @@ evas_object_pass_events_get(const Efl_Canvas_Object *obj)
 EVAS_API void
 evas_object_event_rects_set(Efl_Canvas_Object *obj, const Eina_Rect *region)
 {
-  efl_canvas_object_event_rects_set(obj, region);
+   Evas_Object_Protected_Data *pd = efl_data_scope_safe_get(obj, EFL_CANVAS_OBJECT_CLASS);
+
+   if (!pd) return;
+   _evas_object_event_rects_set(obj, pd, region);
 }
 
 EVAS_API const Eina_Rect *
 evas_object_event_rects_get(const Efl_Canvas_Object *obj)
 {
-  return efl_canvas_object_event_rects_get(obj);
+   Evas_Object_Protected_Data *pd = efl_data_scope_safe_get(obj, EFL_CANVAS_OBJECT_CLASS);
+
+   if (!pd) return NULL;
+   return _evas_object_event_rects_get(pd);
 }
 
 EVAS_API void

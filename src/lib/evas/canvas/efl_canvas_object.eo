@@ -134,6 +134,10 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
             clipper: Efl.Canvas.Object @nullable; [[The object to clip $obj by, or $null for none.]]
          }
       }
+      /* Stays beta: what the renderer relies on is that the object's clipper
+       * chain keeps its size, not the object itself, and the only check warns
+       * when a clipper is resized. The contract needs writing around that,
+       * and a test, before it can be promised. Nothing in the tree sets it. */
       @property has_fixed_size @beta {
             [[A hint for an object that its size will not change.
 
@@ -320,26 +324,6 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          values {
             pass: bool; [[Whether $obj is to pass events ($true) or not
                          ($false).]]
-         }
-      }
-      @property event_rects @beta {
-         [[ A series of rectangles relative to object top-left that define
-            the input surface area of the object instead of the normal
-            full object geometry itself. The object geometry itself acts
-            implicitly as a master clip to this set of rects if they are
-            outside the bounds of the object geometry. If set to a NULL
-            array, the rectangle region set is cleared and normal behavior
-            resumes.
-
-            The array of rectangles is terminated by a rectangle of geometry
-            0,0 0x0.
-         ]]
-         set {
-         }
-         get {
-         }
-         values {
-            region: ptr(const(Eina.Rect)) @nullable; [[The rects in the region. Can be $null.]]
          }
       }
       @property anti_alias {

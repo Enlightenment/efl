@@ -1183,6 +1183,9 @@ void evas_object_clip_across_check(Evas_Object *obj, Evas_Object_Protected_Data 
 void evas_object_clip_across_clippees_check(Evas_Object *obj, Evas_Object_Protected_Data *pd);
 void evas_object_mapped_clip_across_mark(Evas_Object *obj, Evas_Object_Protected_Data *pd);
 void evas_event_callback_call(Evas *e, Evas_Callback_Type type, void *event_info);
+/* backing evas_object_event_rects_set/get, which have no Eo form */
+void _evas_object_event_rects_set(Eo *obj, Evas_Object_Protected_Data *pd, const Eina_Rect *region);
+const Eina_Rect *_evas_object_event_rects_get(const Evas_Object_Protected_Data *pd);
 
 /* What a "render,post" event carries on the way out of the canvas. Eo
  * listeners see the leading Efl_Gfx_Event_Render_Post, whose accessor walks

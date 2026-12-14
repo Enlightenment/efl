@@ -64,9 +64,9 @@ EFL_START_TEST(evas_object_event_rects)
    evas_object_show(obj);
    evas_object_event_callback_add(obj, EVAS_CALLBACK_MOUSE_DOWN, _mouse_down_count, &down);
 
-   ck_assert_ptr_eq(efl_canvas_object_event_rects_get(obj), NULL);
-   efl_canvas_object_event_rects_set(obj, region);
-   got = efl_canvas_object_event_rects_get(obj);
+   ck_assert_ptr_eq(evas_object_event_rects_get(obj), NULL);
+   evas_object_event_rects_set(obj, region);
+   got = evas_object_event_rects_get(obj);
    ck_assert_ptr_ne(got, NULL);
    ck_assert_ptr_ne(got, region);
    ck_assert_int_eq(got[0].x, 10);
@@ -85,8 +85,8 @@ EFL_START_TEST(evas_object_event_rects)
    evas_event_feed_mouse_up(evas, 1, 0, 0, NULL);
    ck_assert_int_eq(down, 1);
 
-   efl_canvas_object_event_rects_set(obj, NULL);
-   ck_assert_ptr_eq(efl_canvas_object_event_rects_get(obj), NULL);
+   evas_object_event_rects_set(obj, NULL);
+   ck_assert_ptr_eq(evas_object_event_rects_get(obj), NULL);
 
    evas_free(evas);
 }
