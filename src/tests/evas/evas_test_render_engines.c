@@ -379,6 +379,114 @@ EFL_START_TEST(evas_render_engine_symbol_get)
 EFL_END_TEST
 #endif
 
+static unsigned int legacy_rects, eo_rects, eo_calls;
+
+static void
+render_post_legacy(void *data EINA_UNUSED, Evas *e EINA_UNUSED, void *event_info)
+{
+   Evas_Event_Render_Post *post = event_info;
+
+   ck_assert_ptr_ne(post, NULL);
+   legacy_rects = eina_list_count(post->updated_area);
+}
+
+static void
+render_post_eo(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   const Efl_Gfx_Event_Render_Post *post = ev->info;
+   Eina_Rect *r;
+   unsigned int i;
+
+   ck_assert_ptr_ne(post, NULL);
+   ck_assert_ptr_ne(post->updated_area, NULL);
+   eo_calls++;
+   eo_rects = 0;
+   EINA_ACCESSOR_FOREACH(post->updated_area, i, r)
+     {
+        ck_assert_int_gt(r->w, 0);
+        eo_rects++;
+     }
+}
+
+/* Legacy callbacks get a list and Eo callbacks an accessor, over the same
+ * rectangles, from one emission -- and a frame with no rectangles to report
+ * still hands Eo an accessor, just an empty one. */
+EFL_START_TEST(evas_render_post_payload)
+{
+   Evas_Object *rect;
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Engine_Info_Buffer *einfo;
+
+   eo_calls = 0;
+   einfo = (Evas_Engine_Info_Buffer *)evas_engine_info_get(evas);
+   einfo->info.dest_buffer_row_bytes = 500 * sizeof(int);
+   einfo->info.dest_buffer = malloc(einfo->info.dest_buffer_row_bytes * 500);
+   ck_assert(evas_engine_info_set(evas, (Evas_Engine_Info *)einfo));
+   evas_output_size_set(evas, 500, 500);
+   evas_output_viewport_set(evas, 0, 0, 500, 500);
+
+   rect = evas_object_rectangle_add(evas);
+   evas_object_color_set(rect, 255, 0, 0, 255);
+   evas_object_resize(rect, 100, 100);
+   evas_object_show(rect);
+
+   evas_event_callback_add(evas, EVAS_CALLBACK_RENDER_POST, render_post_legacy, NULL);
+   efl_event_callback_add(evas, EFL_CANVAS_SCENE_EVENT_RENDER_POST, render_post_eo, NULL);
+
+   evas_render_updates_free(evas_render_updates(evas));
+   ck_assert_int_eq(eo_calls, 1);
+   ck_assert_int_gt(eo_rects, 0);
+   ck_assert_int_eq(eo_rects, legacy_rects);
+
+   /* a render that keeps no update list still hands Eo an accessor, an
+    * empty one, never NULL */
+   evas_object_color_set(rect, 0, 255, 0, 255);
+   evas_render(evas);
+   ck_assert_int_eq(eo_calls, 2);
+   ck_assert_int_eq(eo_rects, 0);
+   ck_assert_int_eq(legacy_rects, 0);
+
+   efl_event_callback_del(evas, EFL_CANVAS_SCENE_EVENT_RENDER_POST, render_post_eo, NULL);
+   evas_event_callback_del(evas, EVAS_CALLBACK_RENDER_POST, render_post_legacy);
+   free(einfo->info.dest_buffer);
+   evas_free(evas);
+}
+EFL_END_TEST
+
+/* The event is public API, so nothing stops an application emitting it with
+ * the payload its type describes. The canvas hands its legacy callbacks a
+ * second struct that follows that payload in its own emissions, and must not
+ * go looking for one after a payload it did not build. */
+EFL_START_TEST(evas_render_post_emitted_by_application)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Efl_Gfx_Event_Render_Post post = { NULL };
+   Eina_Bool error = EINA_FALSE;
+   Eina_Rect rect = EINA_RECT(0, 0, 10, 10);
+
+   post.updated_area = eina_carray_length_ptr_accessor_new((void **)&rect, sizeof(rect), 1);
+   legacy_rects = 0xdead;
+   eo_calls = 0;
+   evas_event_callback_add(evas, EVAS_CALLBACK_RENDER_POST, render_post_legacy, NULL);
+   efl_event_callback_add(evas, EFL_CANVAS_SCENE_EVENT_RENDER_POST, render_post_eo, NULL);
+
+   eina_log_print_cb_set(_efl_test_expect_error, &error);
+   efl_event_callback_call(evas, EFL_CANVAS_SCENE_EVENT_RENDER_POST, &post);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+
+   /* Eo listeners get the payload they were given, legacy ones are skipped
+    * and the application is told why */
+   ck_assert_int_eq(eo_calls, 1);
+   ck_assert_int_eq(legacy_rects, 0xdead);
+   ck_assert(error);
+
+   eina_accessor_free(post.updated_area);
+   efl_event_callback_del(evas, EFL_CANVAS_SCENE_EVENT_RENDER_POST, render_post_eo, NULL);
+   evas_event_callback_del(evas, EVAS_CALLBACK_RENDER_POST, render_post_legacy);
+   evas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
@@ -390,4 +498,6 @@ void evas_test_render_engines(TCase *tc)
 #ifdef BUILD_ENGINE_GL_GENERIC
    tcase_add_test(tc, evas_render_engine_symbol_get);
 #endif
+   tcase_add_test(tc, evas_render_post_payload);
+   tcase_add_test(tc, evas_render_post_emitted_by_application);
 }

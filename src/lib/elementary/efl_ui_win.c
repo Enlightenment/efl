@@ -2146,14 +2146,11 @@ EFL_CALLBACKS_ARRAY_DEFINE(_elm_win_evas_feed_fake_callbacks,
 { EFL_EVENT_KEY_UP, _evas_event_key_feed_fake_cb })
 
 static void
-_elm_win_evas_render_post(void *data,
-                          Evas *e EINA_UNUSED,
-                          void *event_info)
+_elm_win_evas_render_post(void *data, const Efl_Event *event)
 {
-   Efl_Gfx_Event_Render_Post *ev = event_info;
    Eo *win = data;
 
-   efl_event_callback_call(win, EFL_CANVAS_SCENE_EVENT_RENDER_POST, ev);
+   efl_event_callback_call(win, EFL_CANVAS_SCENE_EVENT_RENDER_POST, event->info);
 }
 
 static void
@@ -2278,8 +2275,7 @@ _win_forward_get(void)
         offsetof(Efl_Ui_Win_Data, event_forward.key_up), WIN_FWD_EFL, 0,
         _evas_event_key_cb, EINA_TRUE },
       { EFL_CANVAS_SCENE_EVENT_RENDER_POST,
-        offsetof(Efl_Ui_Win_Data, event_forward.render_post), WIN_FWD_EVAS,
-        EVAS_CALLBACK_RENDER_POST,
+        offsetof(Efl_Ui_Win_Data, event_forward.render_post), WIN_FWD_EFL, 0,
         _elm_win_evas_render_post, EINA_FALSE },
       { EFL_CANVAS_SCENE_EVENT_RENDER_PRE,
         offsetof(Efl_Ui_Win_Data, event_forward.render_pre), WIN_FWD_EVAS, EVAS_CALLBACK_RENDER_PRE,

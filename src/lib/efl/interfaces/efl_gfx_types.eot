@@ -200,11 +200,22 @@ enum Efl.Gfx.Change_Flag
    all     = 0xffff [[All properties got changed.]]
 }
 
-struct @beta Efl.Gfx.Event.Render_Post
+struct Efl.Gfx.Event.Render_Post
 {
-   [[Data sent along a "render,post" event, after a frame has been rendered. @since 1.23]]
-   updated_area: list<Eina.Rect>; [[A list of rectangles that were
-                                    updated in the canvas.]]
+   [[Data sent along a "render,post" event, after a frame has been rendered.
+
+     The struct and its accessor belong to the canvas and are only valid for
+     the duration of the callback. To keep the rectangles, iterate the
+     accessor and copy them before returning: keeping the accessor itself
+     is not enough, and that holds for bindings that hand the event to
+     another thread or to code that runs later.
+
+     @since 1.30
+   ]]
+   updated_area: accessor<Eina.Rect>; [[The rectangles of the canvas that
+                                        were redrawn in this frame. Never
+                                        $null, but empty when nothing needed
+                                        redrawing.]]
 }
 
 enum Efl.Gfx.Hint_Aspect

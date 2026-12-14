@@ -2850,7 +2850,23 @@ _cb_always_call(Evas *eo_e, Evas_Public_Data *e, Evas_Callback_Type type, void *
      }
    freeze_num = efl_event_freeze_count_get(eo_e);
    for (i = 0; i < freeze_num; i++) efl_event_thaw(eo_e);
-   evas_event_callback_call(eo_e, type, event_info);
+   if (type == EVAS_CALLBACK_RENDER_POST)
+     {
+        static void *empty = NULL;
+        Evas_Render_Post_Info post;
+
+        post.legacy = *(Evas_Event_Render_Post *)event_info;
+        if (post.legacy.updated_area)
+          post.eo.updated_area = eina_list_accessor_new(post.legacy.updated_area);
+        else
+          post.eo.updated_area = eina_carray_length_accessor_new(&empty, sizeof(void *), 0);
+        e->render_post_info = &post;
+        evas_event_callback_call(eo_e, type, &post);
+        e->render_post_info = NULL;
+        eina_accessor_free(post.eo.updated_area);
+     }
+   else
+     evas_event_callback_call(eo_e, type, event_info);
    for (i = 0; i < freeze_num; i++) efl_event_freeze(eo_e);
 }
 

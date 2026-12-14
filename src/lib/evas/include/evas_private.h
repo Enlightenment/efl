@@ -487,6 +487,8 @@ struct _Evas_Public_Data
 
    Eina_List     *rendering;
 
+   const void    *render_post_info; // the Evas_Render_Post_Info being emitted, or NULL
+
    unsigned char  changed : 1;
    unsigned char  delete_me : 1;
    unsigned char  invalidate : 1;
@@ -1181,6 +1183,21 @@ void evas_object_clip_across_check(Evas_Object *obj, Evas_Object_Protected_Data 
 void evas_object_clip_across_clippees_check(Evas_Object *obj, Evas_Object_Protected_Data *pd);
 void evas_object_mapped_clip_across_mark(Evas_Object *obj, Evas_Object_Protected_Data *pd);
 void evas_event_callback_call(Evas *e, Evas_Callback_Type type, void *event_info);
+
+/* What a "render,post" event carries on the way out of the canvas. Eo
+ * listeners see the leading Efl_Gfx_Event_Render_Post, whose accessor walks
+ * the same rectangles as the list in the legacy struct that follows it, which
+ * is what legacy EVAS_CALLBACK_RENDER_POST callbacks are handed.
+ *
+ * The event is public, so an application can emit it with a bare
+ * Efl_Gfx_Event_Render_Post. The canvas records what it is emitting in
+ * Evas_Public_Data.render_post_info, and the legacy wrapper only reads the
+ * legacy half of a payload that matches it. */
+typedef struct _Evas_Render_Post_Info
+{
+   Efl_Gfx_Event_Render_Post eo;
+   Evas_Event_Render_Post legacy;
+} Evas_Render_Post_Info;
 void evas_object_callbacks_finalized(Eo *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *obj);
 void evas_object_callbacks_event_catcher_add(Eo *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *obj, const Efl_Callback_Array_Item *array);
 void evas_object_callbacks_event_catcher_del(Eo *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *obj, const Efl_Callback_Array_Item *array);

@@ -132,11 +132,12 @@ _evas_render_post_cb(void *data EINA_UNUSED, const Efl_Event *event)
 {
    if (_shot_needed)
      {
-        Evas_Event_Render_Post *post = event->info;
+        Efl_Gfx_Event_Render_Post *post = event->info;
         void *e_data = efl_key_data_get(event->object, "_shot");
+        void *first;
 
         // Nothing was updated, so let's not bother sending nothingness
-        if (post && !post->updated_area) return;
+        if (post && !eina_accessor_data_get(post->updated_area, 0, &first)) return;
         Exactness_Image *ex_shot = efl_key_data_get(event->object, "_last_shot");
         if (!ex_shot) ex_shot = _snapshot_shot_get(event->object);
         if (!ex_shot) return;

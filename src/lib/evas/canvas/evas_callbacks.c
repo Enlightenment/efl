@@ -215,6 +215,19 @@ _eo_evas_cb(void *data, const Efl_Event *event)
      }
 
    event_info = event->info;
+   if (info->type == EVAS_CALLBACK_RENDER_POST)
+     {
+        Evas_Public_Data *e = efl_data_scope_get(evas, EVAS_CANVAS_CLASS);
+
+        if (!event_info || (event_info != e->render_post_info))
+          {
+             ERR("render,post was emitted by something other than the canvas:"
+                 " legacy callbacks are not called");
+             return;
+          }
+        event_info = &((Evas_Render_Post_Info *)event_info)->legacy;
+        goto emit;
+     }
    switch (info->efl_event_type)
      {
       case EFL_EVENT_TYPE_POINTER:
