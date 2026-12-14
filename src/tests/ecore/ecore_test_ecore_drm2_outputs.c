@@ -1,0 +1,169 @@
+#ifdef HAVE_CONFIG_H
+# include <config.h>
+#endif
+
+#include "ecore_suite.h"
+
+/* Which CRTC an output gets depends on what the kernel reports for its
+ * connector and encoders, so the source is built here against a fake
+ * libdrm. The atomic and framebuffer hooks are defined by the fb test. */
+#include "ecore_drm2_outputs.c"
+
+#define FAKE_CONN_ID 140
+#define FAKE_ENC_ID 50
+#define FAKE_OTHER_ENC_ID 60
+
+static uint32_t _fake_crtcs[] = { 85, 91, 97 };
+static uint32_t _fake_encoders[] = { FAKE_ENC_ID, FAKE_OTHER_ENC_ID };
+static uint32_t _fake_connectors[] = { FAKE_CONN_ID };
+static uint32_t _fake_conn_encoders[] = { FAKE_ENC_ID };
+static drmModeModeInfo _fake_mode = {
+   .clock = 148500, .vrefresh = 60,
+   .hdisplay = 1920, .hsync_start = 2008, .hsync_end = 2052, .htotal = 2200,
+   .vdisplay = 1080, .vsync_start = 1084, .vsync_end = 1089, .vtotal = 1125
+};
+
+static drmModeRes _fake_res;
+static drmModeConnector _fake_conn;
+static drmModeEncoder _fake_enc;
+static drmModeEncoder _fake_other_enc;
+
+static drmModeResPtr
+_fake_get_resources(int fd EINA_UNUSED)
+{
+   return &_fake_res;
+}
+
+static drmModeConnectorPtr
+_fake_get_connector(int fd EINA_UNUSED, uint32_t id)
+{
+   if (id != FAKE_CONN_ID) return NULL;
+   return &_fake_conn;
+}
+
+static drmModeEncoderPtr
+_fake_get_encoder(int fd EINA_UNUSED, uint32_t id)
+{
+   if (id == FAKE_ENC_ID) return &_fake_enc;
+   if (id == FAKE_OTHER_ENC_ID) return &_fake_other_enc;
+   return NULL;
+}
+
+static drmModeCrtcPtr
+_fake_get_crtc(int fd EINA_UNUSED, uint32_t id EINA_UNUSED)
+{
+   return NULL;
+}
+
+static void
+_fake_free_resources(drmModeResPtr ptr EINA_UNUSED)
+{
+}
+
+static void
+_fake_free_connector(drmModeConnectorPtr ptr EINA_UNUSED)
+{
+}
+
+static void
+_fake_free_encoder(drmModeEncoderPtr ptr EINA_UNUSED)
+{
+}
+
+static int
+_fake_create_blob(int fd EINA_UNUSED, const void *data EINA_UNUSED,
+                  size_t size EINA_UNUSED, uint32_t *id)
+{
+   *id = 33;
+   return 0;
+}
+
+int (*sym_drmWaitVBlank)(int fd, drmVBlank *vbl) = NULL;
+int (*sym_drmHandleEvent)(int fd, drmEventContext *evctx) = NULL;
+drmModePropertyPtr (*sym_drmModeGetProperty)(int fd, uint32_t propertyId) = NULL;
+void (*sym_drmModeFreeProperty)(drmModePropertyPtr ptr) = NULL;
+drmModePropertyBlobPtr (*sym_drmModeGetPropertyBlob)(int fd, uint32_t blob_id) = NULL;
+void (*sym_drmModeFreePropertyBlob)(drmModePropertyBlobPtr ptr) = NULL;
+int (*sym_drmModeDestroyPropertyBlob)(int fd, uint32_t id) = NULL;
+drmModeObjectPropertiesPtr (*sym_drmModeObjectGetProperties)(int fd, uint32_t object_id, uint32_t object_type) = NULL;
+void (*sym_drmModeFreeObjectProperties)(drmModeObjectPropertiesPtr ptr) = NULL;
+int (*sym_drmModeCreatePropertyBlob)(int fd, const void *data, size_t size, uint32_t *id) = _fake_create_blob;
+drmModeEncoderPtr (*sym_drmModeGetEncoder)(int fd, uint32_t encoder_id) = _fake_get_encoder;
+void (*sym_drmModeFreeEncoder)(drmModeEncoderPtr ptr) = _fake_free_encoder;
+drmModeCrtcPtr (*sym_drmModeGetCrtc)(int fd, uint32_t crtcId) = _fake_get_crtc;
+void (*sym_drmModeFreeCrtc)(drmModeCrtcPtr ptr) = NULL;
+drmModeResPtr (*sym_drmModeGetResources)(int fd) = _fake_get_resources;
+void (*sym_drmModeFreeResources)(drmModeResPtr ptr) = _fake_free_resources;
+drmModeConnectorPtr (*sym_drmModeGetConnector)(int fd, uint32_t connectorId) = _fake_get_connector;
+void (*sym_drmModeFreeConnector)(drmModeConnectorPtr ptr) = _fake_free_connector;
+int (*sym_drmModeConnectorSetProperty)(int fd, uint32_t connector_id, uint32_t property_id, uint64_t value) = NULL;
+int (*sym_drmModeCrtcSetGamma)(int fd, uint32_t crtc_id, uint32_t size, uint16_t *red, uint16_t *green, uint16_t *blue) = NULL;
+
+/* One connected connector whose encoder can drive the first two CRTCs,
+ * and another encoder that can drive all three. Nothing is lit. */
+static void
+_fake_kms_reset(void)
+{
+   memset(&_fake_res, 0, sizeof(_fake_res));
+   _fake_res.count_crtcs = EINA_C_ARRAY_LENGTH(_fake_crtcs);
+   _fake_res.crtcs = _fake_crtcs;
+   _fake_res.count_encoders = EINA_C_ARRAY_LENGTH(_fake_encoders);
+   _fake_res.encoders = _fake_encoders;
+   _fake_res.count_connectors = EINA_C_ARRAY_LENGTH(_fake_connectors);
+   _fake_res.connectors = _fake_connectors;
+
+   memset(&_fake_conn, 0, sizeof(_fake_conn));
+   _fake_conn.connector_id = FAKE_CONN_ID;
+   _fake_conn.connection = DRM_MODE_CONNECTED;
+   _fake_conn.count_encoders = EINA_C_ARRAY_LENGTH(_fake_conn_encoders);
+   _fake_conn.encoders = _fake_conn_encoders;
+   _fake_conn.count_modes = 1;
+   _fake_conn.modes = &_fake_mode;
+
+   memset(&_fake_enc, 0, sizeof(_fake_enc));
+   _fake_enc.encoder_id = FAKE_ENC_ID;
+   _fake_enc.possible_crtcs = 0x3;
+
+   memset(&_fake_other_enc, 0, sizeof(_fake_other_enc));
+   _fake_other_enc.encoder_id = FAKE_OTHER_ENC_ID;
+   _fake_other_enc.possible_crtcs = 0x7;
+}
+
+EFL_START_TEST(ecore_test_drm2_output_possible_crtc_without_bound_encoder)
+{
+   Ecore_Drm2_Output output;
+
+   _fake_kms_reset();
+   memset(&output, 0, sizeof(output));
+   output.conn_id = FAKE_CONN_ID;
+   output.crtc_id = _fake_crtcs[0];
+
+   ck_assert(ecore_drm2_output_possible_crtc_get(&output, _fake_crtcs[0]));
+   ck_assert(ecore_drm2_output_possible_crtc_get(&output, _fake_crtcs[1]));
+   ck_assert(!ecore_drm2_output_possible_crtc_get(&output, _fake_crtcs[2]));
+   ck_assert(!ecore_drm2_output_possible_crtc_get(&output, 1234));
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_output_possible_crtc_ignores_other_connectors)
+{
+   Ecore_Drm2_Output output;
+
+   _fake_kms_reset();
+   /* The other encoder drives the third CRTC, which this connector's
+    * encoder cannot use. */
+   _fake_other_enc.crtc_id = _fake_crtcs[2];
+   memset(&output, 0, sizeof(output));
+   output.conn_id = FAKE_CONN_ID;
+   output.crtc_id = _fake_crtcs[0];
+
+   ck_assert(!ecore_drm2_output_possible_crtc_get(&output, _fake_crtcs[2]));
+}
+EFL_END_TEST
+
+void
+ecore_test_ecore_drm2_outputs(TCase *tc)
+{
+   tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_without_bound_encoder);
+   tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_ignores_other_connectors);
+}

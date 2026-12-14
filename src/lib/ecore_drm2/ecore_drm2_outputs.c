@@ -1486,8 +1486,7 @@ ecore_drm2_output_possible_crtc_get(Ecore_Drm2_Output *output, unsigned int crtc
    drmModeRes *res;
    drmModeConnector *conn;
    drmModeEncoder *enc;
-   int i = 0, j = 0, k = 0;
-   unsigned int p = 0;
+   int i = 0, k = 0;
    Eina_Bool ret = EINA_FALSE;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(output, EINA_FALSE);
@@ -1496,42 +1495,26 @@ ecore_drm2_output_possible_crtc_get(Ecore_Drm2_Output *output, unsigned int crtc
    res = sym_drmModeGetResources(output->fd);
    if (!res) return EINA_FALSE;
 
-   for (; i < res->count_connectors; i++)
+   for (k = 0; k < res->count_crtcs; k++)
+     if (res->crtcs[k] == crtc) break;
+   if (k == res->count_crtcs) goto end;
+
+   conn = sym_drmModeGetConnector(output->fd, output->conn_id);
+   if (!conn) goto end;
+
+   for (i = 0; (i < conn->count_encoders) && (!ret); i++)
      {
-        conn = sym_drmModeGetConnector(output->fd, res->connectors[i]);
-        if (!conn) continue;
+        enc = sym_drmModeGetEncoder(output->fd, conn->encoders[i]);
+        if (!enc) continue;
 
-        for (j = 0; j < conn->count_encoders; j++)
-          {
-             enc = sym_drmModeGetEncoder(output->fd, conn->encoders[j]);
-             if (!enc) continue;
-
-             if (enc->crtc_id != crtc) goto next;
-
-             p = enc->possible_crtcs;
-
-             for (k = 0; k < res->count_crtcs; k++)
-               {
-                  if (res->crtcs[k] != output->crtc_id) continue;
-
-                  if (p & (1ULL << k))
-                    {
-                       ret = EINA_TRUE;
-                       break;
-                    }
-               }
-
-next:
-             sym_drmModeFreeEncoder(enc);
-             if (ret) break;
-          }
-
-        sym_drmModeFreeConnector(conn);
-        if (ret) break;
+        ret = !!(enc->possible_crtcs & (1ULL << k));
+        sym_drmModeFreeEncoder(enc);
      }
 
-   sym_drmModeFreeResources(res);
+   sym_drmModeFreeConnector(conn);
 
+end:
+   sym_drmModeFreeResources(res);
    return ret;
 }
 
