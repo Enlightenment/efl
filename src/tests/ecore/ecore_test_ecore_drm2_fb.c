@@ -29,10 +29,10 @@ _fake_atomic_commit(int fd EINA_UNUSED, drmModeAtomicReqPtr req EINA_UNUSED, uin
    return 0;
 }
 
-static void *
+static drmModeAtomicReqPtr
 _fake_atomic_alloc(void)
 {
-   return &_fake_atomic_req;
+   return (drmModeAtomicReqPtr)&_fake_atomic_req;
 }
 
 static void
@@ -59,7 +59,7 @@ _fake_rm_fb(int fd EINA_UNUSED, uint32_t id EINA_UNUSED)
 }
 
 int (*sym_drmIoctl)(int fd, unsigned long request, void *arg) = NULL;
-void *(*sym_drmModeAtomicAlloc)(void) = _fake_atomic_alloc;
+drmModeAtomicReqPtr (*sym_drmModeAtomicAlloc)(void) = _fake_atomic_alloc;
 void (*sym_drmModeAtomicFree)(drmModeAtomicReqPtr req) = _fake_atomic_free;
 int (*sym_drmModeAtomicAddProperty)(drmModeAtomicReqPtr req, uint32_t object_id, uint32_t property_id, uint64_t value) = _fake_atomic_add_property;
 int (*sym_drmModeAtomicCommit)(int fd, drmModeAtomicReqPtr req, uint32_t flags, void *user_data) = _fake_atomic_commit;
