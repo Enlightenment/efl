@@ -286,6 +286,69 @@ EFL_START_TEST(connect_without_address)
 }
 EFL_END_TEST
 
+static Eo *
+_create_address_connection(const char *address, Eina_Bool priv)
+{
+   Eo *connection = efl_add(ELDBUS_CONNECTION_MODEL_CLASS, efl_main_loop_get(),
+                            eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_ADDRESS,
+                                                 address, priv));
+   ck_assert_ptr_ne(NULL, connection);
+   return connection;
+}
+
+/* A connection to an address is the one everything asking for that address
+ * shares, unless the model asked for one of its own. */
+EFL_START_TEST(connect_to_address_shared_or_private)
+{
+   const char *address = getenv("DBUS_SESSION_BUS_ADDRESS");
+   Eo *shared_a, *shared_b, *private_a, *private_b;
+
+   ck_assert_ptr_ne(NULL, address);
+
+   shared_a = _create_address_connection(address, EINA_FALSE);
+   shared_b = _create_address_connection(address, EINA_FALSE);
+   private_a = _create_address_connection(address, EINA_TRUE);
+   private_b = _create_address_connection(address, EINA_TRUE);
+
+   ck_assert(!eldbus_model_private_get(shared_a));
+   ck_assert(eldbus_model_private_get(private_a));
+   ck_assert_ptr_ne(NULL, eldbus_model_connection_get(shared_a));
+   ck_assert_ptr_ne(NULL, eldbus_model_connection_get(private_a));
+
+   ck_assert_ptr_eq(eldbus_model_connection_get(shared_a),
+                    eldbus_model_connection_get(shared_b));
+   ck_assert_ptr_ne(eldbus_model_connection_get(private_a),
+                    eldbus_model_connection_get(private_b));
+   ck_assert_ptr_ne(eldbus_model_connection_get(private_a),
+                    eldbus_model_connection_get(shared_a));
+
+   efl_del(private_b);
+   efl_del(private_a);
+   efl_del(shared_b);
+   efl_del(shared_a);
+}
+EFL_END_TEST
+
+/* Describing the bus twice leaves the model with the last description. */
+EFL_START_TEST(connect_again_replaces_address)
+{
+   const char *address = getenv("DBUS_SESSION_BUS_ADDRESS");
+   Eo *connection;
+
+   ck_assert_ptr_ne(NULL, address);
+
+   connection = efl_add(ELDBUS_CONNECTION_MODEL_CLASS, efl_main_loop_get(),
+                        eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_ADDRESS,
+                                             "unix:path=/nonexistent", EINA_FALSE),
+                        eldbus_model_connect(efl_added, ELDBUS_CONNECTION_TYPE_ADDRESS,
+                                             address, EINA_FALSE));
+   ck_assert_ptr_ne(NULL, connection);
+   ck_assert_str_eq(address, eldbus_model_address_get(connection));
+
+   efl_del(connection);
+}
+EFL_END_TEST
+
 EFL_START_TEST(object)
 {
    Eo *root = create_object();
@@ -420,6 +483,8 @@ eldbus_test_eldbus_model(TCase *tc)
 {
    tcase_add_test(tc, smoke);
    tcase_add_test(tc, connect_without_address);
+   tcase_add_test(tc, connect_to_address_shared_or_private);
+   tcase_add_test(tc, connect_again_replaces_address);
    tcase_add_test(tc, object);
    tcase_add_test(tc, proxy);
    tcase_add_test(tc, walk_the_tree_by_name);

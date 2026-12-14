@@ -17,9 +17,9 @@ eldbus_model_connect_do(Eldbus_Model_Data *pd)
    if (pd->type == ELDBUS_CONNECTION_TYPE_ADDRESS)
      {
         if (pd->private)
-          pd->connection = eldbus_address_connection_get(pd->address);
-        else
           pd->connection = eldbus_private_address_connection_get(pd->address);
+        else
+          pd->connection = eldbus_address_connection_get(pd->address);
      }
    else
      {
@@ -45,7 +45,7 @@ _eldbus_model_connect(Eo *obj EINA_UNUSED,
                       Eina_Bool priv)
 {
    pd->type = type;
-   pd->address = eina_stringshare_add(address);
+   eina_stringshare_replace(&pd->address, address);
    pd->private = priv;
 }
 
