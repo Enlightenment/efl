@@ -38,6 +38,7 @@ typedef struct Dummy_Test_Object_Data
   Eo *iface_provider;
   int prop1;
   int prop2;
+  Eina_Slice slice_pair[2];
   Eo *hidden_object;
   Dummy_Test_Iface *iface_value_prop;
   Efl_Class *iface_klass;
@@ -110,6 +111,9 @@ _dummy_test_object_efl_object_constructor(Eo *obj, Dummy_Test_Object_Data *pd)
 static void
 _dummy_test_object_efl_object_destructor(Eo *obj, Dummy_Test_Object_Data *pd)
 {
+   free((void *)pd->slice_pair[0].mem);
+   free((void *)pd->slice_pair[1].mem);
+
    if (pd->stored_value)
      {
         eina_value_free(pd->stored_value);
@@ -4628,6 +4632,20 @@ void _dummy_test_object_multi_valued_prop_set(Eo* obj EINA_UNUSED, Dummy_Test_Ob
 {
     pd->prop1 = prop1;
     pd->prop2 = prop2;
+}
+
+void _dummy_test_object_slice_pair_prop_get(Eo const* obj EINA_UNUSED, Dummy_Test_Object_Data* pd, Eina_Slice* first, Eina_Slice* second)
+{
+    *first = pd->slice_pair[0];
+    *second = pd->slice_pair[1];
+}
+
+void _dummy_test_object_slice_pair_prop_set(Eo* obj EINA_UNUSED, Dummy_Test_Object_Data* pd, Eina_Slice first, Eina_Slice second)
+{
+    free((void *)pd->slice_pair[0].mem);
+    free((void *)pd->slice_pair[1].mem);
+    pd->slice_pair[0] = (Eina_Slice){ .len = first.len, .mem = memdup(first.mem, first.len) };
+    pd->slice_pair[1] = (Eina_Slice){ .len = second.len, .mem = memdup(second.mem, second.len) };
 }
 
 /* Class Properties */

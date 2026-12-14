@@ -1607,6 +1607,16 @@ class Dummy.Test_Object extends Efl.Object implements Dummy.Test_Iface {
          }
       }
 
+      @property slice_pair_prop {
+         [[ A multi valued property whose values are both slices. ]]
+         get {}
+         set {}
+         values {
+            first: slice<ubyte>; [[ Dummy property's first element. ]]
+            second: slice<ubyte>; [[ Dummy property's second element. ]]
+         }
+      }
+
       @property klass_prop @static {
          get {}
          set {}

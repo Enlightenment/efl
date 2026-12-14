@@ -431,6 +431,16 @@ class TestEinaSlice
         t.Dispose();
     }
 
+    public static void test_eina_slice_multi_valued_prop()
+    {
+        var t = new Dummy.TestObject();
+        t.SlicePairProp = (new Eina.Slice(pinnedPtr, (UIntPtr)3), new Eina.Slice(pinnedPtr, (UIntPtr)2));
+        var ret = t.SlicePairProp;
+        Test.Assert(ret.Item1.GetBytes().SequenceEqual(base_seq));
+        Test.Assert(ret.Item2.GetBytes().SequenceEqual(base_seq.Take(2)));
+        t.Dispose();
+    }
+
     public static void test_eina_rw_slice_out()
     {
         var t = new Dummy.TestObject();

@@ -601,6 +601,23 @@ struct property_wrapper_definition_generator
         }
         else if (parameters.size() >= 1)
         {
+          // Eina.Slice and Eina.Rw_Slice are marshalled as `ref`: the native
+          // side fills storage the caller supplies. The locals declared below
+          // are assigned already, which is what `ref` wants.
+          std::string arg_list;
+          for (auto&& param : parameters)
+            {
+               // These are the property's values, so their recorded direction
+               // is the setter's; the getter passes them back out. Match on the
+               // type, the same way direction_modifier does for a real out.
+               bool const by_ref = param.type.c_type == "Eina_Slice"
+                                   || param.type.c_type == "Eina_Rw_Slice";
+               if (!arg_list.empty())
+                 arg_list += ", ";
+               arg_list += std::string(by_ref ? "ref _out_" : "out _out_")
+                           + name_helpers::escape_keyword(param.param_name);
+            }
+
           if (!as_generator
                    (scope_tab(2) << scope_tab << get_scope << "get "
                     << "{\n"
@@ -610,7 +627,7 @@ struct property_wrapper_definition_generator
                       )
                     << scope_tab(4) << (get_has_return_error ? "var s = " : "")
                     << name_helpers::managed_method_name(*property.getter)
-                    << "(" << (("out _out_" << argument(false)) % ", ") << ");\n"
+                    << "(" << arg_list << ");\n"
                     << ((eps(get_has_return_error) << scope_tab(4)
                          << "if (s == '\\0') throw new Efl.EflException("
                          << "\"Call of native function for " << managed_getter_name << " returned an error.\""
@@ -618,7 +635,7 @@ struct property_wrapper_definition_generator
                         | eps)
                     << scope_tab(4) << "return (" << (("_out_"<< argument(false)) % ", ") << ");\n"
                     << scope_tab(3) << "}" << "\n"
-                   ).generate(sink, std::make_tuple(parameters, parameters, parameters), context))
+                   ).generate(sink, std::make_tuple(parameters, parameters), context))
             return false;
         }
       }
