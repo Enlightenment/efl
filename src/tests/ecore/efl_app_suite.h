@@ -6,6 +6,7 @@
 void efl_app_test_efl_app(TCase *tc);
 void efl_app_test_efl_loop(TCase *tc);
 void efl_app_test_efl_loop_fd(TCase *tc);
+void efl_app_test_efl_interpolator(TCase *tc);
 void efl_app_test_efl_loop_timer(TCase *tc);
 void efl_app_test_efl_io(TCase *tc);
 void efl_app_test_efl_exe(TCase *tc);

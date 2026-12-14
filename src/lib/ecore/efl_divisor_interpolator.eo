@@ -1,27 +1,45 @@
-class @beta Efl.Divisor_Interpolator extends Efl.Object implements Efl.Interpolator
+class Efl.Divisor_Interpolator extends Efl.Object implements Efl.Interpolator
 {
-   [[Divisor interpolator.
+   [[Divisor interpolator. The value leaves $[0.0] at a chosen speed and comes
+     to $[1.0] along a power curve.
+
+     For a progress $p, a @.divisor $d and a @.power $n it is
+     $[p * d * (1 - p^n) + p^(n + 1)]: the curve starts with slope $d and always
+     ends at $[1.0]. A divisor above $[1.0] starts fast and slows down on its
+     way in, one below $[1.0] starts slowly and catches up, and a divisor of
+     exactly $[1.0] is linear whatever the power. A higher power keeps the
+     starting speed for longer before the curve bends towards $[1.0].
+
+     Out of the $[0.0]-$[1.0] range, the progress is returned unchanged.
+
+     @since 1.30
    ]]
    data: Efl_Divisor_Interpolator_Data;
    methods {
       @property divisor {
-         [[Customize divisor factor.]]
+         [[Customize the divisor factor, the slope at which the curve starts.
+
+           $[1.0] by default.
+         ]]
          set {
          }
          get {
          }
          values {
-            divisor: double; [[Divisor.]]
+            divisor: double; [[The starting slope. $[1.0] is linear.]]
          }
       }
       @property power {
-         [[Customize power factor.]]
+         [[Customize the power factor, how long the starting slope lasts.
+
+           $[1] by default. A power of $[0] or less makes the curve linear.
+         ]]
          set {
          }
          get {
          }
          values {
-            power: int; [[Exponent.]]
+            power: int; [[The exponent.]]
          }
       }
    }

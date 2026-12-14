@@ -35,6 +35,17 @@ never_called(Eo *exe, Eo *env)
    efl_exe_signal(exe, EFL_EXE_SIGNAL_TERM);
 }
 
+/* Not called either: Efl.Divisor_Interpolator. */
+static double
+ease(Eo *loop)
+{
+   Eo *it = efl_add(EFL_DIVISOR_INTERPOLATOR_CLASS, loop,
+                    efl_divisor_interpolator_divisor_set(efl_added, 2.0),
+                    efl_divisor_interpolator_power_set(efl_added, 3));
+
+   return efl_interpolator_interpolate(it, 0.5);
+}
+
 int
 main(void)
 {
@@ -48,11 +59,13 @@ main(void)
       (const void *) efl_core_env_class_get,
       (const void *) efl_core_proc_env_class_get,
       (const void *) efl_exe_class_get,
+      (const void *) efl_divisor_interpolator_class_get,
    };
 
    (void) sym;
    (void) more;
    (void) never_called;
+   (void) ease;
 
    return 0;
 }
