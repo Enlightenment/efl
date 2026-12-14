@@ -22,8 +22,8 @@
 #include "edje_private.h"
 #include "edje_vg_tree.h"
 
-/* The path getter hands back slices, their len in bytes; these tests read a
- * pointer. */
+/* The Efl.Gfx getters hand back one slice, its len in bytes; these tests read
+ * a pointer and a count. */
 static inline void
 _test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **pts)
 {
@@ -32,6 +32,24 @@ _test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **
    efl_gfx_path_get(obj, &c, &p);
    if (cmds) *cmds = c.mem;
    if (pts) *pts = p.mem;
+}
+
+static inline void
+_test_dash_get(const Eo *obj, const Efl_Gfx_Dash **dash, unsigned int *count)
+{
+   Eina_Slice s = efl_gfx_shape_stroke_dash_get(obj);
+
+   if (dash) *dash = s.mem;
+   if (count) *count = s.len / sizeof (Efl_Gfx_Dash);
+}
+
+static inline void
+_test_stops_get(const Eo *obj, const Efl_Gfx_Gradient_Stop **stops, unsigned int *count)
+{
+   Eina_Slice s = efl_gfx_gradient_stop_get(obj);
+
+   if (stops) *stops = s.mem;
+   if (count) *count = s.len / sizeof (Efl_Gfx_Gradient_Stop);
 }
 
 #define VG_RENDER_W 200
@@ -2177,7 +2195,7 @@ EFL_START_TEST(edje_vg_stored_forms)
    r = efl_gfx_gradient_radial_radius_get(grad);
    ck_assert(EINA_DBL_EQ(r, 30.000001));
    ck_assert_int_eq(efl_gfx_gradient_spread_get(grad), EFL_GFX_GRADIENT_SPREAD_REFLECT);
-   efl_gfx_gradient_stop_get(grad, &stops, &count);
+   _test_stops_get(grad, &stops, &count);
    ck_assert_uint_eq(count, 3);
    ck_assert(EINA_DBL_EQ(stops[1].offset, 0.3333333333));
    ck_assert(EINA_DBL_EQ(stops[2].offset, 1.0));
@@ -2196,7 +2214,7 @@ EFL_START_TEST(edje_vg_stored_forms)
    ck_assert(eina_matrix3_equal(m, &expected));
    _test_path_get(shape, &cmds, &points);
    ck_assert_int_eq(cmds[1], EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO);
-   efl_gfx_shape_stroke_dash_get(shape, &dash, &count);
+   _test_dash_get(shape, &dash, &count);
    ck_assert_uint_eq(count, 1);
    ck_assert(EINA_DBL_EQ(dash[0].length, 4.1234567) && EINA_DBL_EQ(dash[0].gap, 2));
    ck_assert(EINA_DBL_EQ(efl_gfx_shape_stroke_width_get(shape), 2.1234567));

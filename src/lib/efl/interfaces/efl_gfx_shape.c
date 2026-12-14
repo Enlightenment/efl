@@ -55,7 +55,12 @@ _efl_gfx_property_get(const Eo *obj, Efl_Gfx_Property *property)
                                   &property->b, &property->a);
    property->w = efl_gfx_shape_stroke_width_get(obj);
    property->centered = efl_gfx_shape_stroke_location_get(obj);
-   efl_gfx_shape_stroke_dash_get(obj, &property->dash, &property->dash_length);
+   {
+      Eina_Slice dash = efl_gfx_shape_stroke_dash_get(obj);
+
+      property->dash = dash.mem;
+      property->dash_length = dash.len / sizeof (Efl_Gfx_Dash);
+   }
    property->c = efl_gfx_shape_stroke_cap_get(obj);
    property->j = efl_gfx_shape_stroke_join_get(obj);
    property->miterlimit = efl_gfx_shape_stroke_miterlimit_get(obj);
@@ -122,7 +127,9 @@ _efl_gfx_shape_efl_gfx_path_interpolate(Eo *obj, Efl_Gfx_Shape_Data *pd,
    interv = interpolate(property_from.miterlimit, property_to.miterlimit, pos_map);
    efl_gfx_shape_stroke_miterlimit_set(obj, interv);
 
-   efl_gfx_shape_stroke_dash_set(obj, dash, property_to.dash_length);
+   efl_gfx_shape_stroke_dash_set(obj,
+                                 (Eina_Slice){ .len = property_to.dash_length * sizeof (Efl_Gfx_Dash),
+                                               .mem = dash });
    free(dash);
    efl_gfx_shape_stroke_cap_set(obj, (pos_map < 0.5) ?
                                 property_from.c : property_to.c);
@@ -205,11 +212,12 @@ _efl_gfx_shape_stroke_location_get(const Eo *obj EINA_UNUSED, Efl_Gfx_Shape_Data
 
 EOLIAN static void
 _efl_gfx_shape_stroke_dash_set(Eo *obj EINA_UNUSED, Efl_Gfx_Shape_Data *pd,
-                               const Efl_Gfx_Dash *dash, unsigned int length)
+                               Eina_Slice dash)
 {
+   unsigned int length = dash.len / sizeof (Efl_Gfx_Dash);
    Efl_Gfx_Dash *tmp;
 
-   if (!dash)
+   if (!dash.mem || !length)
      {
         free(pd->public.stroke.dash);
         pd->public.stroke.dash = NULL;
@@ -218,20 +226,19 @@ _efl_gfx_shape_stroke_dash_set(Eo *obj EINA_UNUSED, Efl_Gfx_Shape_Data *pd,
      }
 
    tmp = realloc(pd->public.stroke.dash, length * sizeof (Efl_Gfx_Dash));
-   if (!tmp && length) return;
-   memcpy(tmp, dash, length * sizeof (Efl_Gfx_Dash));
+   if (!tmp) return;
+   memcpy(tmp, dash.mem, length * sizeof (Efl_Gfx_Dash));
 
    pd->public.stroke.dash = tmp;
    pd->public.stroke.dash_length = length;
 }
 
-EOLIAN static void
+EOLIAN static Eina_Slice
 _efl_gfx_shape_stroke_dash_get(const Eo *obj EINA_UNUSED,
-                               Efl_Gfx_Shape_Data *pd,
-                               const Efl_Gfx_Dash **dash, unsigned int *length)
+                               Efl_Gfx_Shape_Data *pd)
 {
-   if (dash) *dash = pd->public.stroke.dash;
-   if (length) *length = pd->public.stroke.dash_length;
+   return (Eina_Slice){ .len = pd->public.stroke.dash_length * sizeof (Efl_Gfx_Dash),
+                        .mem = pd->public.stroke.dash };
 }
 
 EOLIAN static void
@@ -302,8 +309,9 @@ _efl_gfx_shape_efl_gfx_path_copy_from(Eo *obj, Efl_Gfx_Shape_Data *pd,
    pd->public.stroke.miterlimit = from->public.stroke.miterlimit;
    pd->fill_rule = from->fill_rule;
 
-   _efl_gfx_shape_stroke_dash_set(obj, pd, from->public.stroke.dash,
-                                  from->public.stroke.dash_length);
+   _efl_gfx_shape_stroke_dash_set(obj, pd,
+                                  (Eina_Slice){ .len = from->public.stroke.dash_length * sizeof (Efl_Gfx_Dash),
+                                                .mem = from->public.stroke.dash });
 
    efl_gfx_path_copy_from(efl_super(obj, MY_CLASS), dup_from);
 }

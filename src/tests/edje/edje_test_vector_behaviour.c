@@ -16,8 +16,8 @@
 #define EDJE_EDIT_IS_UNSTABLE_AND_I_KNOW_ABOUT_IT
 #include <Edje_Edit.h>
 
-/* The path getter hands back slices, their len in bytes; these tests read a
- * pointer. */
+/* The Efl.Gfx getters hand back one slice, its len in bytes; these tests read
+ * a pointer and a count. */
 static inline void
 _test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **pts)
 {
@@ -26,6 +26,24 @@ _test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **
    efl_gfx_path_get(obj, &c, &p);
    if (cmds) *cmds = c.mem;
    if (pts) *pts = p.mem;
+}
+
+static inline void
+_test_dash_get(const Eo *obj, const Efl_Gfx_Dash **dash, unsigned int *count)
+{
+   Eina_Slice s = efl_gfx_shape_stroke_dash_get(obj);
+
+   if (dash) *dash = s.mem;
+   if (count) *count = s.len / sizeof (Efl_Gfx_Dash);
+}
+
+static inline void
+_test_stops_get(const Eo *obj, const Efl_Gfx_Gradient_Stop **stops, unsigned int *count)
+{
+   Eina_Slice s = efl_gfx_gradient_stop_get(obj);
+
+   if (stops) *stops = s.mem;
+   if (count) *count = s.len / sizeof (Efl_Gfx_Gradient_Stop);
 }
 
 #define VG_W 200
@@ -594,13 +612,13 @@ _morph_read(Vg_Fixture *fx, Morph_Sample *s)
    _matrix_get(body, m);
    s->tx = m[2];
    s->viewbox_w = efl_canvas_vg_object_viewbox_get(fx->vg).w;
-   efl_gfx_shape_stroke_dash_get(body, &dash, &dash_count);
+   _test_dash_get(body, &dash, &dash_count);
    fail_if(dash_count < 1);
    s->dash = dash[0].length;
    _test_path_get(body, &commands, &points);
    s->path_x0 = points[0];
    s->path_x1 = points[2];
-   efl_gfx_gradient_stop_get(grad, &stops, &s->stops);
+   _test_stops_get(grad, &stops, &s->stops);
    fail_if(s->stops < 1);
    s->stop_r = stops[0].r;
 }
@@ -857,7 +875,7 @@ _stops_sample_cb(Vg_Fixture *fx, void *data)
    const Efl_Gfx_Gradient_Stop *stops;
    unsigned int count;
 
-   efl_gfx_gradient_stop_get(_fixture_node(fx, "grad"), &stops, &count);
+   _test_stops_get(_fixture_node(fx, "grad"), &stops, &count);
    ck_assert_msg((count == 2) || (count == 3), "gradient has %u stops", count);
    run->samples++;
 }
@@ -870,13 +888,13 @@ EFL_START_TEST(edje_test_vector_transition_stop_count_mismatch)
    unsigned int count;
 
    _fixture_open(&fx, VG_EDJ, "ui/morph_stops");
-   efl_gfx_gradient_stop_get(_fixture_node(&fx, "grad"), &stops, &count);
+   _test_stops_get(_fixture_node(&fx, "grad"), &stops, &count);
    ck_assert_uint_eq(count, 2);
 
    memset(&run, 0, sizeof(run));
    edje_object_signal_emit(fx.obj, "test,go", "test");
    fail_unless(_fixture_run_until_state(&fx, "end", _stops_sample_cb, &run));
-   efl_gfx_gradient_stop_get(_fixture_node(&fx, "grad"), &stops, &count);
+   _test_stops_get(_fixture_node(&fx, "grad"), &stops, &count);
    ck_assert_uint_eq(count, 3);
    ck_assert_int_eq(stops[1].g, 255);
    _fixture_close(&fx);

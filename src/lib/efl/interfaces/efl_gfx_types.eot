@@ -105,9 +105,11 @@ enum Efl.Gfx.Gradient_Spread
   last [[Sentinel value to indicate last enum field during iteration]]
 }
 
-enum @beta Efl.Gfx.Fill_Rule
+enum Efl.Gfx.Fill_Rule
 {
-  [[Type defining how an image content get filled.
+  [[How a shape decides which points are inside it, and so get filled.
+
+    @since 1.30
   ]]
   winding = 0, [[Draw a horizontal line from the point to a location outside the shape. Determine whether the direction of the line at each intersection point is up or down. The winding number is determined by summing the direction of each intersection. If the number is non zero, the point is inside the shape. This mode is the default]]
   odd_even = 1,  [[Draw a horizontal line from the point to a location outside the shape, and count the number of intersections. If the number of intersections is an odd number, the point is inside the shape.]]

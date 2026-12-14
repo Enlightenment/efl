@@ -106,9 +106,9 @@ _ector_renderer_software_gradient_radial_efl_object_destructor(Eo *obj,
 
 void
 _ector_renderer_software_gradient_radial_efl_gfx_gradient_stop_set(Eo *obj, Ector_Renderer_Software_Gradient_Data *pd EINA_UNUSED,
-                                                                   const Efl_Gfx_Gradient_Stop *colors, unsigned int length)
+                                                                   Eina_Slice colors)
 {
-   efl_gfx_gradient_stop_set(efl_super(obj, ECTOR_RENDERER_SOFTWARE_GRADIENT_RADIAL_CLASS), colors, length);
+   efl_gfx_gradient_stop_set(efl_super(obj, ECTOR_RENDERER_SOFTWARE_GRADIENT_RADIAL_CLASS), colors);
 }
 
 static unsigned int

@@ -1,6 +1,12 @@
-interface @beta Efl.Gfx.Gradient_Radial extends Efl.Gfx.Gradient
+interface Efl.Gfx.Gradient_Radial extends Efl.Gfx.Gradient
 {
-   [[Efl graphics gradient radial interface]]
+   [[Efl graphics gradient radial interface.
+
+     The color stops of @Efl.Gfx.Gradient are laid from @.focal outwards to
+     the edge of a circle given by @.center and @.radius.
+
+     @since 1.30
+   ]]
    methods {
       @property center {
          [[The center of this radial gradient.]]

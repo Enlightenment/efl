@@ -1,6 +1,12 @@
-interface @beta Efl.Gfx.Gradient_Linear extends Efl.Gfx.Gradient
+interface Efl.Gfx.Gradient_Linear extends Efl.Gfx.Gradient
 {
-   [[Efl graphics gradient linear interface]]
+   [[Efl graphics gradient linear interface.
+
+     The color stops of @Efl.Gfx.Gradient are laid along the line from
+     @.start to @.end.
+
+     @since 1.30
+   ]]
    methods {
       @property start {
          [[The start point of this linear gradient.]]

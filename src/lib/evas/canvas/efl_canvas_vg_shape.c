@@ -156,7 +156,7 @@ _efl_canvas_vg_shape_efl_object_destructor(Eo *obj, Efl_Canvas_Vg_Shape_Data *pd
    if (pd->stroke.marker) efl_unref(pd->stroke.marker);
 
    efl_gfx_path_reset(obj);
-   efl_gfx_shape_stroke_dash_set(obj, NULL, 0);
+   efl_gfx_shape_stroke_dash_set(obj, (Eina_Slice){ 0 });
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 
@@ -291,13 +291,19 @@ evas_vg_shape_stroke_location_set(Evas_Vg_Shape *obj, double centered)
 EVAS_API void
 evas_vg_shape_stroke_dash_get(Evas_Vg_Shape *obj, const Evas_Vg_Dash **dash, unsigned int *length)
 {
-   efl_gfx_shape_stroke_dash_get(obj, (const Efl_Gfx_Dash **)dash, length);
+   /* The legacy pair is a pointer and a count; the property is one slice. */
+   Eina_Slice s = efl_gfx_shape_stroke_dash_get(obj);
+
+   if (dash) *dash = (const Evas_Vg_Dash *)s.mem;
+   if (length) *length = s.len / sizeof (Efl_Gfx_Dash);
 }
 
 EVAS_API void
 evas_vg_shape_stroke_dash_set(Evas_Vg_Shape *obj, const Evas_Vg_Dash *dash, unsigned int length)
 {
-   efl_gfx_shape_stroke_dash_set(obj, (const Efl_Gfx_Dash *)dash, length);
+   efl_gfx_shape_stroke_dash_set(obj,
+                                 (Eina_Slice){ .len = length * sizeof (Efl_Gfx_Dash),
+                                               .mem = dash });
    efl_canvas_vg_node_change(obj);
 }
 

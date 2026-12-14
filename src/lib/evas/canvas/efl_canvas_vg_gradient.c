@@ -10,9 +10,11 @@
 static void
 _efl_canvas_vg_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
                                                 Efl_Canvas_Vg_Gradient_Data *pd,
-                                                const Efl_Gfx_Gradient_Stop *colors,
-                                                unsigned int length)
+                                                Eina_Slice colors_slice)
 {
+   const Efl_Gfx_Gradient_Stop *colors = colors_slice.mem;
+   unsigned int length = colors_slice.len / sizeof(Efl_Gfx_Gradient_Stop);
+
    pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
    if (!pd->colors)
      {
@@ -26,14 +28,12 @@ _efl_canvas_vg_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
    efl_canvas_vg_node_change(obj);
 }
 
-static void
+static Eina_Slice
 _efl_canvas_vg_gradient_efl_gfx_gradient_stop_get(const Eo *obj EINA_UNUSED,
-                                                Efl_Canvas_Vg_Gradient_Data *pd,
-                                                const Efl_Gfx_Gradient_Stop **colors,
-                                                unsigned int *length)
+                                                Efl_Canvas_Vg_Gradient_Data *pd)
 {
-   if (colors) *colors = pd->colors;
-   if (length) *length = pd->colors_count;
+   return (Eina_Slice){ .len = pd->colors_count * sizeof(Efl_Gfx_Gradient_Stop),
+                        .mem = pd->colors };
 }
 
 static void
@@ -112,7 +112,9 @@ _efl_canvas_vg_gradient_efl_duplicate_duplicate(const Eo *obj, Efl_Canvas_Vg_Gra
    Efl_VG *cn = NULL;
 
    cn = efl_duplicate(efl_super(obj, MY_CLASS));
-   efl_gfx_gradient_stop_set(cn, pd->colors, pd->colors_count);
+   efl_gfx_gradient_stop_set(cn,
+                             (Eina_Slice){ .len = pd->colors_count * sizeof (Efl_Gfx_Gradient_Stop),
+                                           .mem = pd->colors });
    efl_gfx_gradient_spread_set(cn, pd->spread);
    return cn;
 }
@@ -120,13 +122,19 @@ _efl_canvas_vg_gradient_efl_duplicate_duplicate(const Eo *obj, Efl_Canvas_Vg_Gra
 EVAS_API void
 evas_vg_gradient_stop_set(Evas_Vg_Gradient *obj, const Evas_Vg_Gradient_Stop *colors, unsigned int length)
 {
-   efl_gfx_gradient_stop_set(obj, (const Efl_Gfx_Gradient_Stop *)colors, length);
+   efl_gfx_gradient_stop_set(obj,
+                             (Eina_Slice){ .len = length * sizeof (Efl_Gfx_Gradient_Stop),
+                                           .mem = colors });
 }
 
 EVAS_API void
 evas_vg_gradient_stop_get(Evas_Vg_Gradient *obj, const Evas_Vg_Gradient_Stop **colors, unsigned int *length)
 {
-   efl_gfx_gradient_stop_get(obj, (const Efl_Gfx_Gradient_Stop **)colors, length);
+   /* The legacy pair is a pointer and a count; the property is one slice. */
+   Eina_Slice s = efl_gfx_gradient_stop_get(obj);
+
+   if (colors) *colors = (const Evas_Vg_Gradient_Stop *)s.mem;
+   if (length) *length = s.len / sizeof (Efl_Gfx_Gradient_Stop);
 }
 
 EVAS_API void

@@ -524,7 +524,9 @@ _3_gradient_test()
   stops[1].g = 0;
   stops[1].b = (int)(255.0 * pa);
   stops[1].a = 200.0;
-  efl_gfx_gradient_stop_set(grad_stroke, stops, 2);
+  efl_gfx_gradient_stop_set(grad_stroke,
+                             (Eina_Slice){ .len = 2 * sizeof (Efl_Gfx_Gradient_Stop),
+                                           .mem = stops });
   //Set Gradient
   efl_canvas_vg_shape_stroke_fill_set(shape, grad_stroke);
 
@@ -553,7 +555,9 @@ _3_gradient_test()
   stops[1].g = (int)(255.0 * pa);
   stops[1].b = 0;
   stops[1].a = 100.0;
-  efl_gfx_gradient_stop_set(grad_fill, stops, 2);
+  efl_gfx_gradient_stop_set(grad_fill,
+                             (Eina_Slice){ .len = 2 * sizeof (Efl_Gfx_Gradient_Stop),
+                                           .mem = stops });
   //Set Gradient
   efl_canvas_vg_shape_fill_set(shape, grad_fill);
 

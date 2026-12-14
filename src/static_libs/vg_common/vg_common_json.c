@@ -161,7 +161,9 @@ _construct_drawable_nodes(Efl_Canvas_Vg_Container *parent, const LOTLayerNode *l
                             dash[i].length = node->mStroke.dashArray[i];
                             dash[i].gap = node->mStroke.dashArray[i + 1];
                          }
-                       efl_gfx_shape_stroke_dash_set(shape, dash, size);
+                       efl_gfx_shape_stroke_dash_set(shape,
+                                                     (Eina_Slice){ .len = size * sizeof (Efl_Gfx_Dash),
+                                                                   .mem = dash });
                        free(dash);
                     }
                }

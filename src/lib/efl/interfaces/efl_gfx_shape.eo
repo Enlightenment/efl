@@ -1,8 +1,14 @@
 import efl_gfx_types;
 
-mixin @beta Efl.Gfx.Shape extends Efl.Gfx.Path
+mixin Efl.Gfx.Shape extends Efl.Gfx.Path
 {
-   [[EFL graphics shape object interface]]
+   [[EFL graphics shape object interface.
+
+     A shape is a @Efl.Gfx.Path with how to draw it: a stroke of some width,
+     color, cap, join and dash pattern, and a fill rule.
+
+     @since 1.30
+   ]]
    methods {
       @property stroke_scale {
          [[The stroke scale to be used for stroking the path. Will be used along
@@ -63,8 +69,9 @@ mixin @beta Efl.Gfx.Shape extends Efl.Gfx.Path
          get {
          }
          values {
-            dash: ptr(const(Efl.Gfx.Dash)); [[Stroke dash]]
-            length: uint; [[Stroke dash length]]
+            dash: slice<Efl.Gfx.Dash>;
+               [[The dash pattern. The slice carries its own $len, in bytes.
+                 An empty slice draws a solid stroke.]]
          }
       }
       @property stroke_cap {

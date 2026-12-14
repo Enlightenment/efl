@@ -362,7 +362,9 @@ _shape_write(const Edje_Vg_Live_Node *ln, const Edje_Color *cb,
              dash[i].gap = _mix(dash_a->shape.stroke_dash[(2 * i) + 1],
                                 dash[i].gap, pos);
           }
-        efl_gfx_shape_stroke_dash_set(vg, pairs ? dash : NULL, pairs);
+        efl_gfx_shape_stroke_dash_set(vg,
+                                      (Eina_Slice){ .len = pairs * sizeof (Efl_Gfx_Dash),
+                                                    .mem = pairs ? dash : NULL });
      }
 
    /* Paths of the same commands are blended, others switch with step. */
@@ -473,7 +475,9 @@ _gradient_write(Efl_VG *vg, const Edje_Vg_Node *n, const Edje_Color *cb,
              stops[i].a = c.a;
           }
         if (src->gradient.stops_count || (what & EDJE_VG_WRITE_STEP))
-          efl_gfx_gradient_stop_set(vg, stops, src->gradient.stops_count);
+          efl_gfx_gradient_stop_set(vg,
+                                    (Eina_Slice){ .len = src->gradient.stops_count * sizeof (Efl_Gfx_Gradient_Stop),
+                                                  .mem = stops });
      }
 
    if (what & (EDJE_VG_WRITE_FIXED | EDJE_VG_WRITE_STEP))

@@ -277,6 +277,60 @@ EFL_START_TEST(evas_gfx_path_append_matches_slice_set)
 }
 EFL_END_TEST
 
+/* Shape's dash and Gradient's stops are one slice each, like the path, so a
+ * count cannot disagree with its array.
+ */
+EFL_START_TEST(evas_gfx_shape_dash_round_trips)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *shape = _shape_add(evas);
+   Efl_Gfx_Dash dash[] = { { 4.0, 2.0 }, { 1.0, 3.0 } };
+   Eina_Slice got;
+
+   /* No dash to start with: a solid stroke, reported as an empty slice
+      rather than a null pointer the caller has to test for. */
+   got = efl_gfx_shape_stroke_dash_get(shape);
+   ck_assert_int_eq(got.len, 0);
+
+   efl_gfx_shape_stroke_dash_set(shape,
+                                 (Eina_Slice){ .len = sizeof(dash), .mem = dash });
+   got = efl_gfx_shape_stroke_dash_get(shape);
+   ck_assert_int_eq(got.len, sizeof(dash));
+   ck_assert(memcmp(got.mem, dash, sizeof(dash)) == 0);
+
+   /* An empty slice goes back to solid. */
+   efl_gfx_shape_stroke_dash_set(shape, (Eina_Slice){ 0 });
+   got = efl_gfx_shape_stroke_dash_get(shape);
+   ck_assert_int_eq(got.len, 0);
+
+   _shape_del(shape);
+   evas_free(evas);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_gfx_gradient_stops_round_trip)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, evas);
+   Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, vg);
+   Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, 255, 0, 0, 255 },
+      { 1.0, 0, 0, 255, 255 },
+   };
+   Eina_Slice got;
+
+   efl_gfx_gradient_stop_set(grad,
+                             (Eina_Slice){ .len = sizeof(stops), .mem = stops });
+   got = efl_gfx_gradient_stop_get(grad);
+
+   ck_assert_int_eq(got.len, sizeof(stops));
+   ck_assert(memcmp(got.mem, stops, sizeof(stops)) == 0);
+
+   efl_del(vg);
+   evas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_gfx_path(TCase *tc)
 {
    tcase_add_test(tc, evas_gfx_path_round_trips_through_slices);
@@ -287,4 +341,6 @@ void evas_test_gfx_path(TCase *tc)
    tcase_add_test(tc, evas_gfx_path_length_matches_path_get);
    tcase_add_test(tc, evas_gfx_path_legacy_keeps_terminated_array);
    tcase_add_test(tc, evas_gfx_path_append_matches_slice_set);
+   tcase_add_test(tc, evas_gfx_shape_dash_round_trips);
+   tcase_add_test(tc, evas_gfx_gradient_stops_round_trip);
 }

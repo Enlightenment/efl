@@ -236,7 +236,7 @@ _build_radial_focal_outside(Evas *e)
    efl_gfx_gradient_radial_center_set(grad, 128, 128);
    efl_gfx_gradient_radial_radius_set(grad, 32);
    efl_gfx_gradient_radial_focal_set(grad, 8, 8);
-   efl_gfx_gradient_stop_set(grad, stops, EINA_C_ARRAY_LENGTH(stops));
+   efl_gfx_gradient_stop_set(grad, (Eina_Slice){ .len = sizeof (stops), .mem = stops });
    efl_canvas_vg_shape_fill_set(shape, grad);
 
    efl_canvas_vg_object_root_node_set(vg, shape);
@@ -256,6 +256,25 @@ EFL_START_TEST(evas_vg_radial_without_solution_pads_to_first_stop)
                  "got %08x", px);
 }
 EFL_END_TEST
+
+/* The stroke dash is one slice, its len in bytes; most of these tests think
+ * in a pointer and a count. */
+static void
+_dash_set(Eo *shape, const Efl_Gfx_Dash *dash, unsigned int count)
+{
+   efl_gfx_shape_stroke_dash_set(shape,
+                                 (Eina_Slice){ .len = count * sizeof (Efl_Gfx_Dash),
+                                               .mem = dash });
+}
+
+static void
+_dash_get(Eo *shape, const Efl_Gfx_Dash **dash, unsigned int *count)
+{
+   Eina_Slice s = efl_gfx_shape_stroke_dash_get(shape);
+
+   *dash = s.mem;
+   *count = s.len / sizeof (Efl_Gfx_Dash);
+}
 
 // The dash array of a shape is owned by the shape that holds it: a copy, an
 // interpolation and the renderer a draw creates each hold their own, and all
@@ -278,32 +297,32 @@ _build_dashed_shapes(Evas *e)
    efl_gfx_path_append_rect(from, 8, 8, 100, 100, 0, 0);
    efl_gfx_shape_stroke_width_set(from, 4);
    efl_gfx_shape_stroke_color_set(from, 255, 255, 255, 255);
-   efl_gfx_shape_stroke_dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
-   efl_gfx_shape_stroke_dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
+   _dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
+   _dash_set(from, dash, EINA_C_ARRAY_LENGTH(dash));
 
    to = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
    efl_gfx_path_append_rect(to, 8, 8, 100, 100, 0, 0);
-   efl_gfx_shape_stroke_dash_set(to, other, EINA_C_ARRAY_LENGTH(other));
+   _dash_set(to, other, EINA_C_ARRAY_LENGTH(other));
 
    dup = efl_duplicate(from);
-   efl_gfx_shape_stroke_dash_get(dup, &got, &len);
+   _dash_get(dup, &got, &len);
    ck_assert_uint_eq(len, 2);
    ck_assert(got != dash);
    ck_assert(got[1].gap == 6);
 
    mid = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
    ck_assert(efl_gfx_path_interpolate(mid, from, to, 0.5));
-   efl_gfx_shape_stroke_dash_get(mid, &got, &len);
+   _dash_get(mid, &got, &len);
    ck_assert_uint_eq(len, 2);
    ck_assert(got[0].length == 6);
    ck_assert(got[1].gap == 8);
 
    efl_gfx_path_copy_from(mid, to);
-   efl_gfx_shape_stroke_dash_get(mid, &got, &len);
+   _dash_get(mid, &got, &len);
    ck_assert(got[1].length == 16);
 
-   efl_gfx_shape_stroke_dash_set(dup, NULL, 0);
-   efl_gfx_shape_stroke_dash_get(dup, &got, &len);
+   _dash_set(dup, NULL, 0);
+   _dash_get(dup, &got, &len);
    ck_assert_uint_eq(len, 0);
    ck_assert(!got);
 
@@ -337,7 +356,7 @@ _build_dashed_curve(Evas *e)
    efl_gfx_path_append_cubic_to(shape, 200, 20, 200, 200, 20, 200);
    efl_gfx_shape_stroke_color_set(shape, 255, 255, 255, 255);
    efl_gfx_shape_stroke_width_set(shape, 8);
-   efl_gfx_shape_stroke_dash_set(shape, &dash, 1);
+   _dash_set(shape, &dash, 1);
 
    efl_canvas_vg_object_root_node_set(vg, shape);
 }

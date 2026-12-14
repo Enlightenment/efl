@@ -1,8 +1,15 @@
 import efl_gfx_types;
 
-interface @beta Efl.Gfx.Gradient
+interface Efl.Gfx.Gradient
 {
-   [[Efl graphics gradient interface]]
+   [[Efl graphics gradient interface.
+
+     A gradient is a sequence of color stops and a rule for what happens
+     outside them. @Efl.Gfx.Gradient_Linear and @Efl.Gfx.Gradient_Radial say
+     how the stops are laid out.
+
+     @since 1.30
+   ]]
    c_prefix: efl_gfx_gradient;
    methods {
       @property stop {
@@ -12,8 +19,8 @@ interface @beta Efl.Gfx.Gradient
          get {
          }
          values {
-            colors: ptr(const(Efl.Gfx.Gradient_Stop)); [[Color stops list]]
-            length: uint; [[Length of the list]]
+            colors: slice<Efl.Gfx.Gradient_Stop>;
+               [[The color stops. The slice carries its own $len, in bytes.]]
          }
       }
       @property spread {
