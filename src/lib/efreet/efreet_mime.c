@@ -210,6 +210,9 @@ _efreet_mimedb_update(void)
              mimedb = NULL;
           }
      }
+#ifdef EFL_STATIC
+   if (!mimedb_ptr) _efreet_cache_check_failed();
+#endif
 }
 
 static const char *

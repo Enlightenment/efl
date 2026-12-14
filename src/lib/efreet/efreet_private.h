@@ -232,6 +232,11 @@ size_t efreet_array_cat(char *buffer, size_t size, const char *strs[]);
 
 void efreet_cache_desktop_close(void);
 void efreet_cache_desktop_build(void);
+#ifdef EFL_STATIC
+void _efreet_cache_check_failed(void);
+#else
+# define _efreet_cache_check_failed()
+#endif
 
 Efreet_Desktop *efreet_cache_desktop_find(const char *file);
 void efreet_cache_desktop_free(Efreet_Desktop *desktop);

@@ -124,6 +124,9 @@ _ipc_launch(void)
    int tries = 1000; // 1000 * 10ms == 10sec
    const char *s;
 
+#ifdef EFL_STATIC
+   return;
+#endif
    if (relaunch_try == 0)
      {
         ipc = ecore_ipc_server_connect(ECORE_IPC_LOCAL_USER, "efreetd", 0, NULL);
@@ -229,8 +232,10 @@ _efreet_cache_reset(void *data EINA_UNUSED)
 
    if (ipc) ecore_ipc_server_del(ipc);
    ipc = NULL;
+#ifndef EFL_STATIC
    if (!disable_cache)
      ipc = ecore_ipc_server_connect(ECORE_IPC_LOCAL_USER, "efreetd", 0, NULL);
+#endif
    if (!ipc) return;
 
    s = efreet_language_get();
@@ -357,6 +362,9 @@ efreet_cache_init(void)
 
     if (efreet_cache_update)
     {
+#ifdef EFL_STATIC
+       ipc = NULL;
+#else
        if (disable_cache)
          ipc = NULL;
        else
@@ -364,6 +372,7 @@ efreet_cache_init(void)
             ipc = ecore_ipc_server_connect(ECORE_IPC_LOCAL_USER, "efreetd", 0, NULL);
             if (!ipc) _ipc_launch();
          }
+#endif
        if (ipc)
          {
             const char *s;
@@ -383,8 +392,10 @@ efreet_cache_init(void)
          {
             Efreet_Event_Cache_Update *ev;
 
+#ifndef EFL_STATIC
             if (!disable_cache)
               WRN("Can't contact efreetd daemon for desktop/icon etc. changes");
+#endif
             ev = NEW(Efreet_Event_Cache_Update, 1);
             if (ev)
               {
@@ -1349,6 +1360,19 @@ efreet_cache_desktop_build(void)
    ecore_ipc_server_send(ipc, 3 /* build desktop cache */, 0, 0, 0, 0, s, len);
 }
 
+#ifdef EFL_STATIC
+void
+_efreet_cache_check_failed(void)
+{
+   static Eina_Bool warned = EINA_FALSE;
+
+   if (warned) return;
+   warned = EINA_TRUE;
+   WRN("No efreetd runs in a full-static program and a cache was not "
+       "found or has another version");
+}
+#endif
+
 static Eina_Bool
 efreet_cache_check(Eet_File **ef, const char *path, int major)
 {
@@ -1361,6 +1385,7 @@ efreet_cache_check(Eet_File **ef, const char *path, int major)
     if (!*ef)
     {
         *ef = NON_EXISTING;
+        _efreet_cache_check_failed();
         return EINA_FALSE;
     }
 
@@ -1370,6 +1395,7 @@ efreet_cache_check(Eet_File **ef, const char *path, int major)
         IF_FREE(version);
         eet_close(*ef);
         *ef = NON_EXISTING;
+        _efreet_cache_check_failed();
         return EINA_FALSE;
     }
     free(version);

@@ -18,6 +18,7 @@
 #include <Ecore_Evas.h>
 #include <Ecore_IMF.h>
 #include <Elementary.h>
+#include <Efreet.h>
 #ifdef EFL_STATIC_WL2
 # include <Ecore_Wl2.h>
 #endif
@@ -80,7 +81,6 @@ static unsigned int _log_unexpected_total = 0;
 
 /* The errors the libraries log on their own, whatever the modules: they are
  * checked by name so that any other one fails the test.
- * - efreetd is not started, as nothing is installed (milestone 6)
  * - a second ecore_evas_init() registers the eina_content conversions again
  *   ("already possible"), a bug of eina_content
  * - a second elm_init() sets the command line of ecore again, which
@@ -89,7 +89,6 @@ static unsigned int _log_unexpected_total = 0;
 static Eina_Bool
 _log_is_known_error(const Eina_Log_Domain *d, const char *fnc)
 {
-   if (!strcmp(d->name, "efreet_cache") && !strcmp(fnc, "_ipc_launch")) return EINA_TRUE;
    if (!strcmp(d->name, "eina_abstract_content") &&
        !strcmp(fnc, "eina_content_converter_conversion_register"))
      return EINA_TRUE;
@@ -950,6 +949,68 @@ _check_libinput(void)
 }
 #endif
 
+static unsigned int _efreet_cache_warnings = 0;
+
+static void
+_log_efreet_warnings_count(const Eina_Log_Domain *d, Eina_Log_Level level,
+                           const char *file, const char *fnc, int line,
+                           const char *fmt, void *data, va_list args)
+{
+   if ((level == EINA_LOG_LEVEL_WARN) && !strcmp(d->name, "efreet_cache"))
+     _efreet_cache_warnings++;
+   _log_filter(d, level, file, fnc, line, fmt, data, args);
+}
+
+/* efreet reads the caches of an installed efreetd but never contacts it:
+ * no wait on an efreetd that is not there, and one warning for the missing
+ * caches, the mime one included, over the whole life of the process */
+static void
+_check_efreet_no_efreetd(void)
+{
+   double t;
+   Eina_Bool fast;
+   Eina_Bool none;
+   Eina_Bool mime_none;
+   unsigned int mime_warnings;
+   int level;
+   int i;
+
+   level = eina_log_domain_level_get("efreet_cache");
+   eina_log_print_cb_set(_log_efreet_warnings_count, NULL);
+   eina_log_domain_level_set("efreet_cache", EINA_LOG_LEVEL_WARN);
+   fast = EINA_TRUE;
+   none = EINA_TRUE;
+   mime_none = EINA_FALSE;
+   mime_warnings = 0;
+   for (i = 0; i < 2; i++)
+     {
+        t = ecore_time_get();
+        if (efreet_init() <= 0) fast = EINA_FALSE;
+        if (ecore_time_get() - t >= 1.0) fast = EINA_FALSE;
+        if (i == 0)
+          {
+             efreet_mime_init();
+             mime_none = !efreet_mime_type_get("/");
+             mime_warnings = _efreet_cache_warnings;
+          }
+        if (efreet_icon_path_find("hicolor", "folder", 48)) none = EINA_FALSE;
+        if (efreet_icon_path_find("hicolor", "folder", 48)) none = EINA_FALSE;
+        if (i == 0)
+          {
+             efreet_cache_disable();
+             efreet_cache_enable();
+             efreet_mime_shutdown();
+             efreet_shutdown();
+          }
+     }
+   efreet_shutdown();
+   eina_log_domain_level_set("efreet_cache", level);
+   eina_log_print_cb_set(_log_filter, NULL);
+   _check("efreet-no-efreetd",
+          fast && none && mime_none && (mime_warnings == 1) &&
+          (_efreet_cache_warnings == 1));
+}
+
 int
 main(void)
 {
@@ -986,6 +1047,7 @@ main(void)
    save = NULL;
    evas_render_method_list_free(listed);
 
+   _check_efreet_no_efreetd();
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
    _check_ecore_imf();

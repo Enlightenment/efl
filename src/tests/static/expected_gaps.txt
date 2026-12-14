@@ -188,8 +188,3 @@ open:*/openssl.cnf
 # when there is one.
 ?connect:/run/dbus/system_bus_socket
 ?connect:/var/run/dbus/system_bus_socket
-
-# Milestone 6: efreetd.
-exec:@PREFIX@/bin/efreetd
-# Optional: the connect only happens when efreetd is installed in the prefix.
-?connect:@HOME@/.run/.ecore/efreetd/*
