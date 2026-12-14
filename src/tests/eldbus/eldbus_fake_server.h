@@ -11,6 +11,17 @@
 #define FAKE_SERVER_READWRITE_PROPERTY "rw"
 #define FAKE_SERVER_SUM_METHOD_NAME "Sum"
 #define FAKE_SERVER_PING_METHOD_NAME "Ping"
+/* Answers with a D-Bus error every time, so a caller can be shown failing
+ * without depending on what a real peer happens to do. */
+#define FAKE_SERVER_FAIL_METHOD_NAME "Fail"
+#define FAKE_SERVER_FAIL_ERROR_NAME "org.Eldbus.FakeServer.Error.Deliberate"
+/* Sums two integers like Sum, but declares every argument under a name the
+ * models reserve or cannot use: "self.a" and "x.y" in, "total.sum" out. */
+#define FAKE_SERVER_RESERVED_METHOD_NAME "Reserved"
+/* Sums two integers like Sum, but two of its arguments declare the same name
+ * and the last one declares the positional spelling of another: "a" and "a" in,
+ * "arg1" out. */
+#define FAKE_SERVER_SHADOWED_METHOD_NAME "Shadowed"
 #define FAKE_SERVER_PONG_SIGNAL_NAME "Pong"
 /* Takes two integers and answers with two: the quotient, then the remainder. */
 #define FAKE_SERVER_DIV_MOD_METHOD_NAME "DivMod"

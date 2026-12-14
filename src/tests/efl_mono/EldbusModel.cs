@@ -117,7 +117,7 @@ class TestEldbusModel
                each of which names the interface member it stands for */
             members = await ChildrenAsync(named).ConfigureAwait(false);
 
-            bool sawGetId = false;
+            Eldbus.MethodModel getId = null;
             for (int i = 0; i < members.Count(); i++)
             {
                 var member = members[i] as Eldbus.ArgumentsModel;
@@ -127,11 +127,20 @@ class TestEldbusModel
                 /* every bus has this one, and it is a method rather than a signal */
                 if (member.MemberName == "GetId")
                 {
-                    Test.AssertNotNull(member as Eldbus.MethodModel);
-                    sawGetId = true;
+                    getId = member as Eldbus.MethodModel;
                 }
             }
-            Test.Assert(sawGetId, "no GetId method below " + DBusInterface);
+            Test.AssertNotNull(getId, "no GetId method below " + DBusInterface);
+
+            /* Calling it. call returns a future, so C# gets an awaitable that
+               carries the outcome, a failed call included. GetId takes
+               nothing and answers with the bus's id. */
+            using (Eina.Value reply = await getId.CallAsync().ConfigureAwait(false))
+            {
+                Test.AssertNotNull(reply);
+                Test.AssertEquals(Eina.ValueType.Array, reply.GetValueType());
+                Test.AssertEquals(1, reply.Count());
+            }
 
             root.Dispose();
         }

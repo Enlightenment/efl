@@ -25,6 +25,49 @@ _eldbus_arguments_model_hash_free(Eina_Value *value)
    eina_value_free(value);
 }
 
+/* A name that may stand for an argument: the interface declared one, and it
+ * has no dot in it, which is how a plain model keeps clear of the names the
+ * composite models own (self., child., item. and total., see Efl.Model) when a
+ * peer happens to spell its argument that way. */
+static Eina_Bool
+_eldbus_arguments_model_name_usable(const Eldbus_Introspection_Argument *argument)
+{
+   return argument && argument->name && argument->name[0] &&
+     !strchr(argument->name, '.');
+}
+
+/* Whether a name reads as the positional spelling of some argument. */
+static Eina_Bool
+_eldbus_arguments_model_name_positional(const char *name)
+{
+   if (strncmp(name, "arg", 3)) return EINA_FALSE;
+   return name[3] && (strspn(name + 3, "0123456789") == strlen(name + 3));
+}
+
+const char *
+eldbus_arguments_model_argument_name(const Eina_List *arguments, unsigned int i)
+{
+   const Eldbus_Introspection_Argument *argument = eina_list_nth(arguments, i);
+   const Eldbus_Introspection_Argument *other;
+   const Eina_List *l;
+   unsigned int j = 0;
+
+   if (_eldbus_arguments_model_name_usable(argument) &&
+       !_eldbus_arguments_model_name_positional(argument->name))
+     {
+        EINA_LIST_FOREACH(arguments, l, other)
+          {
+             if (j++ >= i) break;
+             if (_eldbus_arguments_model_name_usable(other) &&
+                 !strcmp(other->name, argument->name))
+               return eina_slstr_printf(ARGUMENT_FORMAT, i);
+          }
+        return argument->name;
+     }
+
+   return eina_slstr_printf(ARGUMENT_FORMAT, i);
+}
+
 static Efl_Object*
 _eldbus_arguments_model_efl_object_constructor(Eo *obj, Eldbus_Arguments_Model_Data *pd)
 {
@@ -121,10 +164,11 @@ _eldbus_arguments_model_properties_load(Eldbus_Arguments_Model_Data *pd)
         Eina_Slstr *name;
         Eina_Value *value;
 
-        name = eina_slstr_printf(ARGUMENT_FORMAT, i);
+        arg = eina_list_nth(pd->arguments, i);
+
+        name = (Eina_Slstr *)eldbus_arguments_model_argument_name(pd->arguments, i);
         if (!name) continue;
 
-        arg = eina_list_nth(pd->arguments, i);
         type = _dbus_type_to_eina_value_type(arg->type[0]);
         value = eina_value_new(type);
         eina_hash_add(pd->properties, name, value);
@@ -244,7 +288,7 @@ eldbus_arguments_model_process_arguments(Eldbus_Arguments_Model_Data *pd,
           {
              Eina_Bool ret;
 
-             property = eina_stringshare_printf(ARGUMENT_FORMAT, i);
+             property = eina_stringshare_add(eldbus_arguments_model_argument_name(pd->arguments, i));
 
              ret = eina_array_push(changed_properties, property);
              EINA_SAFETY_ON_FALSE_GOTO(ret, on_error);
@@ -341,10 +385,22 @@ _eldbus_arguments_model_is_output_argument(Eldbus_Arguments_Model_Data *pd, cons
 static unsigned int
 _eldbus_arguments_model_argument_index_get(Eldbus_Arguments_Model_Data *pd, const char *argument)
 {
-   unsigned int i = 0;
+   unsigned int count = eina_list_count(pd->arguments);
+   unsigned int i;
 
+   for (i = 0; i < count; i++)
+     {
+        if (!strcmp(eldbus_arguments_model_argument_name(pd->arguments, i), argument))
+          return i;
+     }
+
+   /* Not a declared name. The positional spelling is read as that index, but
+    * it only designates a property when the argument declares no name of its
+    * own: otherwise the caller's lookup of the property finds none. */
+   i = 0;
    if (sscanf(argument, ARGUMENT_FORMAT, &i) > 0)
      return i;
+
    return eina_hash_population(pd->properties);
 }
 

@@ -4,10 +4,12 @@ class Eldbus.Arguments_Model extends Eldbus.Model {
     [[The shared half of @Eldbus.Method_Model and @Eldbus.Signal_Model: a named
       member of an interface whose arguments are model properties.
 
-      Each argument is one property, named $arg0, $arg1 and so on in the order
-      the interface declares them. A method's input arguments are set before
-      calling it and its output arguments are read after; a signal's arguments
-      are read when it arrives.
+      Each argument is one property, named after the argument the interface
+      declares it by. An argument the interface does not name is called $arg0,
+      $arg1 and so on after its place in the list, and so is one whose name has
+      a dot in it: those names belong to composite models, see @Efl.Model. A
+      method's input arguments are set before calling it and its output
+      arguments are read after; a signal's arguments are read when it arrives.
 
       @since 1.30
     ]]

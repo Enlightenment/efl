@@ -13,7 +13,11 @@
 #include "eldbus_test_eldbus_model.h"
 #include "eldbus_suite.h"
 
+/* The Pong signal declares its argument with no name at all -- D-Bus makes
+ * that optional -- so it keeps the positional spelling. The Ping method next
+ * to it does name its argument, and is addressed by that name. */
 #define ARGUMENT_A "arg0"
+#define PING_ARGUMENT_A "a"
 
 static Eo *fake_server_object = NULL;
 static Eo *fake_server_proxy = NULL;
@@ -143,7 +147,7 @@ EFL_START_TEST(signals)
    Eldbus_Method_Model *ping_method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PING_METHOD_NAME);
    ck_assert_ptr_ne(NULL, ping_method);
 
-   check_efl_model_property_int_set(ping_method, ARGUMENT_A, 99);
+   check_efl_model_property_int_set(ping_method, PING_ARGUMENT_A, 99);
 
    eldbus_method_model_call(ping_method);
 

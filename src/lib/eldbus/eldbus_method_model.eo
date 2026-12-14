@@ -5,8 +5,8 @@ class Eldbus.Method_Model extends Eldbus.Arguments_Model {
 
       Reached as a child of an @Eldbus.Proxy_Model, and named by
       @Eldbus.Arguments_Model.member_name. Set its input arguments as
-      properties, call @.call, and read the output arguments back as properties
-      when @[.successful,call] arrives.
+      properties, call @.call, and wait on the future it hands back; the output
+      arguments are readable as properties once it resolves.
 
       @since 1.30
     ]]
@@ -38,28 +38,35 @@ class Eldbus.Method_Model extends Eldbus.Arguments_Model {
             [[Calls the method, with whatever its input arguments have been set
               to as properties.
 
-              On success @[.successful,call] is emitted and the output
-              arguments have become readable properties, which
-              @[Efl.Model.properties,changed] reports.
+              The future resolves to the output arguments, in the order the
+              interface declares them, as an array of values -- the same shape
+              $eina_future_all produces, since a reply is a tuple and its
+              members need not share a type. A method that returns nothing
+              resolves to an empty array.
 
-              Note: a call that fails emits nothing at all. There is no error
-              event and no failed future to wait on, so the only signal of
-              failure is @[.successful,call] not arriving. That is a gap rather
-              than a design, recorded in plan doc 24.
+              They are also readable as properties by then, which
+              @[Efl.Model.properties,changed] reports, so a model bound to a
+              view does not have to read the future at all.
+
+              A call that fails resolves to an error instead, named after the
+              D-Bus error the peer sent back -- $org.freedesktop.DBus.Error.ServiceUnknown
+              and its kin. That is the only way to learn a call failed.
+
+              Deleting the model while a call waits rejects it with
+              $ECANCELED.
 
               @since 1.30]]
+            return: future<array<any_value>>; [[The output arguments on success, or
+                                                the D-Bus error on failure.]]
         }
     }
     implements {
         Efl.Object.constructor;
         Efl.Object.finalize;
+        Efl.Object.invalidate;
     }
     constructors {
         .proxy;
         .method;
     }
-    events {
-      successful,call: void; [[Event dispatched for a successful method call.]]
-   }
-
 }

@@ -146,8 +146,9 @@ EFL_END_TEST
 static void
 _test_fake_server_proxy_children_count(Eo *efl_model)
 {
-   /* Sum, Ping, DivMod and PingPair, plus the Pong and Pair signals */
-   check_efl_model_children_count_eq(efl_model, 6);
+   /* Sum, Ping, Fail, Reserved, Shadowed, DivMod and PingPair, plus the Pong and
+      Pair signals */
+   check_efl_model_children_count_eq(efl_model, 9);
 }
 
 EFL_START_TEST(children_count)
@@ -166,6 +167,9 @@ EFL_START_TEST(children_slice_get)
    static const char * const expected[] = {
       FAKE_SERVER_SUM_METHOD_NAME,
       FAKE_SERVER_PING_METHOD_NAME,
+      FAKE_SERVER_FAIL_METHOD_NAME,
+      FAKE_SERVER_RESERVED_METHOD_NAME,
+      FAKE_SERVER_SHADOWED_METHOD_NAME,
       FAKE_SERVER_DIV_MOD_METHOD_NAME,
       FAKE_SERVER_PING_PAIR_METHOD_NAME,
       FAKE_SERVER_PONG_SIGNAL_NAME,

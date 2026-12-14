@@ -15,6 +15,9 @@ struct _Eldbus_Method_Model_Data
    const Eldbus_Introspection_Method *method;
 
    Eldbus_Proxy *proxy;
+
+   /* Eldbus_Method_Call, one for each call waiting for its answer. */
+   Eina_List *calls;
 };
 
 #endif

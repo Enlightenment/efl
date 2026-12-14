@@ -14,6 +14,7 @@ static Eina_Bool _fakse_server_property_get(const Eldbus_Service_Interface *, co
 static Eldbus_Message *_fake_server_property_set(const Eldbus_Service_Interface *, const char *, Eldbus_Message_Iter *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_sum(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_ping(const Eldbus_Service_Interface *, const Eldbus_Message *);
+static Eldbus_Message *_fake_server_fail(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_div_mod(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_ping_pair(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eina_Bool _fake_server_send_pong_signal(void *);
@@ -30,6 +31,23 @@ static const Eldbus_Method methods[] = {
    {
      FAKE_SERVER_PING_METHOD_NAME, ELDBUS_ARGS({"i", "a"}), NULL,
      _fake_server_ping,
+      0
+   },
+   {
+     FAKE_SERVER_FAIL_METHOD_NAME, NULL, NULL,
+     _fake_server_fail,
+      0
+   },
+   {
+     FAKE_SERVER_RESERVED_METHOD_NAME,
+     ELDBUS_ARGS({"i", "self.a"}, {"i", "x.y"}), ELDBUS_ARGS({"i", "total.sum"}),
+     _fake_server_sum,
+      0
+   },
+   {
+     FAKE_SERVER_SHADOWED_METHOD_NAME,
+     ELDBUS_ARGS({"i", "a"}, {"i", "a"}), ELDBUS_ARGS({"i", "arg1"}),
+     _fake_server_sum,
       0
    },
    {
@@ -107,6 +125,16 @@ _fake_server_sum(const Eldbus_Service_Interface *iface EINA_UNUSED, const Eldbus
    Eldbus_Message *reply = eldbus_message_method_return_new(msg);
    eldbus_message_arguments_append(reply, "i", sum);
    return reply;
+}
+
+/* There is no way to make Sum fail from the model side -- every input
+ * argument has a property and every property has a value -- so failing on
+ * purpose is its own method. */
+static Eldbus_Message *
+_fake_server_fail(const Eldbus_Service_Interface *iface EINA_UNUSED, const Eldbus_Message *msg)
+{
+   return eldbus_message_error_new(msg, FAKE_SERVER_FAIL_ERROR_NAME,
+                                   "This method always fails, that is its job");
 }
 
 static Eldbus_Message *
