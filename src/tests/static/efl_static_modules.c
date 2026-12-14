@@ -19,6 +19,7 @@
 #include <Ecore_IMF.h>
 #include <Elementary.h>
 #include <Efreet.h>
+#include <Ethumb_Client.h>
 #ifdef EFL_STATIC_WL2
 # include <Ecore_Wl2.h>
 #endif
@@ -1011,6 +1012,72 @@ _check_efreet_no_efreetd(void)
           (_efreet_cache_warnings == 1));
 }
 
+static unsigned int _ethumb_client_warnings = 0;
+static unsigned int _ethumb_client_calls = 0;
+static unsigned int _ethumb_client_freed = 0;
+static Eina_Bool _ethumb_client_reported = EINA_FALSE;
+static Eina_Bool _ethumb_client_succeeded = EINA_FALSE;
+
+static void
+_log_ethumb_client_warnings_count(const Eina_Log_Domain *d, Eina_Log_Level level,
+                                  const char *file, const char *fnc, int line,
+                                  const char *fmt, void *data, va_list args)
+{
+   if ((level == EINA_LOG_LEVEL_WARN) && !strcmp(d->name, "ethumb_client"))
+     _ethumb_client_warnings++;
+   _log_filter(d, level, file, fnc, line, fmt, data, args);
+}
+
+static void
+_ethumb_client_connected(void *data EINA_UNUSED, Ethumb_Client *client EINA_UNUSED,
+                         Eina_Bool success)
+{
+   _ethumb_client_reported = EINA_TRUE;
+   if (success) _ethumb_client_succeeded = EINA_TRUE;
+}
+
+static void
+_ethumb_client_data_free(void *data EINA_UNUSED)
+{
+   _ethumb_client_freed++;
+}
+
+/* there is no ethumbd to start: the connection fails before the call
+ * returns, the callback told first, with one warning for the process */
+static void
+_check_ethumb_client_no_ethumbd(void)
+{
+   Ethumb_Client *client;
+   unsigned int errors = _log_unexpected_total;
+   int level;
+   Eina_Bool ok = EINA_TRUE;
+   int i;
+
+   if (!ethumb_client_init())
+     {
+        _check("ethumb-client-no-ethumbd", EINA_FALSE);
+        return;
+     }
+   level = eina_log_domain_level_get("ethumb_client");
+   eina_log_print_cb_set(_log_ethumb_client_warnings_count, NULL);
+   eina_log_domain_level_set("ethumb_client", EINA_LOG_LEVEL_WARN);
+   for (i = 0; i < 2; i++)
+     {
+        _ethumb_client_reported = EINA_FALSE;
+        client = ethumb_client_connect(_ethumb_client_connected, NULL,
+                                       _ethumb_client_data_free);
+        if (client || !_ethumb_client_reported) ok = EINA_FALSE;
+        _ethumb_client_calls++;
+        if (_ethumb_client_freed != _ethumb_client_calls) ok = EINA_FALSE;
+     }
+   eina_log_domain_level_set("ethumb_client", level);
+   eina_log_print_cb_set(_log_filter, NULL);
+   ethumb_client_shutdown();
+   _check("ethumb-client-no-ethumbd",
+          ok && !_ethumb_client_succeeded && (_ethumb_client_warnings == 1) &&
+          (_log_unexpected_total == errors));
+}
+
 int
 main(void)
 {
@@ -1048,6 +1115,7 @@ main(void)
    evas_render_method_list_free(listed);
 
    _check_efreet_no_efreetd();
+   _check_ethumb_client_no_ethumbd();
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
    _check_ecore_imf();

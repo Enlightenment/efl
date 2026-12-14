@@ -630,6 +630,19 @@ ethumb_client_connect(Ethumb_Client_Connect_Cb connect_cb, const void *data, Ein
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(connect_cb, NULL);
 
+#ifdef EFL_STATIC
+   {
+      static Eina_Bool warned = EINA_FALSE;
+
+      if (!warned)
+        {
+           warned = EINA_TRUE;
+           WRN("ethumbd is not available in a full-static program.");
+        }
+      goto err;
+   }
+#endif
+
    eclient = calloc(1, sizeof(*eclient));
    if (!eclient)
      {
