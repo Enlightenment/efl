@@ -23,26 +23,20 @@ typedef struct _List_Scroll_Data {
 List_Scroll_Data priv_d;
 
 
+/* Selection is reported once per loop iteration, however many items changed;
+ * what is selected afterwards is the list's to say. An item's own
+ * selected,changed event is there for anyone who wants each change. */
 static void
-_list_selected(void *data EINA_UNUSED, const Efl_Event *ev)
+_list_selection_changed(void *data EINA_UNUSED, const Efl_Event *ev)
 {
-  Eo *list = ev->object;
-  Eo *item = ev->info, *tmp;
-  printf("list item [%p:%d] is %s\n", item, efl_ui_item_index_get(item), (efl_ui_selectable_selected_get(item)? "selected" : "unselected"));
-
+  Eo *list = ev->object, *tmp;
   Eina_Iterator *selects = efl_ui_multi_selectable_selected_iterator_new(list);
 
+  printf("selected:");
   EINA_ITERATOR_FOREACH(selects, tmp)
-     printf("selected [%p:%d] ", tmp, efl_ui_item_index_get(tmp));
+     printf(" [%p:%d]", tmp, efl_ui_item_index_get(tmp));
   printf("\n");
   eina_iterator_free(selects);
-}
-
-static void
-_list_unselected(void *data EINA_UNUSED, const Efl_Event *ev)
-{
-  Eo *item = ev->info;
-  printf("list item [%p : %d] is %s\n", item, efl_ui_item_index_get(item), (efl_ui_selectable_selected_get(item)? "selected" : "unselected"));
 }
 
 static void
@@ -126,8 +120,7 @@ elm_main(int argc EINA_UNUSED, char **argv)
    priv_d.list = list = efl_add(EFL_UI_LIST_CLASS, wbox);
    efl_gfx_hint_weight_set(list, EFL_GFX_HINT_EXPAND, 0.9);
 
-   efl_event_callback_add(list, EFL_UI_EVENT_ITEM_SELECTED, _list_selected, NULL);
-   efl_event_callback_add(list, EFL_UI_EVENT_ITEM_UNSELECTED, _list_unselected, NULL);
+   efl_event_callback_add(list, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, _list_selection_changed, NULL);
    efl_event_callback_add(list, EFL_INPUT_EVENT_PRESSED, _list_pressed, NULL);
    efl_event_callback_add(list, EFL_INPUT_EVENT_UNPRESSED, _list_unpressed, NULL);
    efl_event_callback_add(list, EFL_INPUT_EVENT_LONGPRESSED, _list_longpressed, NULL);

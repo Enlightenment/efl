@@ -1,3 +1,7 @@
+/* Not installed (priv_eo_files, declared in Efl_Internal.h): the stopgap it
+ * says it is. Collection_View has landed, and Efl.Ui.Single_Selectable and
+ * Efl.Ui.Selectable report selection in the unified API; Tab_Bar and the
+ * legacy file selector still use these events between themselves. */
 interface @beta Efl.Ui.Container_Selectable
 {
    [[Temporare interface, this is here until collection_view lands]]

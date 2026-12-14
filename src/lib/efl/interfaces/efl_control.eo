@@ -1,3 +1,7 @@
+/* Not installed (priv_eo_files, declared in Efl_Internal.h): only the legacy
+ * Ecore.Exe implements it, and only suspend_set, behind ecore_exe_pause() and
+ * ecore_exe_continue(). Efl.Task and Efl.Exe give an application priority and
+ * stop/continue. */
 /* FIXME: Rename */
 
 interface @beta Efl.Control {

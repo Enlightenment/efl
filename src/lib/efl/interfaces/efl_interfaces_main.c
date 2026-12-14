@@ -9,6 +9,7 @@
 #include "eo_internal.h"
 
 #include <Efl.h>
+#include "Efl_Internal.h"
 
 #include "interfaces/efl_config.eo.c"
 #include "interfaces/efl_control.eo.c"

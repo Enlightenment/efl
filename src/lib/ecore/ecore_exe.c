@@ -10,6 +10,7 @@
 
 #include "Ecore.h"
 #include "ecore_private.h"
+#include "Efl_Internal.h"
 
 #define MY_CLASS ECORE_EXE_CLASS
 
