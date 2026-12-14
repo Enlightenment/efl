@@ -367,8 +367,8 @@ _ecore_evas_wl_common_resize(Ecore_Evas *ee, int w, int h)
    if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel &&
        wdata->win->pending.max)
      {
-        ww = ee->prop.max.w + fw;
-        hh = ee->prop.max.h + fh;
+        ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
+        hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
         if (ww < 0) ww = 0;
         if (hh < 0) hh = 0;
         wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
@@ -388,8 +388,8 @@ _ecore_evas_wl_common_resize(Ecore_Evas *ee, int w, int h)
    if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel &&
        wdata->win->pending.max)
      {
-        ww = ee->prop.max.w + fw;
-        hh = ee->prop.max.h + fh;
+        ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
+        hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
         if (ww < 0) ww = 0;
         if (hh < 0) hh = 0;
         wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
@@ -1714,8 +1714,8 @@ _ecore_evas_wl_common_size_max_set(Ecore_Evas *ee, int w, int h)
    evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
    if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel)
      {
-        ww = w + fw;
-        hh = h + fh;
+        ww = (w > 0) ? w + fw : 0;
+        hh = (h > 0) ? h + fh : 0;
         if (ww < 0) ww = 0;
         if (hh < 0) hh = 0;
         wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
@@ -1723,8 +1723,8 @@ _ecore_evas_wl_common_size_max_set(Ecore_Evas *ee, int w, int h)
      }
    if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel)
      {
-        ww = w + fw;
-        hh = h + fh;
+        ww = (w > 0) ? w + fw : 0;
+        hh = (h > 0) ? h + fh : 0;
         if (ww < 0) ww = 0;
         if (hh < 0) hh = 0;
         wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
@@ -2180,8 +2180,8 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
         if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel &&
             wdata->win->pending.max)
           {
-             ww = ee->prop.max.w + fw;
-             hh = ee->prop.max.h + fh;
+             ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
+             hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
              if (ww < 0) ww = 0;
              if (hh < 0) hh = 0;
              wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
@@ -2200,8 +2200,8 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
         if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel &&
             wdata->win->pending.max)
           {
-             ww = ee->prop.max.w + fw;
-             hh = ee->prop.max.h + fh;
+             ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
+             hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
              if (ww < 0) ww = 0;
              if (hh < 0) hh = 0;
              wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
