@@ -726,7 +726,9 @@ eina_debug_init(void)
 
    if (!getenv("EFL_NODEBUG") && !_debug_disabled)
      {
+#ifndef EFL_STATIC
         eina_debug_local_connect(EINA_FALSE);
+#endif
      }
    return EINA_TRUE;
 }

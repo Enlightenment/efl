@@ -189,9 +189,6 @@ open:*/openssl.cnf
 ?connect:/run/dbus/system_bus_socket
 ?connect:/var/run/dbus/system_bus_socket
 
-# Milestone 5: helper daemons reached over unix sockets (efl_debugd).
-connect:@HOME@/.run/.edebug/efl_debug/0
-
 # Milestone 6: efreetd.
 exec:@PREFIX@/bin/efreetd
 # Optional: the connect only happens when efreetd is installed in the prefix.
