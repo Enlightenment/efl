@@ -255,7 +255,6 @@ static void
 _ecore_signal_pipe_init(void)
 {
    eina_spinlock_new(&sig_pid_lock);
-   _signalhandler_setup();
    if (sig_pipe[0][0] == -1)
      {
         for (unsigned int i = 0; i < NUM_PIPES; i++)
@@ -269,7 +268,7 @@ _ecore_signal_pipe_init(void)
                       close(sig_pipe[j][1]);
                    }
                  memset(sig_pipe, -1, sizeof(sig_pipe));
-                 return;
+                 break;
               }
             eina_file_close_on_exec(sig_pipe[i][0], EINA_TRUE);
             eina_file_close_on_exec(sig_pipe[i][1], EINA_TRUE);
@@ -286,6 +285,10 @@ _ecore_signal_pipe_init(void)
 
           }
      }
+   /* A signal that came while ecore was shut down is still pending, and
+      unblocking delivers it at once: the pipes it is written to must exist
+      by then. */
+   _signalhandler_setup();
 }
 
 static void

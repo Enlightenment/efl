@@ -3,6 +3,7 @@
 #endif
 
 #include <stdio.h>
+#include <signal.h>
 #include <unistd.h>
 #include "eo_internal.h"
 #define EFL_NOLEGACY_API_SUPPORT
@@ -99,9 +100,53 @@ EFL_START_TEST(efl_loop_test_realized_name)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+static void
+_signal_usr1_received(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   efl_loop_quit(ev->object, eina_value_int_init(0));
+}
+
+static void
+_signal_usr1_timeout(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   efl_loop_quit(data, eina_value_int_init(1));
+}
+
+/* ecore_shutdown() blocks the signals ecore handles, so one raised while
+   ecore is down stays pending, and the next ecore_init() delivers it the
+   moment it unblocks them. */
+EFL_START_TEST(efl_app_test_signal_pending_across_shutdown)
+{
+   Eo *loop, *timer;
+   int exitcode;
+
+   ck_assert_int_eq(ecore_shutdown(), 0);
+   raise(SIGUSR1);
+   ck_assert_int_eq(ecore_init(), 1);
+
+   loop = efl_main_loop_get();
+   efl_event_callback_add(loop, EFL_APP_EVENT_SIGNAL_USR1,
+                          _signal_usr1_received, NULL);
+   timer = efl_add(EFL_LOOP_TIMER_CLASS, loop,
+                   efl_loop_timer_interval_set(efl_added, 1.0),
+                   efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                          _signal_usr1_timeout, loop));
+   exitcode = efl_loop_exit_code_process(efl_loop_begin(loop));
+   efl_del(timer);
+   efl_event_callback_del(loop, EFL_APP_EVENT_SIGNAL_USR1,
+                          _signal_usr1_received, NULL);
+   ck_assert_int_eq(exitcode, 0);
+}
+EFL_END_TEST
+#endif
+
 void efl_app_test_efl_loop(TCase *tc)
 {
    tcase_add_test(tc, efl_app_test_efl_provider_register);
    tcase_add_test(tc, efl_app_test_efl_loop_concentric);
    tcase_add_test(tc, efl_loop_test_realized_name);
+#ifndef _WIN32
+   tcase_add_test(tc, efl_app_test_signal_pending_across_shutdown);
+#endif
 }
