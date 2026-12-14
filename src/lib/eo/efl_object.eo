@@ -268,7 +268,7 @@ abstract Efl.Object
            @.invalidate and then to @.destructor.
            See the Life Cycle section in this class' description.]]
       }
-      name_find @const @beta {
+      name_find @const {
          [[Find a descendant object by name and return it.
 
            Every descendant is searched, not only the direct children: the
@@ -283,6 +283,8 @@ abstract Efl.Object
 
            Paths are not supported: a search string containing "/" finds
            nothing, and neither does an empty one.
+
+           @since 1.30
          ]]
          params {
             @in search: string; [[The name search string.]]
@@ -366,7 +368,7 @@ abstract Efl.Object
          [[Get an iterator on all children.]]
          return: iterator<Efl.Object> @move @no_unused; [[Children iterator]]
       }
-      composite_attach @beta {
+      composite_attach {
            [[Make $comp_obj a composite of this object.
 
              A composite provides functions on behalf of the object it is
@@ -385,6 +387,8 @@ abstract Efl.Object
              object at a time: attaching it elsewhere detaches it first.
 
              See @.composite_detach, @.composite_part_is.
+
+             @since 1.30
            ]]
            params {
                 @in comp_obj: Efl.Object; [[The object to attach as a composite.]]
@@ -392,13 +396,15 @@ abstract Efl.Object
            return: bool; [[$true if attached, $false if a composite of the
                            same class is already attached.]]
       }
-      composite_detach @beta {
+      composite_detach {
            [[Detach $comp_obj from this object.
 
              $comp_obj stops receiving the calls forwarded to it. Its parent
              is not changed.
 
              See @.composite_attach, @.composite_part_is.
+
+             @since 1.30
            ]]
            params {
                 @in comp_obj: Efl.Object; [[The composite to detach.]]
@@ -406,11 +412,13 @@ abstract Efl.Object
            return: bool; [[$true if detached, $false if $comp_obj was not a
                            composite of this object.]]
       }
-      composite_part_is @beta {
+      composite_part_is {
            [[Whether this object is currently attached as a composite of
              another object.
 
              See @.composite_attach, @.composite_detach.
+
+             @since 1.30
            ]]
            return: bool; [[$true if it is a composite, $false otherwise.]]
       }

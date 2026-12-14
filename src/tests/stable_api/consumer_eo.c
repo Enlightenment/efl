@@ -10,9 +10,24 @@
 
 #include <Eo.h>
 
+/* Not called: an object that lends another its functions, and a child found
+ * by name, with the beta API off. */
+static void
+compose(Eo *obj, Eo *helper)
+{
+   if (efl_composite_attach(obj, helper))
+     {
+        (void) efl_composite_part_is(helper);
+        efl_composite_detach(obj, helper);
+     }
+   (void) efl_name_find(obj, "child");
+}
+
 int
 main(void)
 {
+   const void * volatile fns[] = { (const void *) compose };
+
    /* Reference a stable symbol: the point is that efl_object_class_get is declared at
     * all in this view of the header. The value is not asserted, the class getters
     * are declared EWAPI (weak) and a weak undefined reference does not keep the
@@ -21,6 +36,7 @@ main(void)
    const void * volatile sym = (const void *) efl_object_class_get;
 
    (void) sym;
+   (void) fns;
 
    return 0;
 }
