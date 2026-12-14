@@ -1,3 +1,7 @@
+/* Stays beta: Wayland only, and it hands out libwayland and xkbcommon types
+ * (wl_global, wl_interface, xkb_state) that Eo has no equivalent for, so no
+ * binding can carry those methods. A stable form would move them to a C-only
+ * header. */
 import efl_exe;
 import efl_input_device;
 import efl_canvas_wl_surface;

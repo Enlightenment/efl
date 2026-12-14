@@ -1,3 +1,4 @@
+/* Stays beta with Efl.Canvas.Wl, the only way to get one. */
 class @beta Efl.Canvas.Wl_Surface extends Efl.Canvas.Group
 {
    [[A canvas object representing a Wayland toplevel or popup surface.

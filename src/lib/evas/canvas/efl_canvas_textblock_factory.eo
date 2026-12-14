@@ -1,3 +1,7 @@
+/* Stays beta, with Efl.Ui.Textbox.item_factory: objects inside text are
+ * unfinished, its three implementers are beta, and who owns the created
+ * object is not settled -- the doc gives it to $object, the return is @move.
+ * A binding could not implement one yet either. */
 interface @beta Efl.Canvas.Textblock_Factory
 {
    [[Object factory that creates Efl.Canvas.Object objects.
