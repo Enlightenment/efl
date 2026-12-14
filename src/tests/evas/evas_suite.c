@@ -15,6 +15,7 @@ static const Efl_Test_Case etc[] = {
   { "Object", evas_test_object },
   { "Object Textblock", evas_test_textblock },
   { "Object Textgrid", evas_test_textgrid },
+  { "Textgrid API", evas_test_textgrid_api },
   { "Object Text", evas_test_text },
   { "Font Source File", evas_test_font_source_file },
   { "Callbacks", evas_test_callbacks },
