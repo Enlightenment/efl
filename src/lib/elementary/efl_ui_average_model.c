@@ -74,7 +74,9 @@ _efl_ui_average_model_revise(Efl_Ui_Average_Model_Data *root)
    return EINA_TRUE;
 }
 
-// Totals of what the Exact_Model says is not kept any more are of no use
+// Totals of what the Exact_Model says is not kept any more are of no use.
+// The revision changes and nothing is emitted: this is asked from getters,
+// which do not emit, and a view hears of the rows that left from its own events.
 static void
 _efl_ui_average_model_forgotten_check(const Eo *obj, Efl_Ui_Average_Model_Data *root)
 {
@@ -227,6 +229,9 @@ _efl_ui_average_model_child_removed(void *data, const Efl_Event *event)
    Eina_Bool seen = EINA_TRUE;
 
    _efl_ui_average_model_forgotten_check(event->object, pd);
+   // The revision changes here without a properties changed event: the views
+   // learn of the row leaving from the removal itself, and an event in the
+   // middle of it would be heard before the view has taken the row out.
    // What the row was told and the loop did not get to yet is in what the
    // Exact_Model took out, but not yet in what is here
    EINA_LIST_FOREACH(pd->pending, l, update)

@@ -232,7 +232,9 @@ _min_size_known_get(Efl_Ui_Position_Manager_Grid_Data *pd, Eina_Size2D *max)
 }
 
 // The biggest minimum size of the items, asked for again: an item that goes may
-// have been the one that gave it, and the sizes are not kept to tell.
+// have been the one that gave it, and the sizes are not kept to tell. Only the
+// sizes that are known are asked for: nothing is fetched or built for the items
+// that nobody has seen to find out what they would give.
 static void
 _min_size_recompute(Efl_Ui_Position_Manager_Grid_Data *pd)
 {
