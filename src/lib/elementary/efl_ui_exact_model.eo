@@ -1,17 +1,20 @@
-class @beta Efl.Ui.Exact_Model extends Efl.Ui.Size_Model
+class Efl.Ui.Exact_Model extends Efl.Ui.Size_Model
 {
-   [[Class to be used to store object item size for List/Grid View.
+   [[An @Efl.Ui.Size_Model that only ever reports sizes it has been told.
 
-   $["self.width"] and $["self.height"] of a row nobody has measured answer $EAGAIN, not 0
-   (a row measured as 0 answers 0).
+     $["self.width"] and $["self.height"] of a row nobody has measured answer
+     $EAGAIN, not 0 (a row measured as 0 answers 0).
 
-   This model provide $["total.width"] and $["total.height"] as an accumulated size of all
-   its children $["self.width"] and $["self.height"] @Efl.Model.property. This is currently
-   assuming a vertical list only.
+     $["total.width"] and $["total.height"] are the sum of the children's
+     $["self.width"] and $["self.height"], for a vertical list.
 
-   This model will return an error code $EAGAIN for $["item.width"] and $["item.height"] all
-   the time and the View that use this Model should continue to get this value even after
-   computing all the $["self.width"] and $["self.height"] of this object children.]]
+     There is no shared item size, so $["item.width"] and $["item.height"]
+     always answer $EAGAIN -- not once, but every time, including after every
+     child's size is known. A view using this model is expected to keep asking
+     rather than treat the first $EAGAIN as final.
+
+     @since 1.30
+   ]]
 
    implements {
       Efl.Object.constructor;

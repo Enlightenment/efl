@@ -1,17 +1,19 @@
-class @beta Efl.Ui.Homogeneous_Model extends Efl.Ui.Size_Model
+class Efl.Ui.Homogeneous_Model extends Efl.Ui.Size_Model
 {
-   [[Class to be used to store object item size for List/Grid View.
+   [[An @Efl.Ui.Size_Model where every child is the size of the first one.
 
-   This model provides the properties $["item.width"] and $["item.height"] which have the
-   same value for all siblings of this object. The first sibling that defines $["self.width"]
-   and $["self.height"] set them for all other siblings and also set $["item.width"] and
-   $["item.height"] for the parent (See @Efl.Ui.Size_Model).
+     The first child to report its $["self.width"] and $["self.height"] settles
+     them for all its siblings, and becomes the parent's $["item.width"] and
+     $["item.height"]. Nothing after that is measured: a later attempt to set a
+     child's own size fails as read-only, because the answer is already
+     decided.
 
-   Subsequent attempts to set $["self.width"] or $["self.height"] will fail with a
-   Read Only error code.
+     That makes the total arithmetic rather than accumulation -- a count times
+     a size -- which is why a list of uniform rows scrolls without ever
+     building the rows it is scrolling past. Computed for a vertical list.
 
-   The properties $["total.width"] and $["total.height"] are computed from the number of node,
-   the $["self.width"] and $["self.height"] assuming that the View is a vertical list.]]
+     @since 1.30
+   ]]
 
    implements {
       Efl.Object.constructor;

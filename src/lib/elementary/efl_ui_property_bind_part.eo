@@ -1,8 +1,14 @@
-class @beta Efl.Ui.Property_Bind_Part extends Efl.Object implements Efl.Ui.Property_Bind
+class Efl.Ui.Property_Bind_Part extends Efl.Object implements Efl.Ui.Property_Bind
 {
-   [[Every part returned by an @Efl.Ui.Widget_Factory will enable the @Efl.Ui.Factory to
-     remember what part to call @Efl.Ui.Property_Bind.property_bind on when an item is created
-     enabling to propagate binding model property to item object property.
+   [[A part of the objects an @Efl.Ui.Widget_Factory has yet to build.
+
+     A binding has to be declared before there is anything to bind it to: the
+     factory has not created any item when the application says which model
+     property feeds which part. Asking an @Efl.Ui.Widget_Factory for a part
+     gives this, and binding a property on it records the pairing, which the
+     factory then applies to every item it creates.
+
+     @since 1.30
    ]]
    implements {
       Efl.Ui.Property_Bind.property_bind;

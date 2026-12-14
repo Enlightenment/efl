@@ -1,4 +1,4 @@
-class @beta Efl.Ui.Image_Factory extends Efl.Ui.Caching_Factory
+class Efl.Ui.Image_Factory extends Efl.Ui.Caching_Factory
 {
    [[An @Efl.Ui.Factory that builds @Efl.Ui.Image objects from a model.
 
@@ -8,6 +8,8 @@ class @beta Efl.Ui.Image_Factory extends Efl.Ui.Caching_Factory
      name, as @Efl.Ui.Image.icon takes it. Being an @Efl.Ui.Caching_Factory,
      it keeps the objects it has built for reuse, which is what makes
      scrolling a long list of images affordable.
+
+     @since 1.30
    ]]
    implements {
       Efl.Object.constructor;

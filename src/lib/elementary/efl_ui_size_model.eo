@@ -1,17 +1,30 @@
-class @beta Efl.Ui.Size_Model extends Efl.Composite_Model
+abstract Efl.Ui.Size_Model extends Efl.Composite_Model
 {
-   [[Class to be used to store object item size for List/Grid View.
+   [[Where a view keeps the sizes of the items it is showing.
 
-   This model provide the following properties that can be retrieved by
-   @Efl.Model.properties.get :
-   - $["self.width"] and $["self.height"] define the size of this object from the point of
-   view of the @Efl.Ui.View that use it. They only apply to children and not to the
-   top root object. Until a child has been told its size they answer $EAGAIN (not ready),
-   which is not a size of 0: a view measures an item whose size is not ready.
-   - $["item.width"] and $["item.height"] define all the children size and are available
-   only on @Efl.Ui.Size_Model that do have children.
-   - $["total.width"] and $["total.height"] define the accumulated size used by all the children.
-   Only vertical list accumulation logic is implemented at this point.]]
+     A view that scrolls a very long model cannot ask every child how big it is
+     -- that would mean building all of them. It asks this instead, and this
+     answers from what it has been told so far. The subclasses differ only in
+     what they answer before they have been told everything: @Efl.Ui.Exact_Model
+     refuses to guess, @Efl.Ui.Average_Model extrapolates, and
+     @Efl.Ui.Homogeneous_Model takes one child's size for all of them.
+
+     The properties, readable through @Efl.Model.properties:
+
+     - $["self.width"] and $["self.height"]: how big this child is, as the view
+       sees it. Children only -- the root object has no size of its own here.
+       Until a child has been told its size they answer $EAGAIN (not ready),
+       which is not a size of 0: a view measures an item whose size is not
+       ready.
+     - $["item.width"] and $["item.height"]: the size shared by every child, on
+       models that have children and can say so.
+     - $["total.width"] and $["total.height"]: everything the children add up to.
+
+     Accumulation is written for a vertical list; other arrangements report what
+     they can rather than a wrong total.
+
+     @since 1.30
+   ]]
 
    data: null;
    implements {
