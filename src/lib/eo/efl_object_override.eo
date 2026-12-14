@@ -1,4 +1,4 @@
-abstract @beta Efl.Object_Override
+abstract Efl.Object_Override
 {
    [[The class an overriding function passes to efl_super() to reach the
      function it replaced.
@@ -16,6 +16,8 @@ abstract @beta Efl.Object_Override
      It has no methods and no data, and is never instantiated or inherited
      from: it only names the step between an object's own functions and its
      class's.
+
+     @since 1.30
    ]]
-    data: null;
+   data: null;
 }
