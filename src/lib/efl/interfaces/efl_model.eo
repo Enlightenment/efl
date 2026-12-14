@@ -174,8 +174,9 @@ interface Efl.Model
                 @in count: uint; [[Range size. If count is 0, start is
                                ignored.]]
             }
-            return: future<array<Efl.Object>> @nullable; [[A future resolving to the
-                                                          requested children, or $null if
+            return: future<array<Efl.Model>> @nullable; [[A future resolving to the
+                                                          requested children (every child
+                                                          of a model is a model), or $null if
                                                           the model has been invalidated:
                                                           such a model has no loop
                                                           scheduler left to attach a
@@ -193,7 +194,8 @@ interface Efl.Model
                                                    children. The iterator is
                                                    consumed and freed here.]]
             }
-            return: future<array<Efl.Object>>; [[Array of children]]
+            return: future<array<Efl.Model>>; [[Array of children (every child
+                                                of a model is a model)]]
          }
          @property children_count {
             [[Number of children.
