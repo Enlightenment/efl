@@ -529,18 +529,6 @@ private:
 };
 
 /**
- * @brief One future that finishes when all of @p futures have.
- *
- * It resolves to an array holding what each of them resolved to, in the order
- * they were given, and rejects if any of them does. The arguments are
- * consumed.
- *
- * @code
- * all(model.property_set("a", one), model.property_set("b", two))
- *   .then([] (value_view results) { ... });
- * @endcode
- */
-/**
  * @brief What a race resolved to, and which of the futures got there first.
  *
  * @see race
@@ -554,6 +542,18 @@ struct race_result
    unsigned int index; /**< its position in the argument list */
 };
 
+/**
+ * @brief One future that finishes when all of @p futures have.
+ *
+ * It resolves to an array holding what each of them resolved to, in the order
+ * they were given, and rejects if any of them does. The arguments are
+ * consumed.
+ *
+ * @code
+ * all(model.property_set("a", one), model.property_set("b", two))
+ *   .then([] (value_view results) { ... });
+ * @endcode
+ */
 template <typename... Args>
 future<eina::value> all(Args&&... futures)
 {
