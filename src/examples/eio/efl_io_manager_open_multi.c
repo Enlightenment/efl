@@ -7,6 +7,11 @@
 
 #include <Eina.h>
 #include <Eio.h>
+
+/* Efl.Io.Manager is not installed, so this example only builds inside the
+ * tree. An application reaches files through Efl.Io.Model, or through
+ * eio_file_ls() and the rest of the eio_file_* API; see eio_file_ls.c. */
+#include "efl_io_manager.eo.h"
 #include <Ecore.h>
 
 Eina_Value

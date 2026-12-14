@@ -1,3 +1,7 @@
+/* Not installed (priv_eo_files): the engine under Efl.Io.Model, which is how
+ * Eo code reaches files. Freezing it would freeze the POSIX-shaped Eina.Stat
+ * and Eina.File_Direct_Info with it, every language a binding targets has its
+ * own file API, and C keeps eio_file_*. */
 import eina_types;
 
 struct @beta Eio.Data

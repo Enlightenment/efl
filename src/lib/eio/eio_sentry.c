@@ -25,6 +25,7 @@
 #include <Eo.h>
 #include "Ecore.h"
 #include "Eio.h"
+#include "eio_private.h"
 #include "eio_sentry_private.h"
 
 

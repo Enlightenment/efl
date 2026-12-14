@@ -1,3 +1,7 @@
+/* Not installed (priv_eo_files): an Eo face on eio_monitor, which stays the
+ * C API. It is in the Eio.* namespace the conventions ban, its event struct
+ * and class cannot both exist in C#, and every language a binding targets has
+ * its own file watcher. */
 struct @beta Eio.Sentry.Event
 {
   [[Wraps the data about a monitor event on a file.]]

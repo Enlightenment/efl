@@ -2,8 +2,6 @@ pub_eo_file_target = []
 
 pub_eo_files = [
   'efl_io_model.eo',
-  'efl_io_manager.eo',
-  'eio_sentry.eo'
 ]
 
 foreach eo_file : pub_eo_files
@@ -29,6 +27,35 @@ foreach eo_file : pub_eo_files
 endforeach
 
 pub_eo_types_files = []
+
+# Built and used by eio, never installed. Efl.Io.Model is what reaches files
+# through Eo, and Efl.Io.Manager is its engine; Eio.Sentry wraps eio_monitor.
+# The legacy eio_file_* and eio_monitor_* API they sit on stays. See each .eo
+# for why it stays out.
+priv_eo_files = [
+  'efl_io_manager.eo',
+  'eio_sentry.eo',
+]
+
+priv_eo_file_target = []
+foreach eo_file : priv_eo_files
+  # Both generated files are declared, so ninja knows the .eo.c exists and puts
+  # it back if it goes missing. Only the header goes into the target list: the
+  # .eo.c is #included by a hand-written source, and meson would otherwise
+  # compile it alone, where it cannot see the types it needs. Indexing keeps
+  # the dependency on the whole target.
+  _eo_ct = custom_target('eolian_gen_' + eo_file,
+    input : eo_file,
+    output : [eo_file + '.h', eo_file + '.c'],
+    depfile : eo_file + '.d',
+    command : eolian_gen + [ '-I', meson.current_source_dir(), eolian_include_directories,
+                           '-o', 'h:' + join_paths(meson.current_build_dir(), eo_file + '.h'),
+                           '-o', 'c:' + join_paths(meson.current_build_dir(), eo_file + '.c'),
+                           '-o', 'D:' + join_paths(meson.current_build_dir(), eo_file + '.d'),
+                           '-e', 'EIO_API',
+                           '-gchD', '@INPUT@'])
+  priv_eo_file_target += _eo_ct[0]
+endforeach
 
 eolian_include_directories += ['-I', meson.current_source_dir()]
 
@@ -75,7 +102,7 @@ eio_pub_deps = [eina, eet]
 eio_ext_deps = [m]
 
 eio_lib = library('eio',
-    eio_src, pub_eo_file_target,
+    eio_src, pub_eo_file_target, priv_eo_file_target,
     dependencies: eio_deps + eio_pub_deps + eio_ext_deps,
     include_directories : config_dir + [include_directories('.')],
     install: true,

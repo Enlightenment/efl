@@ -6,6 +6,10 @@
 #include <Ecore_File.h>
 #include <Eio.h>
 
+/* Not installed: Efl.Io.Manager is built for eio, the engine under
+ * Efl.Io.Model, and only code inside the tree can include it. */
+#include "efl_io_manager.eo.h"
+
 #include "eio_suite.h"
 #include "eio_test_common.h"
 

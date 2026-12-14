@@ -8,6 +8,11 @@
 
 #include <Eina.h>
 #include <Eio.h>
+
+/* Eio.Sentry is not installed, so this example only builds inside the tree.
+ * An application watches files with eio_monitor_add() and the
+ * EIO_MONITOR_* events. */
+#include "eio_sentry.eo.h"
 #include <Ecore.h>
 
 void

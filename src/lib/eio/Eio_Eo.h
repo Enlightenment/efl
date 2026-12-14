@@ -5,8 +5,6 @@
 extern "C" {
 #endif
 
-#include "efl_io_manager.eo.h"
-#include "eio_sentry.eo.h"
 #include "efl_io_model.eo.h"
 
 #ifdef __cplusplus

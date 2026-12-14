@@ -12,6 +12,10 @@
 #include <Ecore_File.h>
 #include <Eio.h>
 
+/* Not installed: Eio.Sentry is built for eio, and only code inside the tree
+ * can include it. */
+#include "eio_sentry.eo.h"
+
 #include "eio_suite.h"
 
 /////////////////timeout function

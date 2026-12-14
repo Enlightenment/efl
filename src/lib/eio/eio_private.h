@@ -33,6 +33,10 @@
 
 #include "Eio.h"
 
+/* Not installed; see priv_eo_files in meson.build. */
+#include "efl_io_manager.eo.h"
+#include "eio_sentry.eo.h"
+
 #ifdef _WIN32
 # ifdef _WIN64
 typedef struct __stat64 _eio_stat_t;
