@@ -22,7 +22,7 @@
 #define ENC  _evas_engine_context(obj->layer->evas)
 
 #include "canvas/evas_canvas_eo.h"
-#include "canvas/evas_text_eo.h"
+#include "canvas/efl_canvas_text_line.eo.h"
 #include "canvas/evas_line_eo.h"
 #include "canvas/evas_box_eo.h"
 #include "canvas/evas_table_eo.h"

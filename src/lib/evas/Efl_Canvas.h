@@ -66,6 +66,7 @@ extern "C" {
 #include <canvas/efl_canvas_textblock.eo.h>
 #include <canvas/efl_canvas_textblock_factory.eo.h>
 #include <canvas/efl_canvas_textgrid.eo.h>
+#include <canvas/efl_canvas_text_line.eo.h>
 #include <canvas/efl_canvas_vg_node.eo.h>
 #include <canvas/efl_canvas_vg_container.eo.h>
 #include <canvas/efl_canvas_vg_gradient.eo.h>

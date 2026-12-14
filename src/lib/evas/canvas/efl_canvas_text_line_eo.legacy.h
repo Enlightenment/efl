@@ -1,5 +1,5 @@
-#ifndef _EVAS_TEXT_EO_H_
-#define _EVAS_TEXT_EO_H_
+#ifndef _EFL_CANVAS_TEXT_LINE_EO_LEGACY_H_
+#define _EFL_CANVAS_TEXT_LINE_EO_LEGACY_H_
 
 #ifndef _EVAS_TEXT_EO_CLASS_TYPE
 #define _EVAS_TEXT_EO_CLASS_TYPE
@@ -13,13 +13,6 @@ typedef Eo Evas_Text;
 
 
 #endif
-/** Evas text class
- *
- * @ingroup Evas_Text
- */
-#define EVAS_TEXT_CLASS evas_text_class_get()
-
-EVAS_API EVAS_API_WEAK const Efl_Class *evas_text_class_get(void) EINA_CONST;
 
 /**
  * @brief Controls the shadow color for the given text object.
@@ -34,9 +27,9 @@ EVAS_API EVAS_API_WEAK const Efl_Class *evas_text_class_get(void) EINA_CONST;
  * @c EVAS_TEXT_STYLE_TYPE_FAR_SOFT_SHADOW
  *
  * One can also change the direction where the shadow grows to, with
- * @ref evas_obj_text_style_get
+ * @ref evas_object_text_style_get
  *
- * See @ref evas_obj_text_shadow_color_get
+ * See @ref evas_object_text_shadow_color_get
  *
  * @param[in] obj The object.
  * @param[in] r The red component of the given color.
@@ -44,9 +37,9 @@ EVAS_API EVAS_API_WEAK const Efl_Class *evas_text_class_get(void) EINA_CONST;
  * @param[in] b The blue component of the given color.
  * @param[in] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_shadow_color_set(Eo *obj, int r, int g, int b, int a);
+EVAS_API void evas_object_text_shadow_color_set(Evas_Text *obj, int r, int g, int b, int a);
 
 /**
  * @brief Controls the shadow color for the given text object.
@@ -61,9 +54,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_shadow_color_set(Eo *obj, int r, int g
  * @c EVAS_TEXT_STYLE_TYPE_FAR_SOFT_SHADOW
  *
  * One can also change the direction where the shadow grows to, with
- * @ref evas_obj_text_style_get
+ * @ref evas_object_text_style_get
  *
- * See @ref evas_obj_text_shadow_color_get
+ * See @ref evas_object_text_shadow_color_get
  *
  * @note Use @c NULL pointers on the color components you're not interested in:
  * they'll be ignored by the function.
@@ -74,9 +67,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_shadow_color_set(Eo *obj, int r, int g
  * @param[out] b The blue component of the given color.
  * @param[out] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_shadow_color_get(const Eo *obj, int *r, int *g, int *b, int *a);
+EVAS_API void evas_object_text_shadow_color_get(const Evas_Text *obj, int *r, int *g, int *b, int *a);
 
 /**
  * @brief Controls the ellipsis that should be used for the text object.
@@ -92,9 +85,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_shadow_color_get(const Eo *obj, int *r
  *
  * @since 1.8
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_ellipsis_set(Eo *obj, double ellipsis);
+EVAS_API void evas_object_text_ellipsis_set(Evas_Text *obj, double ellipsis);
 
 /**
  * @brief Controls the ellipsis that should be used for the text object.
@@ -111,9 +104,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_ellipsis_set(Eo *obj, double ellipsis)
  *
  * @since 1.8
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK double evas_obj_text_ellipsis_get(const Eo *obj);
+EVAS_API double evas_object_text_ellipsis_get(const Evas_Text *obj);
 
 /**
  * @brief Sets the BiDi delimiters used in the textblock.
@@ -127,9 +120,9 @@ EVAS_API EVAS_API_WEAK double evas_obj_text_ellipsis_get(const Eo *obj);
  *
  * @since 1.1
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_bidi_delimiters_set(Eo *obj, const char *delim);
+EVAS_API void evas_object_text_bidi_delimiters_set(Evas_Text *obj, const char *delim);
 
 /**
  * @brief Sets the BiDi delimiters used in the textblock.
@@ -144,9 +137,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_bidi_delimiters_set(Eo *obj, const cha
  *
  * @since 1.1
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK const char *evas_obj_text_bidi_delimiters_get(const Eo *obj);
+EVAS_API const char *evas_object_text_bidi_delimiters_get(const Evas_Text *obj);
 
 /**
  * @brief Controls the outline color for the given text object.
@@ -163,9 +156,9 @@ EVAS_API EVAS_API_WEAK const char *evas_obj_text_bidi_delimiters_get(const Eo *o
  * @param[in] b The blue component of the given color.
  * @param[in] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_outline_color_set(Eo *obj, int r, int g, int b, int a);
+EVAS_API void evas_object_text_outline_color_set(Evas_Text *obj, int r, int g, int b, int a);
 
 /**
  * @brief Controls the outline color for the given text object.
@@ -182,9 +175,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_outline_color_set(Eo *obj, int r, int 
  * @param[out] b The blue component of the given color.
  * @param[out] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_outline_color_get(const Eo *obj, int *r, int *g, int *b, int *a);
+EVAS_API void evas_object_text_outline_color_get(const Evas_Text *obj, int *r, int *g, int *b, int *a);
 
 /**
  * @brief Sets the 'glow 2' color for the given text object.
@@ -192,7 +185,7 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_outline_color_get(const Eo *obj, int *
  * 'Glow 2' effects are glowing colors decorating the text's (immediate)
  * surroundings.  They will be shown if the object is set to the
  * @c EVAS_TEXT_STYLE_TYPE_GLOW style. See also
- * @ref evas_obj_text_glow_color_get.
+ * @ref evas_object_text_glow_color_get.
  *
  * @param[in] obj The object.
  * @param[in] r The red component of the given color.
@@ -200,9 +193,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_outline_color_get(const Eo *obj, int *
  * @param[in] b The blue component of the given color.
  * @param[in] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_glow2_color_set(Eo *obj, int r, int g, int b, int a);
+EVAS_API void evas_object_text_glow2_color_set(Evas_Text *obj, int r, int g, int b, int a);
 
 /**
  * @brief Sets the 'glow 2' color for the given text object.
@@ -210,7 +203,7 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_glow2_color_set(Eo *obj, int r, int g,
  * 'Glow 2' effects are glowing colors decorating the text's (immediate)
  * surroundings.  They will be shown if the object is set to the
  * @c EVAS_TEXT_STYLE_TYPE_GLOW style. See also
- * @ref evas_obj_text_glow_color_get.
+ * @ref evas_object_text_glow_color_get.
  *
  * @param[in] obj The object.
  * @param[out] r The red component of the given color.
@@ -218,9 +211,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_glow2_color_set(Eo *obj, int r, int g,
  * @param[out] b The blue component of the given color.
  * @param[out] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_glow2_color_get(const Eo *obj, int *r, int *g, int *b, int *a);
+EVAS_API void evas_object_text_glow2_color_get(const Evas_Text *obj, int *r, int *g, int *b, int *a);
 
 /**
  * @brief Controls the style to apply on the given text object.
@@ -235,9 +228,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_glow2_color_get(const Eo *obj, int *r,
  * @param[in] obj The object.
  * @param[in] style Style type
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_style_set(Eo *obj, Evas_Text_Style_Type style);
+EVAS_API void evas_object_text_style_set(Evas_Text *obj, Evas_Text_Style_Type style);
 
 /**
  * @brief Controls the style to apply on the given text object.
@@ -253,9 +246,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_style_set(Eo *obj, Evas_Text_Style_Typ
  *
  * @return Style type
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK Evas_Text_Style_Type evas_obj_text_style_get(const Eo *obj);
+EVAS_API Evas_Text_Style_Type evas_object_text_style_get(const Evas_Text *obj);
 
 /**
  * @brief Sets the glow color for the given text object.
@@ -274,9 +267,9 @@ EVAS_API EVAS_API_WEAK Evas_Text_Style_Type evas_obj_text_style_get(const Eo *ob
  * @param[in] b The blue component of the given color.
  * @param[in] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_glow_color_set(Eo *obj, int r, int g, int b, int a);
+EVAS_API void evas_object_text_glow_color_set(Evas_Text *obj, int r, int g, int b, int a);
 
 /**
  * @brief Sets the glow color for the given text object.
@@ -295,9 +288,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_glow_color_set(Eo *obj, int r, int g, 
  * @param[out] b The blue component of the given color.
  * @param[out] a The alpha component of the given color.
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_glow_color_get(const Eo *obj, int *r, int *g, int *b, int *a);
+EVAS_API void evas_object_text_glow_color_get(const Evas_Text *obj, int *r, int *g, int *b, int *a);
 
 /**
  * @brief Maximal descent property
@@ -306,9 +299,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_glow_color_get(const Eo *obj, int *r, 
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_max_descent_get(const Eo *obj);
+EVAS_API int evas_object_text_max_descent_get(const Evas_Text *obj);
 
 /**
  * @brief Gets the text style pad of a text object.
@@ -319,9 +312,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_max_descent_get(const Eo *obj);
  * @param[out] t The top pad (or @c NULL).
  * @param[out] b The bottom pad (or @c NULL).
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_text_style_pad_get(const Eo *obj, int *l, int *r, int *t, int *b);
+EVAS_API void evas_object_text_style_pad_get(const Evas_Text *obj, int *l, int *r, int *t, int *b);
 
 /**
  * @brief Retrieves the direction of the text currently being displayed in the
@@ -331,9 +324,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_text_style_pad_get(const Eo *obj, int *l, i
  *
  * @return Bidirectional type
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK Efl_Text_Bidirectional_Type evas_obj_text_direction_get(const Eo *obj);
+EVAS_API Efl_Text_Bidirectional_Type evas_object_text_direction_get(const Evas_Text *obj);
 
 /**
  * @brief Ascent property
@@ -342,9 +335,9 @@ EVAS_API EVAS_API_WEAK Efl_Text_Bidirectional_Type evas_obj_text_direction_get(c
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_ascent_get(const Eo *obj);
+EVAS_API int evas_object_text_ascent_get(const Evas_Text *obj);
 
 /**
  * @brief Horizontal advance property
@@ -353,9 +346,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_ascent_get(const Eo *obj);
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_horiz_advance_get(const Eo *obj);
+EVAS_API int evas_object_text_horiz_advance_get(const Evas_Text *obj);
 
 /**
  * @brief Inset property
@@ -364,9 +357,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_horiz_advance_get(const Eo *obj);
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_inset_get(const Eo *obj);
+EVAS_API int evas_object_text_inset_get(const Evas_Text *obj);
 
 /**
  * @brief Maximal ascent property
@@ -375,9 +368,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_inset_get(const Eo *obj);
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_max_ascent_get(const Eo *obj);
+EVAS_API int evas_object_text_max_ascent_get(const Evas_Text *obj);
 
 /**
  * @brief Vertical advance property
@@ -386,9 +379,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_max_ascent_get(const Eo *obj);
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_vert_advance_get(const Eo *obj);
+EVAS_API int evas_object_text_vert_advance_get(const Evas_Text *obj);
 
 /**
  * @brief descent property
@@ -397,9 +390,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_vert_advance_get(const Eo *obj);
  *
  * @return Evas coordinate
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_descent_get(const Eo *obj);
+EVAS_API int evas_object_text_descent_get(const Evas_Text *obj);
 
 /**
  * @brief Returns the logical position of the last char in the text up to the
@@ -414,9 +407,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_descent_get(const Eo *obj);
  *
  * @return Logical position of the last char
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_last_up_to_pos(const Eo *obj, int x, int y);
+EVAS_API int evas_object_text_last_up_to_pos(const Evas_Text *obj, int x, int y);
 
 /**
  * @brief Get character coordinates
@@ -431,9 +424,9 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_last_up_to_pos(const Eo *obj, int x, in
  *
  * @return Logical position of char
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK int evas_obj_text_char_coords_get(const Eo *obj, int x, int y, int *cx, int *cy, int *cw, int *ch);
+EVAS_API int evas_object_text_char_coords_get(const Evas_Text *obj, int x, int y, int *cx, int *cy, int *cw, int *ch);
 
 /**
  * @brief Retrieve position and dimension information of a character within a
@@ -455,8 +448,8 @@ EVAS_API EVAS_API_WEAK int evas_obj_text_char_coords_get(const Eo *obj, int x, i
  *
  * @return @c false on success, @c true otherwise
  *
- * @ingroup Evas_Text
+ * @ingroup Evas_Object_Text_Group
  */
-EVAS_API EVAS_API_WEAK Eina_Bool evas_obj_text_char_pos_get(const Eo *obj, int pos, int *cx, int *cy, int *cw, int *ch);
+EVAS_API Eina_Bool evas_object_text_char_pos_get(const Evas_Text *obj, int pos, int *cx, int *cy, int *cw, int *ch);
 
 #endif

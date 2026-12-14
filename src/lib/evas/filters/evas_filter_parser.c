@@ -86,7 +86,7 @@
   </ul>
 
   All the examples in this page can (should) be directly used in
-  @ref evas_obj_text_filter_program_set.
+  @ref efl_gfx_filter_program_set.
 
   Note that most of the text effects work better with larger font sizes (> 50px),
   and so do the examples in this page (embedded devices in mind).
@@ -840,12 +840,12 @@ _lua_program_get(lua_State *L)
     @li @c rgba: Create an RGBA buffer (4 channels, full color)
     @li <tt>{src = "partname"}</tt>: Use another <tt>Evas Object</tt> as source for this
       buffer's pixels. The name can either be an Edje part name or the one
-      specified in @c evas_obj_text_filter_source_set.
+      specified in @c efl_gfx_filter_source_set.
 
   If no option is given, an RGBA buffer will be created. All buffers have the
   same size, unless they are based on an external source.
 
-  @see evas_obj_text_filter_source_set
+  @see efl_gfx_filter_source_set
 
   @since 1.10
  */

@@ -10,6 +10,10 @@
 
 #include "evas_suite.h"
 #include "evas_tests_helpers.h"
+#include <Efl_Canvas.h>
+
+/* Exported, but declared by no installed header. */
+EVAS_API const Efl_Class *evas_text_class_get(void);
 
 #define TEST_FONT_DIR TESTS_SRC_DIR "/fonts/"
 #define TEST_FONT_NAME "DejaVuSans,UnDotum"
@@ -681,6 +685,249 @@ EFL_START_TEST(evas_text_font_load)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_text_line_eo)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *t = efl_add(EFL_CANVAS_TEXT_LINE_CLASS, evas);
+   Efl_Canvas_Text_Line_Metrics m;
+   Eina_Rect geom;
+   int index;
+
+   efl_text_font_family_set(t, "Sans");
+   efl_text_font_size_set(t, 20);
+   efl_text_set(t, "Hello");
+   efl_gfx_entity_visible_set(t, EINA_TRUE);
+
+   /* every measurement in one call, and they agree with the legacy getters
+    * that read the same layout */
+   m = efl_canvas_text_line_metrics_get(t);
+   ck_assert_int_gt(m.ascent, 0);
+   ck_assert_int_gt(m.horizontal_advance, 0);
+   ck_assert_int_eq(m.ascent, evas_object_text_ascent_get(t));
+   ck_assert_int_eq(m.descent, evas_object_text_descent_get(t));
+   ck_assert_int_eq(m.max_ascent, evas_object_text_max_ascent_get(t));
+   ck_assert_int_eq(m.horizontal_advance, evas_object_text_horiz_advance_get(t));
+   ck_assert_int_eq(m.inset, evas_object_text_inset_get(t));
+
+   /* the effect and the shadow direction are separate here and packed in the
+    * legacy value, so setting each one shows up in the other view */
+   efl_canvas_text_line_effect_set(t, EFL_CANVAS_TEXT_LINE_EFFECT_SOFT_SHADOW);
+   efl_canvas_text_line_shadow_direction_set(t, EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_TOP_LEFT);
+   ck_assert_int_eq(efl_canvas_text_line_effect_get(t),
+                    EFL_CANVAS_TEXT_LINE_EFFECT_SOFT_SHADOW);
+   ck_assert_int_eq(efl_canvas_text_line_shadow_direction_get(t),
+                    EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_TOP_LEFT);
+   ck_assert_int_eq(evas_object_text_style_get(t),
+                    EVAS_TEXT_STYLE_SOFT_SHADOW | EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP_LEFT);
+
+   /* and the other way round */
+   evas_object_text_style_set(t, EVAS_TEXT_STYLE_OUTLINE | EVAS_TEXT_STYLE_SHADOW_DIRECTION_RIGHT);
+   ck_assert_int_eq(efl_canvas_text_line_effect_get(t), EFL_CANVAS_TEXT_LINE_EFFECT_OUTLINE);
+   ck_assert_int_eq(efl_canvas_text_line_shadow_direction_get(t),
+                    EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_RIGHT);
+
+   /* an effect that draws outside the glyphs asks for room */
+   {
+      int l = 0, r = 0, tp = 0, b = 0;
+
+      efl_canvas_text_line_style_padding_get(t, &l, &r, &tp, &b);
+      ck_assert_int_gt(l + r + tp + b, 0);
+   }
+
+   /* character geometry, by index and by position */
+   ck_assert(efl_canvas_text_line_char_geometry_get(t, 0, &geom));
+   ck_assert_int_gt(geom.w, 0);
+   ck_assert(!efl_canvas_text_line_char_geometry_get(t, 999, &geom));
+
+   index = efl_canvas_text_line_char_index_at_get(t,
+              EINA_POSITION2D(geom.x + geom.w / 2, geom.y + geom.h / 2), &geom);
+   ck_assert_int_eq(index, 0);
+
+   ck_assert_int_ge(efl_canvas_text_line_last_char_index_up_to_get(t,
+                       EINA_POSITION2D(geom.x, geom.y)), 0);
+
+   /* no object, no character */
+   ck_assert_int_eq(efl_canvas_text_line_char_index_at_get(NULL,
+                       EINA_POSITION2D(0, 0), &geom), -1);
+   ck_assert_int_eq(efl_canvas_text_line_last_char_index_up_to_get(NULL,
+                       EINA_POSITION2D(0, 0)), -1);
+
+   /* colours round-trip through both views */
+   efl_canvas_text_line_shadow_color_set(t, 10, 20, 30, 255);
+   {
+      int r = 0, g = 0, b = 0, a = 0;
+
+      evas_object_text_shadow_color_get(t, &r, &g, &b, &a);
+      ck_assert_int_eq(r, 10);
+      ck_assert_int_eq(g, 20);
+      ck_assert_int_eq(b, 30);
+   }
+
+   /* the class the legacy name resolves to is this one */
+   ck_assert_str_eq(efl_class_name_get(t), "Efl.Canvas.Text_Line");
+   ck_assert(efl_isa(t, evas_text_class_get()));
+   ck_assert_ptr_eq(evas_text_class_get(), EFL_CANVAS_TEXT_LINE_CLASS);
+
+   evas_free(evas);
+}
+EFL_END_TEST
+
+/* The advance of the bold face, asked on a canvas of its own: freeing it
+ * empties the font cache, so what is measured is what a cold cache hands out. */
+static int
+_bold_line_advance(void)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *to = evas_object_text_add(evas);
+   int advance;
+
+   evas_object_text_font_set(to, "DejaVuSans:style=Bold", 100);
+   evas_object_text_text_set(to, "OOOO");
+   advance = evas_object_text_horiz_advance_get(to);
+   evas_free(evas);
+
+   return advance;
+}
+
+/* Setting the weight must give the line the bold face, and must not touch the
+ * description the font cache holds for the face it was loaded from: the cache
+ * matches later requests against it, so an object that asks for the bold face
+ * afterwards would be handed the regular one, emboldened by hand. */
+EFL_START_TEST(evas_text_line_font_weight)
+{
+   int bold = _bold_line_advance();
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *t = efl_add(EFL_CANVAS_TEXT_LINE_CLASS, evas);
+   Evas_Object *legacy;
+   int normal;
+
+   efl_text_font_family_set(t, "DejaVuSans");
+   efl_text_font_size_set(t, 100);
+   efl_text_set(t, "OOOO");
+   normal = evas_object_text_horiz_advance_get(t);
+   ck_assert_int_lt(normal, bold);
+
+   efl_text_font_weight_set(t, EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_weight_get(t), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(t), bold);
+
+   legacy = evas_object_text_add(evas);
+   evas_object_text_font_set(legacy, "DejaVuSans:style=Bold", 100);
+   evas_object_text_text_set(legacy, "OOOO");
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(legacy), bold);
+
+   efl_text_font_weight_set(t, EFL_TEXT_FONT_WEIGHT_NORMAL);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(t), normal);
+
+   evas_free(evas);
+}
+EFL_END_TEST
+
+/* Values given before the family are kept and applied to it, and a later
+ * change of family does not lose them. */
+EFL_START_TEST(evas_text_line_font_props_order)
+{
+   int bold = _bold_line_advance();
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *t = efl_add(EFL_CANVAS_TEXT_LINE_CLASS, evas);
+
+   efl_text_font_weight_set(t, EFL_TEXT_FONT_WEIGHT_BOLD);
+   efl_text_font_slant_set(t, EFL_TEXT_FONT_SLANT_ITALIC);
+   efl_text_font_lang_set(t, "ja");
+   efl_text_font_fallbacks_set(t, "Sans");
+   ck_assert_int_eq(efl_text_font_weight_get(t), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_slant_get(t), EFL_TEXT_FONT_SLANT_ITALIC);
+   ck_assert_str_eq(efl_text_font_lang_get(t), "ja");
+   ck_assert_str_eq(efl_text_font_fallbacks_get(t), "Sans");
+
+   efl_text_font_family_set(t, "DejaVuSans");
+   efl_text_font_size_set(t, 100);
+   efl_text_set(t, "OOOO");
+   ck_assert_int_eq(efl_text_font_weight_get(t), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_slant_get(t), EFL_TEXT_FONT_SLANT_ITALIC);
+   ck_assert_str_eq(efl_text_font_lang_get(t), "ja");
+   ck_assert_str_eq(efl_text_font_fallbacks_get(t), "Sans");
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(t), bold);
+
+   efl_text_font_family_set(t, "DejaVu Sans");
+   ck_assert_int_eq(efl_text_font_weight_get(t), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(evas_object_text_horiz_advance_get(t), bold);
+
+   evas_free(evas);
+}
+EFL_END_TEST
+
+/* The legacy style packs the effect and the shadow direction into one value,
+ * and hands back exactly what it was given, bits above the direction included. */
+EFL_START_TEST(evas_text_line_legacy_style)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *to = evas_object_text_add(evas);
+
+   evas_object_text_style_set(to, EVAS_TEXT_STYLE_SOFT_SHADOW | EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP);
+   ck_assert_int_eq(evas_object_text_style_get(to),
+                    EVAS_TEXT_STYLE_SOFT_SHADOW | EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP);
+
+   evas_object_text_style_set(to, 0x85);
+   ck_assert_int_eq(evas_object_text_style_get(to), 0x85);
+
+   evas_free(evas);
+}
+EFL_END_TEST
+
+/* With no font, no text, or a negative position, the legacy character
+ * queries fail and leave what the caller passed in alone. */
+EFL_START_TEST(evas_text_line_legacy_queries_without_text_write_nothing)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *to = evas_object_text_add(evas);
+   const int sentinel = -12345;
+   int cx, cy, cw, ch;
+
+#define SENTINELS() cx = cy = cw = ch = sentinel
+#define CHECK_UNTOUCHED() \
+   do { \
+      ck_assert_int_eq(cx, sentinel); \
+      ck_assert_int_eq(cy, sentinel); \
+      ck_assert_int_eq(cw, sentinel); \
+      ck_assert_int_eq(ch, sentinel); \
+   } while (0)
+
+   /* no font yet */
+   SENTINELS();
+   ck_assert(!evas_object_text_char_pos_get(to, 0, &cx, &cy, &cw, &ch));
+   CHECK_UNTOUCHED();
+   ck_assert_int_eq(evas_object_text_char_coords_get(to, 0, 0, &cx, &cy, &cw, &ch), -1);
+   CHECK_UNTOUCHED();
+
+   /* a font, but no text */
+   evas_object_text_font_set(to, "Sans", 20);
+   SENTINELS();
+   ck_assert(!evas_object_text_char_pos_get(to, 0, &cx, &cy, &cw, &ch));
+   CHECK_UNTOUCHED();
+   ck_assert_int_eq(evas_object_text_char_coords_get(to, 0, 0, &cx, &cy, &cw, &ch), -1);
+   CHECK_UNTOUCHED();
+
+   /* text, and a position before its first character */
+   evas_object_text_text_set(to, "Hello");
+   SENTINELS();
+   ck_assert(!evas_object_text_char_pos_get(to, -1, &cx, &cy, &cw, &ch));
+   CHECK_UNTOUCHED();
+
+   /* and when it does answer, it writes all four */
+   ck_assert(evas_object_text_char_pos_get(to, 0, &cx, &cy, &cw, &ch));
+   ck_assert_int_ne(cw, sentinel);
+   ck_assert_int_gt(cw, 0);
+   ck_assert_int_ne(cx, sentinel);
+   ck_assert_int_ne(cy, sentinel);
+   ck_assert_int_ne(ch, sentinel);
+
+#undef CHECK_UNTOUCHED
+#undef SENTINELS
+   evas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_text(TCase *tc)
 {
    tcase_add_test(tc, evas_text_simple);
@@ -696,4 +943,9 @@ void evas_test_text(TCase *tc)
    tcase_add_test(tc, evas_text_unrelated);
    tcase_add_test(tc, evas_text_render);
    tcase_add_test(tc, evas_text_font_load);
+   tcase_add_test(tc, evas_text_line_eo);
+   tcase_add_test(tc, evas_text_line_font_weight);
+   tcase_add_test(tc, evas_text_line_font_props_order);
+   tcase_add_test(tc, evas_text_line_legacy_style);
+   tcase_add_test(tc, evas_text_line_legacy_queries_without_text_write_nothing);
 }

@@ -1,0 +1,296 @@
+import efl_text_types;
+
+enum Efl.Canvas.Text_Line_Effect {
+   [[How a line of text is decorated.
+
+     Shadows are placed relative to the text according to
+     @Efl.Canvas.Text_Line.shadow_direction.
+
+     @since 1.30
+   ]]
+   plain = 0,           [[No decoration.]]
+   shadow,              [[A shadow behind the text.]]
+   outline,             [[An outline around each glyph.]]
+   soft_outline,        [[A blurred outline.]]
+   glow,                [[A glow around the text.]]
+   outline_shadow,      [[An outline and a shadow.]]
+   far_shadow,          [[A shadow, further from the text.]]
+   outline_soft_shadow, [[An outline and a blurred shadow.]]
+   soft_shadow,         [[A blurred shadow.]]
+   far_soft_shadow,     [[A blurred shadow, further from the text.]]
+}
+
+enum Efl.Canvas.Text_Line_Shadow_Direction {
+   [[Which way a shadow falls.
+
+     Only meaningful for the effects in @Efl.Canvas.Text_Line_Effect that draw
+     one.
+
+     @since 1.30
+   ]]
+   bottom_right = 0, [[Down and to the right.]]
+   bottom,           [[Straight down.]]
+   bottom_left,      [[Down and to the left.]]
+   left,             [[To the left.]]
+   top_left,         [[Up and to the left.]]
+   top,              [[Straight up.]]
+   top_right,        [[Up and to the right.]]
+   right,            [[To the right.]]
+}
+
+struct Efl.Canvas.Text_Line_Metrics {
+   [[What a line of text measures, in pixels.
+
+     All of it comes from one layout pass, which is why it is fetched together
+     rather than one call per number.
+
+     @since 1.30
+   ]]
+   ascent: int;             [[How far this text rises above the baseline.]]
+   descent: int;            [[How far this text drops below the baseline.]]
+   max_ascent: int;         [[How far the font could rise above the baseline.]]
+   max_descent: int;        [[How far the font could drop below the baseline.]]
+   horizontal_advance: int; [[Width the text advances by.]]
+   vertical_advance: int;   [[Height the text advances by.]]
+   inset: int;              [[Space the first glyph needs to its left.]]
+}
+
+class Efl.Canvas.Text_Line extends Efl.Canvas.Object implements Efl.Text,
+                                   Efl.Text_Font_Properties,
+                                   Efl.Canvas.Filter.Internal
+{
+   [[One line of text, drawn as cheaply as it can be.
+
+     A single run of characters in a single font, on one line: no wrapping, no
+     markup, no per-character formatting. That is the whole of it, and it is
+     what makes it cheap -- roughly two fifths of the memory and four fifths of
+     the time to create, lay out and render of a @Efl.Canvas.Textblock holding
+     the same words.
+
+     Use it where there are a great many pieces of short text and they are all
+     plain: labels in a list a factory builds, axis ticks on a chart, a status
+     line. Anything that needs wrapping, mixed styling, selection or a cursor
+     wants @Efl.Canvas.Textblock, and anything that wants theming and size
+     hints wants @Efl.Ui.Textbox.
+
+     The object sizes itself to its text.
+
+     @since 1.30
+   ]]
+   c_prefix: efl_canvas_text_line;
+   data: Evas_Text_Data;
+   methods {
+      @property effect {
+         [[How the text is decorated.
+
+           Legacy note: $evas_object_text_style_set packed the effect and the
+           shadow direction into one value. They are separate here.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            effect: Efl.Canvas.Text_Line_Effect(Efl.Canvas.Text_Line_Effect.plain);
+               [[The decoration.]]
+         }
+      }
+      @property shadow_direction {
+         [[Which way the shadow falls, for effects that draw one.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            direction: Efl.Canvas.Text_Line_Shadow_Direction(Efl.Canvas.Text_Line_Shadow_Direction.bottom_right);
+               [[The direction.]]
+         }
+      }
+      @property shadow_color {
+         [[The colour of the shadow, for effects that draw one.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            r: int; [[Red.]]
+            g: int; [[Green.]]
+            b: int; [[Blue.]]
+            a: int; [[Alpha.]]
+         }
+      }
+      @property outline_color {
+         [[The colour of the outline, for effects that draw one.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            r: int; [[Red.]]
+            g: int; [[Green.]]
+            b: int; [[Blue.]]
+            a: int; [[Alpha.]]
+         }
+      }
+      @property glow_color {
+         [[The colour of the glow around the text.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            r: int; [[Red.]]
+            g: int; [[Green.]]
+            b: int; [[Blue.]]
+            a: int; [[Alpha.]]
+         }
+      }
+      @property glow_inner_color {
+         [[The colour of the glow nearest the glyphs.
+
+           The glow is drawn in two bands; this is the inner one.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            r: int; [[Red.]]
+            g: int; [[Green.]]
+            b: int; [[Blue.]]
+            a: int; [[Alpha.]]
+         }
+      }
+      @property ellipsis {
+         [[Where to cut the text when it does not fit.
+
+           0.0 keeps the start and cuts the end, 1.0 keeps the end and cuts the
+           start, and values between put the cut proportionally. A negative
+           value means do not ellipsize at all.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            ellipsis: double(-1.0); [[Where to cut, or negative for never.]]
+         }
+      }
+      @property bidi_delimiters {
+         [[Characters that split the text into separate bidirectional runs.
+
+           Each delimiter starts a new paragraph for the purpose of deciding
+           text direction, which is what makes mixed-direction text like
+           $["user@host"] read correctly.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            delimiters: string @nullable; [[The delimiter characters, or $NULL for none.]]
+         }
+      }
+      @property direction {
+         [[Which way this text reads, as resolved from its content.
+
+           @since 1.30
+         ]]
+         get {}
+         values {
+            direction: Efl.Text_Bidirectional_Type; [[The direction.]]
+         }
+      }
+      @property metrics {
+         [[Everything this text measures.
+
+           @since 1.30
+         ]]
+         get {}
+         values {
+            metrics: Efl.Canvas.Text_Line_Metrics; [[The measurements, in pixels.]]
+         }
+      }
+      @property style_padding {
+         [[How much room the current effect needs around the text.
+
+           A shadow or an outline draws outside the glyphs, so an object that
+           positions this text has to leave this much space for it not to be
+           clipped.
+
+           @since 1.30
+         ]]
+         get {}
+         values {
+            left: int; [[Space needed on the left.]]
+            right: int; [[Space needed on the right.]]
+            top: int; [[Space needed above.]]
+            bottom: int; [[Space needed below.]]
+         }
+      }
+      char_index_at_get @const {
+         [[Which character is at a position, and where it sits.
+
+           Coordinates are relative to the object.
+
+           @since 1.30
+         ]]
+         params {
+            @in pos: Eina.Position2D; [[The position to look at.]]
+            @out geometry: Eina.Rect; [[Where that character is.]]
+         }
+         return: int(-1); [[The character's index, or -1 if there is none there.]]
+      }
+      char_geometry_get @const {
+         [[Where a character sits, by index.
+
+           @since 1.30
+         ]]
+         params {
+            @in index: int; [[The character's index.]]
+            @out geometry: Eina.Rect; [[Where it is, relative to the object.]]
+         }
+         return: bool; [[$true if there is a character at $index.]]
+      }
+      last_char_index_up_to_get @const {
+         [[The last character at or before a position.
+
+           Where @.char_index_at_get asks "what is under this point", this asks
+           "how far into the text is this point", which is what a caller
+           placing a cursor wants.
+
+           @since 1.30
+         ]]
+         params {
+            @in pos: Eina.Position2D; [[The position.]]
+         }
+         return: int(-1); [[The character's index, or -1.]]
+      }
+   }
+   implements {
+      Efl.Object.constructor;
+      Efl.Object.destructor;
+      Efl.Text.text { get; set; }
+      Efl.Text_Font_Properties.font_family { get; set; }
+      Efl.Text_Font_Properties.font_size { get; set; }
+      Efl.Text_Font_Properties.font_source { get; set; }
+      Efl.Text_Font_Properties.font_bitmap_scalable { get; set; }
+      Efl.Text_Font_Properties.font_weight { get; set; }
+      Efl.Text_Font_Properties.font_slant { get; set; }
+      Efl.Text_Font_Properties.font_width { get; set; }
+      Efl.Text_Font_Properties.font_lang { get; set; }
+      Efl.Text_Font_Properties.font_fallbacks { get; set; }
+      Efl.Gfx.Entity.scale { set; }
+      Efl.Gfx.Entity.size { set; }
+      Efl.Gfx.Filter.filter_program { set; }
+      Efl.Canvas.Object.paragraph_direction { get; set; }
+      Efl.Canvas.Filter.Internal.filter_dirty;
+      Efl.Canvas.Filter.Internal.filter_input_alpha;
+      Efl.Canvas.Filter.Internal.filter_input_render;
+      Efl.Canvas.Filter.Internal.filter_state_prepare;
+   }
+}

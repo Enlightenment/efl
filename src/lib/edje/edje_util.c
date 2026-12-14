@@ -2,7 +2,7 @@
 
 #include "../evas/canvas/evas_box_eo.h"
 #include "../evas/canvas/evas_line_eo.h"
-#include "../evas/canvas/evas_text_eo.h"
+#include "../evas/canvas/efl_canvas_text_line.eo.h"
 
 //In implementations that gets properties for user-created edje,
 //edje calculation should be performed regardless of the size of edje.
@@ -6259,7 +6259,7 @@ _edje_real_part_swallow_hints_update(Edje_Real_Part *rp)
         rp->typedata.swallow->swallow_params.max.w = w;
         rp->typedata.swallow->swallow_params.max.h = h;
      }
-   else if (efl_isa(rp->typedata.swallow->swallowed_object, EVAS_TEXT_CLASS) ||
+   else if (efl_isa(rp->typedata.swallow->swallowed_object, EFL_CANVAS_TEXT_LINE_CLASS) ||
             efl_isa(rp->typedata.swallow->swallowed_object, EFL_CANVAS_POLYGON_CLASS) ||
             efl_isa(rp->typedata.swallow->swallowed_object, EVAS_LINE_CLASS))
      {

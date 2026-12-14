@@ -1,5 +1,7 @@
 #define EFL_CANVAS_FILTER_INTERNAL_PROTECTED
 
+#include <assert.h>
+
 #include "evas_common_private.h" /* Includes evas_bidi_utils stuff. */
 #include "evas_private.h"
 
@@ -7,9 +9,9 @@
 #include "efl_canvas_filter_internal.eo.h"
 #include "evas_filter.h"
 
-#define MY_CLASS EVAS_TEXT_CLASS
+#define MY_CLASS EFL_CANVAS_TEXT_LINE_CLASS
 
-#define MY_CLASS_NAME "Evas_Text"
+#define MY_CLASS_NAME "Efl_Canvas_Text_Line"
 
 /* save typing */
 #define COL_OBJECT(obj, sub) ARGB_JOIN(obj->sub->color.a, obj->sub->color.r, obj->sub->color.g, obj->sub->color.b)
@@ -62,6 +64,7 @@ struct _Evas_Text_Data
 
    Evas_Font_Set              *font;
    Eina_File                  *font_source_file;
+   Evas_Font_Props             font_props;
 
    float                       ascent, descent;
    float                       max_ascent, max_descent;
@@ -368,11 +371,11 @@ evas_object_text_add(Evas *e)
 {
    e = evas_find(e);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_isa(e, EVAS_CANVAS_CLASS), NULL);
-   return efl_add(EVAS_TEXT_CLASS, e, efl_canvas_object_legacy_ctor(efl_added));
+   return efl_add(EFL_CANVAS_TEXT_LINE_CLASS, e, efl_canvas_object_legacy_ctor(efl_added));
 }
 
 EOLIAN static Eo *
-_evas_text_efl_object_constructor(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED)
+_efl_canvas_text_line_efl_object_constructor(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED)
 {
    eo_obj = efl_constructor(efl_super(eo_obj, MY_CLASS));
 
@@ -387,7 +390,7 @@ _evas_text_efl_object_constructor(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED)
 }
 
 EOLIAN static void
-_evas_text_efl_text_font_font_source_set(Eo *eo_obj, Evas_Text_Data *o, const char *font_source)
+_efl_canvas_text_line_efl_text_font_properties_font_source_set(Eo *eo_obj, Evas_Text_Data *o, const char *font_source)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    if (((o->cur.source) && (font_source) &&
@@ -404,7 +407,7 @@ _evas_text_efl_text_font_font_source_set(Eo *eo_obj, Evas_Text_Data *o, const ch
 }
 
 EOLIAN static const char*
-_evas_text_efl_text_font_font_source_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_text_font_properties_font_source_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.source;
 }
@@ -477,8 +480,132 @@ evas_object_text_font_source_file_set(Evas_Object *eo_obj, Eina_File *file)
    _evas_text_font_reload(eo_obj, o);
 }
 
+/* The rest of Efl.Text_Font_Properties.
+ *
+ * Each is kept in font_props, so that it holds whichever order the properties
+ * and the family are set in and survives a change of family, and applied to
+ * the description, which is then reloaded: the path font_family takes. The
+ * enums line up one-to-one with the Evas ones by construction; the casts are
+ * checked by the static_asserts below.
+ */
+static_assert((int) EFL_TEXT_FONT_WEIGHT_NORMAL == (int) EVAS_FONT_WEIGHT_NORMAL,
+              "font weight enums must agree");
+static_assert((int) EFL_TEXT_FONT_WEIGHT_EXTRABLACK == (int) EVAS_FONT_WEIGHT_EXTRABLACK,
+              "font weight enums must agree");
+static_assert((int) EFL_TEXT_FONT_SLANT_NORMAL == (int) EVAS_FONT_SLANT_NORMAL,
+              "font slant enums must agree");
+static_assert((int) EFL_TEXT_FONT_SLANT_ITALIC == (int) EVAS_FONT_SLANT_ITALIC,
+              "font slant enums must agree");
+static_assert((int) EFL_TEXT_FONT_WIDTH_NORMAL == (int) EVAS_FONT_WIDTH_NORMAL,
+              "font width enums must agree");
+static_assert((int) EFL_TEXT_FONT_WIDTH_ULTRAEXPANDED == (int) EVAS_FONT_WIDTH_ULTRAEXPANDED,
+              "font width enums must agree");
+
+static void
+_text_line_font_props_changed(Eo *eo_obj, Evas_Text_Data *o)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Evas_Font_Description *fdesc;
+
+   evas_object_async_block(obj);
+   if (!o->cur.fdesc) return;
+
+   fdesc = evas_font_desc_dup(o->cur.fdesc);
+   evas_font_props_apply(&o->font_props, fdesc);
+   if (!evas_font_desc_cmp(fdesc, o->cur.fdesc))
+     {
+        evas_font_desc_unref(fdesc);
+        return;
+     }
+
+   evas_font_desc_unref(o->cur.fdesc);
+   o->cur.fdesc = fdesc;
+   _evas_text_font_reload(eo_obj, o);
+}
+
 EOLIAN static void
-_evas_text_efl_text_font_font_family_set(Eo *eo_obj, Evas_Text_Data *o, const char *font)
+_efl_canvas_text_line_efl_text_font_properties_font_weight_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Text_Font_Weight font_weight)
+{
+   o->font_props.weight = font_weight;
+   o->font_props.set |= EVAS_FONT_PROP_WEIGHT;
+   _text_line_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Weight
+_efl_canvas_text_line_efl_text_font_properties_font_weight_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+{
+   if (!o->cur.fdesc) return (Efl_Text_Font_Weight) o->font_props.weight;
+
+   return (Efl_Text_Font_Weight) o->cur.fdesc->weight;
+}
+
+EOLIAN static void
+_efl_canvas_text_line_efl_text_font_properties_font_slant_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Text_Font_Slant font_slant)
+{
+   o->font_props.slant = font_slant;
+   o->font_props.set |= EVAS_FONT_PROP_SLANT;
+   _text_line_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Slant
+_efl_canvas_text_line_efl_text_font_properties_font_slant_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+{
+   if (!o->cur.fdesc) return (Efl_Text_Font_Slant) o->font_props.slant;
+
+   return (Efl_Text_Font_Slant) o->cur.fdesc->slant;
+}
+
+EOLIAN static void
+_efl_canvas_text_line_efl_text_font_properties_font_width_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Text_Font_Width font_width)
+{
+   o->font_props.width = font_width;
+   o->font_props.set |= EVAS_FONT_PROP_WIDTH;
+   _text_line_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Width
+_efl_canvas_text_line_efl_text_font_properties_font_width_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+{
+   if (!o->cur.fdesc) return (Efl_Text_Font_Width) o->font_props.width;
+
+   return (Efl_Text_Font_Width) o->cur.fdesc->width;
+}
+
+EOLIAN static void
+_efl_canvas_text_line_efl_text_font_properties_font_lang_set(Eo *eo_obj, Evas_Text_Data *o, const char *font_lang)
+{
+   eina_stringshare_replace(&o->font_props.lang,
+                            evas_font_lang_normalize(font_lang ? font_lang : "auto"));
+   o->font_props.set |= EVAS_FONT_PROP_LANG;
+   _text_line_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static const char *
+_efl_canvas_text_line_efl_text_font_properties_font_lang_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+{
+   if (!o->cur.fdesc) return o->font_props.lang;
+
+   return o->cur.fdesc->lang;
+}
+
+EOLIAN static void
+_efl_canvas_text_line_efl_text_font_properties_font_fallbacks_set(Eo *eo_obj, Evas_Text_Data *o, const char *font_fallbacks)
+{
+   eina_stringshare_replace(&o->font_props.fallbacks, font_fallbacks);
+   o->font_props.set |= EVAS_FONT_PROP_FALLBACKS;
+   _text_line_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static const char *
+_efl_canvas_text_line_efl_text_font_properties_font_fallbacks_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+{
+   if (!o->cur.fdesc) return o->font_props.fallbacks;
+
+   return o->cur.fdesc->fallbacks;
+}
+
+EOLIAN static void
+_efl_canvas_text_line_efl_text_font_properties_font_family_set(Eo *eo_obj, Evas_Text_Data *o, const char *font)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Font_Description *fdesc;
@@ -496,6 +623,7 @@ _evas_text_efl_text_font_font_family_set(Eo *eo_obj, Evas_Text_Data *o, const ch
    /* Set default language according to locale. */
    eina_stringshare_replace(&(fdesc->lang), evas_font_lang_normalize("auto"));
    evas_font_name_parse(fdesc, font);
+   evas_font_props_apply(&o->font_props, fdesc);
 
    if (o->cur.fdesc && !evas_font_desc_cmp(fdesc, o->cur.fdesc))
      {
@@ -512,13 +640,13 @@ _evas_text_efl_text_font_font_family_set(Eo *eo_obj, Evas_Text_Data *o, const ch
 }
 
 EOLIAN static const char *
-_evas_text_efl_text_font_font_family_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_text_font_properties_font_family_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.font;
 }
 
 EOLIAN static void
-_evas_text_efl_text_font_font_size_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Font_Size size)
+_efl_canvas_text_line_efl_text_font_properties_font_size_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Font_Size size)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -533,7 +661,7 @@ _evas_text_efl_text_font_font_size_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Font_
 }
 
 EOLIAN static Evas_Font_Size
-_evas_text_efl_text_font_font_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_text_font_properties_font_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.size;
 }
@@ -1035,7 +1163,7 @@ _evas_object_text_layout(Evas_Object *eo_obj, Evas_Text_Data *o, Eina_Unicode *t
 }
 
 EOLIAN static void
-_evas_text_efl_gfx_entity_size_set(Eo *eo_obj, Evas_Text_Data *o, Eina_Size2D sz)
+_efl_canvas_text_line_efl_gfx_entity_size_set(Eo *eo_obj, Evas_Text_Data *o, Eina_Size2D sz)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1053,7 +1181,7 @@ _evas_text_efl_gfx_entity_size_set(Eo *eo_obj, Evas_Text_Data *o, Eina_Size2D sz
 }
 
 EOLIAN static void
-_evas_text_ellipsis_set(Eo *eo_obj, Evas_Text_Data *o, double ellipsis)
+_efl_canvas_text_line_ellipsis_set(Eo *eo_obj, Evas_Text_Data *o, double ellipsis)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1070,13 +1198,13 @@ _evas_text_ellipsis_set(Eo *eo_obj, Evas_Text_Data *o, double ellipsis)
 }
 
 EOLIAN static double
-_evas_text_ellipsis_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_ellipsis_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.ellipsis;
 }
 
 EOLIAN static void
-_evas_text_efl_object_dbg_info_get(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED, Efl_Dbg_Info *root)
+_efl_canvas_text_line_efl_object_dbg_info_get(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED, Efl_Dbg_Info *root)
 {
    efl_dbg_info_get(efl_super(eo_obj, MY_CLASS), root);
    Efl_Dbg_Info *group = EFL_DBG_INFO_LIST_APPEND(root, MY_CLASS_NAME);
@@ -1096,7 +1224,7 @@ _evas_text_efl_object_dbg_info_get(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED, Ef
 }
 
 EOLIAN static void
-_evas_text_efl_text_text_set(Eo *eo_obj, Evas_Text_Data *o, const char *_text)
+_efl_canvas_text_line_efl_text_text_set(Eo *eo_obj, Evas_Text_Data *o, const char *_text)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    int len;
@@ -1134,7 +1262,7 @@ _evas_text_efl_text_text_set(Eo *eo_obj, Evas_Text_Data *o, const char *_text)
 }
 
 EOLIAN static void
-_evas_text_bidi_delimiters_set(Eo *eo_obj, Evas_Text_Data *o, const char *delim)
+_efl_canvas_text_line_bidi_delimiters_set(Eo *eo_obj, Evas_Text_Data *o, const char *delim)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    evas_object_async_block(obj);
@@ -1142,19 +1270,19 @@ _evas_text_bidi_delimiters_set(Eo *eo_obj, Evas_Text_Data *o, const char *delim)
 }
 
 EOLIAN static const char*
-_evas_text_bidi_delimiters_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_bidi_delimiters_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->bidi_delimiters;
 }
 
 EOLIAN static const char*
-_evas_text_efl_text_text_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_text_text_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.utf8_text;
 }
 
 EOLIAN static Efl_Text_Bidirectional_Type
-_evas_text_direction_get(const Eo *eo_obj, Evas_Text_Data *o)
+_efl_canvas_text_line_direction_get(const Eo *eo_obj, Evas_Text_Data *o)
 {
 #ifdef BIDI_SUPPORT
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
@@ -1187,32 +1315,32 @@ _evas_text_direction_get(const Eo *eo_obj, Evas_Text_Data *o)
    return (Efl_Text_Bidirectional_Type)o->bidi_dir;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_ascent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_ascent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->ascent;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_descent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_descent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->descent;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_max_ascent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_max_ascent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->max_ascent;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_max_descent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_max_descent_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->max_descent;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_inset_get(const Eo *eo_obj, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_inset_get(const Eo *eo_obj, Evas_Text_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Coord inset = 0;
@@ -1223,8 +1351,8 @@ _evas_text_inset_get(const Eo *eo_obj, Evas_Text_Data *o)
    return inset;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_horiz_advance_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_horiz_advance_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    Evas_Coord horiz = 0;
    if (!o->font) return horiz;
@@ -1234,8 +1362,8 @@ _evas_text_horiz_advance_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
    return horiz;
 }
 
-EOLIAN static Evas_Coord
-_evas_text_vert_advance_get(const Eo *eo_obj, Evas_Text_Data *o)
+static Evas_Coord
+_text_line_vert_advance_get(const Eo *eo_obj, Evas_Text_Data *o)
 {
    Evas_Coord vert;
    vert = 0;
@@ -1250,8 +1378,8 @@ _evas_text_vert_advance_get(const Eo *eo_obj, Evas_Text_Data *o)
    return vert;
 }
 
-EOLIAN static Eina_Bool
-_evas_text_char_pos_get(const Eo *eo_obj, Evas_Text_Data *o, int pos, Evas_Coord *cx, Evas_Coord *cy, Evas_Coord *cw, Evas_Coord *ch)
+static Eina_Bool
+_text_line_char_pos_get(const Eo *eo_obj, Evas_Text_Data *o, int pos, Evas_Coord *cx, Evas_Coord *cy, Evas_Coord *cw, Evas_Coord *ch)
 {
    Eina_Bool ret;
    ret = EINA_FALSE;
@@ -1293,8 +1421,8 @@ _evas_text_char_pos_get(const Eo *eo_obj, Evas_Text_Data *o, int pos, Evas_Coord
    return ret;
 }
 
-EOLIAN static int
-_evas_text_last_up_to_pos(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Evas_Coord y)
+static int
+_text_line_last_up_to_pos(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Evas_Coord y)
 {
    int ret;
    ret = -1;
@@ -1307,8 +1435,8 @@ _evas_text_last_up_to_pos(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Eva
    return ret;
 }
 
-EOLIAN static int
-_evas_text_char_coords_get(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Evas_Coord y, Evas_Coord *cx, Evas_Coord *cy, Evas_Coord *cw, Evas_Coord *ch)
+static int
+_text_line_char_coords_get(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Evas_Coord y, Evas_Coord *cx, Evas_Coord *cy, Evas_Coord *cw, Evas_Coord *ch)
 {
    int ret;
    ret = -1;
@@ -1348,8 +1476,8 @@ _evas_text_char_coords_get(const Eo *eo_obj, Evas_Text_Data *o, Evas_Coord x, Ev
    return ret;
 }
 
-EOLIAN static void
-_evas_text_style_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Text_Style_Type style)
+static void
+_text_line_style_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Text_Style_Type style)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    int pl = 0, pr = 0, pt = 0, pb = 0, l = 0, r = 0, t = 0, b = 0;
@@ -1371,14 +1499,14 @@ _evas_text_style_set(Eo *eo_obj, Evas_Text_Data *o, Evas_Text_Style_Type style)
    evas_object_change(eo_obj, obj);
 }
 
-EOLIAN static Evas_Text_Style_Type
-_evas_text_style_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+static Evas_Text_Style_Type
+_text_line_style_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.style;
 }
 
 EOLIAN static void
-_evas_text_shadow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
+_efl_canvas_text_line_shadow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    if ((o->cur.shadow.r == r) && (o->cur.shadow.g == g) &&
@@ -1394,7 +1522,7 @@ _evas_text_shadow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, 
 }
 
 EOLIAN static void
-_evas_text_shadow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
+_efl_canvas_text_line_shadow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
 {
    if (r) *r = o->cur.shadow.r;
    if (g) *g = o->cur.shadow.g;
@@ -1403,7 +1531,7 @@ _evas_text_shadow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int
 }
 
 EOLIAN static void
-_evas_text_glow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
+_efl_canvas_text_line_glow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    if ((o->cur.glow.r == r) && (o->cur.glow.g == g) &&
@@ -1419,7 +1547,7 @@ _evas_text_glow_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, in
 }
 
 EOLIAN static void
-_evas_text_glow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
+_efl_canvas_text_line_glow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
 {
    if (r) *r = o->cur.glow.r;
    if (g) *g = o->cur.glow.g;
@@ -1428,7 +1556,7 @@ _evas_text_glow_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *
 }
 
 EOLIAN static void
-_evas_text_glow2_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
+_efl_canvas_text_line_glow_inner_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    if ((o->cur.glow2.r == r) && (o->cur.glow2.g == g) &&
@@ -1444,7 +1572,7 @@ _evas_text_glow2_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, i
 }
 
 EOLIAN static void
-_evas_text_glow2_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
+_efl_canvas_text_line_glow_inner_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
 {
    if (r) *r = o->cur.glow2.r;
    if (g) *g = o->cur.glow2.g;
@@ -1453,7 +1581,7 @@ _evas_text_glow2_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int 
 }
 
 EOLIAN static void
-_evas_text_outline_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
+_efl_canvas_text_line_outline_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b, int a)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    if ((o->cur.outline.r == r) && (o->cur.outline.g == g) &&
@@ -1469,7 +1597,7 @@ _evas_text_outline_color_set(Eo *eo_obj, Evas_Text_Data *o, int r, int g, int b,
 }
 
 EOLIAN static void
-_evas_text_outline_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
+_efl_canvas_text_line_outline_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, int *r, int *g, int *b, int *a)
 {
    if (r) *r = o->cur.outline.r;
    if (g) *g = o->cur.outline.g;
@@ -1478,7 +1606,7 @@ _evas_text_outline_color_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o, in
 }
 
 EOLIAN static void
-_evas_text_style_pad_get(const Eo *eo_obj, Evas_Text_Data *o, int *l, int *r, int *t, int *b)
+_efl_canvas_text_line_style_padding_get(const Eo *eo_obj, Evas_Text_Data *o, int *l, int *r, int *t, int *b)
 {
    _evas_object_text_pad_get(eo_obj, o, l, r, t, b);
 }
@@ -1668,7 +1796,7 @@ evas_object_text_init(Evas_Object *eo_obj)
 }
 
 EOLIAN static void
-_evas_text_efl_object_destructor(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED)
+_efl_canvas_text_line_efl_object_destructor(Eo *eo_obj, Evas_Text_Data *o EINA_UNUSED)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    evas_object_text_free(eo_obj, obj);
@@ -1685,6 +1813,7 @@ evas_object_text_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
    if (o->cur.utf8_text) eina_stringshare_del(o->cur.utf8_text);
    if (o->cur.font) eina_stringshare_del(o->cur.font);
    if (o->cur.fdesc) evas_font_desc_unref(o->cur.fdesc);
+   evas_font_props_clear(&o->font_props);
    if (o->cur.source) eina_stringshare_del(o->cur.source);
    if (o->font_source_file) eina_file_close(o->font_source_file);
    if (o->bidi_delimiters) eina_stringshare_del(o->bidi_delimiters);
@@ -1743,7 +1872,7 @@ _evas_object_text_color_glyphs_get(const Evas_Text_Data *o)
 }
 
 EOLIAN static void
-_evas_text_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, Evas_Text_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1754,13 +1883,13 @@ _evas_text_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, Evas_Text_Data *o
 }
 
 EOLIAN static Eina_Bool
-_evas_text_efl_canvas_filter_internal_filter_input_alpha(Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_canvas_filter_internal_filter_input_alpha(Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return !_evas_object_text_color_glyphs_get(o);
 }
 
 EOLIAN static void
-_evas_text_efl_canvas_filter_internal_filter_state_prepare(Eo *eo_obj, Evas_Text_Data *o,
+_efl_canvas_text_line_efl_canvas_filter_internal_filter_state_prepare(Eo *eo_obj, Evas_Text_Data *o,
                                                            Efl_Canvas_Filter_State *state, void *data EINA_UNUSED)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
@@ -1779,7 +1908,7 @@ _evas_text_efl_canvas_filter_internal_filter_state_prepare(Eo *eo_obj, Evas_Text
 }
 
 EOLIAN static Eina_Bool
-_evas_text_efl_canvas_filter_internal_filter_input_render(Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o,
+_efl_canvas_text_line_efl_canvas_filter_internal_filter_input_render(Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o,
                                                           void *_filter, void *engine, void *output, void *drawctx, void *draw EINA_UNUSED,
                                                           int l, int r EINA_UNUSED, int t, int b EINA_UNUSED,
                                                           int x, int y,
@@ -2233,7 +2362,7 @@ evas_object_text_was_opaque(Evas_Object *eo_obj EINA_UNUSED,
 }
 
 EOLIAN static void
-_evas_text_efl_gfx_entity_scale_set(Evas_Object *eo_obj, Evas_Text_Data *o,
+_efl_canvas_text_line_efl_gfx_entity_scale_set(Evas_Object *eo_obj, Evas_Text_Data *o,
                                  double scale)
 {
    int size;
@@ -2409,7 +2538,7 @@ evas_object_text_text_get(const Eo *obj)
 }
 
 EOLIAN static void
-_evas_text_efl_gfx_filter_filter_program_set(Eo *obj, Evas_Text_Data *pd EINA_UNUSED, const char *code, const char *name)
+_efl_canvas_text_line_efl_gfx_filter_filter_program_set(Eo *obj, Evas_Text_Data *pd EINA_UNUSED, const char *code, const char *name)
 {
    pd->has_filter = (code != NULL);
    efl_gfx_filter_program_set(efl_super(obj, MY_CLASS), code, name);
@@ -2430,7 +2559,7 @@ evas_object_text_filter_source_set(Evas_Object *obj, const char *name, Evas_Obje
 }
 
 EOLIAN static void
-_evas_text_efl_canvas_object_paragraph_direction_set(Eo *eo_obj, Evas_Text_Data *o,
+_efl_canvas_text_line_efl_canvas_object_paragraph_direction_set(Eo *eo_obj, Evas_Text_Data *o,
                                                      Efl_Text_Bidirectional_Type dir)
 {
 #ifdef BIDI_SUPPORT
@@ -2470,14 +2599,14 @@ _evas_text_efl_canvas_object_paragraph_direction_set(Eo *eo_obj, Evas_Text_Data 
 }
 
 EOLIAN static Efl_Text_Bidirectional_Type
-_evas_text_efl_canvas_object_paragraph_direction_get(const Eo *eo_obj EINA_UNUSED,
+_efl_canvas_text_line_efl_canvas_object_paragraph_direction_get(const Eo *eo_obj EINA_UNUSED,
                                                      Evas_Text_Data *o)
 {
    return (Efl_Text_Bidirectional_Type)o->paragraph_direction;
 }
 
 EOLIAN static void
-_evas_text_efl_text_font_font_bitmap_scalable_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
+_efl_canvas_text_line_efl_text_font_properties_font_bitmap_scalable_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
 {
    if (o->cur.bitmap_scalable == bitmap_scalable) return;
    o->prev.bitmap_scalable = o->cur.bitmap_scalable;
@@ -2486,12 +2615,145 @@ _evas_text_efl_text_font_font_bitmap_scalable_set(Eo *eo_obj, Evas_Text_Data *o,
 }
 
 EOLIAN static Efl_Text_Font_Bitmap_Scalable
-_evas_text_efl_text_font_font_bitmap_scalable_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
+_efl_canvas_text_line_efl_text_font_properties_font_bitmap_scalable_get(const Eo *eo_obj EINA_UNUSED, Evas_Text_Data *o)
 {
    return o->cur.bitmap_scalable;
 }
 
-#define EVAS_TEXT_EXTRA_OPS \
-   EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _evas_text_efl_object_dbg_info_get)
+/* Legacy packed the effect and the shadow direction into one Evas_Text_Style_Type:
+ * the effect in the low bits and the direction above them. They are two
+ * properties here, so this is where they are packed and unpacked, and these
+ * are the values the packing relies on.
+ */
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_PLAIN == EVAS_TEXT_STYLE_PLAIN,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_SHADOW == EVAS_TEXT_STYLE_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_OUTLINE == EVAS_TEXT_STYLE_OUTLINE,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_SOFT_OUTLINE == EVAS_TEXT_STYLE_SOFT_OUTLINE,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_GLOW == EVAS_TEXT_STYLE_GLOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_OUTLINE_SHADOW == EVAS_TEXT_STYLE_OUTLINE_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_FAR_SHADOW == EVAS_TEXT_STYLE_FAR_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_OUTLINE_SOFT_SHADOW == EVAS_TEXT_STYLE_OUTLINE_SOFT_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_SOFT_SHADOW == EVAS_TEXT_STYLE_SOFT_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert((int) EFL_CANVAS_TEXT_LINE_EFFECT_FAR_SOFT_SHADOW == EVAS_TEXT_STYLE_FAR_SOFT_SHADOW,
+              "Text_Line effects are the legacy basic styles");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_BOTTOM_RIGHT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_BOTTOM_RIGHT,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_BOTTOM << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_BOTTOM,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_BOTTOM_LEFT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_BOTTOM_LEFT,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_LEFT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_LEFT,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_TOP_LEFT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP_LEFT,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_TOP << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_TOP_RIGHT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_TOP_RIGHT,
+              "Text_Line shadow directions are the legacy ones, shifted");
+static_assert(((int) EFL_CANVAS_TEXT_LINE_SHADOW_DIRECTION_RIGHT << 4) ==
+              EVAS_TEXT_STYLE_SHADOW_DIRECTION_RIGHT,
+              "Text_Line shadow directions are the legacy ones, shifted");
 
-#include "canvas/evas_text_eo.c"
+EOLIAN static void
+_efl_canvas_text_line_effect_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Canvas_Text_Line_Effect effect)
+{
+   Evas_Text_Style_Type style = _text_line_style_get(eo_obj, o);
+
+   _text_line_style_set(eo_obj, o,
+                        (style & EVAS_TEXT_STYLE_MASK_SHADOW_DIRECTION) | (effect & EVAS_TEXT_STYLE_MASK_BASIC));
+}
+
+EOLIAN static Efl_Canvas_Text_Line_Effect
+_efl_canvas_text_line_effect_get(const Eo *eo_obj, Evas_Text_Data *o)
+{
+   return (Efl_Canvas_Text_Line_Effect) (_text_line_style_get((Eo *) eo_obj, o) & EVAS_TEXT_STYLE_MASK_BASIC);
+}
+
+EOLIAN static void
+_efl_canvas_text_line_shadow_direction_set(Eo *eo_obj, Evas_Text_Data *o, Efl_Canvas_Text_Line_Shadow_Direction direction)
+{
+   Evas_Text_Style_Type style = _text_line_style_get(eo_obj, o);
+
+   _text_line_style_set(eo_obj, o,
+                        (style & EVAS_TEXT_STYLE_MASK_BASIC) | ((direction << 4) & EVAS_TEXT_STYLE_MASK_SHADOW_DIRECTION));
+}
+
+EOLIAN static Efl_Canvas_Text_Line_Shadow_Direction
+_efl_canvas_text_line_shadow_direction_get(const Eo *eo_obj, Evas_Text_Data *o)
+{
+   return (Efl_Canvas_Text_Line_Shadow_Direction)
+          ((_text_line_style_get((Eo *) eo_obj, o) & EVAS_TEXT_STYLE_MASK_SHADOW_DIRECTION) >> 4);
+}
+
+EOLIAN static Efl_Canvas_Text_Line_Metrics
+_efl_canvas_text_line_metrics_get(const Eo *eo_obj, Evas_Text_Data *o)
+{
+   Efl_Canvas_Text_Line_Metrics m;
+   Eo *obj = (Eo *) eo_obj;
+
+   /* one layout pass answers all of these, which is why they are fetched
+    * together rather than one call each */
+   m.ascent = _text_line_ascent_get(obj, o);
+   m.descent = _text_line_descent_get(obj, o);
+   m.max_ascent = _text_line_max_ascent_get(obj, o);
+   m.max_descent = _text_line_max_descent_get(obj, o);
+   m.horizontal_advance = _text_line_horiz_advance_get(obj, o);
+   m.vertical_advance = _text_line_vert_advance_get(obj, o);
+   m.inset = _text_line_inset_get(obj, o);
+
+   return m;
+}
+
+EOLIAN static int
+_efl_canvas_text_line_char_index_at_get(const Eo *eo_obj, Evas_Text_Data *o, Eina_Position2D pos, Eina_Rect *geometry)
+{
+   int cx = 0, cy = 0, cw = 0, ch = 0;
+   int index;
+
+   index = _text_line_char_coords_get(eo_obj, o, pos.x, pos.y, &cx, &cy, &cw, &ch);
+
+   if (geometry) *geometry = EINA_RECT(cx, cy, cw, ch);
+
+   return index;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_text_line_char_geometry_get(const Eo *eo_obj, Evas_Text_Data *o, int index, Eina_Rect *geometry)
+{
+   int cx = 0, cy = 0, cw = 0, ch = 0;
+   Eina_Bool ok;
+
+   ok = _text_line_char_pos_get(eo_obj, o, index, &cx, &cy, &cw, &ch);
+
+   if (geometry) *geometry = EINA_RECT(cx, cy, cw, ch);
+
+   return ok;
+}
+
+EOLIAN static int
+_efl_canvas_text_line_last_char_index_up_to_get(const Eo *eo_obj, Evas_Text_Data *o, Eina_Position2D pos)
+{
+   return _text_line_last_up_to_pos(eo_obj, o, pos.x, pos.y);
+}
+
+#define EFL_CANVAS_TEXT_LINE_EXTRA_OPS \
+   EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _efl_canvas_text_line_efl_object_dbg_info_get)
+
+#include "canvas/efl_canvas_text_line.eo.c"
+#include "canvas/efl_canvas_text_line_eo.legacy.c"

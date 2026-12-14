@@ -1725,8 +1725,8 @@ _edje_part_recalc_single_text(FLOAT_T sc EINA_UNUSED,
                [(ep->part->effect & EDJE_TEXT_EFFECT_MASK_SHADOW_DIRECTION) >> 4];
              EVAS_TEXT_STYLE_SHADOW_DIRECTION_SET(style, shadow);
 
-             evas_obj_text_style_set(ep->object, style);
-             evas_obj_text_set(ep->object, text);
+             evas_object_text_style_set(ep->object, style);
+             efl_text_set(ep->object, text);
              ts = efl_gfx_entity_size_get(ep->object);
              if (chosen_desc->text.max_x)
                {

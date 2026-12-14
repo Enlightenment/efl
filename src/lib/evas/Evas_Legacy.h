@@ -6426,7 +6426,7 @@ typedef enum
    EVAS_TEXT_STYLE_SHADOW_DIRECTION_RIGHT = 112 /* 7 >> 4 */ /**< shadow growing to the right */
 } Evas_Text_Style_Type;
 
-#include "canvas/evas_text_eo.legacy.h"
+#include "canvas/efl_canvas_text_line_eo.legacy.h"
 
 /**
  *
