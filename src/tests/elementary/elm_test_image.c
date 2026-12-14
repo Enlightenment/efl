@@ -312,6 +312,47 @@ EFL_START_TEST(elm_image_test_scale_method)
 }
 EFL_END_TEST
 
+static void
+_download_event_count(void *data, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+static Eina_Bool
+_loop_quit_cb(void *data EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* A failed load of a local file takes over from a download in flight.
+ * Downloads are only reported through smart callbacks. */
+EFL_START_TEST(elm_image_test_download_then_missing_file)
+{
+   const char *missing = "/nonexistent/none.png";
+   unsigned int done = 0, failed = 0;
+   Evas_Object *win, *image;
+
+   win = win_add(NULL, "image", ELM_WIN_BASIC);
+   image = elm_image_add(win);
+   evas_object_smart_callback_add(image, "download,done", _download_event_count, &done);
+   evas_object_smart_callback_add(image, "download,error", _download_event_count, &failed);
+
+   elm_image_file_set(image, "http://127.0.0.1:9/none.png", NULL);
+   ck_assert(!elm_image_file_set(image, missing, NULL));
+   ck_assert_str_eq(efl_file_get(image), missing);
+
+   ecore_timer_add(0.3, _loop_quit_cb, NULL);
+   ecore_main_loop_begin();
+   ck_assert_uint_eq(done, 0);
+   ck_assert_uint_eq(failed, 0);
+   ck_assert_str_eq(efl_file_get(image), missing);
+   ck_assert_ptr_eq(efl_file_mmap_get(image), NULL);
+}
+EFL_END_TEST
+
 #ifdef BUILD_LOADER_GIF
 static void
 _test_render(void *data, Evas *e EINA_UNUSED, void *event_info)
@@ -368,6 +409,7 @@ void elm_test_image(TCase *tc)
    tcase_add_test(tc, elm_image_evas_image_get);
    tcase_add_test(tc, elm_image_test_memfile_set);
    tcase_add_test(tc, elm_image_test_scale_method);
+   tcase_add_test(tc, elm_image_test_download_then_missing_file);
 #ifdef BUILD_LOADER_GIF
    tcase_add_test(tc, elm_image_test_gif);
 #endif
