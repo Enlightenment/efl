@@ -1,6 +1,15 @@
-class @beta Efl.Canvas.Rectangle extends Efl.Canvas.Object
+class Efl.Canvas.Rectangle extends Efl.Canvas.Object
 {
-   [[Evas canvas rectangle class]]
+   [[A rectangle filled with a single colour.
+
+     The simplest thing the canvas can draw, and the one to reach for when
+     something needs a solid block of colour: a background, a separator, a
+     placeholder. It declares nothing of its own -- position, size, colour,
+     stacking and clipping all come from @Efl.Canvas.Object -- so setting
+     @Efl.Gfx.Color.color and a geometry is the whole of it.
+
+     @since 1.30
+   ]]
    implements {
       Efl.Object.constructor;
    }

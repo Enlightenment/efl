@@ -1,16 +1,27 @@
-class @beta Efl.Canvas.Polygon extends Efl.Canvas.Object
+class Efl.Canvas.Polygon extends Efl.Canvas.Object
 {
-   [[Low-level polygon object]]
+   [[A filled polygon defined by a list of points.
+
+     Add points with @.point_add, in order; the shape closes from the last point
+     back to the first and is filled with @Efl.Gfx.Color.color. @.points_clear
+     empties it so a new shape can be built. Points are relative to the position
+     the object had when the first one was added; after that, moving the object
+     moves the shape with it.
+
+     For stroked or curved shapes, see the vector graphics classes instead.
+
+     @since 1.30
+   ]]
 
    methods {
       point_add {
-         [[Adds the given point to the given evas polygon object.]]
+         [[Appends a point to the shape.]]
          params {
             @in pos: Eina.Position2D; [[A point coordinate.]]
          }
       }
       points_clear {
-         [[Removes all of the points from the given evas polygon object.]]
+         [[Removes every point, leaving nothing drawn.]]
       }
    }
    implements {

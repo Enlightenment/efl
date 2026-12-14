@@ -32,6 +32,8 @@ stable_api_consumers = [
   # not an umbrella header: the widget trunk exercised through Efl_Ui.h, which is
   # what "the stable API is usable" has to mean in practice
   ['widget-trunk',    'consumer_widget_trunk.c',    'build_elementary', 'elementary'],
+  # the canvas classes an application uses directly, below the widget layer
+  ['canvas-primitives', 'consumer_canvas.c', 'build_evas', 'evas'],
 ]
 
 foreach consumer : stable_api_consumers
