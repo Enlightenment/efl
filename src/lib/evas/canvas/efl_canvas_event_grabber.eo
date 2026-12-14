@@ -1,3 +1,7 @@
+/* Not installed (priv_eo_files): a compositor's tool, used by Enlightenment
+ * through evas_object_event_grabber_add() and the rest of the legacy API,
+ * which stays. Applications steer events with Efl.Canvas.Object's
+ * pointer_mode, repeat_events and pass_events. */
 class @beta Efl.Canvas.Event_Grabber extends Efl.Canvas.Group
 {
    [[Low-level rectangle object.

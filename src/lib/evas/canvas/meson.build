@@ -39,7 +39,6 @@ pub_eo_files = [
   'efl_canvas_vg_gradient_linear.eo',
   'efl_canvas_group.eo',
   'efl_gfx_mapping.eo',
-  'efl_canvas_event_grabber.eo',
   'efl_text_cursor_object.eo',
   'efl_canvas_textblock.eo',
   'efl_canvas_textgrid.eo',
@@ -49,6 +48,7 @@ pub_eo_files = [
 ]
 
 priv_eo_files = [
+  'efl_canvas_event_grabber.eo',
   'efl_canvas_surface.eo',
   'efl_canvas_surface_tbm.eo',
   'efl_canvas_surface_x11.eo',
