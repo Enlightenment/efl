@@ -18,6 +18,40 @@ enum @beta Efl.Canvas.Textgrid_Attribute {
    double_width = 64,    [[This character occupies two cells. The cell to the
                            right must also be marked $double_width and carry
                            codepoint 0.]]
+   overline = 128,       [[Overlined.]]
+   fg_truecolor = 256,   [[Take the foreground from the cell's
+                           @Efl.Canvas.Textgrid_Truecolor entry instead of a
+                           palette. Ignored unless @Efl.Canvas.Textgrid.truecolor
+                           is enabled.]]
+   bg_truecolor = 512,   [[Take the background from the cell's
+                           @Efl.Canvas.Textgrid_Truecolor entry instead of a
+                           palette. Ignored unless @Efl.Canvas.Textgrid.truecolor
+                           is enabled.]]
+}
+
+struct Efl.Canvas.Textgrid_Color {
+   [[A premultiplied colour: $r, $g and $b are no greater than $a. An alpha of
+     0 means no colour at all.
+
+     @since 1.30
+   ]]
+   r: uint8; [[Red.]]
+   g: uint8; [[Green.]]
+   b: uint8; [[Blue.]]
+   a: uint8; [[Alpha.]]
+}
+
+struct Efl.Canvas.Textgrid_Truecolor {
+   [[The direct colours of one cell, used by the cells marked
+     @Efl.Canvas.Textgrid_Attribute.fg_truecolor or
+     @Efl.Canvas.Textgrid_Attribute.bg_truecolor.
+
+     Eight bytes, laid out like the legacy $Evas_Textgrid_Truecolor.
+
+     @since 1.30
+   ]]
+   fg: Efl.Canvas.Textgrid_Color; [[The foreground colour.]]
+   bg: Efl.Canvas.Textgrid_Color; [[The background colour; alpha 0 leaves it transparent.]]
 }
 
 struct @beta Efl.Canvas.Textgrid_Cell {
@@ -58,9 +92,10 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
    [[A canvas-level, terminal-style grid of fixed-width character cells.
 
      Each cell in the grid holds a single Unicode codepoint together with
-     per-cell formatting (bold, italic, underline, strikethrough,
-     double-width flag) and two palette-color indices for the foreground
-     and background.
+     per-cell formatting (bold, italic, underline, strikethrough, overline,
+     double-width flag, and for each of the foreground and background
+     whether it is a palette index or a true colour) and two palette-color
+     indices for the foreground and background.
 
      The grid is sized in character cells (columns x rows); the pixel size
      of each cell is determined by the monospace font and size set via
@@ -127,6 +162,45 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
             @in row: int; [[Which row, from 0.]]
          }
          return: rw_slice<Efl.Canvas.Textgrid_Cell>; [[The row's cells.]]
+      }
+
+      @property truecolor {
+         [[Whether cells can carry their own colours, beside the palettes.
+
+           When enabled, the grid keeps an @Efl.Canvas.Textgrid_Truecolor
+           entry for every cell, zeroed, and a cell marked
+           @Efl.Canvas.Textgrid_Attribute.fg_truecolor or
+           @Efl.Canvas.Textgrid_Attribute.bg_truecolor takes that colour from
+           it. When disabled, which is the default, the entries are freed and
+           those attributes are ignored, so cells fall back to their palette
+           colours. Resizing the grid zeroes the entries again.
+
+           @since 1.30
+         ]]
+         set {}
+         get {}
+         values {
+            enabled: bool; [[$true to keep per-cell colours.]]
+         }
+      }
+
+      truecolor_row_get {
+         [[A writable view of one row's direct colours.
+
+           Like @.cell_row_get, the slice is the grid's own storage, written in
+           place: one entry per column, so its length in bytes is the number of
+           columns times the size of an entry. Call @.cells_update afterwards
+           to say what changed.
+
+           Valid until @.grid_size or @.truecolor changes. An out-of-range row,
+           or a grid with @.truecolor disabled, gives an empty slice.
+
+           @since 1.30
+         ]]
+         params {
+            @in row: int; [[Which row, from 0.]]
+         }
+         return: rw_slice<Efl.Canvas.Textgrid_Truecolor>; [[The row's colours.]]
       }
 
       @property cell {

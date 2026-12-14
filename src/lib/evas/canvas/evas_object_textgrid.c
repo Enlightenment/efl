@@ -2314,6 +2314,44 @@ _efl_canvas_textgrid_cell_row_get(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int r
    return slice;
 }
 
+static_assert(sizeof(Efl_Canvas_Textgrid_Truecolor) == sizeof(Evas_Textgrid_Truecolor),
+              "textgrid true colour views must be the same size");
+static_assert(offsetof(Efl_Canvas_Textgrid_Truecolor, bg) == offsetof(Evas_Textgrid_Truecolor, bg),
+              "textgrid true colour background must line up");
+static_assert(offsetof(Efl_Canvas_Textgrid_Color, a) == offsetof(Evas_Textgrid_Truecolor, fg.a),
+              "textgrid true colour alpha must line up");
+static_assert((int) EFL_CANVAS_TEXTGRID_ATTRIBUTE_FG_TRUECOLOR == 256,
+              "fg_truecolor is bit 8 of the legacy bitfield");
+
+EOLIAN static void
+_efl_canvas_textgrid_truecolor_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o EINA_UNUSED, Eina_Bool enabled)
+{
+   evas_object_textgrid_truecolor_set(eo_obj, enabled);
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_textgrid_truecolor_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   return o->truecolor_enabled != 0;
+}
+
+EOLIAN static Eina_Rw_Slice
+_efl_canvas_textgrid_truecolor_row_get(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int row)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Eina_Rw_Slice slice = { 0 };
+
+   evas_object_async_block(obj);
+   if ((!o->truecolor_enabled) || (!o->cur.truecolors)) return slice;
+   if ((row < 0) || (row >= o->cur.h)) return slice;
+
+   /* the grid's own storage, so writing through it writes the grid */
+   slice.mem = o->cur.truecolors + ((size_t) row * o->cur.w);
+   slice.len = (size_t) o->cur.w * sizeof(Evas_Textgrid_Truecolor);
+
+   return slice;
+}
+
 EOLIAN static void
 _efl_canvas_textgrid_cell_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int x, int y, Efl_Canvas_Textgrid_Cell cell)
 {

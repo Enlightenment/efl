@@ -1170,6 +1170,51 @@ EFL_START_TEST(evas_textgrid_test_text_remembered_after_cache_flush)
 }
 EFL_END_TEST
 
+/* The same true colour background through Efl.Canvas.Textgrid: switched on,
+ * written through the row slice, selected by the cell attribute. */
+EFL_START_TEST(evas_textgrid_test_truecolor_eo)
+{
+   START_TG_TEST();
+   Evas_Object *tg = _textgrid_new(e);
+   Efl_Canvas_Textgrid_Truecolor *row;
+   Efl_Canvas_Textgrid_Cell cell;
+   Eina_Rw_Slice slice;
+   unsigned int *pix;
+
+   _palette_std_set(tg, 0, COL_RED);
+   _cells_bg_set(tg, 0);
+
+   slice = efl_canvas_textgrid_truecolor_row_get(tg, 1);
+   ck_assert_ptr_eq(slice.mem, NULL);
+
+   efl_canvas_textgrid_truecolor_set(tg, EINA_TRUE);
+   ck_assert_int_eq(efl_canvas_textgrid_truecolor_get(tg), EINA_TRUE);
+   slice = efl_canvas_textgrid_truecolor_row_get(tg, 1);
+   ck_assert_ptr_ne(slice.mem, NULL);
+   ck_assert_int_eq(slice.len, GRID_W * sizeof(Efl_Canvas_Textgrid_Truecolor));
+   row = slice.mem;
+   row[2].bg.r = 10;
+   row[2].bg.g = 200;
+   row[2].bg.b = 30;
+   row[2].bg.a = 255;
+
+   cell = efl_canvas_textgrid_cell_get(tg, 2, 1);
+   cell.attributes |= EFL_CANVAS_TEXTGRID_ATTRIBUTE_BG_TRUECOLOR;
+   efl_canvas_textgrid_cell_set(tg, 2, 1, cell);
+
+   pix = _snapshot(ee);
+   _check_pixel(pix, 0, 0, COL_RED);
+   _check_pixel(pix, 2, 1, COL_GREEN);
+   free(pix);
+
+   ck_assert_ptr_eq(efl_canvas_textgrid_truecolor_row_get(tg, GRID_H).mem, NULL);
+   efl_canvas_textgrid_truecolor_set(tg, EINA_FALSE);
+   ck_assert_ptr_eq(efl_canvas_textgrid_truecolor_row_get(tg, 1).mem, NULL);
+
+   END_TG_TEST();
+}
+EFL_END_TEST
+
 void evas_test_textgrid(TCase *tc)
 {
    tcase_add_test(tc, evas_textgrid_test_truecolor_setget);
@@ -1180,6 +1225,7 @@ void evas_test_textgrid(TCase *tc)
    tcase_add_test(tc, evas_textgrid_test_truecolor_resize_zeroed);
    tcase_add_test(tc, evas_textgrid_test_truecolor_disable_fallback);
    tcase_add_test(tc, evas_textgrid_test_truecolor_cellrow_set);
+   tcase_add_test(tc, evas_textgrid_test_truecolor_eo);
    tcase_add_test(tc, evas_textgrid_test_bg_cells_exact);
    tcase_add_test(tc, evas_textgrid_test_bg_partial_update);
    tcase_add_test(tc, evas_textgrid_test_bg_transparent);
