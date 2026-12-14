@@ -72,9 +72,39 @@ EFL_START_TEST(ecore_cxx_ownership_tags)
 }
 EFL_END_TEST
 
+/* An object nobody named answers name_get() with NULL, which has to come out
+   as an empty view and not as strlen(NULL). */
+EFL_START_TEST(ecore_cxx_unnamed_object_name)
+{
+  efl::ecore::ecore_init init;
+
+  efl::Loop loop(efl::eo::borrow, ::efl_main_loop_get());
+  efl::eina::string_view name = loop.name_get();
+
+  ck_assert(name.empty());
+  ck_assert_int_eq(name.size(), 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_cxx_named_object_name)
+{
+  efl::ecore::ecore_init init;
+
+  efl::Loop loop(efl::eo::borrow, ::efl_main_loop_get());
+  loop.name_set("ecore_cxx_named_object_name");
+  std::string name(loop.name_get());
+
+  ck_assert_str_eq(name.c_str(), "ecore_cxx_named_object_name");
+  loop.name_set(nullptr);
+  ck_assert(loop.name_get().empty());
+}
+EFL_END_TEST
+
 void
 ecore_cxx_test_class(TCase* tc)
 {
   tcase_add_test(tc, ecore_cxx_class_of);
   tcase_add_test(tc, ecore_cxx_ownership_tags);
+  tcase_add_test(tc, ecore_cxx_unnamed_object_name);
+  tcase_add_test(tc, ecore_cxx_named_object_name);
 }

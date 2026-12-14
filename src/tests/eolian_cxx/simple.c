@@ -36,4 +36,11 @@ static Eina_Bool _simple_name_get(Eo *obj EINA_UNUSED, void *pd EINA_UNUSED, con
    return EINA_TRUE;
 }
 
+static Eina_Bool _simple_unnamed_get(Eo *obj EINA_UNUSED, void *pd EINA_UNUSED, const char** name)
+{
+   *name = NULL;
+
+   return EINA_TRUE;
+}
+
 #include "simple.eo.c"

@@ -29,6 +29,8 @@
 #include <b.eo.impl.hh>
 #include <c.eo.hh>
 #include <c.eo.impl.hh>
+#include <simple.eo.hh>
+#include <simple.eo.impl.hh>
 
 #include "eolian_cxx_suite.h"
 
@@ -76,6 +78,25 @@ EFL_START_TEST(eolian_cxx_test_wrapper_converts_to_base)
 }
 EFL_END_TEST
 
+/* A getter with no text to answer with hands back NULL through its @out
+   parameter, and that has to come out as an empty view. */
+EFL_START_TEST(eolian_cxx_test_wrapper_null_string_out)
+{
+  efl::eo::eo_init init;
+
+  nonamespace::Simple simple(efl::eo::instantiate);
+  efl::eina::string_view name("stale");
+
+  ck_assert(simple.unnamed_get(name));
+  ck_assert(name.empty());
+  ck_assert_int_eq(name.size(), 0);
+
+  efl::eina::string_view named;
+  ck_assert(simple.name_get(named));
+  ck_assert_str_eq(std::string(named).c_str(), "simple_class");
+}
+EFL_END_TEST
+
 static int _logged_errors;
 
 static void
@@ -116,4 +137,5 @@ eolian_cxx_test_wrapper(TCase* tc)
   tcase_add_test(tc, eolian_cxx_test_wrapper_size);
   tcase_add_test(tc, eolian_cxx_test_wrapper_converts_to_base);
   tcase_add_test(tc, eolian_cxx_test_wrapper_class_is_not_referenced);
+  tcase_add_test(tc, eolian_cxx_test_wrapper_null_string_out);
 }

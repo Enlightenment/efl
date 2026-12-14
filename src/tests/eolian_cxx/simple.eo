@@ -11,6 +11,12 @@ class Simple extends Efl.Object {
          }
          return: bool;
       }
+      unnamed_get {
+         params {
+            @out name: string;
+         }
+         return: bool;
+      }
    }
    implements {
       Efl.Object.constructor;

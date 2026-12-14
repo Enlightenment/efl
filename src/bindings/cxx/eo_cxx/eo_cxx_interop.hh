@@ -192,13 +192,13 @@ void assign_out_impl(T& lhs, Eo const* rhs, tag<T&, Eo const*, true>
 template <typename Tag>
 void assign_out_impl(efl::eina::string_view& view, const char* string, Tag)
 {
-  view = {string};
+  view = string ? efl::eina::string_view(string) : efl::eina::string_view(nullptr);
 }
 template <typename Tag>
 void assign_out_impl(efl::eina::string_view* view, const char* string, Tag)
 {
   if(view)
-    *view = {string};
+    *view = string ? efl::eina::string_view(string) : efl::eina::string_view(nullptr);
 }
 template <typename Tag>
 void assign_out_impl(efl::eina::stringshare& to, const char* from, Tag)
@@ -905,13 +905,14 @@ T convert_to_return(const char** /*value*/, tag<const char**, T>, typename std::
 {
   std::abort();
 }
+/* A nullable string getter answers NULL; string_view(const char*) would strlen() it. */
 inline eina::string_view convert_to_return(const char* value, tag<const char*, efl::eina::string_view>)
 {
-  return {value};
+  return value ? efl::eina::string_view(value) : efl::eina::string_view(nullptr);
 }
 inline eina::string_view convert_to_return(const char** value, tag<const char**, efl::eina::string_view>)
 {
-  return {*value};
+  return (value && *value) ? efl::eina::string_view(*value) : efl::eina::string_view(nullptr);
 }
 template <typename S>
 inline std::string convert_to_return(const char* value, tag<const char*, S>
