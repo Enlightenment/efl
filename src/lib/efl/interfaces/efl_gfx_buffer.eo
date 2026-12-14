@@ -1,15 +1,18 @@
 import efl_gfx_types;
 import eina_types;
 
-enum @beta Efl.Gfx.Buffer_Access_Mode {
-   [[Graphics buffer access mode]]
+enum Efl.Gfx.Buffer_Access_Mode {
+   [[Graphics buffer access mode
+
+     @since 1.30
+   ]]
    none      = 0x0, [[No buffer access]]
    read      = 0x1, [[Read access to buffer]]
-   write     = 0x2, [[Write aces to buffer]]
+   write     = 0x2, [[Write access to buffer]]
    cow       = 0x4, [[Forces copy-on-write if already mapped as read-only. Requires write.]]
 }
 
-struct @beta Efl.Gfx.Buffer_Plane {
+struct Efl.Gfx.Buffer_Plane {
    [[One plane of a buffer, as handed in to @Efl.Gfx.Buffer.buffer_managed_set
      or @Efl.Gfx.Buffer.buffer_copy_set, or handed back by
      @Efl.Gfx.Buffer.buffer_managed_get.
@@ -17,6 +20,8 @@ struct @beta Efl.Gfx.Buffer_Plane {
      A plane carries its own geometry because planes of the same buffer need not
      match: in a subsampled format the chroma plane is smaller than the luma one,
      and a caller cannot work that out from the buffer's size alone.
+
+     @since 1.30
    ]]
    pixels: slice<ubyte>; [[This plane's memory.]]
    stride: int; [[Length in bytes of one row of this plane.]]
@@ -25,20 +30,30 @@ struct @beta Efl.Gfx.Buffer_Plane {
                         plane is handed in.]]
 }
 
-struct @beta Efl.Gfx.Buffer_Rw_Plane {
+struct Efl.Gfx.Buffer_Rw_Plane {
    [[One writable plane of a buffer, as handed over by @Efl.Gfx.Buffer.buffer_map.
 
      The writable counterpart of @Efl.Gfx.Buffer_Plane; see there for why each
      plane carries its own geometry.
+
+     @since 1.30
    ]]
    pixels: rw_slice<ubyte>; [[This plane's memory.]]
    stride: int; [[Length in bytes of one row of this plane.]]
    size: Eina.Size2D; [[This plane's dimensions, in pixels.]]
 }
 
-interface @beta Efl.Gfx.Buffer
+interface Efl.Gfx.Buffer
 {
-   [[Common APIs for all objects representing images and 2D pixel buffers.]]
+   [[A block of pixels, and the ways to get at them.
+
+     This is renderer and integration API: video decoders, camera capture, custom
+     paint loops, bindings exposing a native buffer view. An application that
+     wants to show a picture uses @Efl.Ui.Image or @Efl.Canvas.Image instead and
+     never touches this.
+
+     @since 1.30
+   ]]
 
    methods {
       @property buffer_size {
