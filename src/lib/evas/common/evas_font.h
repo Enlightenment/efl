@@ -121,6 +121,7 @@ typedef struct _Evas_Font_Dir               Evas_Font_Dir;
 typedef struct _Evas_Font                   Evas_Font;
 typedef struct _Evas_Font_Alias             Evas_Font_Alias;
 typedef struct _Evas_Font_Description       Evas_Font_Description;
+typedef struct _Evas_Font_Props             Evas_Font_Props;
 
 
 typedef struct _RGBA_Font             RGBA_Font;
@@ -261,6 +262,27 @@ struct _Evas_Font_Description
    Evas_Font_Spacing spacing;
 
    Eina_Bool is_new : 1;
+};
+
+/* What an object was given through Efl.Text_Font_Properties one property at a
+ * time, kept apart from its description: it applies to whichever family is
+ * loaded, now or later, where the description is rebuilt from the family string
+ * every time that changes. */
+#define EVAS_FONT_PROP_WEIGHT    (1 << 0)
+#define EVAS_FONT_PROP_SLANT     (1 << 1)
+#define EVAS_FONT_PROP_WIDTH     (1 << 2)
+#define EVAS_FONT_PROP_LANG      (1 << 3)
+#define EVAS_FONT_PROP_FALLBACKS (1 << 4)
+
+struct _Evas_Font_Props
+{
+   Eina_Stringshare *lang;
+   Eina_Stringshare *fallbacks;
+
+   unsigned char weight;
+   unsigned char slant;
+   unsigned char width;
+   unsigned char set; /* the EVAS_FONT_PROP_* given a value */
 };
 
 struct _RGBA_Font_Int
@@ -442,6 +464,8 @@ unsigned int evas_font_style_find(const char *start, const char *end, Evas_Font_
 const char *evas_font_style_find_str(int type, Evas_Font_Style style);
 Evas_Font_Description *evas_font_desc_new(void);
 Evas_Font_Description *evas_font_desc_dup(const Evas_Font_Description *fdesc);
+void evas_font_props_apply(const Evas_Font_Props *props, Evas_Font_Description *fdesc);
+void evas_font_props_clear(Evas_Font_Props *props);
 void evas_font_desc_unref(Evas_Font_Description *fdesc);
 int evas_font_desc_cmp(const Evas_Font_Description *a, const Evas_Font_Description *b);
 Evas_Font_Description *evas_font_desc_ref(Evas_Font_Description *fdesc);

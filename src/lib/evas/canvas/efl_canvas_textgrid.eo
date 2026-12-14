@@ -1,12 +1,12 @@
 import efl_text_font_properties;
 
-enum @beta Efl.Canvas.Textgrid_Attribute {
+enum Efl.Canvas.Textgrid_Attribute {
    [[What a cell looks like, beyond its character and colours.
 
      A bitmask: combine values with bitwise OR. Held in
      @Efl.Canvas.Textgrid_Cell.attributes.
 
-     @since 1.29
+     @since 1.30
    ]]
    none = 0,             [[Plain.]]
    bold = 1,             [[Bold variant of the font.]]
@@ -54,13 +54,13 @@ struct Efl.Canvas.Textgrid_Truecolor {
    bg: Efl.Canvas.Textgrid_Color; [[The background colour; alpha 0 leaves it transparent.]]
 }
 
-struct @beta Efl.Canvas.Textgrid_Cell {
+struct Efl.Canvas.Textgrid_Cell {
    [[One cell of a textgrid: a character, two palette indices, and how it looks.
 
      Eight bytes, laid out to match what the legacy $Evas_Textgrid_Cell
      bitfields compile to, so the two are two views of the same memory.
 
-     @since 1.29
+     @since 1.30
    ]]
    codepoint: uint32; [[The Unicode codepoint, or 0 for the right half of a
                         double-width character.]]
@@ -69,7 +69,7 @@ struct @beta Efl.Canvas.Textgrid_Cell {
    attributes: uint16; [[An OR of @Efl.Canvas.Textgrid_Attribute values.]]
 }
 
-enum @beta Efl.Canvas.Textgrid_Palette {
+enum Efl.Canvas.Textgrid_Palette {
    [[Selects which color palette is used for a textgrid cell.
 
      Each palette holds up to 256 pre-multiplied ARGB color entries.
@@ -80,13 +80,13 @@ enum @beta Efl.Canvas.Textgrid_Palette {
      The values are those of the legacy $Evas_Textgrid_Palette, in which 0
      names no palette.
 
-     @since 1.29
+     @since 1.30
    ]]
    standard = 1, [[The standard palette, typically the 16 ANSI terminal colours.]]
    extended = 2, [[The extended palette, typically the 256 xterm colours.]]
 }
 
-class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
+class Efl.Canvas.Textgrid extends Efl.Canvas.Object
    implements Efl.Text_Font_Properties
 {
    [[A canvas-level, terminal-style grid of fixed-width character cells.
@@ -112,7 +112,22 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
         @.cells_update to say what changed. For one or two cells, @.cell is
         simpler and marks itself.
 
-     @since 1.29
+     Coming from the legacy $evas_object_textgrid_* API:
+
+     | Legacy | Here |
+     |---|---|
+     | $size_set / $size_get | @.grid_size, as an @Eina.Size2D |
+     | $cell_size_get | @.cell_size, as an @Eina.Size2D |
+     | $cellrow_get | @.cell_row_get, returning a writable slice |
+     | $cellrow_set | gone -- it never did anything; the row is live storage |
+     | $update_add | @.cells_update |
+     | $palette_set / $palette_get | @.palette, keyed by palette and index |
+     | $truecolor_set / $truecolor_get | @.truecolor |
+     | $truecolor_cellrow_get | @.truecolor_row_get, returning a writable slice |
+     | $truecolor_cellrow_set | write through @.truecolor_row_get, then @.cells_update |
+     | $supported_font_styles | gone -- never implemented |
+
+     @since 1.30
    ]]
 
    methods {
@@ -122,7 +137,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            Setting it allocates the cell buffer; the contents are not
            preserved across a resize.
 
-           @since 1.29
+           @since 1.30
          ]]
          set {}
          get {}
@@ -137,7 +152,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            Follows the font: it is recomputed when the font or its size
            changes, and is (0, 0) until a font is set.
 
-           @since 1.29
+           @since 1.30
          ]]
          get {}
          values {
@@ -156,7 +171,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            Valid until @.grid_size changes. An out-of-range row gives an empty
            slice.
 
-           @since 1.29
+           @since 1.30
          ]]
          params {
             @in row: int; [[Which row, from 0.]]
@@ -214,7 +229,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            with codepoint 0, and both marked
            @Efl.Canvas.Textgrid_Attribute.double_width.
 
-           @since 1.29
+           @since 1.30
          ]]
          set {}
          get {}
@@ -233,7 +248,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            Coordinates and size are in cells, not pixels. Pairs with
            @.cell_row_get, which does not mark anything itself.
 
-           @since 1.29
+           @since 1.30
          ]]
          params {
             @in x: int; [[Leftmost column.]]
@@ -253,7 +268,7 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
            Reading an index that was never set gives no colour, and the values
            are then unspecified: do not use them to tell that case apart.
 
-           @since 1.29
+           @since 1.30
          ]]
          set {}
          get {}
@@ -278,6 +293,11 @@ class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
       Efl.Text_Font_Properties.font_size { get; set; }
       Efl.Text_Font_Properties.font_source { get; set; }
       Efl.Text_Font_Properties.font_bitmap_scalable { get; set; }
+      Efl.Text_Font_Properties.font_weight { get; set; }
+      Efl.Text_Font_Properties.font_slant { get; set; }
+      Efl.Text_Font_Properties.font_width { get; set; }
+      Efl.Text_Font_Properties.font_lang { get; set; }
+      Efl.Text_Font_Properties.font_fallbacks { get; set; }
       Efl.Gfx.Entity.scale { set; }
    }
 }

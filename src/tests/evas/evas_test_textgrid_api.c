@@ -427,6 +427,105 @@ EFL_START_TEST(evas_textgrid_eo_palette)
 }
 EFL_END_TEST
 
+/* The cell width a font gets through the legacy spelling, asked on a canvas of
+ * its own: freeing it empties the font cache, so what is measured is what a
+ * cold cache hands out. */
+static int
+_legacy_cell_width(const char *font)
+{
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Evas_Object *tg = evas_object_textgrid_add(e);
+   int w = 0;
+
+   evas_object_textgrid_font_set(tg, font, 100);
+   evas_object_textgrid_size_set(tg, 4, 2);
+   evas_object_textgrid_cell_size_get(tg, &w, NULL);
+   evas_free(e);
+
+   return w;
+}
+
+/* Setting the weight or the width must give the grid that face, and must not
+ * touch the description the font cache holds for the face it was loaded from:
+ * the cache matches requests against it, so the grid would be handed its own
+ * regular face back, and an object that asks for the bold face afterwards
+ * would be handed it emboldened by hand. */
+EFL_START_TEST(evas_textgrid_eo_font_style_setters)
+{
+   int bold = _legacy_cell_width("DejaVuSans:style=Bold");
+   int condensed = _legacy_cell_width("DejaVuSans:style=Condensed");
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+   Evas_Object *legacy;
+   int normal, w = 0;
+
+   efl_text_font_family_set(tg, "DejaVuSans");
+   efl_text_font_size_set(tg, 100);
+   efl_canvas_textgrid_grid_size_set(tg, EINA_SIZE2D(4, 2));
+   normal = efl_canvas_textgrid_cell_size_get(tg).w;
+   ck_assert_int_lt(condensed, normal);
+   ck_assert_int_lt(normal, bold);
+
+   efl_text_font_width_set(tg, EFL_TEXT_FONT_WIDTH_CONDENSED);
+   ck_assert_int_eq(efl_text_font_width_get(tg), EFL_TEXT_FONT_WIDTH_CONDENSED);
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, condensed);
+
+   efl_text_font_width_set(tg, EFL_TEXT_FONT_WIDTH_NORMAL);
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, normal);
+
+   efl_text_font_weight_set(tg, EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_weight_get(tg), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, bold);
+
+   legacy = evas_object_textgrid_add(e);
+   evas_object_textgrid_font_set(legacy, "DejaVuSans:style=Bold", 100);
+   evas_object_textgrid_size_set(legacy, 4, 2);
+   evas_object_textgrid_cell_size_get(legacy, &w, NULL);
+   ck_assert_int_eq(w, bold);
+
+   efl_text_font_weight_set(tg, EFL_TEXT_FONT_WEIGHT_NORMAL);
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, normal);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
+/* Values given before the family are kept and applied to it, and a later
+ * change of family does not lose them. */
+EFL_START_TEST(evas_textgrid_eo_font_props_order)
+{
+   int bold = _legacy_cell_width("DejaVuSans:style=Bold");
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+
+   efl_text_font_weight_set(tg, EFL_TEXT_FONT_WEIGHT_BOLD);
+   efl_text_font_slant_set(tg, EFL_TEXT_FONT_SLANT_ITALIC);
+   efl_text_font_width_set(tg, EFL_TEXT_FONT_WIDTH_NORMAL);
+   efl_text_font_lang_set(tg, "ja");
+   efl_text_font_fallbacks_set(tg, "Sans");
+   ck_assert_int_eq(efl_text_font_weight_get(tg), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_slant_get(tg), EFL_TEXT_FONT_SLANT_ITALIC);
+   ck_assert_str_eq(efl_text_font_lang_get(tg), "ja");
+   ck_assert_str_eq(efl_text_font_fallbacks_get(tg), "Sans");
+
+   efl_text_font_family_set(tg, "DejaVuSans");
+   efl_text_font_size_set(tg, 100);
+   efl_canvas_textgrid_grid_size_set(tg, EINA_SIZE2D(4, 2));
+   ck_assert_int_eq(efl_text_font_weight_get(tg), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_text_font_slant_get(tg), EFL_TEXT_FONT_SLANT_ITALIC);
+   ck_assert_str_eq(efl_text_font_lang_get(tg), "ja");
+   ck_assert_str_eq(efl_text_font_fallbacks_get(tg), "Sans");
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, bold);
+
+   /* the same family spelled another way is another request, and still bold */
+   efl_text_font_family_set(tg, "DejaVu Sans");
+   ck_assert_int_eq(efl_text_font_weight_get(tg), EFL_TEXT_FONT_WEIGHT_BOLD);
+   ck_assert_int_eq(efl_canvas_textgrid_cell_size_get(tg).w, bold);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
 void
 evas_test_textgrid_api(TCase *tc)
 {
@@ -440,6 +539,8 @@ evas_test_textgrid_api(TCase *tc)
    tcase_add_test(tc, evas_textgrid_eo_rows);
    tcase_add_test(tc, evas_textgrid_eo_cell);
    tcase_add_test(tc, evas_textgrid_eo_palette);
+   tcase_add_test(tc, evas_textgrid_eo_font_style_setters);
+   tcase_add_test(tc, evas_textgrid_eo_font_props_order);
 }
 
 #endif // BUILD_ENGINE_BUFFER

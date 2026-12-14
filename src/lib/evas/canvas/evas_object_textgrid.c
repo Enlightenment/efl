@@ -108,6 +108,8 @@ struct _Evas_Textgrid_Data
    Evas_Font_Set                 *font_italic;
    Evas_Font_Set                 *font_bolditalic;
 
+   Evas_Font_Props                font_props;
+
    /* Cache: (fi, codepoint) -> heap-allocated Evas_Text_Props.
     * Each cached entry holds one content ref.  On cache hit the row's copy
     * takes its own independent ref via evas_common_text_props_content_copy_and_ref. */
@@ -587,6 +589,7 @@ evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
 
    if (o->cur.font_description_normal)
      evas_font_desc_unref(o->cur.font_description_normal);
+   evas_font_props_clear(&o->font_props);
    if (o->font_normal) evas_font_free(o->font_normal);
    if (o->font_bold) evas_font_free(o->font_bold);
    if (o->font_italic) evas_font_free(o->font_italic);
@@ -2139,6 +2142,7 @@ _efl_canvas_textgrid_efl_text_font_properties_font_family_set(Eo *eo_obj,
    eina_stringshare_replace(&(fdesc->lang),
                             evas_font_lang_normalize("auto"));
    evas_font_name_parse(fdesc, font_name);
+   evas_font_props_apply(&o->font_props, fdesc);
    if (o->cur.font_description_normal &&
        !evas_font_desc_cmp(fdesc, o->cur.font_description_normal))
      {
@@ -2599,6 +2603,133 @@ evas_object_textgrid_truecolor_cellrow_set(Eo *eo_obj, int y,
    memcpy(o->cur.truecolors + (y * o->cur.w), row,
           o->cur.w * sizeof(Evas_Textgrid_Truecolor));
    _efl_canvas_textgrid_cells_update(eo_obj, o, 0, y, o->cur.w, 1);
+}
+
+/* The rest of Efl.Text_Font_Properties.
+ *
+ * Each is kept in font_props, so that it holds whichever order the properties
+ * and the family are set in and survives a change of family, and applied to
+ * the description, which is then reloaded: the path font_family takes. The
+ * enums line up one-to-one with the Evas ones by construction; the casts are
+ * checked by the static_asserts below.
+ */
+static_assert((int) EFL_TEXT_FONT_WEIGHT_NORMAL == (int) EVAS_FONT_WEIGHT_NORMAL,
+              "font weight enums must agree");
+static_assert((int) EFL_TEXT_FONT_WEIGHT_EXTRABLACK == (int) EVAS_FONT_WEIGHT_EXTRABLACK,
+              "font weight enums must agree");
+static_assert((int) EFL_TEXT_FONT_SLANT_NORMAL == (int) EVAS_FONT_SLANT_NORMAL,
+              "font slant enums must agree");
+static_assert((int) EFL_TEXT_FONT_SLANT_ITALIC == (int) EVAS_FONT_SLANT_ITALIC,
+              "font slant enums must agree");
+static_assert((int) EFL_TEXT_FONT_WIDTH_NORMAL == (int) EVAS_FONT_WIDTH_NORMAL,
+              "font width enums must agree");
+static_assert((int) EFL_TEXT_FONT_WIDTH_ULTRAEXPANDED == (int) EVAS_FONT_WIDTH_ULTRAEXPANDED,
+              "font width enums must agree");
+
+static void
+_textgrid_font_props_changed(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Evas_Font_Description *fdesc;
+
+   evas_object_async_block(obj);
+   if (!o->cur.font_description_normal) return;
+
+   fdesc = evas_font_desc_dup(o->cur.font_description_normal);
+   evas_font_props_apply(&o->font_props, fdesc);
+   if (!evas_font_desc_cmp(fdesc, o->cur.font_description_normal))
+     {
+        evas_font_desc_unref(fdesc);
+        return;
+     }
+
+   evas_font_desc_unref(o->cur.font_description_normal);
+   o->cur.font_description_normal = fdesc;
+   _evas_textgrid_font_reload(eo_obj, o);
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_efl_text_font_properties_font_weight_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Efl_Text_Font_Weight font_weight)
+{
+   o->font_props.weight = font_weight;
+   o->font_props.set |= EVAS_FONT_PROP_WEIGHT;
+   _textgrid_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Weight
+_efl_canvas_textgrid_efl_text_font_properties_font_weight_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   if (!o->cur.font_description_normal)
+     return (Efl_Text_Font_Weight) o->font_props.weight;
+
+   return (Efl_Text_Font_Weight) o->cur.font_description_normal->weight;
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_efl_text_font_properties_font_slant_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Efl_Text_Font_Slant font_slant)
+{
+   o->font_props.slant = font_slant;
+   o->font_props.set |= EVAS_FONT_PROP_SLANT;
+   _textgrid_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Slant
+_efl_canvas_textgrid_efl_text_font_properties_font_slant_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   if (!o->cur.font_description_normal)
+     return (Efl_Text_Font_Slant) o->font_props.slant;
+
+   return (Efl_Text_Font_Slant) o->cur.font_description_normal->slant;
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_efl_text_font_properties_font_width_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Efl_Text_Font_Width font_width)
+{
+   o->font_props.width = font_width;
+   o->font_props.set |= EVAS_FONT_PROP_WIDTH;
+   _textgrid_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static Efl_Text_Font_Width
+_efl_canvas_textgrid_efl_text_font_properties_font_width_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   if (!o->cur.font_description_normal)
+     return (Efl_Text_Font_Width) o->font_props.width;
+
+   return (Efl_Text_Font_Width) o->cur.font_description_normal->width;
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_efl_text_font_properties_font_lang_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, const char *font_lang)
+{
+   eina_stringshare_replace(&o->font_props.lang,
+                            evas_font_lang_normalize(font_lang ? font_lang : "auto"));
+   o->font_props.set |= EVAS_FONT_PROP_LANG;
+   _textgrid_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static const char *
+_efl_canvas_textgrid_efl_text_font_properties_font_lang_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   if (!o->cur.font_description_normal) return o->font_props.lang;
+
+   return o->cur.font_description_normal->lang;
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_efl_text_font_properties_font_fallbacks_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, const char *font_fallbacks)
+{
+   eina_stringshare_replace(&o->font_props.fallbacks, font_fallbacks);
+   o->font_props.set |= EVAS_FONT_PROP_FALLBACKS;
+   _textgrid_font_props_changed(eo_obj, o);
+}
+
+EOLIAN static const char *
+_efl_canvas_textgrid_efl_text_font_properties_font_fallbacks_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
+{
+   if (!o->cur.font_description_normal) return o->font_props.fallbacks;
+
+   return o->cur.font_description_normal->fallbacks;
 }
 
 EOLIAN static void

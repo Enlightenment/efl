@@ -31,6 +31,7 @@ examples = [
   'evas-vg-batman',
   'evas-vg-simple',
   'evas-vg-json',
+  'evas_textgrid_terminal',
   'efl-canvas-animation',
   'efl-canvas-vg-simple',
 ]

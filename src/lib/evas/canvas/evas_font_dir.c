@@ -558,6 +558,30 @@ evas_font_desc_dup(const Evas_Font_Description *fdesc)
    return new;
 }
 
+void
+evas_font_props_apply(const Evas_Font_Props *props, Evas_Font_Description *fdesc)
+{
+   if (props->set & EVAS_FONT_PROP_WEIGHT) fdesc->weight = props->weight;
+   if (props->set & EVAS_FONT_PROP_SLANT) fdesc->slant = props->slant;
+   if (props->set & EVAS_FONT_PROP_WIDTH) fdesc->width = props->width;
+   if (props->set & EVAS_FONT_PROP_LANG)
+     eina_stringshare_replace(&fdesc->lang, props->lang);
+   if (props->set & EVAS_FONT_PROP_FALLBACKS)
+     eina_stringshare_replace(&fdesc->fallbacks, props->fallbacks);
+
+   /* a "style=Bold" in the family string would keep deciding what is loaded */
+   if (props->set & (EVAS_FONT_PROP_WEIGHT | EVAS_FONT_PROP_SLANT | EVAS_FONT_PROP_WIDTH))
+     eina_stringshare_replace(&fdesc->style, NULL);
+}
+
+void
+evas_font_props_clear(Evas_Font_Props *props)
+{
+   eina_stringshare_del(props->lang);
+   eina_stringshare_del(props->fallbacks);
+   memset(props, 0, sizeof(*props));
+}
+
 int
 evas_font_desc_cmp(const Evas_Font_Description *a,
       const Evas_Font_Description *b)
