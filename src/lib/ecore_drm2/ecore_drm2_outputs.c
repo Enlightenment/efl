@@ -447,9 +447,11 @@ _output_modes_create(Ecore_Drm2_Device *dev, Ecore_Drm2_Output *output, const dr
      {
         crtc = sym_drmModeGetCrtc(dev->fd, enc->crtc_id);
         sym_drmModeFreeEncoder(enc);
-        if (!crtc) return;
-        if (crtc->mode_valid) crtc_mode = crtc->mode;
-        sym_drmModeFreeCrtc(crtc);
+        if (crtc)
+          {
+             if (crtc->mode_valid) crtc_mode = crtc->mode;
+             sym_drmModeFreeCrtc(crtc);
+          }
      }
 
    for (i = 0; i < conn->count_modes; i++)

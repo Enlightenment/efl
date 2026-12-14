@@ -287,6 +287,29 @@ EFL_START_TEST(ecore_test_drm2_output_crtc_find_skips_taken_crtcs)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_output_modes_without_crtc)
+{
+   Ecore_Drm2_Device dev;
+   Ecore_Drm2_Output output;
+   Ecore_Drm2_Output_Mode *mode;
+
+   _fake_kms_reset();
+   /* The connector still names its encoder, which drives no CRTC. */
+   _fake_conn.encoder_id = FAKE_ENC_ID;
+   memset(&dev, 0, sizeof(dev));
+   memset(&output, 0, sizeof(output));
+
+   _output_modes_create(&dev, &output, &_fake_conn);
+
+   ck_assert_ptr_nonnull(output.current_mode);
+   ck_assert_int_eq(output.current_mode->width, 1920);
+   ck_assert_int_eq(output.current_mode->height, 1080);
+
+   EINA_LIST_FREE(output.modes, mode)
+     free(mode);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_outputs(TCase *tc)
 {
@@ -296,4 +319,5 @@ ecore_test_ecore_drm2_outputs(TCase *tc)
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_keeps_bound_crtc);
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_without_bound_encoder);
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_skips_taken_crtcs);
+   tcase_add_test(tc, ecore_test_drm2_output_modes_without_crtc);
 }
