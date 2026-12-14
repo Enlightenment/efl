@@ -1,0 +1,1451 @@
+#ifdef HAVE_CONFIG_H
+# include <config.h>
+#endif
+
+#include <limits.h>
+
+#include <Eina.h>
+#include <Efl.h>
+#include <Ecore.h>
+
+#include "ecore_private.h"
+#include "ecore_internal.h"
+
+/* What Efl.Composite_Model answers for a row that left. */
+#define SORTED_NO_INDEX 0xFFFFFFFF
+
+/* The events of the source are heard before any other callback of this
+ * object, whenever the other was added: callbacks of one priority run newest
+ * first, so no priority above this one is safe from one added later, and the
+ * lowest there is cannot be preceded. */
+#define SORTED_FIRST SHRT_MIN
+
+/* A permutation of another model's children.
+ *
+ * Each child has a row, in the order they are shown: the index the source
+ * has it at, and what it said for each of the keys when the order was last
+ * worked out. A child that comes or goes afterwards is placed by those
+ * values, and not by what its siblings say now, so that an order keeps
+ * meaning what the listeners were told until sort_update says otherwise.
+ *
+ * Everything is fetched before anything is handed out the first time. The
+ * child that sorts first is not known until the last has been looked at, so
+ * there is no cheaper way, and the class documentation says so rather than
+ * pretending otherwise.
+ */
+typedef struct _Efl_Sorted_Model_Data Efl_Sorted_Model_Data;
+typedef struct _Efl_Sorted_Row Efl_Sorted_Row;
+typedef struct _Efl_Sorted_Added Efl_Sorted_Added;
+typedef struct _Efl_Sorted_Request Efl_Sorted_Request;
+
+struct _Efl_Sorted_Row
+{
+   Eina_Value  **values;      /* one per key, NULL for a key the child has no value for */
+   unsigned int  source;      /* where the source has it now */
+   Eina_Bool     announced : 1; /* the listeners were told it is there */
+};
+
+/* A child that came to the source and is not announced yet, because where it
+ * is shown is not known before it is ordered with the others. */
+struct _Efl_Sorted_Added
+{
+   EINA_INLIST;
+
+   Eo           *child;
+   unsigned int  source;      /* where the source has it now */
+   Eina_Bool     placed : 1;  /* it has a row, and waits for its turn to be told of */
+};
+
+struct _Efl_Sorted_Model_Data
+{
+   /* Efl_Sorted_Row, in the order shown. The listeners know the rows that are
+      announced; they are kept in step with every child that comes or goes,
+      so that a child that goes is announced where it was shown whatever else
+      changed before the children were asked for again. NULL while there is
+      no order to speak of. */
+   Eina_Inarray *rows;
+   Eina_Inlist  *added;       /* Efl_Sorted_Added, in the order they came */
+   Eina_List    *waiting;     /* Efl_Sorted_Waiter, for the order being built */
+   Efl_Sorted_Request *awaiting; /* the build, while it waits for values nobody has yet */
+   const Efl_Model_Children_Event *announcing; /* the event this model raises */
+
+   /* Efl_Model_Sort_Key *, most significant first. What the children are
+      ordered by is `keys`, as they were when sort_update was last called;
+      `described` is what has been asked for since, which changes nothing
+      until the next sort_update. */
+   Eina_Array   *keys;
+   Eina_Array   *described;
+
+   unsigned int  row_width;   /* how many values a row has: the keys it was made with */
+
+   /* The index this child is presented at, when this object is one of the
+      children rather than the model doing the sorting. */
+   unsigned int  mapped;
+
+   /* Changes whenever the children stop being the ones an order is being
+      worked out for, so that an order being built can tell it was built from
+      a set that has since changed. */
+   unsigned int  generation;
+
+   Eina_Bool     is_child : 1;
+   Eina_Bool     moved : 1;      /* the last order put this child somewhere else */
+   Eina_Bool     ordered : 1;    /* the rows fit the children and have stamped them */
+   Eina_Bool     resort : 1;     /* sort_update was called: the next order is made from scratch */
+   Eina_Bool     stamped : 1;    /* children were given an index by an order */
+   Eina_Bool     watching : 1;
+   Eina_Bool     building : 1;   /* the children are being fetched to be ordered */
+   Eina_Bool     rebuilding : 1; /* the order is being worked out for the added children */
+};
+
+static unsigned int
+_keys_count(Efl_Sorted_Model_Data *pd)
+{
+   return pd->keys ? eina_array_count(pd->keys) : 0;
+}
+
+/* qsort_r is not portable enough to rely on, so the comparison's context
+ * travels in a file-scope pointer around a call that cannot yield. Sorting is
+ * synchronous by construction -- every value is already read by the time
+ * this runs -- so nothing can re-enter between the assignment and the sort. */
+static Eina_Array *_sorting_keys;
+
+/* Children the keys do not tell apart stay in the order the source has them,
+ * so the same source always gives the same order. */
+static int
+_sort_rows_cb(const void *a, const void *b)
+{
+   const Efl_Sorted_Row *ra = a;
+   const Efl_Sorted_Row *rb = b;
+   int r;
+
+   r = efl_model_sort_keys_compare_values(_sorting_keys, ra->values, rb->values);
+   if (r) return r;
+
+   return (ra->source > rb->source) - (ra->source < rb->source);
+}
+
+static void
+_values_free(Eina_Value **values, unsigned int width)
+{
+   unsigned int i;
+
+   if (!values) return;
+   for (i = 0; i < width; i++)
+     {
+        eina_value_free(values[i]);
+     }
+   free(values);
+}
+
+static void
+_rows_free(Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Row *row;
+   unsigned int i;
+
+   if (!pd->rows) return;
+
+   for (i = 0; i < eina_inarray_count(pd->rows); i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        _values_free(row->values, pd->row_width);
+     }
+   eina_inarray_free(pd->rows);
+   pd->rows = NULL;
+}
+
+static unsigned int
+_rows_count(Efl_Sorted_Model_Data *pd)
+{
+   return pd->rows ? eina_inarray_count(pd->rows) : 0;
+}
+
+/* The order in hand stops being good: the next request for the children
+ * puts it right, and until then the rows say what the listeners know. */
+static void
+_sorted_awaiting_kick(Efl_Sorted_Model_Data *pd);
+
+static void
+_order_stale(Efl_Sorted_Model_Data *pd)
+{
+   pd->ordered = EINA_FALSE;
+   pd->generation++;
+   _sorted_awaiting_kick(pd);
+}
+
+static void
+_added_free(Efl_Sorted_Added *added)
+{
+   efl_unref(added->child);
+   free(added);
+}
+
+static void
+_added_flush(Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Added *added;
+
+   while (pd->added)
+     {
+        added = EINA_INLIST_CONTAINER_GET(pd->added, Efl_Sorted_Added);
+        pd->added = eina_inlist_remove(pd->added, pd->added);
+        _added_free(added);
+     }
+}
+
+/* There is no order the listeners could be told the changes of: whatever is
+ * announced from here on says 0, and the next request starts over. */
+static void
+_rows_drop(Efl_Sorted_Model_Data *pd)
+{
+   _rows_free(pd);
+   _added_flush(pd);
+   _order_stale(pd);
+}
+
+static Efl_Sorted_Row *
+_rows_find(Efl_Sorted_Model_Data *pd, unsigned int source, unsigned int *position)
+{
+   Efl_Sorted_Row *row;
+   unsigned int i;
+
+   for (i = 0; i < _rows_count(pd); i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        if (row->source != source) continue;
+
+        *position = i;
+        return row;
+     }
+
+   return NULL;
+}
+
+/* The index the row shown at `position` has for the listeners, which count
+ * the rows they were told of and none of the others. */
+static unsigned int
+_rows_told_before(Efl_Sorted_Model_Data *pd, unsigned int position)
+{
+   Efl_Sorted_Row *row;
+   unsigned int i, told = 0;
+
+   for (i = 0; i < position; i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        if (row->announced) told++;
+     }
+
+   return told;
+}
+
+/* A child came to or left the source at `source`: every child behind it is
+ * one further or one closer. */
+static void
+_sources_shift(Efl_Sorted_Model_Data *pd, unsigned int source, int by, Eina_Bool inclusive)
+{
+   Efl_Sorted_Row *row;
+   Efl_Sorted_Added *added;
+   unsigned int i;
+
+   for (i = 0; i < _rows_count(pd); i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        if ((row->source > source) || (inclusive && (row->source == source)))
+          row->source += by;
+     }
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if ((added->source > source) || (inclusive && (added->source == source)))
+          added->source += by;
+     }
+}
+
+static void
+_sorted_rebuild_start(Eo *obj, Efl_Sorted_Model_Data *pd);
+
+static void
+_sorted_stamp_child(Eo *child, unsigned int mapped);
+
+/* A child came to the source, so whatever order was worked out is about a
+ * set that no longer exists.
+ *
+ * The event comes with the index the source uses, and whoever listens counts
+ * the children as this model shows them. Where a child is shown is only
+ * known once it is ordered with the others, so this model holds the event
+ * back, and raises it itself from there (_added_announce) at the index
+ * the child has by then. It is stopped here, before any other listener
+ * hears it, which is why this runs ahead of all of them.
+ *
+ * With no order the listeners know of, there is no index to be exact about:
+ * the event goes on at 0, and a listener takes it that everything from there
+ * on may have moved. */
+static void
+_efl_sorted_model_child_added(void *data, const Efl_Event *event)
+{
+   Efl_Sorted_Model_Data *pd = data;
+   Efl_Model_Children_Event *ev = event->info;
+   Efl_Sorted_Added *added;
+
+   if (ev == pd->announcing) return;
+
+   _order_stale(pd);
+   if (!_keys_count(pd)) return;
+
+   if (!pd->rows)
+     {
+        ev->index = 0;
+        return;
+     }
+
+   added = calloc(1, sizeof (Efl_Sorted_Added));
+   if (!added)
+     {
+        _rows_drop(pd);
+        ev->index = 0;
+        return;
+     }
+
+   _sources_shift(pd, ev->index, 1, EINA_TRUE);
+
+   added->child = efl_ref(ev->child);
+   added->source = ev->index;
+   pd->added = eina_inlist_append(pd->added, EINA_INLIST_GET(added));
+
+   efl_event_callback_stop(event->object);
+   _sorted_rebuild_start(event->object, pd);
+}
+
+/* A child left the source. A child the listeners were told of goes where they
+ * know it, and the order they know is kept in step for the next one. One they
+ * were not told of yet goes without a word: they never heard of it. */
+static void
+_efl_sorted_model_child_removed(void *data, const Efl_Event *event)
+{
+   Efl_Sorted_Model_Data *pd = data;
+   Efl_Model_Children_Event *ev = event->info;
+   Efl_Sorted_Row *row;
+   Efl_Sorted_Added *added;
+   unsigned int source = ev->index;
+   unsigned int position = 0;
+   Eina_Bool waiting = EINA_FALSE;
+
+   _order_stale(pd);
+   if (!_keys_count(pd)) return;
+
+   if (!pd->rows)
+     {
+        ev->index = 0;
+        return;
+     }
+
+   row = _rows_find(pd, source, &position);
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if (added->source != source) continue;
+        pd->added = eina_inlist_remove(pd->added, EINA_INLIST_GET(added));
+        _added_free(added);
+        waiting = EINA_TRUE;
+        break;
+     }
+
+   if (row && row->announced)
+     {
+        ev->index = _rows_told_before(pd, position);
+        _sorted_stamp_child(ev->child, ev->index);
+     }
+   else if (row || waiting)
+     {
+        efl_event_callback_stop(event->object);
+     }
+   else
+     {
+        ev->index = 0;
+     }
+
+   if (row)
+     {
+        _values_free(row->values, pd->row_width);
+        eina_inarray_remove_at(pd->rows, position);
+     }
+
+   _sources_shift(pd, source, -1, EINA_FALSE);
+}
+
+EFL_CALLBACKS_ARRAY_DEFINE(sorted_callbacks,
+                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_sorted_model_child_added },
+                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_sorted_model_child_removed });
+
+static Efl_Object *
+_efl_sorted_model_efl_object_constructor(Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   obj = efl_constructor(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+   if (!obj) return NULL;
+
+   pd->watching = efl_event_callback_array_priority_add(obj, sorted_callbacks(),
+                                                        SORTED_FIRST, pd);
+   return obj;
+}
+
+static void
+_efl_sorted_model_efl_sortable_model_sort_key_append(Eo *obj EINA_UNUSED,
+                                                     Efl_Sorted_Model_Data *pd,
+                                                     const char *property,
+                                                     Eina_Bool descending,
+                                                     Eina_Bool natural)
+{
+   if (!pd->described) pd->described = efl_model_sort_keys_new();
+   efl_model_sort_keys_append(pd->described, property, descending, natural);
+}
+
+static void
+_efl_sorted_model_efl_sortable_model_sort_keys_clear(Eo *obj EINA_UNUSED,
+                                                     Efl_Sorted_Model_Data *pd)
+{
+   efl_model_sort_keys_clear(pd->described);
+}
+
+static void
+_efl_sorted_model_efl_sortable_model_sort_update(Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   efl_model_sort_keys_free(pd->keys);
+   pd->keys = efl_model_sort_keys_copy(pd->described);
+
+   _order_stale(pd);
+   if (_keys_count(pd))
+     {
+        /* The rows stay what the listeners know until the children are asked
+           for, which puts the new order in their place. */
+        pd->resort = EINA_TRUE;
+     }
+   else
+     {
+        _rows_drop(pd);
+        pd->resort = EINA_FALSE;
+     }
+
+   /* Say the count changed even though it has not: it is the only thing a
+      view listens to that means "read the children again", and after a
+      re-sort every index means a different child. */
+   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+/* Whichever of the two applies, and a reference to it.
+ *
+ * A model that can order its own children says so by implementing the
+ * interface, and then it is its own answer -- there is nothing for a wrapper
+ * to add, and a wrapper would make it fetch every child through a second
+ * layer to do what it could have done itself. One that cannot gets wrapped.
+ * The caller does not find out which, which is the point: a model gaining the
+ * interface later is then an improvement everywhere rather than a change
+ * every caller has to make. */
+static Efl_Model *
+_efl_sorted_model_wrap(Efl_Object *parent, Efl_Model *model)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(model, NULL);
+
+   if (efl_isa(model, EFL_SORTABLE_MODEL_INTERFACE))
+     return efl_ref(model);
+
+   /* Volatile, so the reference handed back is the one that matters: letting
+      go of it takes the wrapper with it rather than leaving it parented to
+      something longer-lived and still pointing at a listing that has been
+      replaced. */
+   return efl_add_ref(EFL_SORTED_MODEL_CLASS, parent,
+                      efl_ui_view_model_set(efl_added, model),
+                      efl_loop_model_volatile_make(efl_added));
+}
+
+/* A request for children that arrived while the order was being built, and
+ * waits for it rather than building it a second time. */
+typedef struct _Efl_Sorted_Waiter Efl_Sorted_Waiter;
+struct _Efl_Sorted_Waiter
+{
+   Eina_Promise          *promise;
+   Efl_Sorted_Model_Data *pd;
+};
+
+static void
+_efl_sorted_model_efl_object_destructor(Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Waiter *waiter;
+
+   if (pd->watching)
+     efl_event_callback_array_del(obj, sorted_callbacks(), pd);
+
+   efl_model_sort_keys_free(pd->keys);
+   pd->keys = NULL;
+   efl_model_sort_keys_free(pd->described);
+   pd->described = NULL;
+
+   _rows_free(pd);
+   _added_flush(pd);
+   EINA_LIST_FREE(pd->waiting, waiter)
+     {
+        eina_promise_reject(waiter->promise, ECANCELED);
+        free(waiter);
+     }
+
+   efl_destructor(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+}
+
+/* What a build is made of, and which of the futures it is made of still
+ * need it: it lives until the last of them is gone, whichever way each ends,
+ * and `ended` says the build is over for the ones that are not. */
+struct _Efl_Sorted_Request
+{
+   Eo                    *obj;
+   Efl_Sorted_Model_Data *pd;
+   Eina_Promise          *kick;       /* ends the wait for values, while there is one */
+   Efl_Sorted_Row        *work;       /* the rows that need their values read */
+   Eina_Value             children;   /* every child of the source, once they arrived */
+   unsigned int           start;
+   unsigned int           count;
+   unsigned int           work_count;
+   unsigned int           width;      /* how many values each of the rows has */
+   unsigned int           generation;
+   unsigned int           refs;
+   Eina_Error             error;
+   Eina_Bool              full : 1;   /* every row is made again, and not only the added ones */
+   Eina_Bool              done : 1;
+   Eina_Bool              ended : 1;  /* what waited for the build has been told */
+};
+
+/* Attach the presented index to a child, so that it can answer "which one am
+ * I" with the position it is shown at rather than the one it came from.
+ * Whether that moved it is left in the child for whoever tells it: it moved
+ * when it is not where it last reported itself, which is the position it
+ * was stamped with, or the one its source has it at if it never was. */
+static void
+_sorted_stamp_child(Eo *child, unsigned int mapped)
+{
+   Efl_Sorted_Model_Data *cpd;
+   unsigned int shown;
+
+   if (!child || !efl_isa(child, EFL_SORTED_MODEL_CLASS)) return;
+
+   cpd = efl_data_scope_get(child, EFL_SORTED_MODEL_CLASS);
+   if (!cpd) return;
+
+   if (cpd->is_child)
+     shown = cpd->mapped;
+   else
+     shown = efl_composite_model_index_get(efl_super(child, EFL_SORTED_MODEL_CLASS));
+   if ((shown != SORTED_NO_INDEX) && (shown != mapped)) cpd->moved = EINA_TRUE;
+   cpd->is_child = EINA_TRUE;
+   cpd->mapped = mapped;
+}
+
+static void
+_sorted_announce_moved(Eo *child)
+{
+   Efl_Sorted_Model_Data *cpd = efl_data_scope_get(child, EFL_SORTED_MODEL_CLASS);
+
+   if (!cpd || !cpd->moved) return;
+   cpd->moved = EINA_FALSE;
+   efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+}
+
+static Eina_Value
+_sorted_stamp_index(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
+{
+   unsigned int mapped = (unsigned int)(uintptr_t) data;
+   unsigned int i, len;
+   Eo *target = NULL;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, target)
+     {
+        break;
+     }
+
+   _sorted_stamp_child(target, mapped);
+
+   return eina_value_object_init(target);
+}
+
+/* The keys are gone, and the children answered are where the source has
+ * them: the ones an order had put elsewhere are no longer there. */
+static Eina_Value
+_sorted_unstamp(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
+{
+   unsigned int i, len;
+   Eo *child = NULL;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
+     {
+        Efl_Sorted_Model_Data *cpd;
+        unsigned int source;
+
+        if (!child || !efl_isa(child, EFL_SORTED_MODEL_CLASS)) continue;
+        cpd = efl_data_scope_get(child, EFL_SORTED_MODEL_CLASS);
+        if (!cpd || !cpd->is_child) continue;
+
+        cpd->is_child = EINA_FALSE;
+        source = efl_composite_model_index_get(efl_super(child, EFL_SORTED_MODEL_CLASS));
+        if ((source != SORTED_NO_INDEX) && (source != cpd->mapped))
+          efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+     }
+
+   return v;
+}
+
+/* Hand back the slice the caller asked for, translated through the order. */
+static Eina_Future *
+_slice_fetch(Eo *obj, Efl_Sorted_Model_Data *pd,
+             unsigned int start, unsigned int count)
+{
+   Efl_Sorted_Row *row;
+   Eina_Future **r;
+   Eina_Future *f;
+   unsigned int i;
+
+   if ((uint64_t) start + (uint64_t) count > (uint64_t) _rows_count(pd))
+     return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
+
+   r = calloc(count + 1, sizeof (Eina_Future *));
+   if (!r) return efl_loop_future_rejected(obj, ENOMEM);
+
+   for (i = 0; i < count; i++)
+     {
+        row = eina_inarray_nth(pd->rows, start + i);
+        r[i] = efl_model_children_slice_get(efl_super(obj, EFL_SORTED_MODEL_CLASS),
+                                            row->source, 1);
+        r[i] = efl_future_then(obj, r[i], .success_type = EINA_VALUE_TYPE_ARRAY,
+                               .success = _sorted_stamp_index,
+                               .data = (void *)(uintptr_t)(start + i));
+     }
+   r[i] = EINA_FUTURE_SENTINEL;
+
+   f = efl_future_then(obj, eina_future_all_array(r), .success = _efl_future_all_repack);
+   free(r);
+
+   return f;
+}
+
+static Efl_Sorted_Added *
+_added_next_placed(Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Added *added;
+
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if (added->placed) return added;
+     }
+
+   return NULL;
+}
+
+/* Raises child,added for every child that waits for it, one after the other:
+ * each at the index it has among the children that were told of before it,
+ * which is looked at as its turn comes, as a listener that adds or removes
+ * a child in between changes it. A listener may ask for the children from
+ * here, so this is done once nothing is half done. */
+static void
+_added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   const Efl_Model_Children_Event *outer = pd->announcing;
+   Efl_Sorted_Added *added;
+   Efl_Sorted_Row *row;
+   unsigned int position;
+
+   while ((added = _added_next_placed(pd)))
+     {
+        Efl_Model_Children_Event ev;
+
+        pd->added = eina_inlist_remove(pd->added, EINA_INLIST_GET(added));
+
+        row = _rows_find(pd, added->source, &position);
+        if (!row)
+          {
+             ERR("A child that waits to be announced has no place in the order.");
+             _added_free(added);
+             continue;
+          }
+
+        ev.child = added->child;
+        ev.index = _rows_told_before(pd, position);
+        row->announced = EINA_TRUE;
+
+        pd->announcing = &ev;
+        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+        pd->announcing = outer;
+
+        _added_free(added);
+     }
+}
+
+/* Reads what a child says for each key. A key whose value is not known yet
+ * (error:EAGAIN) is waited for through `ready`, when there is one; every
+ * other error, and a property the child does not have, leave it NULL. */
+static void
+_row_values_read(Eina_Array *keys, Eo *child, Eina_Value **values, Eina_Array *ready)
+{
+   Efl_Model_Sort_Key *key;
+   Eina_Array_Iterator it;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(keys, i, key, it)
+     {
+        Eina_Value *value;
+        Eina_Error err = 0;
+
+        if (values[i]) continue;
+
+        value = efl_model_property_get(child, key->property);
+        if (eina_value_type_get(value) != EINA_VALUE_TYPE_ERROR)
+          {
+             values[i] = value;
+             continue;
+          }
+
+        eina_value_get(value, &err);
+        eina_value_free(value);
+        if ((err == EAGAIN) && ready)
+          eina_array_push(ready, efl_model_property_ready_get(child, key->property));
+     }
+}
+
+/* Whatever way a wait for a property ends, it is over: the value is read
+ * again once all of them are, and what is not there then is not there. */
+static Eina_Value
+_sorted_key_settled(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Error error EINA_UNUSED)
+{
+   return eina_value_uint_init(0);
+}
+
+static void
+_request_work_free(Efl_Sorted_Request *req)
+{
+   unsigned int i;
+
+   for (i = 0; i < req->work_count; i++)
+     {
+        _values_free(req->work[i].values, req->width);
+     }
+   free(req->work);
+   req->work = NULL;
+   req->work_count = 0;
+}
+
+static void
+_sorted_request_unref(Efl_Sorted_Request *req)
+{
+   if (--req->refs) return;
+
+   _request_work_free(req);
+   eina_value_flush(&req->children);
+   free(req);
+}
+
+static void
+_sorted_request_release(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead EINA_UNUSED)
+{
+   _sorted_request_unref(data);
+}
+
+/* Which rows have to be made, and with what values: all of them when there
+ * is no order to add to (or sort_update was called, or what is there does not
+ * fit the children), and the ones that wait to be announced otherwise. */
+static Eina_Bool
+_request_work_prepare(Efl_Sorted_Request *req, unsigned int total)
+{
+   Efl_Sorted_Model_Data *pd = req->pd;
+   Efl_Sorted_Added *added;
+   Efl_Sorted_Row *row;
+   unsigned int i, n = 0;
+
+   req->width = _keys_count(pd);
+   req->full = (!pd->rows || pd->resort);
+
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if (!added->placed) n++;
+     }
+
+   if (!req->full)
+     {
+        if (_rows_count(pd) + n != total) req->full = EINA_TRUE;
+        for (i = 0; !req->full && (i < _rows_count(pd)); i++)
+          {
+             row = eina_inarray_nth(pd->rows, i);
+             if (row->source >= total) req->full = EINA_TRUE;
+          }
+     }
+
+   req->work_count = req->full ? total : n;
+   if (!req->work_count) return EINA_TRUE;
+
+   req->work = calloc(req->work_count, sizeof (Efl_Sorted_Row));
+   if (!req->work)
+     {
+        req->work_count = 0;
+        return EINA_FALSE;
+     }
+
+   n = 0;
+   if (req->full)
+     {
+        for (i = 0; i < total; i++)
+          {
+             req->work[i].source = i;
+          }
+     }
+   else
+     {
+        EINA_INLIST_FOREACH(pd->added, added)
+          {
+             if (!added->placed) req->work[n++].source = added->source;
+          }
+     }
+
+   for (i = 0; i < req->work_count; i++)
+     {
+        req->work[i].values = calloc(req->width, sizeof (Eina_Value *));
+        if (!req->work[i].values)
+          {
+             /* Only what was made is given back */
+             req->work_count = i;
+             return EINA_FALSE;
+          }
+     }
+
+   return EINA_TRUE;
+}
+
+/* The children of the source, as a plain array. */
+static Eo **
+_request_children_array(Efl_Sorted_Request *req, unsigned int *total)
+{
+   unsigned int i, len;
+   Eo *target = NULL;
+   Eo **children;
+
+   *total = eina_value_array_count(&req->children);
+   children = calloc(*total ? *total : 1, sizeof (Eo *));
+   if (!children) return NULL;
+
+   EINA_VALUE_ARRAY_FOREACH(&req->children, len, i, target)
+     {
+        children[i] = target;
+     }
+
+   return children;
+}
+
+/* Read what the rows to make say for each key. A future for the ones that
+ * are not known yet, or NULL when there is nothing to wait for. */
+static Eina_Future *
+_request_work_read(Efl_Sorted_Request *req, Eo **children)
+{
+   Eina_Future **all;
+   Eina_Future *f;
+   Eina_Array *ready;
+   unsigned int i;
+
+   ready = eina_array_new(16);
+   if (!ready) return NULL;
+
+   for (i = 0; i < req->work_count; i++)
+     {
+        _row_values_read(req->pd->keys, children[req->work[i].source], req->work[i].values, ready);
+     }
+
+   if (!eina_array_count(ready))
+     {
+        eina_array_free(ready);
+        return NULL;
+     }
+
+   all = calloc(eina_array_count(ready) + 1, sizeof (Eina_Future *));
+   if (!all)
+     {
+        /* No way to wait: what is not known is not there. */
+        while (eina_array_count(ready))
+          {
+             eina_future_cancel(eina_array_pop(ready));
+          }
+        eina_array_free(ready);
+        return NULL;
+     }
+
+   for (i = 0; i < eina_array_count(ready); i++)
+     {
+        all[i] = efl_future_then(req->obj, eina_array_data_get(ready, i),
+                                 .error = _sorted_key_settled);
+     }
+   all[i] = EINA_FUTURE_SENTINEL;
+
+   f = eina_future_all_array(all);
+   free(all);
+   eina_array_free(ready);
+
+   return f;
+}
+
+/* Every row is made again, in the order the keys say. The ones that were
+ * announced stay so, wherever the new order puts them. */
+static Eina_Bool
+_rows_replace(Efl_Sorted_Model_Data *pd, Efl_Sorted_Request *req, unsigned int total)
+{
+   Efl_Sorted_Added *added;
+   Efl_Sorted_Row *row;
+   Eina_Inarray *rows;
+   Eina_Bool *known = NULL;
+   unsigned int i;
+
+   rows = eina_inarray_new(sizeof (Efl_Sorted_Row), 0);
+   if (!rows) return EINA_FALSE;
+
+   if (pd->rows)
+     {
+        known = calloc(total ? total : 1, sizeof (Eina_Bool));
+        if (!known)
+          {
+             eina_inarray_free(rows);
+             return EINA_FALSE;
+          }
+
+        for (i = 0; i < _rows_count(pd); i++)
+          {
+             row = eina_inarray_nth(pd->rows, i);
+             if (row->announced && (row->source < total)) known[row->source] = EINA_TRUE;
+          }
+     }
+
+   _sorting_keys = pd->keys;
+   qsort(req->work, total, sizeof (Efl_Sorted_Row), _sort_rows_cb);
+   _sorting_keys = NULL;
+
+   for (i = 0; i < total; i++)
+     {
+        /* With no order before this one, the listeners know all there is. */
+        req->work[i].announced = known ? known[req->work[i].source] : EINA_TRUE;
+        eina_inarray_push(rows, req->work + i);
+     }
+   free(known);
+
+   _rows_free(pd);
+   pd->rows = rows;
+   pd->row_width = req->width;
+
+   free(req->work);
+   req->work = NULL;
+   req->work_count = 0;
+
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        added->placed = EINA_TRUE;
+     }
+
+   return EINA_TRUE;
+}
+
+/* The rows that waited are put where the values the order was made with say,
+ * one after the other. */
+static void
+_rows_insert(Efl_Sorted_Model_Data *pd, Efl_Sorted_Request *req)
+{
+   Efl_Sorted_Added *added;
+   unsigned int n = 0;
+
+   _sorting_keys = pd->keys;
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if (added->placed) continue;
+        req->work[n].announced = EINA_FALSE;
+        eina_inarray_insert_sorted(pd->rows, req->work + n, _sort_rows_cb);
+        added->placed = EINA_TRUE;
+        n++;
+     }
+   _sorting_keys = NULL;
+
+   free(req->work);
+   req->work = NULL;
+   req->work_count = 0;
+}
+
+/* Everything has arrived: order it, and answer out of what is already in
+ * hand.
+ *
+ * The children in this array are the composited model's, wrapped by
+ * Efl.Composite_Model on the way through, which is the same thing a second
+ * fetch would produce -- so the slice is assembled here rather than asked for
+ * again, which would be another round trip through a model that may have
+ * changed since the first.
+ */
+static Eina_Value
+_sorted_order_build(Eo *o, Efl_Sorted_Request *req)
+{
+   Efl_Sorted_Model_Data *pd = req->pd;
+   Efl_Sorted_Row *row;
+   Eina_Value r = EINA_VALUE_EMPTY;
+   Eo **children;
+   unsigned int i, total;
+
+   children = _request_children_array(req, &total);
+   if (!children) return eina_value_error_init(ENOMEM);
+
+   if (req->full)
+     {
+        if (!_rows_replace(pd, req, total))
+          {
+             free(children);
+             return eina_value_error_init(ENOMEM);
+          }
+     }
+   else
+     {
+        _rows_insert(pd, req);
+     }
+
+   pd->ordered = EINA_TRUE;
+   pd->resort = EINA_FALSE;
+
+   /* Every child is stamped, not just the ones asked for: those handed out
+      before are somewhere else now, and the order that put them there is the
+      one thing that knows. */
+   for (i = 0; i < total; i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        _sorted_stamp_child(children[row->source], i);
+     }
+
+   eina_value_array_setup(&r, EINA_VALUE_TYPE_OBJECT, req->count);
+   for (i = 0; i < req->count; i++)
+     {
+        row = eina_inarray_nth(pd->rows, req->start + i);
+        eina_value_array_append(&r, children[row->source]);
+     }
+
+   pd->stamped = EINA_TRUE;
+
+   /* Only once nothing is half done: what hears this may ask for children. */
+   _added_announce(o, pd);
+   for (i = 0; i < total; i++)
+     {
+        _sorted_announce_moved(children[i]);
+     }
+
+   free(children);
+
+   return r;
+}
+
+static Eina_Future *
+_sorted_fetch(Efl_Sorted_Request *req);
+
+static void
+_sorted_kick_cancel(void *data, const Eina_Promise *dead EINA_UNUSED)
+{
+   Efl_Sorted_Request *req = data;
+
+   req->kick = NULL;
+   _sorted_request_unref(req);
+}
+
+/* The children or the keys are not the ones the values are waited for: the
+ * wait ends, and the build starts over from what is there now. A value
+ * that never comes is waited for until then, or until whoever asked or the
+ * model is gone. */
+static void
+_sorted_awaiting_kick(Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Request *req = pd->awaiting;
+   Eina_Promise *kick;
+
+   if (!req || !req->kick) return;
+
+   kick = req->kick;
+   req->kick = NULL;
+   eina_promise_resolve(kick, eina_value_uint_init(0));
+   _sorted_request_unref(req);
+}
+
+/* The values that were not known have come in, or the wait for them was
+ * ended because what they are for changed.
+ *
+ * Cancelling the futures that wait resolves the wait as well, with every
+ * value cancelled: when the model or the request that waits is going away,
+ * this is called all the same, with nothing left to build an order for. */
+static Eina_Value
+_sorted_values_ready(Eo *o, void *data, const Eina_Value v EINA_UNUSED)
+{
+   Efl_Sorted_Request *req = data;
+   Eo **children;
+   unsigned int i, total;
+
+   if (req->ended) return eina_value_error_init(ECANCELED);
+
+   if (req->pd->awaiting == req) req->pd->awaiting = NULL;
+
+   if (req->generation != req->pd->generation)
+     return eina_future_as_value(_sorted_fetch(req));
+
+   children = _request_children_array(req, &total);
+   if (!children) return eina_value_error_init(ENOMEM);
+
+   for (i = 0; i < req->work_count; i++)
+     {
+        _row_values_read(req->pd->keys, children[req->work[i].source], req->work[i].values, NULL);
+     }
+   free(children);
+
+   return _sorted_order_build(o, req);
+}
+
+/* Waits for every value in `ready`, or for the wait to be ended by
+ * _sorted_awaiting_kick, whichever comes first: the one that does not is
+ * cancelled, and so are the properties that are still waited for. */
+static Eina_Future *
+_sorted_values_wait(Efl_Sorted_Request *req, Eina_Future *ready)
+{
+   Eo *obj = req->obj;
+   Eina_Future *race;
+
+   req->kick = eina_promise_new(efl_loop_future_scheduler_get(obj),
+                                _sorted_kick_cancel, req);
+   if (!req->kick)
+     {
+        eina_future_cancel(ready);
+        return efl_loop_future_rejected(obj, ENOMEM);
+     }
+   req->refs++;
+
+   race = eina_future_race(ready, eina_future_new(req->kick));
+   if (!race) return efl_loop_future_rejected(obj, ENOMEM);
+
+   req->refs++;
+   req->pd->awaiting = req;
+
+   return efl_future_then(obj, race, .success = _sorted_values_ready,
+                          .free = _sorted_request_release, .data = req);
+}
+
+static Eina_Value
+_sorted_children_arrived(Eo *o, void *data, const Eina_Value v)
+{
+   Efl_Sorted_Request *req = data;
+   Efl_Sorted_Model_Data *pd = req->pd;
+   Eina_Future *ready;
+   Eo **children;
+   unsigned int total = eina_value_array_count(&v);
+
+   /* A child came or went while the others were on their way, so what has
+      arrived is about a set that no longer exists: ask again rather than
+      keep an order that does not fit what is there. */
+   if (req->generation != pd->generation)
+     return eina_future_as_value(_sorted_fetch(req));
+
+   if ((uint64_t) req->start + (uint64_t) req->count > (uint64_t) total)
+     return eina_value_error_init(EFL_MODEL_ERROR_INCORRECT_VALUE);
+
+   _request_work_free(req);
+   eina_value_flush(&req->children);
+   if (!eina_value_copy(&v, &req->children)) return eina_value_error_init(ENOMEM);
+
+   if (!_request_work_prepare(req, total)) return eina_value_error_init(ENOMEM);
+
+   children = _request_children_array(req, &total);
+   if (!children) return eina_value_error_init(ENOMEM);
+   ready = _request_work_read(req, children);
+   free(children);
+
+   if (!ready) return _sorted_order_build(o, req);
+
+   return eina_future_as_value(_sorted_values_wait(req, ready));
+}
+
+static Eina_Future *
+_sorted_fetch(Efl_Sorted_Request *req)
+{
+   Eo *obj = req->obj;
+   unsigned int total;
+
+   total = efl_model_children_count_get(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+   req->generation = req->pd->generation;
+   if (!total)
+     return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
+
+   req->refs++;
+   return efl_future_then(obj,
+                          efl_model_children_slice_get(efl_super(obj, EFL_SORTED_MODEL_CLASS),
+                                                       0, total),
+                          .success_type = EINA_VALUE_TYPE_ARRAY,
+                          .success = _sorted_children_arrived,
+                          .free = _sorted_request_release,
+                          .data = req);
+}
+
+static Eina_Value
+_sorted_build_done(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
+{
+   Efl_Sorted_Request *req = data;
+
+   req->done = EINA_TRUE;
+   return v;
+}
+
+static Eina_Value
+_sorted_build_failed(Eo *o EINA_UNUSED, void *data, const Eina_Error error)
+{
+   Efl_Sorted_Request *req = data;
+
+   req->error = error;
+   return eina_value_error_init(error);
+}
+
+/* The build is over, however it ended: what waited for it is told so, and
+ * what it made is there for it, or it failed with the same reason. */
+static void
+_sorted_order_free(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead EINA_UNUSED)
+{
+   Efl_Sorted_Request *req = data;
+   Efl_Sorted_Model_Data *pd = req->pd;
+   Efl_Sorted_Waiter *waiter;
+
+   req->ended = EINA_TRUE;
+   if (pd->awaiting == req) pd->awaiting = NULL;
+   pd->building = EINA_FALSE;
+   EINA_LIST_FREE(pd->waiting, waiter)
+     {
+        if (req->done)
+          eina_promise_resolve(waiter->promise, eina_value_uint_init(0));
+        else
+          eina_promise_reject(waiter->promise, req->error ? req->error : ECANCELED);
+        free(waiter);
+     }
+
+   _sorted_request_unref(req);
+}
+
+typedef struct _Efl_Sorted_Resume Efl_Sorted_Resume;
+struct _Efl_Sorted_Resume
+{
+   unsigned int start;
+   unsigned int count;
+};
+
+static Eina_Value
+_sorted_resume(Eo *o, void *data, const Eina_Value v EINA_UNUSED)
+{
+   Efl_Sorted_Resume *resume = data;
+
+   return eina_future_as_value(efl_model_children_slice_get(o, resume->start, resume->count));
+}
+
+static void
+_sorted_resume_free(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead EINA_UNUSED)
+{
+   free(data);
+}
+
+static void
+_sorted_waiter_cancel(void *data, const Eina_Promise *dead EINA_UNUSED)
+{
+   Efl_Sorted_Waiter *waiter = data;
+
+   waiter->pd->waiting = eina_list_remove(waiter->pd->waiting, waiter);
+   free(waiter);
+}
+
+/* The order is being built for a request that came before this one, and
+ * building it once is all it takes: this one is answered from it once it is
+ * there. */
+static Eina_Future *
+_sorted_request_wait(Eo *obj, Efl_Sorted_Model_Data *pd,
+                     unsigned int start, unsigned int count)
+{
+   Efl_Sorted_Waiter *waiter;
+   Efl_Sorted_Resume *resume;
+
+   waiter = calloc(1, sizeof (Efl_Sorted_Waiter));
+   resume = calloc(1, sizeof (Efl_Sorted_Resume));
+   if (!waiter || !resume)
+     {
+        free(waiter);
+        free(resume);
+        return efl_loop_future_rejected(obj, ENOMEM);
+     }
+
+   waiter->pd = pd;
+   waiter->promise = eina_promise_new(efl_loop_future_scheduler_get(obj),
+                                      _sorted_waiter_cancel, waiter);
+   resume->start = start;
+   resume->count = count;
+   pd->waiting = eina_list_append(pd->waiting, waiter);
+
+   return efl_future_then(obj, eina_future_new(waiter->promise),
+                          .success = _sorted_resume,
+                          .free = _sorted_resume_free,
+                          .data = resume);
+}
+
+static Eina_Future *
+_efl_sorted_model_efl_model_children_slice_get(Eo *obj, Efl_Sorted_Model_Data *pd,
+                                               unsigned int start, unsigned int count)
+{
+   Efl_Sorted_Request *req;
+   Eina_Future *f;
+   unsigned int total;
+
+   if (count == 0)
+     return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
+
+   /* Nothing to order by: this is a composite model and no more, but for the
+      children an earlier order put somewhere else, which are where the
+      source has them from now on and are told so. */
+   if (!_keys_count(pd))
+     {
+        f = efl_model_children_slice_get(efl_super(obj, EFL_SORTED_MODEL_CLASS),
+                                         start, count);
+        if (!pd->stamped) return f;
+
+        return efl_future_then(obj, f, .success_type = EINA_VALUE_TYPE_ARRAY,
+                               .success = _sorted_unstamp);
+     }
+
+   if (pd->ordered)
+     return _slice_fetch(obj, pd, start, count);
+
+   if (pd->building)
+     return _sorted_request_wait(obj, pd, start, count);
+
+   total = efl_model_children_count_get(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+   if ((uint64_t) start + (uint64_t) count > (uint64_t) total)
+     return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
+   if (!total)
+     return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
+
+   req = calloc(1, sizeof (Efl_Sorted_Request));
+   if (!req) return efl_loop_future_rejected(obj, ENOMEM);
+
+   req->obj = obj;
+   req->refs = 1;
+   req->pd = pd;
+   req->start = start;
+   req->count = count;
+
+   pd->building = EINA_TRUE;
+   f = _sorted_fetch(req);
+   return efl_future_then(obj, f,
+                          .success = _sorted_build_done,
+                          .error = _sorted_build_failed,
+                          .free = _sorted_order_free,
+                          .data = req);
+}
+
+static Eina_Value
+_sorted_rebuilt(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   Efl_Sorted_Model_Data *pd = efl_data_scope_get(obj, EFL_SORTED_MODEL_CLASS);
+
+   pd->rebuilding = EINA_FALSE;
+   /* A child came after the order was worked out, and before this was told. */
+   if (pd->added) _sorted_rebuild_start(obj, pd);
+
+   return v;
+}
+
+/* The children could not be had: what waits for the order is told at 0, as
+ * a model that has no order to go by would, and the order is made again from
+ * the start when they are asked for next. A model that is going away tells
+ * nobody. */
+static Eina_Value
+_sorted_rebuild_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error error)
+{
+   Efl_Sorted_Model_Data *pd = efl_data_scope_get(obj, EFL_SORTED_MODEL_CLASS);
+   const Efl_Model_Children_Event *outer = pd->announcing;
+   Efl_Sorted_Added *added;
+
+   pd->rebuilding = EINA_FALSE;
+
+   while ((error != ECANCELED) && pd->added)
+     {
+        Efl_Model_Children_Event ev;
+
+        added = EINA_INLIST_CONTAINER_GET(pd->added, Efl_Sorted_Added);
+        pd->added = eina_inlist_remove(pd->added, pd->added);
+
+        ev.child = added->child;
+        ev.index = 0;
+
+        pd->announcing = &ev;
+        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+        pd->announcing = outer;
+
+        _added_free(added);
+     }
+   _rows_drop(pd);
+
+   return eina_value_error_init(error);
+}
+
+/* A child that waits to be announced waits for the order, and nobody may
+ * ask for it: ask for the children the way a view would, and the order is
+ * worked out with it. */
+static void
+_sorted_rebuild_start(Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   if (pd->rebuilding) return;
+
+   pd->rebuilding = EINA_TRUE;
+   efl_future_then(obj, efl_model_children_slice_get(obj, 0, 1),
+                   .success = _sorted_rebuilt,
+                   .error = _sorted_rebuild_failed);
+}
+
+/* Where a child of this model is shown: where the order puts it when the
+ * model has one, and where the source has it when it does not. A child that
+ * left has no place whatever it was mapped to. */
+static unsigned int
+_sorted_child_index(const Eo *obj, Efl_Sorted_Model_Data *pd, unsigned int source)
+{
+   Efl_Sorted_Model_Data *ppd;
+   Efl_Sorted_Row *row;
+   unsigned int position;
+   Eo *parent;
+
+   if (!pd->is_child || (source == SORTED_NO_INDEX)) return source;
+
+   /* It is leaving, and is where the removal says it was. */
+   if (!efl_ui_view_model_get(obj)) return pd->mapped;
+
+   parent = efl_parent_get(obj);
+   if (!efl_isa(parent, EFL_SORTED_MODEL_CLASS)) return source;
+   ppd = efl_data_scope_get(parent, EFL_SORTED_MODEL_CLASS);
+   if (!_keys_count(ppd)) return source;
+
+   /* The order is being worked out again: the one the listeners know is kept
+      in step with what comes and goes, and says where this child is. */
+   if (!ppd->ordered)
+     {
+        row = _rows_find(ppd, source, &position);
+        if (row && row->announced) return _rows_told_before(ppd, position);
+     }
+
+   return pd->mapped;
+}
+
+static Eina_Value *
+_efl_sorted_model_efl_model_property_get(const Eo *obj, Efl_Sorted_Model_Data *pd,
+                                         const char *property)
+{
+   if (pd->is_child && eina_streq(property, EFL_COMPOSITE_MODEL_CHILD_INDEX))
+     {
+        unsigned int source = efl_composite_model_index_get(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+
+        return eina_value_uint_new(_sorted_child_index(obj, pd, source));
+     }
+
+   return efl_model_property_get(efl_super(obj, EFL_SORTED_MODEL_CLASS), property);
+}
+
+static unsigned int
+_efl_sorted_model_efl_composite_model_index_get(const Eo *obj, Efl_Sorted_Model_Data *pd)
+{
+   unsigned int source;
+
+   source = efl_composite_model_index_get(efl_super(obj, EFL_SORTED_MODEL_CLASS));
+   return _sorted_child_index(obj, pd, source);
+}
+
+#include "efl_sorted_model.eo.c"

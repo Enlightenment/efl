@@ -166,6 +166,29 @@ _efl_future_all_repack(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Val
    return eina_value_error_init(EFL_MODEL_ERROR_UNKNOWN);
 }
 
+/* One step of a described order: which property, which way round, and whether
+ * text is compared the way a reader would read it. Shared so that a model
+ * sorting its own children and Efl.Sorted_Model sorting them from outside
+ * cannot put the same list in two different orders. */
+typedef struct _Efl_Model_Sort_Key Efl_Model_Sort_Key;
+struct _Efl_Model_Sort_Key
+{
+   Eina_Stringshare *property;
+   Eina_Bool         descending : 1;
+   Eina_Bool         natural : 1;
+};
+
+Eina_Array *efl_model_sort_keys_new(void);
+void efl_model_sort_keys_append(Eina_Array *keys, const char *property,
+                                Eina_Bool descending, Eina_Bool natural);
+Eina_Array *efl_model_sort_keys_copy(const Eina_Array *keys);
+void efl_model_sort_keys_clear(Eina_Array *keys);
+void efl_model_sort_keys_free(Eina_Array *keys);
+int efl_model_sort_keys_compare_values(Eina_Array *keys, Eina_Value * const *a,
+                                       Eina_Value * const *b);
+int efl_model_sort_values_compare(const Efl_Model_Sort_Key *key,
+                                  Eina_Value *va, Eina_Value *vb);
+
 #undef EAPI
 #define EAPI
 

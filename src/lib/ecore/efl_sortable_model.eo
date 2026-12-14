@@ -1,0 +1,71 @@
+interface @beta Efl.Sortable_Model
+{
+   [[A model that presents its children in an order of your choosing.
+
+     The order is said as a list of properties to compare, most significant
+     first, rather than as a function that compares two children. That is the
+     whole point of the interface: a model that knows its children as data
+     can answer a property without building anything, and sort a hundred
+     thousand of them without creating a hundred thousand objects. A
+     comparison function would have to be handed two children, and handing it
+     two children means building them.
+
+     A model that cannot order its own children is wrapped by
+     @Efl.Sorted_Model, which does the same job from outside. Which of the two
+     applies is not the caller's business: @Efl.Sorted_Model.wrap answers with
+     whichever is right.
+
+     Nothing is ordered until @.sort_update is called, so that a whole order
+     can be described before the model does the work once.
+
+     This interface is in beta: a view that keeps one entry per index, as
+     @Efl.Boolean_Model does, cannot follow a child that a changed key moves,
+     and what it takes to make that stable is not settled.
+
+     @since 1.30
+   ]]
+   methods {
+      sort_key_append {
+         [[Adds a property to order by, less significant than any already
+           added.
+
+           $[is_dir] first and $[filename] second is how a file manager puts
+           the folders at the top and then reads alphabetically; the second
+           key is what settles the entries the first one ties.
+
+           A property a child does not answer counts as equal for every child
+           that does not answer it, and after every child that does, whether
+           the key runs down or up, so a key a model knows nothing about
+           leaves the order to the keys after it rather than scrambling it. A
+           number that is not one (NaN) is such a value. A property that a
+           child answers with error:EAGAIN is not: the order waits for it.
+
+           The key only describes the order: it applies at the next
+           @.sort_update.
+         ]]
+         params {
+            @in property: string; [[The property to compare.]]
+            @in descending: bool; [[$true for largest, latest or last first.]]
+            @in natural: bool; [[For text, compare the way a reader would:
+                                 fold case and read a run of digits as the
+                                 number it spells, so $[page2] comes before
+                                 $[page10]. Ignored for values that are not
+                                 text.]]
+         }
+      }
+      sort_keys_clear {
+         [[Drops every key described so far. Once @.sort_update is called the
+           children are presented in whatever order the model has them.]]
+      }
+      sort_update {
+         [[Puts the children in the order the keys describe, and raises
+           $[children,count,changed] to say that every index now means a
+           different child, whether or not the count did change.
+
+           Call it again whenever what the keys look at has changed: a model
+           cannot see that happen on one of its children, and will otherwise
+           go on answering with the order it worked out before.
+         ]]
+      }
+   }
+}

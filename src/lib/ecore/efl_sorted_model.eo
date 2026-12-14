@@ -1,0 +1,135 @@
+
+class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable_Model
+{
+   [[An @Efl.Model showing the children of another in an order of your choosing.
+
+     The model this composites keeps its children in whatever order it has
+     them; this one answers with the same children under different indices.
+     Nothing is added or removed, so the count is the same and a view bound to
+     this needs to know nothing about the sorting.
+
+     Sorting costs what the order costs, and from out here it costs the most
+     it can: every child is fetched and built before the first one can be
+     handed out, because the child that sorts first is not known until the
+     last has been looked at, and the only way to read a property out here is
+     from a child. A model that can answer its keys from data it already has
+     should implement @Efl.Sortable_Model itself and never be wrapped in one
+     of these.
+
+     The children come back in the order the source has them until
+     @Efl.Sortable_Model.sort_update is called. A child added to or removed
+     from the source afterwards is placed by what the children said for the
+     keys when the order was last worked out, without another call: a value
+     that changed since is not looked at before the next
+     @Efl.Sortable_Model.sort_update, so that the order keeps meaning what the
+     listeners were told.
+
+     The children are not handed out before every value the keys ask for is
+     known. One that a child answers with error:EAGAIN, as a file system does
+     for what it still has to read, is waited for with
+     @Efl.Model.property_ready_get; any other error, or a property the child
+     does not have, is a value that is not there, and sorts after every one
+     that is.
+
+     A value that never comes is waited for without a limit: the requests for
+     the children stay pending, and the children are not handed out in the
+     order they have at the source in the meantime. What ends the wait is the
+     value arriving, the keys being replaced by
+     @Efl.Sortable_Model.sort_update, a child coming or going (the wait starts
+     again for the children that are there), the caller cancelling its future
+     or this model going away. Cancelling the future of the request that
+     started the wait fails the ones that joined it with error:ECANCELED, and
+     they ask again. A request still waiting when the last reference to a
+     model from @Efl.Sorted_Model.wrap is released does not keep it alive: it
+     fails with error:ECANCELED like every other future of an object that is
+     gone.
+
+     Every index this model gives is the one a child is shown at, and not the
+     one the source has it at. That is the index of the children it hands out,
+     @Efl.Composite_Model.index and the "child.index" property alike, and the
+     one that comes with @[Efl.Model.child,added] and @[Efl.Model.child,removed].
+     A child that was handed out is told to be elsewhere, by
+     @[Efl.Model.properties,changed] on "child.index", when a later request for
+     the children finds the order has put it somewhere else, or finds the keys
+     gone and it back where the source has it, which it had not been told of
+     either when it was handed out before the first order; until then it
+     still reports where it was last shown.
+
+     What is raised for a child that comes or goes is told at the index the
+     children of this model have, so that a listener which keeps one entry per
+     child, as @Efl.Boolean_Model does for its bits, shifts the right ones:
+
+     - @[Efl.Model.child,removed] is raised when the source removes the child,
+       with the index it was shown at, which counts every child that came or
+       went before it, whether or not the children were asked for since.
+       A child that was not announced yet is dropped without a word: nobody
+       was told of it.
+     - @[Efl.Model.child,added] is raised once the child is placed, which needs
+       the child to be fetched and so is not within the call that added it to
+       the source: the model asks the source for its children itself, and a
+       listener hears it from a later turn of the main loop. Children that
+       came in the meantime are told in the order they came, each at the index
+       it has among the ones told before it, which is looked at when its turn
+       comes: a listener that adds or removes a child while it is told of one
+       is told of that in its turn, and is not told of a child that goes
+       before it was told of.
+     - Both are shown indices, and $0 when there is no order to say them by:
+       before the children were asked for the first time, or after they could
+       not be had. A listener takes $0 there as "everything from this index on
+       may have moved". After @Efl.Sortable_Model.sort_update the listeners
+       still know the order they were told of, and what comes or goes is told
+       against it until the children are asked for again, which applies the
+       new keys.
+     - The event is the source's, index included, while there are no keys.
+     - A child that changes where it is shown without coming or going, because
+       a property it is ordered by changed and @Efl.Sortable_Model.sort_update
+       was called, is not announced as one: the model raises
+       $[children,count,changed] and each child that was handed out is told
+       by @[Efl.Model.properties,changed] on "child.index". What keeps an entry
+       per index, as @Efl.Boolean_Model does, keeps it on the index and does not
+       follow the child to the new one.
+
+     This class is in beta: how it tells of what comes and goes, and when it
+     waits for values, may still change.
+
+     A composite model stacked on this one, @Efl.Boolean_Model and what is
+     built on it for a start, reads @Efl.Composite_Model.index of the children
+     of this model when it is asked and not from the events, so what it
+     reports follows the order.
+
+     @since 1.30
+   ]]
+   methods {
+      wrap @static {
+         [[The model to use to see $model's children in an order.
+
+           $model itself when it implements @Efl.Sortable_Model and can
+           therefore order its own children wherever that is cheapest for it;
+           a new @Efl.Sorted_Model around it when it cannot. Either way the
+           answer sorts, and either way it is a reference the caller owns and
+           has to release.
+
+           Describe the order with @Efl.Sortable_Model.sort_key_append on what
+           comes back, then call @Efl.Sortable_Model.sort_update.
+         ]]
+         params {
+            @in parent: Efl.Object; [[Parent for the wrapper, when one is
+                                      needed. Ignored otherwise.]]
+            @in model: Efl.Model; [[The model whose children are to be
+                                    ordered.]]
+         }
+         return: Efl.Model @move @nullable; [[The sorting model, or $null if
+                                              one could not be made.]]
+      }
+   }
+   implements {
+      Efl.Object.constructor;
+      Efl.Object.destructor;
+      Efl.Sortable_Model.sort_key_append;
+      Efl.Sortable_Model.sort_keys_clear;
+      Efl.Sortable_Model.sort_update;
+      Efl.Model.children_slice_get;
+      Efl.Model.property { get; }
+      Efl.Composite_Model.index { get; }
+   }
+}

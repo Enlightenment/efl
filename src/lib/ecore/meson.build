@@ -43,6 +43,8 @@ pub_eo_files = [
   'efl_core_command_line.eo',
   'efl_loop_timer.eo',
   'efl_filter_model.eo',
+  'efl_sortable_model.eo',
+  'efl_sorted_model.eo',
 ]
 
 foreach eo_file : pub_eo_files
@@ -163,6 +165,9 @@ ecore_src = files([
   'efl_composite_model.c',
   'efl_boolean_model.c',
   'efl_filter_model.c',
+  'efl_model_sort_keys.c',
+  'efl_sortable_model.c',
+  'efl_sorted_model.c',
   'efl_linear_interpolator.c',
   'efl_accelerate_interpolator.c',
   'efl_decelerate_interpolator.c',
