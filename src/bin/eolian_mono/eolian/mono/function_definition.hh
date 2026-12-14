@@ -464,6 +464,24 @@ struct property_wrapper_definition_generator
 
       std::string managed_name = name_helpers::property_managed_name(property);
 
+      /* C# forbids a member named after the class holding it (CS0542), and a
+       * property inherited from an interface can land on exactly that name --
+       * Efl.Io.File implements Efl.File, whose "file" property is File. The
+       * property is not dropped over it: an explicit interface implementation
+       * carries no name of its own in the class scope, which is the ordinary
+       * .NET answer to this, and leaves the value reachable through the
+       * interface. The Get/Set methods are unaffected either way.
+       */
+      bool explicit_impl = false;
+      if (implementing_klass
+          && managed_name == name_helpers::klass_concrete_or_interface_name(*implementing_klass)
+          && property.klass != *implementing_klass)
+        {
+           explicit_impl = true;
+           managed_name = name_helpers::klass_full_interface_name(property.klass)
+                          + "." + managed_name;
+        }
+
       std::string scope = "public ";
       std::string get_scope = property.getter.is_engaged() ? eolian_mono::function_scope_get(*property.getter) : "";
       bool is_get_public = get_scope == "public ";
@@ -479,8 +497,9 @@ struct property_wrapper_definition_generator
       if (property.setter.is_engaged() && !property.getter.is_engaged())
           return true;
 
-      // C# interface members are declared automatically as public
-      if (is_interface)
+      // C# interface members are declared automatically as public, and an
+      // explicit interface implementation may not carry a modifier at all
+      if (is_interface || explicit_impl)
         {
            scope = "";
            get_scope = "";

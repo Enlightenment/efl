@@ -144,6 +144,16 @@ struct unpack_event_args_visitor
         return as_generator("Efl.Eo.Globals.NativeArrayTo" << eolian_mono::type << "(info)").generate(sink, type, *context);
       else if (types.outer.base_type == "list")
         return as_generator("Efl.Eo.Globals.NativeListTo" << eolian_mono::type << "(info)").generate(sink, type, *context);
+      /* A slice is not a container the binding owns and wraps: it is a plain
+       * struct of a length and a pointer, passed to an event the way every
+       * other struct is, by address. Reading it back is a marshal, not a
+       * constructor -- Eina.Slice has neither the three-argument constructor
+       * the line below assumed nor a Handle to hand out again.
+       */
+      else if (types.outer.base_type == "slice" || types.outer.base_type == "rw_slice")
+        return as_generator("(" << eolian_mono::type << ")Marshal.PtrToStructure(info, typeof("
+                            << eolian_mono::type << "))")
+          .generate(sink, std::make_tuple(type, type), *context);
       else
         return as_generator("new " << eolian_mono::type << "(info, false, false)").generate(sink, type, *context);
    }
@@ -241,6 +251,7 @@ struct pack_event_info_and_call_visitor
    {
       auto const& indent = current_indentation(*context);
       bool is_own = type.outer.base_qualifier & attributes::qualifier_info::is_own;
+      bool is_slice = type.outer.base_type == "slice" || type.outer.base_type == "rw_slice";
       std::string info_variable;
 
       if (type.outer.base_type == "iterator")
@@ -251,11 +262,20 @@ struct pack_event_info_and_call_visitor
         info_variable = std::string("IntPtr info = Efl.Eo.Globals.IListToNativeArray(e.Arg, ") + (is_own ? "true" : "false") + ");\n";
       else if (type.outer.base_type == "list")
         info_variable = std::string("IntPtr info = Efl.Eo.Globals.IListToNativeList(e.Arg, ") + (is_own ? "true" : "false") + ");\n";
+      // see the note in the unpack visitor: a slice travels as a struct
+      else if (type.outer.base_type == "slice" || type.outer.base_type == "rw_slice")
+        {
+           std::string pad;
+           as_generator(indent.inc()).generate(std::back_inserter(pad), attributes::unused, *context);
+           info_variable = "IntPtr info = Marshal.AllocHGlobal(Marshal.SizeOf(e.Arg));\n"
+                           + pad + "Marshal.StructureToPtr(e.Arg, info, false);\n";
+        }
       else
         info_variable = "IntPtr info = e.Arg.Handle;\n";
       return as_generator(indent.inc() << "ArgumentNullException.ThrowIfNull(e);\n"
                           << indent.inc() << info_variable
-                          << indent.inc() << "CallNativeEventCallback(" << library_name << ", \"_" << evt_c_name << "\", info, null);\n"
+                          << indent.inc() << "CallNativeEventCallback(" << library_name << ", \"_" << evt_c_name << "\", info, "
+                          << (is_slice ? "(p) => Marshal.FreeHGlobal(p)" : "null") << ");\n"
                           ).generate(sink, attributes::unused, *context);
    }
 };
