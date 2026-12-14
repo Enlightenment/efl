@@ -39,6 +39,39 @@ never_called(Eo *o)
    efl_ui_drag_page_move(o, 1.0, 0.0);
 }
 
+/* Efl.Cached.Item is an interface an application's own item class implements,
+ * to tell a caching factory what it holds, so the check is that such a class
+ * can be written with the beta API off. */
+static unsigned int
+_item_memory_size_get(const Eo *obj, void *pd)
+{
+   (void) obj;
+   (void) pd;
+   return 4096;
+}
+
+static Eina_Bool
+_item_class_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+                  EFL_OBJECT_OP_FUNC(efl_cached_item_memory_size_get, _item_memory_size_get));
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class_Description _item_class_desc = {
+   EO_VERSION,
+   "Consumer_Cached_Item",
+   EFL_CLASS_TYPE_REGULAR,
+   0,
+   _item_class_initializer,
+   NULL,
+   NULL
+};
+
+EFL_DEFINE_CLASS(consumer_cached_item_class_get, &_item_class_desc,
+                 EFL_OBJECT_CLASS, EFL_CACHED_ITEM_INTERFACE, NULL);
+
 int
 main(void)
 {
@@ -49,7 +82,10 @@ main(void)
     */
    const void * volatile sym = (const void *) efl_gfx_entity_interface_get;
 
+   const void * volatile item = (const void *) consumer_cached_item_class_get;
+
    (void) sym;
+   (void) item;
    (void) never_called;
 
    return 0;

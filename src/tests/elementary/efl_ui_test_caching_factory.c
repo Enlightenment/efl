@@ -151,9 +151,102 @@ EFL_START_TEST(efl_ui_test_layout_factory_reuse_binds_once)
 }
 EFL_END_TEST
 
+/* An item that says how much memory it holds on top of its object, the way
+ * an application's own item would when it keeps a picture or a buffer. */
+#define BIG_ITEM_SIZE (1u << 20)
+
+static unsigned int
+_big_item_memory_size_get(const Eo *obj EINA_UNUSED, void *pd EINA_UNUSED)
+{
+   return BIG_ITEM_SIZE;
+}
+
+static Eina_Bool
+_big_item_class_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+                  EFL_OBJECT_OP_FUNC(efl_cached_item_memory_size_get, _big_item_memory_size_get));
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class *
+_big_item_class_get(void)
+{
+   static const Efl_Class_Description desc = {
+      EO_VERSION,
+      "Test_Big_Item",
+      EFL_CLASS_TYPE_REGULAR,
+      0,
+      _big_item_class_initializer,
+      NULL,
+      NULL
+   };
+   static const Efl_Class *klass = NULL;
+
+   if (!klass)
+     klass = efl_class_new(&desc, EFL_UI_LIST_DEFAULT_ITEM_CLASS, EFL_CACHED_ITEM_INTERFACE, NULL);
+   return klass;
+}
+
+/* Releases count items of klass into a factory holding three big items'
+ * worth, and returns how many it kept once it had trimmed itself. */
+static unsigned int
+_kept_after_release(Eo *win, const Efl_Class *klass, unsigned int count)
+{
+   Eo *factory, *items[8];
+   Eina_Array arr;
+   unsigned int i, kept = 0;
+
+   ck_assert_int_le(count, EINA_C_ARRAY_LENGTH(items));
+   factory = efl_add(EFL_UI_CACHING_FACTORY_CLASS, win,
+                     efl_ui_widget_factory_item_class_set(efl_added, klass),
+                     efl_ui_caching_factory_memory_limit_set(efl_added, 3 * BIG_ITEM_SIZE + BIG_ITEM_SIZE / 2));
+
+   eina_array_step_set(&arr, sizeof(arr), 8);
+   for (i = 0; i < count; i++)
+     {
+        items[i] = efl_add(klass, win);
+        efl_wref_add(items[i], &items[i]);
+        eina_array_push(&arr, items[i]);
+     }
+   efl_ui_factory_release(factory, eina_array_iterator_new(&arr));
+   eina_array_flush(&arr);
+
+   /* the cache trims itself on the next turn of the loop */
+   get_me_to_those_events(win);
+
+   /* the references live on this stack, which is about to go */
+   for (i = 0; i < count; i++)
+     {
+        if (items[i])
+          {
+             kept++;
+             efl_wref_del(items[i], &items[i]);
+          }
+     }
+
+   efl_del(factory);
+   return kept;
+}
+
+EFL_START_TEST(efl_ui_test_caching_factory_cached_item)
+{
+   Eo *win;
+
+   win = win_add(NULL, "factory", EFL_UI_WIN_TYPE_BASIC);
+
+   /* Items that do not say what they hold cost the factory only their object,
+      so all six fit; items that do are counted for it, and only three do. */
+   ck_assert_int_eq(_kept_after_release(win, EFL_UI_LIST_DEFAULT_ITEM_CLASS, 6), 6);
+   ck_assert_int_eq(_kept_after_release(win, _big_item_class_get(), 6), 3);
+}
+EFL_END_TEST
+
 void efl_ui_test_caching_factory(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_caching_factory_del_before_pause);
    tcase_add_test(tc, efl_ui_test_caching_factory_building_on_reuse);
    tcase_add_test(tc, efl_ui_test_layout_factory_reuse_binds_once);
+   tcase_add_test(tc, efl_ui_test_caching_factory_cached_item);
 }
