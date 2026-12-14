@@ -1,8 +1,11 @@
-enum @beta Efl.Exe_Signal {
+enum Efl.Exe_Signal {
    [[Signal is a notification, a message sent by either operating system or some application to our program.
      Signals are a mechanism for one-way asynchronous notifications. A signal may be sent from the kernel to
      a process, from a process to another process, or from a process to itself. Signal typically alert a
-     process to some event, such as a segmentation fault, or the user pressing Ctrl-C.]]
+     process to some event, such as a segmentation fault, or the user pressing Ctrl-C.
+
+     @since 1.30
+   ]]
    int,  [[Terminal interrupt.]]
    quit, [[Terminal quit.]]
    term, [[Termination.]]
@@ -14,21 +17,26 @@ enum @beta Efl.Exe_Signal {
    usr2  [[User defined signal 2.]]
 }
 
-enum @beta Efl.Exe_Flags {
-   [[Flags to customize process behavior.]]
+enum Efl.Exe_Flags {
+   [[Flags to customize process behavior.
+
+     @since 1.30
+   ]]
    none             = 0, [[No special flags.]]
    group_leader     = 1, [[Process will be executed in its own session.]]
    hide_io          = 4,  [[All console IO will be hidden.]]
    term_with_parent = 8,  [[Makes child receive SIGTERM when parent dies.]]
 }
 
-class @beta Efl.Exe extends Efl.Task implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer, Efl.Core.Command_Line
+class Efl.Exe extends Efl.Task implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer, Efl.Core.Command_Line
 {
    [[This is a specialized @Efl.Task which abstracts an operating system process.
      This class provides a way to start a task by running an executable file (specified using the
      @Efl.Core.Command_Line interface) and further customize its execution flags (@.exe_flags) and
      environment variables (@.env).
      It also allows communicating with the process through signals (@.signal).
+
+     @since 1.30
    ]]
    methods {
       signal {

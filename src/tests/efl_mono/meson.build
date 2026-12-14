@@ -91,6 +91,7 @@ efl_mono_src = [
       'Inheritance.cs',
       'Hash.cs',
       'Observer.cs',
+      'Core.cs',
       'List.cs',
       'Array.cs',
 ]

@@ -1,5 +1,13 @@
-class @beta Efl.Core.Proc_Env extends Efl.Core.Env
+class Efl.Core.Proc_Env extends Efl.Core.Env
 {
+   [[The environment of this process, as an @Efl.Core.Env.
+
+     Unlike a plain @Efl.Core.Env, which is a set of pairs and nothing more,
+     changing this one changes what getenv(3) answers and what a process
+     started from here inherits.
+
+     @since 1.30
+   ]]
    c_prefix: efl_env;
    methods {
     self @static {

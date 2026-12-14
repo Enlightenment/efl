@@ -1,4 +1,4 @@
-class @beta Efl.Core.Env extends Efl.Object implements Efl.Duplicate {
+class Efl.Core.Env extends Efl.Object implements Efl.Duplicate {
    [[This object can maintain a set of key value pairs
 
      A object of this type alone does not apply the object to the system.
@@ -6,6 +6,8 @@ class @beta Efl.Core.Env extends Efl.Object implements Efl.Duplicate {
 
      A object can be forked, which will only copy its values, changes to the returned object will not change the object
      where it is forked off.
+
+     @since 1.30
    ]]
    methods {
       @property env {
@@ -47,7 +49,7 @@ class @beta Efl.Core.Env extends Efl.Object implements Efl.Duplicate {
 
         }
         values {
-          iter : iterator<string> @move;
+          iter : iterator<string> @move; [[The names of every variable stored here.]]
         }
       }
    }

@@ -19,6 +19,13 @@ mixin @beta Efl.ThreadIO
 {
    [[This mixin defines input and output pointers to allow exchanging data with another thread.
      It also defines a mechanism to call methods on that thread.
+
+     Note: this stays beta, and holds @Efl.Thread and @Efl.Appthread beta with
+     it, because @.indata, @.outdata and @.call_sync are void pointers. Eolian
+     does not allow those in a stable API, and rightly: a binding other than C
+     can do nothing with one. Making this stable means giving the data a type
+     -- an @Eina.Value would carry both the value and what it is -- which is a
+     redesign of the interface rather than a promotion of it.
    ]]
    methods {
       @property indata {
