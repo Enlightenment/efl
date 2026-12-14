@@ -22,6 +22,18 @@
 #include "edje_private.h"
 #include "edje_vg_tree.h"
 
+/* The path getter hands back slices, their len in bytes; these tests read a
+ * pointer. */
+static inline void
+_test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **pts)
+{
+   Eina_Slice c = { 0 }, p = { 0 };
+
+   efl_gfx_path_get(obj, &c, &p);
+   if (cmds) *cmds = c.mem;
+   if (pts) *pts = p.mem;
+}
+
 #define VG_RENDER_W 200
 #define VG_RENDER_H 200
 
@@ -1830,7 +1842,7 @@ _vg_assert_path_y(Efl_Canvas_Vg_Node *node, const double *y, unsigned int count)
    const double *points;
    unsigned int ncmds = 0, npoints = 0, i;
 
-   efl_gfx_path_get(node, &cmds, &points);
+   _test_path_get(node, &cmds, &points);
    efl_gfx_path_length_get(node, &ncmds, &npoints);
    ck_assert_uint_eq(npoints, count * 2);
    for (i = 0; i < count; i++)
@@ -2169,7 +2181,7 @@ EFL_START_TEST(edje_vg_stored_forms)
    ck_assert_uint_eq(count, 3);
    ck_assert(EINA_DBL_EQ(stops[1].offset, 0.3333333333));
    ck_assert(EINA_DBL_EQ(stops[2].offset, 1.0));
-   efl_gfx_path_get(shape, &cmds, &points);
+   _test_path_get(shape, &cmds, &points);
    ck_assert_int_eq(cmds[0], EFL_GFX_PATH_COMMAND_TYPE_MOVE_TO);
    ck_assert_int_eq(cmds[3], EFL_GFX_PATH_COMMAND_TYPE_CLOSE);
    ck_assert(EINA_DBL_EQ(points[4], 10) && EINA_DBL_EQ(points[5], 10));
@@ -2182,7 +2194,7 @@ EFL_START_TEST(edje_vg_stored_forms)
    eina_matrix3_rotate(&expected, 30.1234567 * M_PI / 180.0);
    eina_matrix3_scale(&expected, 2, 3);
    ck_assert(eina_matrix3_equal(m, &expected));
-   efl_gfx_path_get(shape, &cmds, &points);
+   _test_path_get(shape, &cmds, &points);
    ck_assert_int_eq(cmds[1], EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO);
    efl_gfx_shape_stroke_dash_get(shape, &dash, &count);
    ck_assert_uint_eq(count, 1);

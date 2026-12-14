@@ -935,7 +935,15 @@ vg_common_create_vg_node_helper(Svg_Node *node, Efl_VG *parent, Vg_File_Data *vg
            break;
         case SVG_NODE_CUSTOME_COMMAND:
            vg = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, parent);
-           efl_gfx_path_set(vg, node->node.command.commands, node->node.command.points);
+           /* commands_count includes the END terminator that path_set adds
+              back itself, so hand over only what precedes it. */
+           efl_gfx_path_set(vg,
+                            (Eina_Slice){ .len = node->node.command.commands_count
+                                                 ? (node->node.command.commands_count - 1) * sizeof (Efl_Gfx_Path_Command)
+                                                 : 0,
+                                          .mem = node->node.command.commands },
+                            (Eina_Slice){ .len = node->node.command.points_count * sizeof (double),
+                                          .mem = node->node.command.points });
            break;
        default:
            break;
@@ -1144,13 +1152,21 @@ vg_common_create_svg_node_helper(Efl_VG *vg, Svg_Node *parent)
    else if (efl_isa(vg, EFL_CANVAS_VG_SHAPE_CLASS))
      {
         svg_node = _create_node(parent, SVG_NODE_CUSTOME_COMMAND);
-        efl_gfx_path_get(vg, &commands, &points);
+        {
+           Eina_Slice cmd_slice = { 0 }, pts_slice = { 0 };
+
+           efl_gfx_path_get(vg, &cmd_slice, &pts_slice);
+           commands = cmd_slice.mem;
+           points = pts_slice.mem;
+        }
         efl_gfx_path_length_get(vg, &commands_count, &points_count);
-        svg_node->node.command.commands_count = commands_count;
+        /* An svg node's commands end with the END terminator. */
+        svg_node->node.command.commands_count = commands_count + 1;
         svg_node->node.command.points_count = points_count;
         svg_node->node.command.points = calloc(points_count, sizeof(double));
-        svg_node->node.command.commands = calloc(commands_count, sizeof(Efl_Gfx_Path_Command));
+        svg_node->node.command.commands = calloc(commands_count + 1, sizeof(Efl_Gfx_Path_Command));
         memcpy(svg_node->node.command.commands, commands, sizeof (Efl_Gfx_Path_Command) * commands_count);
+        svg_node->node.command.commands[commands_count] = EFL_GFX_PATH_COMMAND_TYPE_END;
         memcpy(svg_node->node.command.points, points, sizeof (double) * points_count);
         _apply_svg_property(svg_node, vg);
      }

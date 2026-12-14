@@ -330,20 +330,47 @@ evas_vg_shape_stroke_join_set(Evas_Vg_Shape *obj, Evas_Vg_Join j)
 EVAS_API void
 evas_vg_shape_path_set(Evas_Vg_Shape *obj, const Evas_Vg_Path_Command *op, const double *points)
 {
-   efl_gfx_path_set(obj, (const Efl_Gfx_Path_Command *)op, points);
+   const Efl_Gfx_Path_Command *cmds = (const Efl_Gfx_Path_Command *)op;
+   unsigned int ncmds = 0, npts = 0;
+
+   /* The legacy API takes a command array terminated by END: measure it, and
+      the coordinates its commands consume, for the Eo property's lengths. */
+   if (cmds)
+     while (cmds[ncmds] != EFL_GFX_PATH_COMMAND_TYPE_END)
+       {
+          npts += efl_gfx_path_command_length(cmds[ncmds]);
+          ncmds++;
+       }
+
+   efl_gfx_path_set(obj,
+                    (Eina_Slice){ .len = ncmds * sizeof (Efl_Gfx_Path_Command),
+                                  .mem = cmds },
+                    (Eina_Slice){ .len = npts * sizeof (double),
+                                  .mem = points });
    efl_canvas_vg_node_change(obj);
 }
 
 EVAS_API void
 evas_vg_shape_path_get(Evas_Vg_Shape *obj, const Evas_Vg_Path_Command **op, const double **points)
 {
-   efl_gfx_path_get(obj, (const Efl_Gfx_Path_Command **)op, points);
+   Eina_Slice cmd_slice = { 0 }, pts_slice = { 0 };
+
+   efl_gfx_path_get(obj, &cmd_slice, &pts_slice);
+   /* Legacy callers walk to the END terminator, which the object still stores
+      just past the commands it reports. */
+   if (op) *op = (const Evas_Vg_Path_Command *)cmd_slice.mem;
+   if (points) *points = pts_slice.mem;
 }
 
 EVAS_API void
 evas_vg_shape_path_length_get(Evas_Vg_Shape *obj, unsigned int *commands, unsigned int *points)
 {
+   Eina_Slice op = { 0 };
+
    efl_gfx_path_length_get(obj, commands, points);
+   /* Legacy callers count the END terminator the shape keeps after them. */
+   efl_gfx_path_get(obj, &op, NULL);
+   if (commands && op.mem) (*commands)++;
 }
 
 EVAS_API void

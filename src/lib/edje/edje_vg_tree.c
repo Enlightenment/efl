@@ -376,13 +376,21 @@ _shape_write(const Edje_Vg_Live_Node *ln, const Edje_Color *cb,
                {
                   points[i] = _mix(a->shape.points[i], n->shape.points[i], pos);
                }
-             efl_gfx_path_set(vg, n->shape.commands, points);
+             efl_gfx_path_set(vg,
+                              (Eina_Slice){ .len = n->shape.commands_count * sizeof (Efl_Gfx_Path_Command),
+                                            .mem = n->shape.commands },
+                              (Eina_Slice){ .len = n->shape.points_count * sizeof (double),
+                                            .mem = points });
           }
         else
           {
              path_src = (step->shape.commands_count && step->shape.commands) ? step : n;
              if (path_src->shape.commands_count && path_src->shape.commands)
-               efl_gfx_path_set(vg, path_src->shape.commands, path_src->shape.points);
+               efl_gfx_path_set(vg,
+                                (Eina_Slice){ .len = path_src->shape.commands_count * sizeof (Efl_Gfx_Path_Command),
+                                              .mem = path_src->shape.commands },
+                                (Eina_Slice){ .len = path_src->shape.points_count * sizeof (double),
+                                              .mem = path_src->shape.points });
           }
      }
 

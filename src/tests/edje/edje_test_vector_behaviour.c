@@ -16,6 +16,18 @@
 #define EDJE_EDIT_IS_UNSTABLE_AND_I_KNOW_ABOUT_IT
 #include <Edje_Edit.h>
 
+/* The path getter hands back slices, their len in bytes; these tests read a
+ * pointer. */
+static inline void
+_test_path_get(const Eo *obj, const Efl_Gfx_Path_Command **cmds, const double **pts)
+{
+   Eina_Slice c = { 0 }, p = { 0 };
+
+   efl_gfx_path_get(obj, &c, &p);
+   if (cmds) *cmds = c.mem;
+   if (pts) *pts = p.mem;
+}
+
 #define VG_W 200
 #define VG_H 200
 #define VG_EDJ TESTS_BUILD_DIR "/data/test_vector_behaviour.edj"
@@ -511,7 +523,7 @@ EFL_START_TEST(edje_test_vector_override_gradient_and_path)
    body = _fixture_shape(&fx, "body");
    ck_assert_ptr_eq(efl_canvas_vg_shape_fill_get(body),
                     _fixture_node(&fx, "grad"));
-   efl_gfx_path_get(body, &commands, &points);
+   _test_path_get(body, &commands, &points);
    _assert_double(points[2], 100.0, 0.001, "overridden path");
    _assert_pixel(&fx, 150, 150, 0xffbfbf40);
    _fixture_close(&fx);
@@ -585,7 +597,7 @@ _morph_read(Vg_Fixture *fx, Morph_Sample *s)
    efl_gfx_shape_stroke_dash_get(body, &dash, &dash_count);
    fail_if(dash_count < 1);
    s->dash = dash[0].length;
-   efl_gfx_path_get(body, &commands, &points);
+   _test_path_get(body, &commands, &points);
    s->path_x0 = points[0];
    s->path_x1 = points[2];
    efl_gfx_gradient_stop_get(grad, &stops, &s->stops);
@@ -812,14 +824,14 @@ _path_structure_sample_cb(Vg_Fixture *fx, void *data)
    const double *points;
    unsigned int count, points_count;
 
-   efl_gfx_path_get(_fixture_shape(fx, "body"), &commands, &points);
+   _test_path_get(_fixture_shape(fx, "body"), &commands, &points);
    efl_gfx_path_length_get(_fixture_shape(fx, "body"), &count, &points_count);
-   /* The paths have 3 and 4 commands, the last one being the end marker:
-    * once the path of the end state shows it must stay. */
-   ck_assert_msg((count == 3) || (count == 4), "%u path commands", count);
+   /* The paths have 2 and 3 commands: once the path of the end state shows it
+    * must stay. */
+   ck_assert_msg((count == 2) || (count == 3), "%u path commands", count);
    ck_assert_msg(count >= run->previous, "path went back to the start one");
    run->previous = count;
-   if (count == 3) run->intermediate++;
+   if (count == 2) run->intermediate++;
 }
 
 EFL_START_TEST(edje_test_vector_transition_path_structure_mismatch)
@@ -833,7 +845,7 @@ EFL_START_TEST(edje_test_vector_transition_path_structure_mismatch)
    fail_unless(_fixture_run_until_state(&fx, "end", _path_structure_sample_cb, &run));
    ck_assert_uint_ge(run.intermediate, 1);
    _path_structure_sample_cb(&fx, &run);
-   ck_assert_double_eq(run.previous, 4);
+   ck_assert_double_eq(run.previous, 3);
    _fixture_close(&fx);
 }
 EFL_END_TEST

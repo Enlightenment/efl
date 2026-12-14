@@ -539,9 +539,13 @@ _need_update_rle(Eo *obj, Ector_Renderer_Software_Shape_Data *pd)
        !_generate_shape_data(pd)))
      return NULL;
 
+   Eina_Slice cmd_slice, pts_slice;
    const Efl_Gfx_Path_Command *cmds;
    const double *pts;
-   efl_gfx_path_get(obj, &cmds, &pts);
+
+   efl_gfx_path_get(obj, &cmd_slice, &pts_slice);
+   cmds = cmd_slice.mem;
+   pts = pts_slice.mem;
    if (!cmds) return NULL;
 
    Ector_Software_Shape_Task *task = malloc(sizeof(Ector_Software_Shape_Task));

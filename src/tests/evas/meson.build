@@ -23,6 +23,7 @@ evas_suite_src = [
   'evas_test_evasgl.c',
   'evas_test_focus.c',
   'evas_test_events.c',
+  'evas_test_gfx_path.c',
   'evas_tests_helpers.h',
   'evas_suite.h',
   'efl_test_canvas.c',

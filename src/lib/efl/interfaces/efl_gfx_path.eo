@@ -1,30 +1,65 @@
 import eina_types;
 import efl_gfx_types;
 
-mixin @beta Efl.Gfx.Path
+mixin Efl.Gfx.Path
 {
-   [[EFL graphics path object interface]]
+   [[EFL graphics path object interface.
+
+     A path is a sequence of drawing commands -- move, line, curve, close --
+     and the coordinates those commands consume. @.path carries both.
+
+     @since 1.30
+   ]]
    methods {
       @property path {
-         [[Set the list of commands and points to be used to create the
-           content of path.
+         [[The commands and the points they consume, together describing the
+           whole path.
+
+           The two run in parallel: each command in $op takes a fixed number
+           of coordinates from $points, so the arrays are read together and
+           neither is meaningful alone.
+
+           Both are @Eina.Slice, whose $len is a size in bytes rather than a
+           count of elements -- divide by the size of one element to get the
+           count. Passing an empty $op clears the path.
+
+           @since 1.30
          ]]
          set {
          }
          get {
          }
          values {
-            op: ptr(const(Efl.Gfx.Path_Command_Type)); [[Command list]]
-            points: ptr(const(double)); [[Point list]]
+            op: slice<Efl.Gfx.Path_Command_Type>;
+               [[The commands describing the path.]]
+            points: slice<double>;
+               [[The coordinates the commands in $op consume, in order.]]
          }
+      }
+      command_length @static {
+         [[How many coordinates a single command consumes from the point
+           array.
+
+           The commands and points of @.path run in parallel, and pairing them
+           up needs this: a $move_to takes two coordinates, a $cubic_to takes
+           six, a $close takes none. Without it a caller holding the two
+           slices cannot walk them, which is why this is part of the
+           interface rather than an internal detail.
+
+           @since 1.30
+         ]]
+         params {
+            @in command: Efl.Gfx.Path_Command_Type; [[The command to measure.]]
+         }
+         return: uint; [[The number of coordinates $command consumes.]]
       }
       @property length {
         [[Path length property]]
         get {
         }
         values {
-          commands: uint; [[Commands]]
-          points: uint; [[Points]]
+          commands: uint; [[How many commands @.path holds.]]
+          points: uint; [[How many coordinates @.path holds.]]
         }
       }
       @property current {

@@ -429,7 +429,13 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
      }
 
    pd->total_length = 0;
-   efl_gfx_path_get(obj, &cmd, &points);
+   {
+      Eina_Slice cmd_slice = { 0 }, pts_slice = { 0 };
+
+      efl_gfx_path_get(obj, &cmd_slice, &pts_slice);
+      cmd = cmd_slice.mem;
+      points = pts_slice.mem;
+   }
    if (cmd)
      {
         int pos = -1;

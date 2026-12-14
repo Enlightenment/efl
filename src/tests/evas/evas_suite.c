@@ -43,6 +43,7 @@ static const Efl_Test_Case etc[] = {
   { "GL DRM", evas_test_gl_drm },
   { "GL DRM Device", evas_test_gl_drm_device },
 #endif
+  { "Gfx Path", evas_test_gfx_path },
   { NULL, NULL }
 };
 

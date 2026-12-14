@@ -34,7 +34,7 @@ static void _path_interpolation(Eo *obj, Efl_Gfx_Path_Data *pd, char *from, char
 static void _efl_gfx_path_reset(Eo *obj, Efl_Gfx_Path_Data *pd);
 
 static inline unsigned int
-_efl_gfx_path_command_length(Efl_Gfx_Path_Command command)
+_command_point_count(Efl_Gfx_Path_Command command)
 {
    switch (command)
      {
@@ -57,7 +57,7 @@ _efl_gfx_path_length(const Efl_Gfx_Path_Command *commands,
      {
         while (commands[*cmd_length] != EFL_GFX_PATH_COMMAND_TYPE_END)
           {
-             *pts_length += _efl_gfx_path_command_length(commands[*cmd_length]);
+             *pts_length += _command_point_count(commands[*cmd_length]);
              (*cmd_length)++;
           }
      }
@@ -77,9 +77,9 @@ efl_gfx_path_grow(Efl_Gfx_Path_Command command,
    cmd_length = pd->commands_count ? pd->commands_count : 1;
    pts_length = pd->points_count;
 
-   if (_efl_gfx_path_command_length(command))
+   if (_command_point_count(command))
      {
-        pts_length += _efl_gfx_path_command_length(command);
+        pts_length += _command_point_count(command);
 
         //grow up twice
         if (pts_length > pd->reserved_pts_cnt)
@@ -91,7 +91,7 @@ efl_gfx_path_grow(Efl_Gfx_Path_Command command,
           }
 
         *offset_point =
-           pd->points + pts_length - _efl_gfx_path_command_length(command);
+           pd->points + pts_length - _command_point_count(command);
      }
 
    //grow up twice
@@ -160,41 +160,76 @@ _efl_gfx_path_current_search(const Efl_Gfx_Path_Command *cmd,
    return EINA_TRUE;
 }
 
+EOLIAN static unsigned int
+_efl_gfx_path_command_length(Efl_Gfx_Path_Command_Type command)
+{
+   return _command_point_count(command);
+}
+
 EOLIAN static void
 _efl_gfx_path_path_set(Eo *obj, Efl_Gfx_Path_Data *pd,
-                       const Efl_Gfx_Path_Command *commands,
-                       const double *points)
+                       Eina_Slice op, Eina_Slice points)
 {
-   if (!commands)
+   const Efl_Gfx_Path_Command *commands = op.mem;
+   Efl_Gfx_Path_Command *cmds;
+   double *pts;
+   unsigned int cmds_given, pts_given, cmds_used = 0, pts_needed = 0;
+
+   if (!commands || op.len == 0)
      {
          _efl_gfx_path_reset(obj, pd);
          return;
      }
 
-   Efl_Gfx_Path_Command *cmds;
-   double *pts;
-   unsigned int cmds_length = 0, pts_length = 0;
+   cmds_given = op.len / sizeof (Efl_Gfx_Path_Command);
+   pts_given = points.len / sizeof (double);
 
-   _efl_gfx_path_length(commands, &cmds_length, &pts_length);
+   /* How many coordinates the commands actually consume: a points array too
+      short for them is refused rather than read past. */
+   while ((cmds_used < cmds_given) &&
+          (commands[cmds_used] != EFL_GFX_PATH_COMMAND_TYPE_END))
+     {
+        pts_needed += _command_point_count(commands[cmds_used]);
+        cmds_used++;
+     }
 
-   cmds = realloc(pd->commands, sizeof (Efl_Gfx_Path_Command) * cmds_length);
-   if (!cmds) return;
+   if (pts_needed > pts_given)
+     {
+        EINA_LOG_ERR("Path of %u command(s) needs %u coordinate(s),"
+                     " but %u were given.", cmds_used, pts_needed, pts_given);
+        return;
+     }
 
+   /* One more than the caller gave: the terminator is stored internally so
+      the rest of this file can keep walking to it, but it is not part of what
+      the caller described and path_get does not hand it back.
+
+      The new arrays are filled before the old ones are released: what the
+      caller gave may well be this object's own path_get result. */
+   cmds = malloc(sizeof (Efl_Gfx_Path_Command) * (cmds_used + 1));
+   pts = malloc(sizeof (double) * (pts_needed ? pts_needed : 1));
+   if (!cmds || !pts)
+     {
+        free(cmds);
+        free(pts);
+        return;
+     }
+
+   memcpy(cmds, commands, sizeof(Efl_Gfx_Path_Command) * cmds_used);
+   cmds[cmds_used] = EFL_GFX_PATH_COMMAND_TYPE_END;
+   if (pts_needed) memcpy(pts, points.mem, sizeof(double) * pts_needed);
+
+   free(pd->commands);
+   free(pd->points);
    pd->commands = cmds;
-
-   pts = realloc(pd->points, sizeof (double) * pts_length);
-   if (!pts) return;
-
    pd->points = pts;
-   pd->commands_count = cmds_length;
-   pd->points_count = pts_length;
+
+   pd->commands_count = cmds_used + 1;
+   pd->points_count = pts_needed;
 
    //full reserved memory
-   pd->reserved_cmd_cnt = cmds_length;
-   pd->reserved_pts_cnt = pts_length;
-
-   memcpy(pd->commands, commands, sizeof(Efl_Gfx_Path_Command) * cmds_length);
-   memcpy(pd->points, points, sizeof(double) * pts_length);
+   pd->reserved_cmd_cnt = cmds_used + 1;
+   pd->reserved_pts_cnt = pts_needed;
 
    _efl_gfx_path_current_search(pd->commands, pd->points,
                                 &pd->current.x, &pd->current.y,
@@ -203,18 +238,30 @@ _efl_gfx_path_path_set(Eo *obj, Efl_Gfx_Path_Data *pd,
 
 EOLIAN static void
 _efl_gfx_path_path_get(const Eo *obj EINA_UNUSED, Efl_Gfx_Path_Data *pd,
-                  const Efl_Gfx_Path_Command **commands,
-                  const double **points)
+                       Eina_Slice *op, Eina_Slice *points)
 {
-   if (commands) *commands = pd->commands;
-   if (points) *points = pd->points;
+   if (op)
+     {
+        op->mem = pd->commands;
+        /* commands_count counts the terminator; the caller never gave us one
+           and does not get one back. */
+        op->len = pd->commands_count
+                  ? (pd->commands_count - 1) * sizeof (Efl_Gfx_Path_Command)
+                  : 0;
+     }
+   if (points)
+     {
+        points->mem = pd->points;
+        points->len = pd->points_count * sizeof (double);
+     }
 }
 
 EOLIAN static void
 _efl_gfx_path_length_get(const Eo *obj EINA_UNUSED, Efl_Gfx_Path_Data *pd,
                          unsigned int *commands, unsigned int *points)
 {
-   if (commands) *commands = pd->commands_count;
+   /* The terminator is internal: count what path_get hands back. */
+   if (commands) *commands = pd->commands_count ? pd->commands_count - 1 : 0;
    if (points) *points = pd->points_count;
 }
 
@@ -337,7 +384,7 @@ _efl_gfx_path_interpolate(Eo *obj, Efl_Gfx_Path_Data *pd,
                   unsigned int i, j;
 
                   for (i = 0; cmds[i] != EFL_GFX_PATH_COMMAND_TYPE_END; i++)
-                    for (j = 0; j < _efl_gfx_path_command_length(cmds[i]); j++)
+                    for (j = 0; j < _command_point_count(cmds[i]); j++)
                       {
                          *pts = interpolate(*from_pts, *to_pts, pos_map);
                          pts++;
@@ -1533,7 +1580,14 @@ _efl_gfx_path_copy_from(Eo *obj, Efl_Gfx_Path_Data *pd, const Eo *dup_from)
 
    pd->convex = from->convex;
 
-   _efl_gfx_path_path_set(obj, pd, from->commands, from->points);
+   /* from->commands_count counts the terminator, which path_set adds itself. */
+   _efl_gfx_path_path_set(obj, pd,
+                          (Eina_Slice){ .len = from->commands_count
+                                               ? (from->commands_count - 1) * sizeof (Efl_Gfx_Path_Command)
+                                               : 0,
+                                        .mem = from->commands },
+                          (Eina_Slice){ .len = from->points_count * sizeof (double),
+                                        .mem = from->points });
 }
 
 #include "interfaces/efl_gfx_path.eo.c"

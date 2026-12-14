@@ -2639,7 +2639,7 @@ st_vg_node_transform_matrix(void)
    while (0)
 
 /* Parses svg with a shape of a buffer canvas.  The caller frees the
- * arrays. */
+ * arrays.  The commands end with an END terminator, which out_nc counts. */
 static Eina_Bool
 _svg_path_parse_to_arrays(const char *svg,
                           Efl_Gfx_Path_Command **out_cmds,
@@ -2679,8 +2679,15 @@ _svg_path_parse_to_arrays(const char *svg,
    efl_gfx_path_append_svg_path(shape, svg);
 
    /* Both arrays belong to the shape. */
-   efl_gfx_path_get(shape, &cmds, &pts);
-   efl_gfx_path_length_get(shape, &nc, &np);
+   {
+      Eina_Slice cmd_slice = { 0 }, pts_slice = { 0 };
+
+      efl_gfx_path_get(shape, &cmd_slice, &pts_slice);
+      cmds = cmd_slice.mem;
+      nc = cmd_slice.len / sizeof(Efl_Gfx_Path_Command);
+      pts = pts_slice.mem;
+      np = pts_slice.len / sizeof(double);
+   }
 
    if ((!cmds) || (!nc))
      {
@@ -2688,7 +2695,8 @@ _svg_path_parse_to_arrays(const char *svg,
         return EINA_FALSE;
      }
 
-   cc = malloc(nc * sizeof(Efl_Gfx_Path_Command));
+   /* The .edj stores the END terminator after the commands. */
+   cc = malloc((nc + 1) * sizeof(Efl_Gfx_Path_Command));
    pp = (np > 0) ? malloc(np * sizeof(double)) : NULL;
 
    if ((!cc) || ((np > 0) && (!pp)))
@@ -2700,13 +2708,14 @@ _svg_path_parse_to_arrays(const char *svg,
      }
 
    memcpy(cc, cmds, nc * sizeof(Efl_Gfx_Path_Command));
+   cc[nc] = EFL_GFX_PATH_COMMAND_TYPE_END;
    if (np > 0) memcpy(pp, pts, np * sizeof(double));
 
    efl_del(shape);
 
    *out_cmds = cc;
    *out_pts = pp;
-   *out_nc = nc;
+   *out_nc = nc + 1;
    *out_np = np;
    return EINA_TRUE;
 }
