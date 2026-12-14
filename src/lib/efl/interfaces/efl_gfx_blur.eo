@@ -1,9 +1,11 @@
-interface @beta Efl.Gfx.Blur
+interface Efl.Gfx.Blur
 {
    [[A simple API to apply blur effects.
 
      Those API's might use @Efl.Gfx.Filter internally. It might be necessary to
      also specify the color of the blur with @Efl.Gfx.Color.color.
+
+     @since 1.30
    ]]
    methods {
       @property radius {

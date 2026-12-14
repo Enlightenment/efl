@@ -41,15 +41,24 @@ struct @beta Efl.Canvas.Filter.State
    pos: double; [[Position]]
 }
 
-mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filter
+mixin Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filter
 {
-   [[Evas internal implementation of filters.]]
+   [[Evas' internal machinery for running @Efl.Gfx.Filter programs on an object.
+
+     A class mixes this in to say that it renders through the filter pipeline.
+     Everything the mixin declares is protected and still beta: it is the contract
+     between a canvas object and the filter engine, it passes engine and context
+     pointers around, and it is not something to write against from outside EFL.
+     Applications use @Efl.Gfx.Filter, which this extends.
+
+     @since 1.30
+   ]]
 
    c_prefix: evas;
    data: Evas_Filter_Data;
 
    methods {
-      @property filter_changed @protected {
+      @property filter_changed @protected @beta {
          [[Marks this filter as changed.]]
          set {
          }
@@ -57,7 +66,7 @@ mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filte
             val: bool; [[$true if filter changed, $false otherwise]]
          }
       }
-      @property filter_invalid @protected {
+      @property filter_invalid @protected @beta {
          [[Marks this filter as invalid.]]
          set {
          }
@@ -65,11 +74,11 @@ mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filte
             val: bool; [[$true if filter is invalid, $false otherwise]]
          }
       }
-      filter_input_alpha @protected @pure_virtual {
+      filter_input_alpha @protected @beta @pure_virtual {
          [[Called by Efl.Canvas.Filter.Internal to determine whether the input is alpha or rgba.]]
          return: bool; [[$true on success, $false otherwise]]
       }
-      filter_state_prepare @protected @pure_virtual {
+      filter_state_prepare @protected @beta @pure_virtual {
          [[Called by Efl.Canvas.Filter.Internal to request the parent class
            for state information (color, etc...).]]
          params {
@@ -77,7 +86,7 @@ mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filte
             @in data: void_ptr; [[Private data for the class]]
          }
       }
-      filter_input_render @protected @pure_virtual {
+      filter_input_render @protected @beta @pure_virtual {
          [[Called by Efl.Canvas.Filter.Internal when the parent class must render the input.]]
          return: bool; [[Indicates success from the object render function.]]
          params {
@@ -95,13 +104,13 @@ mixin @beta Efl.Canvas.Filter.Internal requires Efl.Object extends Efl.Gfx.Filte
             do_async: bool; [[$true when the operation should be done asynchronously, $false otherwise]]
          }
       }
-      filter_dirty @protected @pure_virtual {
+      filter_dirty @protected @beta @pure_virtual {
          [[Called when filter changes must trigger a redraw of the object.
 
            Virtual, to be implemented in the parent class.
          ]]
       }
-      @property filter_output_buffer @protected {
+      @property filter_output_buffer @protected @beta {
          [[Retrieves cached output buffer, if any.
 
            Does not increment the reference count.

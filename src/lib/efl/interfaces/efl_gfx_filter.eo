@@ -1,4 +1,4 @@
-interface @beta Efl.Gfx.Filter
+interface Efl.Gfx.Filter
 {
    [[Graphical filters can be applied to any object implementing this interface.
 
@@ -6,7 +6,7 @@ interface @beta Efl.Gfx.Filter
      on its canvas. The program language is Lua and a complete reference can
      be found under "EFL Graphics Filters".
 
-     This was a beta feature since 1.15.
+     @since 1.30
    ]]
    c_prefix: efl_gfx;
    methods {

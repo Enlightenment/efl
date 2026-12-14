@@ -1,10 +1,12 @@
 import eina_types;
 
-interface @beta Efl.Gfx.View
+interface Efl.Gfx.View
 {
    [[Interface for graphical objects with a native size which might be
      different from the desired rendered size (controlled through the
      @.view_size property).
+
+     @since 1.30
    ]]
    c_prefix: efl_gfx;
    methods {
