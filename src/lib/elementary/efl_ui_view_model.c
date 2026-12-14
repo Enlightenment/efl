@@ -12,6 +12,8 @@ typedef struct _Efl_Ui_View_Model_Bind Efl_Ui_View_Model_Bind;
 typedef struct _Efl_Ui_View_Model_Text Efl_Ui_View_Model_Text;
 typedef struct _Efl_Ui_View_Model_Logic Efl_Ui_View_Model_Logic;
 typedef struct _Efl_Ui_View_Model_Property_Ref Efl_Ui_View_Model_Property_Ref;
+typedef struct _Efl_Ui_View_Model_Set Efl_Ui_View_Model_Set;
+typedef struct _Efl_Ui_View_Model_Emission Efl_Ui_View_Model_Emission;
 
 struct _Efl_Ui_View_Model_Data
 {
@@ -24,8 +26,14 @@ struct _Efl_Ui_View_Model_Data
 
    Eina_Hash *deduplication; // Stringhash of Efl_Ui_View_Model_Property_Ref
 
+   Eina_List *rows; // Rows built by children_bind, not referenced: a row removes itself when destroyed
+   Eina_List *sets; // Efl_Ui_View_Model_Set waiting for the future of a logic's set callback
+
+   Efl_Model *source; // The model whose changes we relay, see _efl_ui_view_model_source_changed
+   Efl_Ui_View_Model_Emission *emitting; // Innermost event we are emitting ourselves, so that we do not intercept it again
+   Eina_Bool announcing_set : 1; // The next change is the announcement of a successful set
+
    struct {
-      Eina_Bool property_changed : 1;
       Eina_Bool child_added : 1;
       Eina_Bool child_removed : 1;
    } propagating; // Boolean to prevent reentrance event emission on the same object
@@ -69,6 +77,18 @@ struct _Efl_Ui_View_Model_Property_Ref
 {
    EINA_REFCOUNT;
    Eina_Stringshare *property;
+};
+
+struct _Efl_Ui_View_Model_Emission
+{
+   Efl_Model_Property_Event ev; // What listeners are handed, found again by its address
+   Efl_Ui_View_Model_Emission *outer; // The emission this one is nested in, from a listener
+};
+
+struct _Efl_Ui_View_Model_Set
+{
+   Eina_Stringshare *property;
+   Eina_Bool raised : 1;
 };
 
 static void
@@ -491,38 +511,142 @@ _efl_ui_view_model_property_bind_lookup(Eina_Array *changed_properties,
    _efl_ui_view_model_property_bind_lookup(changed_properties, pd->parent, src);
 }
 
+// The children made by children_bind are told what this model itself announces,
+// and expand it through their own bindings.
+static void
+_efl_ui_view_model_rows_changed(Efl_Ui_View_Model_Data *pd, Eina_Array *changed)
+{
+   Efl_Model_Property_Event ev = { changed };
+   Eina_List *rows = NULL;
+   Eina_List *l;
+   Efl_Object *row;
+
+   EINA_LIST_FOREACH(pd->rows, l, row)
+     {
+        rows = eina_list_append(rows, efl_ref(row));
+     }
+
+   // The events could change the rows, so hold them until all are told.
+   EINA_LIST_FREE(rows, row)
+     {
+        if (!efl_destructed_is(row))
+          efl_event_callback_call(row, EFL_MODEL_EVENT_PROPERTIES_CHANGED, &ev);
+        efl_unref(row);
+     }
+}
+
+/* An announcement is either made by this model (origin), or relayed from its
+ * source. Only what it makes itself is told to its children: they hear what
+ * their own source announces by themselves, even if a property of ours has the
+ * same name. A listener can announce again, but not what is already being
+ * announced in the current nesting, which bounds the recursion. */
+static void
+_efl_ui_view_model_changed(Eo *obj, Efl_Ui_View_Model_Data *pd,
+                           Eina_Array *changed, Eina_Bool origin)
+{
+   Efl_Ui_View_Model_Emission em = { { NULL }, pd->emitting };
+   Efl_Ui_View_Model_Emission *outer;
+   Eina_Array *kept;
+   const char *property, *busy;
+   Eina_Stringshare *src;
+   Eina_Array_Iterator iterator, it2;
+   Eina_Bool own_set = pd->announcing_set;
+   unsigned int i, j;
+
+   pd->announcing_set = EINA_FALSE;
+   // A handler could delete us, the data stays valid until we are done.
+   efl_ref(obj);
+   kept = eina_array_new(1);
+   em.ev.changed_properties = eina_array_new(1);
+
+   EINA_ARRAY_ITER_NEXT(changed, i, property, iterator)
+     {
+        Eina_Bool again = EINA_FALSE;
+
+        for (outer = em.outer; outer && !again; outer = outer->outer)
+          {
+             EINA_ARRAY_ITER_NEXT(outer->ev.changed_properties, j, busy, it2)
+               {
+                  if (eina_streq(busy, property))
+                    {
+                       again = EINA_TRUE;
+                       break;
+                    }
+               }
+          }
+        if (again) continue;
+
+        eina_array_push(kept, property);
+        eina_array_push(em.ev.changed_properties, property);
+
+        src = eina_stringshare_add(property);
+        _efl_ui_view_model_property_bind_lookup(em.ev.changed_properties, pd, src);
+        eina_stringshare_del(src);
+
+        // A write that announced itself is not an announcement by someone else.
+        if (!own_set)
+          {
+             Efl_Ui_View_Model_Set *set;
+             Eina_List *l;
+
+             EINA_LIST_FOREACH(pd->sets, l, set)
+               {
+                  if (eina_streq(set->property, property)) set->raised = EINA_TRUE;
+               }
+          }
+     }
+
+   if (eina_array_count(kept))
+     {
+        pd->emitting = &em;
+        efl_event_callback_call(obj, EFL_MODEL_EVENT_PROPERTIES_CHANGED, &em.ev);
+        pd->emitting = em.outer;
+
+        if (origin) _efl_ui_view_model_rows_changed(pd, kept);
+     }
+
+   eina_array_free(kept);
+   eina_array_free(em.ev.changed_properties);
+   efl_unref(obj);
+}
+
 static void
 _efl_ui_view_model_property_changed(void *data, const Efl_Event *event)
 {
    Efl_Ui_View_Model_Data *pd = data;
    Efl_Model_Property_Event *ev = event->info;
-   Efl_Model_Property_Event nev = { 0 };
-   const char *property;
-   Eina_Stringshare *src;
-   Eina_Array_Iterator iterator;
-   unsigned int i;
 
-   if (pd->propagating.property_changed) return ;
-   pd->propagating.property_changed = EINA_TRUE;
+   // Our own emission, expanded already.
+   if (pd->emitting && event->info == &pd->emitting->ev) return ;
 
    // Our strategy is to rebuild a new Property_Event and cancel the current one.
    efl_event_callback_stop(event->object);
 
-   nev.changed_properties = eina_array_new(1);
+   _efl_ui_view_model_changed(event->object, pd, ev->changed_properties, EINA_TRUE);
+}
 
-   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
-     {
-        eina_array_push(nev.changed_properties, property);
+// The announcements of the source, which the composite would forward as they are.
+static void
+_efl_ui_view_model_source_changed(void *data, const Efl_Event *event)
+{
+   Eo *obj = data;
+   Efl_Model_Property_Event *ev = event->info;
 
-        src = eina_stringshare_ref(property);
-        _efl_ui_view_model_property_bind_lookup(nev.changed_properties, pd, src);
-     }
+   _efl_ui_view_model_changed(obj, efl_data_scope_get(obj, EFL_UI_VIEW_MODEL_CLASS),
+                              ev->changed_properties, EINA_FALSE);
+}
 
-   efl_event_callback_call(event->object, EFL_MODEL_EVENT_PROPERTIES_CHANGED, &nev);
+static void
+_efl_ui_view_model_efl_ui_view_model_set(Eo *obj, Efl_Ui_View_Model_Data *pd, Efl_Model *model)
+{
+   efl_ui_view_model_set(efl_super(obj, EFL_UI_VIEW_MODEL_CLASS), model);
+   if (!model) return;
+   if (pd->source || efl_ui_view_model_get(obj) != model) return;
 
-   eina_array_free(nev.changed_properties);
-
-   pd->propagating.property_changed = EINA_FALSE;
+   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, obj);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE, _efl_ui_view_model_source_changed, obj);
+   pd->source = model;
 }
 
 static void
@@ -544,7 +668,7 @@ _efl_ui_view_model_parent_data(Efl_Ui_View_Model *child, Efl_Ui_View_Model_Data 
 
    cpd = efl_data_scope_get(child, EFL_UI_VIEW_MODEL_CLASS);
    cpd->parent = ppd;
-   cpd->propagating = ppd->propagating;
+   ppd->rows = eina_list_append(ppd->rows, child);
 }
 
 static Efl_Ui_View_Model *
@@ -648,15 +772,42 @@ _efl_ui_view_model_efl_object_constructor(Eo *obj, Efl_Ui_View_Model_Data *pd)
    pd->deduplication = eina_hash_stringshared_new(_ref_free);
    pd->texts = eina_hash_stringshared_new(_text_free);
 
-   efl_event_callback_array_priority_add(obj, efl_ui_view_model_intercept(), EFL_CALLBACK_PRIORITY_BEFORE, pd);
+   // Before anything that forwards our events, which are added at BEFORE: they must only hear them expanded.
+   efl_event_callback_array_priority_add(obj, efl_ui_view_model_intercept(), EFL_CALLBACK_PRIORITY_BEFORE - 1, pd);
 
    return obj;
 }
 
 static void
+_efl_ui_view_model_efl_object_invalidate(Eo *obj, Efl_Ui_View_Model_Data *pd)
+{
+   if (pd->source)
+     {
+        efl_event_callback_del(pd->source, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                               _efl_ui_view_model_source_changed, obj);
+        pd->source = NULL;
+     }
+
+   efl_invalidate(efl_super(obj, EFL_UI_VIEW_MODEL_CLASS));
+}
+
+static void
 _efl_ui_view_model_efl_object_destructor(Eo *obj, Efl_Ui_View_Model_Data *pd)
 {
+   Efl_Object *row;
+
    efl_event_callback_array_del(obj, efl_ui_view_model_intercept(), pd);
+
+   if (pd->parent) pd->parent->rows = eina_list_remove(pd->parent->rows, obj);
+   // The rows still alive must not reach a view that is gone.
+   EINA_LIST_FREE(pd->rows, row)
+     {
+        Efl_Ui_View_Model_Data *rpd = efl_data_scope_get(row, EFL_UI_VIEW_MODEL_CLASS);
+
+        rpd->parent = NULL;
+     }
+   // The requests are owned by their futures, which the object cancels itself.
+   pd->sets = eina_list_free(pd->sets);
 
    eina_hash_free(pd->bound);
    pd->bound = NULL;
@@ -684,6 +835,37 @@ _efl_ui_view_model_property_logic_lookup(Efl_Ui_View_Model_Data *pd, Eina_String
    return logic;
 }
 
+static Eina_Value
+_efl_ui_view_model_set_then(Eo *o, void *data, const Eina_Value v)
+{
+   Efl_Ui_View_Model_Set *set = data;
+
+   // A set that went through is a change, unless the callback announced it.
+   if (!set->raised)
+     {
+        Efl_Ui_View_Model_Data *pd = efl_data_scope_get(o, EFL_UI_VIEW_MODEL_CLASS);
+
+        pd->announcing_set = EINA_TRUE;
+        efl_model_properties_changed(o, set->property);
+        pd->announcing_set = EINA_FALSE;
+     }
+   return v;
+}
+
+static void
+_efl_ui_view_model_set_free(Efl_Ui_View_Model_Data *pd, Efl_Ui_View_Model_Set *set)
+{
+   pd->sets = eina_list_remove(pd->sets, set);
+   eina_stringshare_del(set->property);
+   free(set);
+}
+
+static void
+_efl_ui_view_model_set_clean(Eo *o, void *data, const Eina_Future *dead_future EINA_UNUSED)
+{
+   _efl_ui_view_model_set_free(efl_data_scope_get(o, EFL_UI_VIEW_MODEL_CLASS), data);
+}
+
 static Eina_Future *
 _efl_ui_view_model_efl_model_property_set(Eo *obj, Efl_Ui_View_Model_Data *pd,
                                        const char *property, Eina_Value *value)
@@ -697,7 +879,24 @@ _efl_ui_view_model_efl_model_property_set(Eo *obj, Efl_Ui_View_Model_Data *pd,
    if (logic)
      /* The callback owns the value it is given (@move); the caller of
         property_set keeps its own, so the callback gets a copy. */
-     f = logic->set.fct(logic->set.data, obj, prop, value ? eina_value_dup(value) : NULL);
+     {
+        // Watched from before the callback runs, which may announce the change itself.
+        Efl_Ui_View_Model_Set *set = calloc(1, sizeof (Efl_Ui_View_Model_Set));
+
+        if (set)
+          {
+             set->property = eina_stringshare_ref(prop);
+             pd->sets = eina_list_append(pd->sets, set);
+          }
+        f = logic->set.fct(logic->set.data, obj, prop, value ? eina_value_dup(value) : NULL);
+        if (set && f)
+          f = efl_future_then(obj, f,
+                              .success = _efl_ui_view_model_set_then,
+                              .free = _efl_ui_view_model_set_clean,
+                              .data = set);
+        else if (set)
+          _efl_ui_view_model_set_free(pd, set);
+     }
    else
      {
         if (eina_hash_find(pd->texts, prop))

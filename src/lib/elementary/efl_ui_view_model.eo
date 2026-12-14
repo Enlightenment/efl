@@ -50,6 +50,10 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
            $not_ready and $on_error strings can be given to be used when the data is not ready or there is some error,
            respectively. These strings do accept placeholder tags.
 
+           What is raised on the model itself is told to the children made by
+           @.children_bind, not what its source announces. See
+           @.property_logic_add.
+
            See @.property_string_del
          ]]
          params {
@@ -84,6 +88,26 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
            through their free functions when the logic is deleted, when the
            model is destroyed, or right away if this call fails. A property
            can have only one logic: adding a second fails.
+
+           A write that goes through the set callback and succeeds raises
+           @[Efl.Model.properties,changed] for the property on the object the
+           callback received, unless the callback, or the source it wrote the
+           property through to, already did, so what is bound to it follows. A
+           callback that announces the change itself does so on that object.
+           Each write is announced by its own success: an overlapping write is
+           not taken as announced by another one.
+
+           Whatever is raised on this model itself, such as the announcement of a
+           write or of a logic or string property, is also told to the children
+           made by @.children_bind, which expand it through their own bindings.
+           What the source model announces is relayed but not told to them: the
+           children hear it from their own source, even if a logic or string
+           property has the same name.
+
+           A listener of such an announcement can raise another one on this
+           model, which is expanded and told as well, but a property that is
+           already being announced in the current nesting is not announced
+           again, so that listeners answering each other end.
 
            See @.property_logic_del
 
@@ -140,7 +164,11 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
       @property children_bind {
          [[Define if we will intercept all children object reference and
            bind them through the ViewModel with the same property logic as this
-           one. Be careful of recursivity.]]
+           one. Be careful of recursivity.
+
+           Each child made this way raises @[Efl.Model.properties,changed] once
+           when something is raised on this model itself, not when its source
+           announces a change, see @.property_logic_add.]]
          get {
          }
          set {
@@ -153,7 +181,9 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;
+      Efl.Object.invalidate;
       Efl.Model.children_slice_get;
+      Efl.Ui.View.model { set; }
       Efl.Model.properties { get; }
       Efl.Model.property { set; get; }
    }

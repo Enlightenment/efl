@@ -652,6 +652,579 @@ EFL_START_TEST(efl_test_view_model_children_events)
 }
 EFL_END_TEST
 
+typedef struct _Heard
+{
+   int events;
+   int unit, temperature, now, celsius, text;
+} Heard;
+
+static int _unit_stored;
+static Eina_Bool _unit_set_raises;
+
+static void
+_heard_changed(void *data, const Efl_Event *event)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   Heard *heard = data;
+   const char *property;
+   Eina_Array_Iterator iterator;
+   unsigned int i;
+
+   heard->events++;
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
+     {
+        if (!strcmp(property, "unit")) heard->unit++;
+        else if (!strcmp(property, "temperature")) heard->temperature++;
+        else if (!strcmp(property, "now")) heard->now++;
+        else if (!strcmp(property, "celsius")) heard->celsius++;
+        else if (!strcmp(property, "unit_text")) heard->text++;
+     }
+}
+
+static Eina_Value *
+_unit_get(void *data EINA_UNUSED, const Efl_Ui_View_Model *mv EINA_UNUSED, Eina_Stringshare *property EINA_UNUSED)
+{
+   return eina_value_int_new(_unit_stored);
+}
+
+static Eina_Future *
+_unit_set(void *data EINA_UNUSED, Efl_Ui_View_Model *mv, Eina_Stringshare *property EINA_UNUSED, Eina_Value *value)
+{
+   eina_value_int_get(value, &_unit_stored);
+   eina_value_free(value);
+   if (_unit_set_raises) efl_model_properties_changed(mv, "unit");
+   return efl_loop_future_resolved(mv, EINA_VALUE_EMPTY);
+}
+
+static Eina_Value *
+_temperature_get(void *data EINA_UNUSED, const Efl_Ui_View_Model *mv EINA_UNUSED, Eina_Stringshare *property EINA_UNUSED)
+{
+   return eina_value_int_new(0);
+}
+
+static Eina_Value
+_set_done(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   efl_loop_quit(efl_loop_get(obj), v);
+   return v;
+}
+
+static Eina_Value
+_set_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error err)
+{
+   efl_loop_quit(efl_loop_get(obj), EINA_VALUE_EMPTY);
+   ck_abort_msg("the write failed: %s", eina_error_msg_get(err));
+   return eina_value_error_init(err);
+}
+
+static void
+_set_and_wait(Efl_Ui_View_Model *mv, const char *property, int value)
+{
+   Eina_Value v = eina_value_int_init(value);
+   Eina_Future *f;
+
+   f = efl_model_property_set(mv, property, &v);
+   ck_assert_ptr_nonnull(f);
+   efl_future_then(mv, f, .success = _set_done, .error = _set_failed);
+   ecore_main_loop_begin();
+}
+
+static Efl_Ui_View_Model *rows_view[2][3];
+static int rows_count[2];
+
+static void
+_row_added(void *data, const Efl_Event *event)
+{
+   Efl_Model_Children_Event *ev = event->info;
+   int *which = data;
+
+   rows_view[*which][rows_count[*which]++] = ev->child;
+}
+
+/* A weather-like setup: two views over the same source, three rows each,
+ * the first with a view-level "unit" that derived properties follow. */
+static Efl_Generic_Model *
+_units_setup(Efl_Ui_View_Model **first, Efl_Ui_View_Model **second, Heard heard_rows[2][3])
+{
+   static const char *temperature_sources[] = { "celsius", "unit" };
+   static const char *now_sources[] = { "now_celsius", "unit" };
+   static const char *unit_sources[] = { NULL };
+   static int which[2] = { 0, 1 };
+   Efl_Generic_Model *base_model;
+   int i, v;
+
+   rows_count[0] = rows_count[1] = 0;
+   _unit_stored = 0;
+   _unit_set_raises = EINA_FALSE;
+   memset(heard_rows, 0, sizeof (Heard) * 6);
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   *first = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base_model));
+   efl_event_callback_add(*first, EFL_MODEL_EVENT_CHILD_ADDED, _row_added, &which[0]);
+   if (second)
+     {
+        *second = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                              efl_ui_view_model_set(efl_added, base_model));
+        efl_event_callback_add(*second, EFL_MODEL_EVENT_CHILD_ADDED, _row_added, &which[1]);
+     }
+
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(*first, "unit",
+                       NULL, _unit_get, NULL, NULL, _unit_set, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(unit_sources)), 0);
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(*first, "temperature",
+                       NULL, _temperature_get, NULL, NULL, NULL, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(temperature_sources)), 0);
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(*first, "now",
+                       NULL, _temperature_get, NULL, NULL, NULL, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(now_sources)), 0);
+
+   for (i = 0; i < 3; ++i)
+     {
+        Efl_Generic_Model *child = efl_model_child_add(base_model);
+        Eina_Value value = eina_value_int_init(10 + i);
+
+        ck_assert(!!child);
+        efl_model_property_set(child, "celsius", &value);
+     }
+   ck_assert_int_eq(rows_count[0], 3);
+   if (second) ck_assert_int_eq(rows_count[1], 3);
+
+   for (v = 0; v < (second ? 2 : 1); ++v)
+     {
+        for (i = 0; i < 3; ++i)
+          {
+             efl_event_callback_add(rows_view[v][i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                                    _heard_changed, &heard_rows[v][i]);
+          }
+     }
+
+   return base_model;
+}
+
+/* A write through a logic is a change: the property is announced, and what
+ * is bound to it, once even when the set callback announces it as well. */
+EFL_START_TEST(efl_test_view_model_logic_set_raises_changed)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard_rows[2][3], heard_view = { 0 };
+
+   base_model = _units_setup(&mv, NULL, heard_rows);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);
+
+   _set_and_wait(mv, "unit", 1);
+   ck_assert_int_eq(_unit_stored, 1);
+   ck_assert_int_eq(heard_view.events, 1);
+   ck_assert_int_eq(heard_view.unit, 1);
+   ck_assert_int_eq(heard_view.now, 1);
+
+   _unit_set_raises = EINA_TRUE;
+   memset(&heard_view, 0, sizeof (heard_view));
+   _set_and_wait(mv, "unit", 2);
+   ck_assert_int_eq(heard_view.events, 1);
+   ck_assert_int_eq(heard_view.unit, 1);
+
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* A change of the view's own property reaches every row it built, once,
+ * expanded through the bindings; the rows of another view are not told. */
+EFL_START_TEST(efl_test_view_model_own_change_reaches_rows)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv, *other;
+   Heard heard_rows[2][3];
+   int i;
+
+   base_model = _units_setup(&mv, &other, heard_rows);
+
+   _set_and_wait(mv, "unit", 1);
+   for (i = 0; i < 3; ++i)
+     {
+        ck_assert_int_eq(heard_rows[0][i].events, 1);
+        ck_assert_int_eq(heard_rows[0][i].unit, 1);
+        ck_assert_int_eq(heard_rows[0][i].temperature, 1);
+        ck_assert_int_eq(heard_rows[1][i].events, 0);
+     }
+
+   efl_unref(other);
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* What the source announces is for the source's own rows to hear, not
+ * something the view repeats to its rows. */
+EFL_START_TEST(efl_test_view_model_source_change_not_forwarded)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv, *other;
+   Heard heard_rows[2][3], heard_view = { 0 }, heard_other = { 0 };
+   Eina_Value v = eina_value_int_init(30);
+   Efl_Model *child;
+   int i;
+
+   /* Two views over the same source: each relays what the source announces
+    * to its own listeners, and neither hides it from the other. */
+   base_model = _units_setup(&mv, &other, heard_rows);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);
+   efl_event_callback_add(other, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_other);
+
+   efl_model_properties_changed(base_model, "celsius");
+   ck_assert_int_eq(heard_view.celsius, 1);
+   ck_assert_int_eq(heard_other.celsius, 1);
+   for (i = 0; i < 3; ++i)
+     {
+        ck_assert_int_eq(heard_rows[0][i].events, 0);
+        ck_assert_int_eq(heard_rows[1][i].events, 0);
+     }
+
+   /* A row hears the change of its own source child, and only that row. */
+   memset(&heard_view, 0, sizeof (heard_view));
+   child = efl_ui_view_model_get(rows_view[0][1]);
+   ck_assert_ptr_nonnull(child);
+   efl_model_property_set(child, "celsius", &v);
+   ck_assert_int_eq(heard_rows[0][0].events, 0);
+   ck_assert_int_eq(heard_rows[0][1].events, 1);
+   ck_assert_int_eq(heard_rows[0][1].celsius, 1);
+   ck_assert_int_eq(heard_rows[0][1].temperature, 1);
+   ck_assert_int_eq(heard_rows[0][1].unit, 0);
+   ck_assert_int_eq(heard_rows[0][2].events, 0);
+   ck_assert_int_eq(heard_rows[1][1].events, 1);
+   ck_assert_int_eq(heard_view.events, 0);
+
+   efl_unref(other);
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+static Eina_Promise *_pending_write[2];
+static int _pending_writes;
+
+static Eina_Future *
+_unit_set_pending(void *data EINA_UNUSED, Efl_Ui_View_Model *mv, Eina_Stringshare *property EINA_UNUSED, Eina_Value *value)
+{
+   eina_value_free(value);
+   _pending_write[_pending_writes] = efl_loop_promise_new(mv);
+   return eina_future_new(_pending_write[_pending_writes++]);
+}
+
+static void
+_iterate(void)
+{
+   int i;
+
+   for (i = 0; i < 5; ++i) ecore_main_loop_iterate();
+}
+
+/* Each write is announced by its own success: the announcement of the first
+ * of two overlapping writes does not stand for the second. A view that dies
+ * with a write pending releases it. */
+EFL_START_TEST(efl_test_view_model_overlapping_writes)
+{
+   static const char *none[] = { NULL };
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard = { 0 };
+   Eina_Value v = eina_value_int_init(1);
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                    efl_ui_view_model_set(efl_added, base_model));
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(mv, "unit",
+                       NULL, _unit_get, NULL, NULL, _unit_set_pending, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(none)), 0);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard);
+
+   _pending_writes = 0;
+   efl_model_property_set(mv, "unit", &v);
+   efl_model_property_set(mv, "unit", &v);
+   ck_assert_int_eq(_pending_writes, 2);
+   eina_promise_resolve(_pending_write[0], EINA_VALUE_EMPTY);
+   _iterate();
+   ck_assert_int_eq(heard.unit, 1);
+   eina_promise_resolve(_pending_write[1], EINA_VALUE_EMPTY);
+   _iterate();
+   ck_assert_int_eq(heard.unit, 2);
+
+   /* A write still pending when the view goes away. */
+   _pending_writes = 0;
+   efl_model_property_set(mv, "unit", &v);
+   efl_del(mv);
+   efl_unref(mv);
+   _iterate();
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* A logic that has the name of a source property does not make what the
+ * source announces the view's own: each row hears it once, from its source. */
+EFL_START_TEST(efl_test_view_model_shadowing_logic)
+{
+   static const char *none[] = { NULL };
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard_rows[2][3], heard_view = { 0 };
+   Eina_Value v = eina_value_int_init(30);
+   Efl_Model *child;
+   int i;
+
+   base_model = _units_setup(&mv, NULL, heard_rows);
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(mv, "celsius",
+                       NULL, _temperature_get, NULL, NULL, NULL, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(none)), 0);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);
+
+   efl_model_properties_changed(base_model, "celsius");
+   ck_assert_int_eq(heard_view.celsius, 1);
+   for (i = 0; i < 3; ++i) ck_assert_int_eq(heard_rows[0][i].events, 0);
+
+   child = efl_ui_view_model_get(rows_view[0][1]);
+   efl_model_property_set(child, "celsius", &v);
+   ck_assert_int_eq(heard_rows[0][0].events, 0);
+   ck_assert_int_eq(heard_rows[0][1].events, 1);
+   ck_assert_int_eq(heard_rows[0][1].celsius, 1);
+   ck_assert_int_eq(heard_rows[0][2].events, 0);
+
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+static Efl_Ui_View_Model *_row_victim, *_view_victim;
+
+static void
+_sub_added(void *data, const Efl_Event *event)
+{
+   Efl_Model_Children_Event *ev = event->info;
+
+   *(Efl_Object **) data = ev->child;
+}
+
+static void
+_delete_victims(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   if (_row_victim) efl_del(_row_victim);
+   if (_view_victim) efl_del(_view_victim);
+   _row_victim = _view_victim = NULL;
+}
+
+/* Rows of rows, a string property, and a property inherited from the view
+ * that made the row are all told once; handlers that delete a row or the view
+ * while the rows are being told are safe. */
+EFL_START_TEST(efl_test_view_model_row_tree)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard_rows[2][3], heard_view = { 0 }, heard_sub = { 0 };
+   Efl_Ui_View_Model *sub = NULL;
+   int i;
+
+   base_model = _units_setup(&mv, NULL, heard_rows);
+   ck_assert_int_eq(efl_ui_view_model_property_string_add(mv, "unit_text", "unit ${unit}", NULL, NULL), 0);
+
+   /* A row of a row. */
+   efl_event_callback_add(rows_view[0][0], EFL_MODEL_EVENT_CHILD_ADDED, _sub_added, &sub);
+   efl_model_child_add(efl_ui_view_model_get(rows_view[0][0]));
+   ck_assert_ptr_nonnull(sub);
+   efl_event_callback_add(sub, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_sub);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);
+
+   _set_and_wait(mv, "unit", 1);
+   for (i = 0; i < 3; ++i)
+     {
+        ck_assert_int_eq(heard_rows[0][i].events, 1);
+        ck_assert_int_eq(heard_rows[0][i].text, 1);
+        ck_assert_int_eq(heard_rows[0][i].temperature, 1);
+     }
+   ck_assert_int_eq(heard_view.text, 1);
+   ck_assert_int_eq(heard_sub.events, 1);
+   ck_assert_int_eq(heard_sub.unit, 1);
+   ck_assert_int_eq(heard_sub.temperature, 1);
+   ck_assert_int_eq(heard_sub.text, 1);
+
+   /* A handler deletes another row while the rows are told. */
+   efl_event_callback_add(rows_view[0][0], EFL_MODEL_EVENT_PROPERTIES_CHANGED, _delete_victims, NULL);
+   _row_victim = rows_view[0][2];
+   _view_victim = NULL;
+   _set_and_wait(mv, "unit", 2);
+   ck_assert_ptr_null(_row_victim);
+   ck_assert_int_eq(heard_rows[0][1].events, 2);
+
+   /* A handler deletes the view itself while it tells its rows: nothing but
+    * the announcement keeps it alive, and it is not used afterwards. */
+   _view_victim = mv;
+   efl_unref(mv);
+   efl_model_properties_changed(mv, "unit");
+   ck_assert_ptr_null(_view_victim);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+static Eina_Future *
+_unit_set_through(void *data EINA_UNUSED, Efl_Ui_View_Model *mv, Eina_Stringshare *property, Eina_Value *value)
+{
+   efl_model_property_set(efl_ui_view_model_get(mv), property, value);
+   eina_value_free(value);
+   return efl_loop_future_resolved(mv, EINA_VALUE_EMPTY);
+}
+
+static Efl_Object *_chain_child;
+
+static Eina_Value
+_chain_got(Eo *o, void *data EINA_UNUSED, const Eina_Value v)
+{
+   Eo *child = NULL;
+   unsigned int len, i;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
+     {
+        if (i == 0) _chain_child = efl_ref(child);
+     }
+   efl_loop_quit(efl_loop_get(o), EINA_VALUE_EMPTY);
+   return v;
+}
+
+static Efl_Object *
+_first_child_of(Efl_Object *model)
+{
+   _chain_child = NULL;
+   efl_future_then(model, efl_model_children_slice_get(model, 0, 1),
+                   .success_type = EINA_VALUE_TYPE_ARRAY, .success = _chain_got);
+   ecore_main_loop_begin();
+   ck_assert_ptr_nonnull(_chain_child);
+   return _chain_child;
+}
+
+/* What forwards the events of a View_Model, a Select_Model or another
+ * View_Model over the view or over one of its rows, hears each of them once,
+ * and expanded. */
+EFL_START_TEST(efl_test_view_model_stacked_models)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv, *over_view, *over_row;
+   Efl_Object *select, *select_child;
+   Heard heard_rows[2][3], heard_select = { 0 }, heard_child = { 0 },
+         heard_over_view = { 0 }, heard_over_row = { 0 };
+
+   base_model = _units_setup(&mv, NULL, heard_rows);
+   select = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, mv));
+   over_view = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                           efl_ui_view_model_set(efl_added, mv));
+   over_row = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                          efl_ui_view_model_set(efl_added, rows_view[0][0]));
+   select_child = _first_child_of(select);
+   efl_event_callback_add(select, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_select);
+   efl_event_callback_add(select_child, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_child);
+   efl_event_callback_add(over_view, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_over_view);
+   efl_event_callback_add(over_row, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_over_row);
+
+   _set_and_wait(mv, "unit", 1);
+
+   ck_assert_int_eq(heard_select.events, 1);
+   ck_assert_int_eq(heard_select.unit, 1);
+   ck_assert_int_eq(heard_select.now, 1);
+   ck_assert_int_eq(heard_over_view.events, 1);
+   ck_assert_int_eq(heard_over_view.now, 1);
+   ck_assert_int_eq(heard_child.events, 1);
+   ck_assert_int_eq(heard_child.temperature, 1);
+   ck_assert_int_eq(heard_over_row.events, 1);
+   ck_assert_int_eq(heard_over_row.temperature, 1);
+
+   efl_unref(select_child);
+   efl_unref(over_row);
+   efl_unref(over_view);
+   efl_unref(select);
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+static Efl_Ui_View_Model *_answering;
+static int _answers;
+
+static void
+_answer(const Efl_Event *event, const char *heard, const char *answer)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   const char *property;
+   Eina_Array_Iterator iterator;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
+     if (!strcmp(property, heard))
+       {
+          _answers++;
+          efl_model_properties_changed(_answering, answer);
+       }
+}
+
+static void
+_answer_a(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   _answer(event, "a", "b");
+}
+
+static void
+_answer_b(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   _answer(event, "b", "a");
+}
+
+/* Listeners that answer each other do not recurse without end, and the
+ * children are told of both. */
+EFL_START_TEST(efl_test_view_model_answering_listeners)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard_rows[2][3];
+   int i;
+
+   base_model = _units_setup(&mv, NULL, heard_rows);
+   _answering = mv;
+   _answers = 0;
+   // Answers "b" when "a" is announced, and "a" when "b" is.
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _answer_a, NULL);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _answer_b, NULL);
+
+   efl_model_properties_changed(mv, "a");
+   ck_assert_int_eq(_answers, 2);
+   for (i = 0; i < 3; ++i) ck_assert_int_eq(heard_rows[0][i].events, 2);
+
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* A set callback that writes the source's property of the same name: the
+ * relayed announcement is the one, the success does not make a second. */
+EFL_START_TEST(efl_test_view_model_write_through)
+{
+   static const char *none[] = { NULL };
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Heard heard_view = { 0 };
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                    efl_ui_view_model_set(efl_added, base_model));
+   ck_assert_int_eq(efl_ui_view_model_property_logic_add(mv, "unit",
+                       NULL, _unit_get, NULL, NULL, _unit_set_through, NULL,
+                       EINA_C_ARRAY_ITERATOR_NEW(none)), 0);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);
+   _set_and_wait(mv, "unit", 1);
+   ck_assert_int_eq(heard_view.unit, 1);
+
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_view_model(TCase *tc)
 {
@@ -661,4 +1234,13 @@ efl_ui_test_view_model(TCase *tc)
    tcase_add_test(tc, efl_test_view_model_logic_set_data);
    tcase_add_test(tc, efl_test_view_model);
    tcase_add_test(tc, efl_test_view_model_logic_refused);
+   tcase_add_test(tc, efl_test_view_model_logic_set_raises_changed);
+   tcase_add_test(tc, efl_test_view_model_own_change_reaches_rows);
+   tcase_add_test(tc, efl_test_view_model_source_change_not_forwarded);
+   tcase_add_test(tc, efl_test_view_model_overlapping_writes);
+   tcase_add_test(tc, efl_test_view_model_shadowing_logic);
+   tcase_add_test(tc, efl_test_view_model_row_tree);
+   tcase_add_test(tc, efl_test_view_model_stacked_models);
+   tcase_add_test(tc, efl_test_view_model_answering_listeners);
+   tcase_add_test(tc, efl_test_view_model_write_through);
 }
