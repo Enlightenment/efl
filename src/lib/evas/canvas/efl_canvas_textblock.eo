@@ -398,27 +398,32 @@ class Efl.Canvas.Textblock extends Efl.Canvas.Object implements Efl.Text,
          }
       }
       // Obstacles
-      obstacle_add @beta {
-         [[Add obstacle object $eo_obs to be avoided during layout
+      obstacle_add {
+         [[Add obstacle object $obstacle to be avoided during layout
            of text.
 
            The textblock does the layout of the text according to the
-           position of the obstacle.
+           position of the obstacle. An obstacle is dropped automatically
+           when it is deleted.
+
+           @since 1.30
          ]]
          params {
-            @in eo_obs: Efl.Canvas.Object; [[Obstacle object.]]
+            @in obstacle: Efl.Canvas.Object; [[Obstacle object.]]
          }
          return: bool; [[$true on success.]]
       }
-      obstacle_del @beta {
-         [[Removes $eo_obs from observation during text layout.
+      obstacle_del {
+         [[Removes $obstacle from observation during text layout.
+
+           @since 1.30
          ]]
          params {
-            @in eo_obs: Efl.Canvas.Object; [[Obstacle object.]]
+            @in obstacle: Efl.Canvas.Object; [[Obstacle object.]]
          }
          return: bool; [[$true on success.]]
       }
-      obstacles_update @beta {
+      obstacles_update {
          [[Triggers for relayout due to obstacles' state change.
 
            The obstacles alone don't affect the layout, until this is
@@ -430,6 +435,8 @@ class Efl.Canvas.Textblock extends Efl.Canvas.Object implements Efl.Text,
            different coordinates relative to the text block, you need to
            call this so it will consider this new state and will relayout
            the text.
+
+           @since 1.30
          ]]
       }
       async_layout {
