@@ -1,10 +1,20 @@
-/* FIXME: "dragable" is not as common as "draggable" outside EFL... */
-
 import efl_ui_drag_types;
 
-interface @beta Efl.Ui.Drag
+interface Efl.Ui.Drag
 {
-   [[Common interface for draggable objects and parts.
+   [[Parts that can be dragged inside their container.
+
+     This is the theme-level drag of an edje part -- a slider's thumb, a
+     scrollbar's grip -- where the part moves inside an area the group
+     describes, and everything is expressed relative to that area: 0 is one
+     edge, 1 is the other, in both axes. @.drag_value is where it is,
+     @.drag_size how much of the area it covers, @.drag_step and @.drag_page
+     how far the two kinds of nudge move it.
+
+     This is not drag and drop between widgets; that is @Efl.Ui.Draggable and
+     @Efl.Ui.Dnd.
+
+     @since 1.30
    ]]
    methods {
       @property drag_value {

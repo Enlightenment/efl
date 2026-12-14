@@ -10,6 +10,35 @@
 
 #include <Efl.h>
 
+/* Not called. The only implementors of Efl.Gfx.Text_Class, Efl.Gfx.Size_Class
+ * and Efl.Ui.Drag are Efl.Canvas.Layout and Efl.Canvas.Layout_Part, so what
+ * can be checked here is that the interfaces are declared and link. That they
+ * work is checked where the implementor is.
+ */
+static void
+never_called(Eo *o)
+{
+   const char *font;
+   Efl_Font_Size size;
+   int minw, minh, maxw, maxh;
+   double dx, dy;
+
+   efl_gfx_text_class_set(o, "title", "Sans", 12);
+   efl_gfx_text_class_get(o, "title", &font, &size);
+   efl_gfx_text_class_del(o, "title");
+
+   efl_gfx_size_class_set(o, "button", 10, 10, 100, 100);
+   efl_gfx_size_class_get(o, "button", &minw, &minh, &maxw, &maxh);
+   efl_gfx_size_class_del(o, "button");
+
+   efl_ui_drag_value_set(o, 0.5, 0.5);
+   efl_ui_drag_value_get(o, &dx, &dy);
+   efl_ui_drag_size_set(o, 0.1, 0.1);
+   (void) efl_ui_drag_dir_get(o);
+   efl_ui_drag_step_move(o, 1.0, 0.0);
+   efl_ui_drag_page_move(o, 1.0, 0.0);
+}
+
 int
 main(void)
 {
@@ -21,6 +50,7 @@ main(void)
    const void * volatile sym = (const void *) efl_gfx_entity_interface_get;
 
    (void) sym;
+   (void) never_called;
 
    return 0;
 }

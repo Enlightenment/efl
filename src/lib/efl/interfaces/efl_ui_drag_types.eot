@@ -1,5 +1,8 @@
-enum @beta Efl.Ui.Drag_Dir {
-   [[Permitted directions for dragging objects.]]
+enum Efl.Ui.Drag_Dir {
+   [[Permitted directions for dragging objects.
+
+     @since 1.30
+   ]]
    none = 0,  [[Not draggable in any direction.]]
    x = 1,     [[Draggable horizontally.]]
    y = 2,     [[Draggable vertically.]]

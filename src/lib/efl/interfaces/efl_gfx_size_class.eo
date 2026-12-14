@@ -1,6 +1,16 @@
-interface @beta Efl.Gfx.Size_Class
+interface Efl.Gfx.Size_Class
 {
-   [[Efl Gfx Size Class interface]]
+   [[Objects that carry named size classes.
+
+     A size class is a name that stands for a minimum and a maximum size, so a
+     theme can say "this part is $button_min big" and an application can decide,
+     once, what that means. Setting one changes every part using that name.
+
+     This is the size-shaped member of a family: @Efl.Gfx.Color_Class does the
+     same for colours and @Efl.Gfx.Text_Class for fonts.
+
+     @since 1.30
+   ]]
    methods {
       @property size_class {
          [[Width and height of size class.

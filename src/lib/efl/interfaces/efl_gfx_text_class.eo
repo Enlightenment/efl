@@ -1,8 +1,20 @@
 import efl_gfx_types;
 
-interface @beta Efl.Gfx.Text_Class
+interface Efl.Gfx.Text_Class
 {
-   [[Efl Gfx Text Class interface]]
+   [[Objects that carry named text classes.
+
+     A text class is a name that stands for a font and a size, so a theme can
+     say "use the $title font here" and an application can decide, once, what
+     $title means. Setting one changes every part using that name, in this
+     object or -- on @Efl.Gfx.Color_Class's global counterpart -- in the whole
+     process.
+
+     This is the text-shaped member of a family: @Efl.Gfx.Color_Class does the
+     same for colours and @Efl.Gfx.Size_Class for minimum and maximum sizes.
+
+     @since 1.30
+   ]]
    methods {
       @property text_class {
          [[Font and font size from edje text class.
