@@ -1077,6 +1077,58 @@ EFL_START_TEST(efl_ui_layout_test_factory_typo_says_once)
 }
 EFL_END_TEST
 
+/* A $null property takes the binding of a part away (the doc of
+ * Efl.Ui.Property_Bind says so): the part keeps what it shows and follows the
+ * model no more. */
+EFL_START_TEST(efl_ui_layout_test_property_bind_null_unbinds)
+{
+   char buf[PATH_MAX];
+   Evas_Object *win, *ly;
+   Efl_Generic_Model *model;
+   Eina_Value vs;
+   int spins;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+
+   ly = efl_add(EFL_UI_LAYOUT_CLASS, win);
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "layout"));
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   vs = eina_value_string_init("first");
+   eina_future_cancel(efl_model_property_set(model, "text_property", &vs));
+   eina_value_flush(&vs);
+
+   efl_ui_property_bind(ly, "text", "text_property");
+   efl_ui_view_model_set(ly, model);
+   for (spins = 0; spins < 50; spins++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_str_eq(efl_text_get(efl_part(ly, "text")), "first");
+
+   // unbound: the part keeps what it shows and the model does not reach it any more
+   ck_assert_int_eq(efl_ui_property_bind(ly, "text", NULL), 0);
+   vs = eina_value_string_init("second");
+   eina_future_cancel(efl_model_property_set(model, "text_property", &vs));
+   eina_value_flush(&vs);
+   for (spins = 0; spins < 50; spins++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_str_eq(efl_text_get(efl_part(ly, "text")), "first");
+
+   // a key that is not bound (any more) is no error
+   ck_assert_int_eq(efl_ui_property_bind(ly, "text", NULL), 0);
+   ck_assert_int_eq(efl_ui_property_bind(ly, "text", "text_property"), 0);
+   for (spins = 0; spins < 50; spins++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_str_eq(efl_text_get(efl_part(ly, "text")), "second");
+}
+EFL_END_TEST
+
 void efl_ui_test_layout(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_layout_calc_subobjs_without_calc);
@@ -1096,6 +1148,7 @@ void efl_ui_test_layout(TCase *tc)
    tcase_add_test(tc, efl_ui_layout_test_property_bind_provider);
    tcase_add_test(tc, efl_ui_layout_test_signal_callback_object);
    tcase_add_test(tc, efl_ui_layout_test_property_bind_alone);
+   tcase_add_test(tc, efl_ui_layout_test_property_bind_null_unbinds);
    tcase_add_test(tc, efl_ui_layout_test_theme_rotation);
    tcase_add_test(tc, efl_ui_layout_test_versioning);
    tcase_add_test(tc, efl_ui_layout_test_freeze);

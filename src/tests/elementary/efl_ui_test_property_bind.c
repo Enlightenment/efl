@@ -85,6 +85,50 @@ EFL_START_TEST(textbox_user_edit_reaches_the_model)
 }
 EFL_END_TEST
 
+/* A NULL property takes the binding of the key away: the widget keeps what it
+ * showed and no longer follows the model (and the model is left alone too). */
+EFL_START_TEST(property_bind_null_unbinds)
+{
+   Eo *win = _window();
+   Eina_Value *value = eina_value_string_new("Hello");
+   Eo *model = _model_new("t", value);
+   Eo *txt;
+   int i;
+
+   eina_value_free(value);
+
+   txt = efl_add(EFL_UI_TEXTBOX_CLASS, win,
+                 efl_ui_view_model_set(efl_added, model),
+                 efl_ui_property_bind(efl_added, "text", "t"),
+                 efl_gfx_entity_size_set(efl_added, EINA_SIZE2D(300, 100)));
+   ck_assert_str_eq(efl_text_get(txt), "Hello");
+
+   value = eina_value_string_new("Bound");
+   _model_set(model, "t", value);
+   eina_value_free(value);
+   for (i = 0; i < 20; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_str_eq(efl_text_get(txt), "Bound");
+
+   ck_assert_int_eq(efl_ui_property_bind(txt, "text", NULL), 0);
+   value = eina_value_string_new("Unbound");
+   _model_set(model, "t", value);
+   eina_value_free(value);
+   for (i = 0; i < 20; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_str_eq(efl_text_get(txt), "Bound");
+
+   // and a key that was never bound is no error
+   ck_assert_int_eq(efl_ui_property_bind(txt, "text", NULL), 0);
+
+   efl_unref(model);
+}
+EFL_END_TEST
+
 EFL_START_TEST(textbox_model_change_does_not_loop)
 {
    Eo *win = _window();
@@ -1068,6 +1112,7 @@ void
 efl_ui_test_property_bind(TCase *tc)
 {
    tcase_add_test(tc, textbox_user_edit_reaches_the_model);
+   tcase_add_test(tc, property_bind_null_unbinds);
    tcase_add_test(tc, efl_ui_model_provider_live_edit);
    tcase_add_test(tc, efl_ui_model_provider_dies_first);
    tcase_add_test(tc, rebinding_a_key_replaces_the_binding);

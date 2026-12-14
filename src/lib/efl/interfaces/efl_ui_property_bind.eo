@@ -24,10 +24,13 @@ interface Efl.Ui.Property_Bind
            bind the data to the key action and process promised work.
 
            Binding a key again replaces its previous binding: the key follows the new
-           property only. Binding it to the same property again changes nothing.]]
+           property only. Binding it to the same property again changes nothing.
+
+           A $null $property takes the binding of the key away: the key follows nothing
+           from then on, and keeps what it shows.]]
          params {
             key: string; [[key string for bind model property data]]
-            property: string; [[Model property name]]
+            property: string @nullable; [[Model property name, or $null to unbind the key.]]
          }
          return: Eina.Error; [[0 when it succeed, an error code otherwise.]]
       }
