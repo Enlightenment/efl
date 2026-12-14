@@ -27,6 +27,7 @@ static const Efl_Test_Case etc[] = {
    { "Inarray", eina_test_inarray },
    { "Iterator", eina_test_iterator },
    { "Stringshare", eina_test_stringshare },
+   { "String_View", eina_test_string_view },
    { "Error", eina_test_error },
    { "Accessor", eina_test_accessor },
    { "Slice", eina_test_slice },

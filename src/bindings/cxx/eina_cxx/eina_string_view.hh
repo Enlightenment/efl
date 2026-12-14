@@ -341,7 +341,7 @@ template<class CharT, class Traits>
 inline std::basic_ostream<CharT, Traits>&
 operator<<(std::basic_ostream<CharT, Traits>& os, basic_string_view<CharT,Traits> const& s)
 {
-   return os << s.data();
+   return s.data() ? (os << s.data()) : os;
 }
 
 template <typename CharT, typename Traits>

@@ -10,6 +10,7 @@ eina_cxx_suite_src = [
   'eina_cxx_test_ptrarray.cc',
   'eina_cxx_test_ptrlist.cc',
   'eina_cxx_test_stringshare.cc',
+  'eina_cxx_test_string_view.cc',
   'eina_cxx_test_error.cc',
   'eina_cxx_test_accessor.cc',
   'eina_cxx_test_thread.cc',
