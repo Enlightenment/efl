@@ -1,20 +1,30 @@
-function @beta Efl.Ui.View_Model_Property_Get_Func {
-   [[Function called when a property is get.]]
+function Efl.Ui.View_Model_Property_Get_Func {
+   [[Function called when a property is get.
+
+     @since 1.30
+   ]]
    params {
       @in view_model: const(Efl.Ui.View_Model); [[The ViewModel object the @.property.get is issued on.]]
       @in property: stringshare; [[The property name the @.property.get is issued on.]]
    }
-   return: any_value_ref; [[The property value.]]
+   return: any_value_ref; [[The property value, newly allocated: it goes to the caller of
+                            @Efl.Model.property.get, which frees it. Return an error value
+                            (EAGAIN while the value is not ready yet) rather than $null.]]
 };
 
-function @beta Efl.Ui.View_Model_Property_Set_Func {
-   [[Function called when a property is set.]]
+function Efl.Ui.View_Model_Property_Set_Func {
+   [[Function called when a property is set.
+
+     @since 1.30
+   ]]
    params {
       @in view_model: Efl.Ui.View_Model; [[The ViewModel object the @.property.set is issued on.]]
       @in property: stringshare; [[The property name the @.property.set is issued on.]]
-      @in value: any_value_ref @move; [[The new value to set.]]
+      @in value: any_value_ref @move; [[The new value to set. The function owns it and must
+                                        free it.]]
    }
-   return: future<any_value_ref>; [[The value that was finally set.]]
+   return: future<any_value_ref>; [[Resolves to the value that was finally set, or is
+                                     rejected with the reason it could not be.]]
 };
 
 class Efl.Ui.View_Model extends Efl.Composite_Model
@@ -62,13 +72,22 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
          }
          return: Eina.Error;
       }
-      property_logic_add @beta {
+      property_logic_add {
          [[Add callbacks that will be triggered when someone ask for the specified property name when getting or
            setting a property.
 
-           A get or set should at least be provided for this call to succeed.
+           Either callback may be left out: reading a property with no get
+           callback fails with $EFL_MODEL_ERROR_NOT_SUPPORTED, and writing one
+           with no set callback with $EFL_MODEL_ERROR_READ_ONLY.
+
+           The model owns the callbacks' data from this call on, and frees it
+           through their free functions when the logic is deleted, when the
+           model is destroyed, or right away if this call fails. A property
+           can have only one logic: adding a second fails.
 
            See @.property_logic_del
+
+           @since 1.30
          ]]
          params {
             property: string; [[The property to bind on to.]]
@@ -81,13 +100,16 @@ class Efl.Ui.View_Model extends Efl.Composite_Model
          }
          return: Eina.Error;
       }
-      property_logic_del @beta {
+      property_logic_del {
          [[Delete previously added callbacks that were triggered when someone asked for the specified property name
            when getting or setting a property.
 
-           A get or set should at least be provided for this call to succeed.
+           The callbacks' data is freed and the properties bound with
+           @.property_logic_add are unbound.
 
            See @.property_logic_add
+
+           @since 1.30
          ]]
          params {
             property: string; [[The property to bind on to.]]
