@@ -1,8 +1,10 @@
-interface @beta Efl.Duplicate
+interface Efl.Duplicate
 {
    [[An interface for duplication of objects.
 
      Objects implementing this interface can be duplicated with @.duplicate.
+
+     @since 1.30
    ]]
    methods {
       duplicate @const {

@@ -1,6 +1,9 @@
-enum @beta Efl.Ui.Zoom_Mode
+enum Efl.Ui.Zoom_Mode
 {
-   [[Types of zoom available.]]
+   [[Types of zoom available.
+
+     @since 1.30
+   ]]
    manual = 0, [[Zoom controlled manually by @Efl.Ui.Zoom.zoom_level.]]
    auto_fit, [[Zoom until whole image fits inside object. Parts of the object might be left blank.]]
    auto_fill, [[Zoom until image fills the object. Parts of the image might not show.]]
@@ -8,9 +11,17 @@ enum @beta Efl.Ui.Zoom_Mode
    last [[Internal. Sentinel value to indicate last enum field during iteration.]]
 }
 
-interface @beta Efl.Ui.Zoom
+interface Efl.Ui.Zoom
 {
-   [[Efl UI zoom interface]]
+   [[Scaling a displayed image up or down, manually or automatically.
+
+     Implemented by objects that show an image larger than their own viewport and
+     let the user move around inside it. The zoom factor can be driven directly
+     through @.zoom_level, or handed to the object through @.zoom_mode so that it
+     keeps the image fitted or filled as the object and the image change size.
+
+     @since 1.30
+   ]]
    event_c_prefix: efl_ui;
    c_prefix: efl_ui;
 

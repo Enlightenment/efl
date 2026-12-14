@@ -1,6 +1,9 @@
-enum @beta Efl.Canvas.Layout_Part_Type
+enum Efl.Canvas.Layout_Part_Type
 {
-   [[Type of a part in an Efl.Canvas.Layout object (edje object).]]
+   [[Type of a part in an Efl.Canvas.Layout object (edje object).
+
+     @since 1.30
+   ]]
    none      = 0,  [[None type value, indicates invalid parts.]]
    rectangle = 1,  [[Rectangle type value.]]
    text      = 2,  [[Text type value.]]
@@ -13,8 +16,8 @@ enum @beta Efl.Canvas.Layout_Part_Type
    table     = 9,  [[Table type value.]]
    external  = 10, [[External type value.]]
    proxy     = 11, [[Proxy type value.]]
-   spacer    = 12, [[Spacer type value @since 1.7.]]
-   snapshot  = 16, [[Snapshot @since 1.16.]]
-   vector    = 17, [[Vector @since 1.18.]]
+   spacer    = 12, [[Spacer type value. Present in edje since EFL 1.7.]]
+   snapshot  = 16, [[Snapshot type value. Present in edje since EFL 1.16.]]
+   vector    = 17, [[Vector type value. Present in edje since EFL 1.18.]]
    last      = 18  [[Last type value.]]
 }

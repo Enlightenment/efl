@@ -1,5 +1,15 @@
-mixin @beta Efl.Ui.Layout_Orientable_Readonly extends Efl.Ui.Layout_Orientable
+mixin Efl.Ui.Layout_Orientable_Readonly extends Efl.Ui.Layout_Orientable
 {
+  [[A layout orientation which cannot be changed.
+
+    Mix this in instead of @Efl.Ui.Layout_Orientable when an object's orientation
+    is decided by the object itself and must not be set from outside. It declares
+    nothing of its own: it exists to override the setter so that attempting to
+    write the orientation reports an error and leaves the object unchanged. The
+    getter keeps working and is the way to read what the object chose.
+
+    @since 1.30
+  ]]
   implements {
     Efl.Ui.Layout_Orientable.orientation { set; [[This will always print an error saying that this is a read-only
                                                   object.]] }

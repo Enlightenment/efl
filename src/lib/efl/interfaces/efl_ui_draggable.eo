@@ -1,7 +1,14 @@
-/* FIXME: Edje Drag and this Dnd Draggable have confusingly similar names! */
-interface @beta Efl.Ui.Draggable
+interface Efl.Ui.Draggable
 {
-   [[Efl UI draggable interface]]
+   [[Marks an object as able to receive dropped drag-and-drop content.
+
+     Note this is drag and drop between objects. It is unrelated to Edje's
+     similarly named "drag", where a part slides within its own confine the way a
+     scrollbar thumb does. The two names are close enough to be confusing and the
+     resemblance is historical.
+
+     @since 1.30
+   ]]
    event_c_prefix: efl_ui;
    methods {
         @property drag_target {
@@ -18,7 +25,7 @@ interface @beta Efl.Ui.Draggable
              get {
              }
              values {
-                  set: bool; [[Turn on or off drop_target. Default is $false.]]
+                  set: bool; [[Turn on or off drag_target. Default is $false.]]
              }
         }
    }

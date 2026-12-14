@@ -1,10 +1,15 @@
 import efl_canvas_layout_types;
 
-interface @beta Efl.Canvas.Layout_Part_Type_Provider
+interface Efl.Canvas.Layout_Part_Type_Provider
 {
-   [[Common Interface for the Part Type
+   [[Reports which kind of layout part an object is.
 
-     The getter for the part type is usefull for different types of part hirachies. This interface can be used to support all the different kinds of part types that are available in EFL.
+     Layout parts come in several kinds -- box, table, swallow, text and so on --
+     and they are reached through different part hierarchies. Any object standing
+     for a part implements this interface, so the kind of the part can be read the
+     same way whichever hierarchy it came from; $none says the part does not exist.
+
+     @since 1.30
    ]]
    c_prefix: efl_canvas_layout;
    methods {
