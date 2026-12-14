@@ -9,6 +9,8 @@
 #include <Efl_Ui.h>
 #include "elm_priv.h"
 #include "efl_ui_property_bind_part.eo.h"
+// Last: it leaves EAPI empty for whatever is declared after it.
+#include "ecore_internal.h"
 
 typedef struct _Efl_Ui_Widget_Factory_Data Efl_Ui_Widget_Factory_Data;
 typedef struct _Efl_Ui_Widget_Factory_Request Efl_Ui_Widget_Factory_Request;
@@ -288,6 +290,7 @@ _efl_ui_widget_factory_efl_ui_factory_create(Eo *obj, Efl_Ui_Widget_Factory_Data
 {
    Efl_Ui_Widget_Factory_Request *r = NULL;
    Eina_Future **f = NULL;
+   Eina_Future *all;
    Efl_Model *model = NULL;
    int count = 0;
 
@@ -338,6 +341,7 @@ _efl_ui_widget_factory_efl_ui_factory_create(Eo *obj, Efl_Ui_Widget_Factory_Data
      {
         f[count++] = efl_future_then(efl_ref(model), efl_model_property_ready_get(model, pd->style),
                                      .success = _efl_ui_widget_factory_create_then,
+                                     .data = r,
                                      .free = _efl_ui_widget_factory_single_cleanup);
 
         Eina_Future** tmp = realloc(f, (count + 1) * sizeof (Eina_Future *));
@@ -352,7 +356,12 @@ _efl_ui_widget_factory_efl_ui_factory_create(Eo *obj, Efl_Ui_Widget_Factory_Data
 
    f[count] = EINA_FUTURE_SENTINEL;
 
-   return efl_future_then(obj, eina_future_all_array(f),
+   all = eina_future_all_array(f);
+   free(f);
+
+   return efl_future_then(obj, all,
+                          .success = _efl_future_all_repack,
+                          .success_type = EINA_VALUE_TYPE_ARRAY,
                           .data = r,
                           .free = _efl_ui_widget_factory_create_cleanup);
 

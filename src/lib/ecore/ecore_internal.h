@@ -153,11 +153,15 @@ _efl_future_all_repack(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Val
         if (!target) goto on_error;
 
         eina_value_array_append(&r, target);
+        // Reading a value out of an array of values copies it, and the copy
+        // holds a reference of its own on the object.
+        eina_value_flush(&created);
      }
 
    return r;
 
  on_error:
+   eina_value_flush(&created);
    eina_value_flush(&r);
    return eina_value_error_init(EFL_MODEL_ERROR_UNKNOWN);
 }

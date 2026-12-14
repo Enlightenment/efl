@@ -243,10 +243,85 @@ EFL_START_TEST(efl_ui_test_caching_factory_cached_item)
 }
 EFL_END_TEST
 
+static Efl_Model *
+_styled_child_add(Efl_Model *model, const char *style)
+{
+   Efl_Model *child = efl_model_child_add(model);
+   Eina_Value v = eina_value_string_init(style);
+
+   efl_model_property_set(child, "the_style", &v);
+   eina_value_flush(&v);
+   return child;
+}
+
+static void
+_created_collect(void *data, const Efl_Event *ev)
+{
+   Eo **created = data;
+
+   *created = ev->info;
+}
+
+/* A factory that waits for the model to say the style still resolves with
+   the items themselves, as create is declared to: created is announced with
+   each of them, whether the item is new or comes out of the cache. */
+EFL_START_TEST(efl_ui_test_factory_style_resolves_items)
+{
+   const Efl_Class *factories[2];
+   Eo *win, *model;
+   unsigned int i;
+
+   factories[0] = EFL_UI_WIDGET_FACTORY_CLASS;
+   factories[1] = EFL_UI_CACHING_FACTORY_CLASS;
+
+   win = win_add(NULL, "factory", EFL_UI_WIN_TYPE_BASIC);
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(factories); i++)
+     {
+        Eo *factory, *item, *again, *created = NULL;
+        Eina_Array arr;
+        char *style;
+
+        factory = efl_add(factories[i], win,
+                          efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_BUTTON_CLASS),
+                          efl_ui_property_bind(efl_added, "style", "the_style"));
+        efl_event_callback_add(factory, EFL_UI_FACTORY_EVENT_ITEM_CREATED, _created_collect, &created);
+
+        item = _factory_item_make(factory, _styled_child_add(model, "anchor"));
+        ck_assert_ptr_eq(created, item);
+        ck_assert(efl_isa(item, EFL_UI_BUTTON_CLASS));
+        /* Its parent's reference and this test's: the future kept none. */
+        ck_assert_int_eq(efl_ref_count(item), 2);
+
+        eina_array_step_set(&arr, sizeof(arr), 1);
+        eina_array_push(&arr, item);
+        efl_ui_factory_release(factory, eina_array_iterator_new(&arr));
+        eina_array_flush(&arr);
+        style = strdup(efl_ui_widget_style_get(item));
+        efl_unref(item);
+
+        /* The cache is looked into by style: ask for the one the item has. */
+        created = NULL;
+        again = _factory_item_make(factory, _styled_child_add(model, style));
+        free(style);
+        ck_assert_ptr_eq(created, again);
+        ck_assert(efl_isa(again, EFL_UI_BUTTON_CLASS));
+        ck_assert_int_eq(efl_ref_count(again), 2);
+        if (factories[i] == EFL_UI_CACHING_FACTORY_CLASS)
+          ck_assert_ptr_eq(again, item);
+        efl_unref(again);
+
+        efl_del(factory);
+     }
+}
+EFL_END_TEST
+
 void efl_ui_test_caching_factory(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_caching_factory_del_before_pause);
    tcase_add_test(tc, efl_ui_test_caching_factory_building_on_reuse);
    tcase_add_test(tc, efl_ui_test_layout_factory_reuse_binds_once);
    tcase_add_test(tc, efl_ui_test_caching_factory_cached_item);
+   tcase_add_test(tc, efl_ui_test_factory_style_resolves_items);
 }

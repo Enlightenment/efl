@@ -6,6 +6,7 @@
 
 #include <Elementary.h>
 #include "elm_priv.h"
+#include "ecore_internal.h"
 
 typedef struct _Efl_Ui_Caching_Factory_Data Efl_Ui_Caching_Factory_Data;
 typedef struct _Efl_Ui_Caching_Factory_Request Efl_Ui_Caching_Factory_Request;
@@ -157,7 +158,7 @@ _efl_ui_caching_factory_create_then(Eo *model, void *data, const Eina_Value v)
      }
 
    eina_hash_del(r->pd->lookup, style, w);
-   _efl_ui_caching_factory_remove(r->pd, eina_list_data_find(r->pd->cache, w), w);
+   _efl_ui_caching_factory_remove(r->pd, eina_list_data_find_list(r->pd->cache, w), w);
 
    efl_ui_view_model_set(w, model);
    efl_event_callback_call(r->factory, EFL_UI_FACTORY_EVENT_ITEM_BUILDING, w);
@@ -213,6 +214,7 @@ _efl_ui_caching_factory_efl_ui_factory_create(Eo *obj,
    if (pd->cache && pd->style && !pd->klass)
      {
         Eina_Future **all = NULL;
+        Eina_Future *waiting;
         int count = 0;
 
         r = calloc(1, sizeof (Efl_Ui_Caching_Factory_Request));
@@ -243,7 +245,12 @@ _efl_ui_caching_factory_efl_ui_factory_create(Eo *obj,
 
         all[count] = EINA_FUTURE_SENTINEL;
 
-        return efl_future_then(obj, eina_future_all_array(all),
+        waiting = eina_future_all_array(all);
+        free(all);
+
+        return efl_future_then(obj, waiting,
+                               .success = _efl_future_all_repack,
+                               .success_type = EINA_VALUE_TYPE_ARRAY,
                                .data = r,
                                .free = _efl_ui_caching_factory_cleanup);
      }
@@ -490,6 +497,8 @@ _efl_ui_caching_factory_efl_object_invalidate(Eo *obj,
                                               Efl_Ui_Caching_Factory_Data *pd)
 {
    efl_event_callback_del(efl_ui_widget_factory_widget_get(obj), EFL_EVENT_INVALIDATE, _invalidate, pd);
+   eina_hash_free(pd->lookup);
+   pd->lookup = NULL;
    if (pd->app)
      {
         efl_event_callback_del(pd->app, EFL_APP_EVENT_PAUSE, _efl_ui_caching_factory_pause, pd);
