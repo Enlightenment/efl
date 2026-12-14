@@ -30,6 +30,7 @@ abstract @beta Efl.Canvas.Image_Internal extends Efl.Canvas.Object implements Ef
       Efl.Gfx.Buffer.alpha { get; set; }
       Efl.Gfx.Buffer.buffer_update_add;
       Efl.Gfx.Buffer.colorspace { get; }
+      Efl.Gfx.Buffer.plane_count { get; }
       Efl.Gfx.Fill.fill { get; set; }
       Efl.Gfx.Fill.fill_auto { get; set; }
       Efl.Gfx.Filter.filter_program { set; }

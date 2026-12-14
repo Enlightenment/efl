@@ -1,7 +1,6 @@
 import efl_gfx_types;
 import eina_types;
 
-/* FIXME: this is very very low level. expose to apps? */
 enum @beta Efl.Gfx.Buffer_Access_Mode {
    [[Graphics buffer access mode]]
    none      = 0x0, [[No buffer access]]
@@ -10,7 +9,32 @@ enum @beta Efl.Gfx.Buffer_Access_Mode {
    cow       = 0x4, [[Forces copy-on-write if already mapped as read-only. Requires write.]]
 }
 
-/* FIXME: YUV and other planar formats are not properly handled in this API! */
+struct @beta Efl.Gfx.Buffer_Plane {
+   [[One plane of a buffer, as handed in to @Efl.Gfx.Buffer.buffer_managed_set
+     or @Efl.Gfx.Buffer.buffer_copy_set, or handed back by
+     @Efl.Gfx.Buffer.buffer_managed_get.
+
+     A plane carries its own geometry because planes of the same buffer need not
+     match: in a subsampled format the chroma plane is smaller than the luma one,
+     and a caller cannot work that out from the buffer's size alone.
+   ]]
+   pixels: slice<ubyte>; [[This plane's memory.]]
+   stride: int; [[Length in bytes of one row of this plane.]]
+   size: Eina.Size2D; [[This plane's dimensions, in pixels. Reported by
+                        @Efl.Gfx.Buffer.buffer_managed_get; ignored when a
+                        plane is handed in.]]
+}
+
+struct @beta Efl.Gfx.Buffer_Rw_Plane {
+   [[One writable plane of a buffer, as handed over by @Efl.Gfx.Buffer.buffer_map.
+
+     The writable counterpart of @Efl.Gfx.Buffer_Plane; see there for why each
+     plane carries its own geometry.
+   ]]
+   pixels: rw_slice<ubyte>; [[This plane's memory.]]
+   stride: int; [[Length in bytes of one row of this plane.]]
+   size: Eina.Size2D; [[This plane's dimensions, in pixels.]]
+}
 
 interface @beta Efl.Gfx.Buffer
 {
@@ -25,6 +49,18 @@ interface @beta Efl.Gfx.Buffer
          get {}
          values {
             sz: Eina.Size2D; [[Size of the buffer in pixels.]]
+         }
+      }
+      @property plane_count {
+         [[How many planes this buffer's pixels are spread over.
+
+           One for the usual packed formats, more for planar ones. Use it to size
+           the run of planes handed to @.buffer_map, and read each plane's own
+           size rather than assuming they match.
+         ]]
+         get {}
+         values {
+            count: int; [[Number of planes, at least 1.]]
          }
       }
       @property colorspace {
@@ -73,21 +109,6 @@ interface @beta Efl.Gfx.Buffer
          }
       }
 
-      @property stride {
-         [[Length in bytes of one row of pixels in memory.
-
-           Usually this will be equal to width * 4, with a plain BGRA image.
-           This may return 0 if the stride is not applicable.
-
-           When applicable, this will include the @.buffer_borders as well
-           as potential extra padding.
-         ]]
-         get {}
-         values {
-            stride: int; [[Stride]]
-         }
-      }
-
       buffer_update_add {
          [[Mark a sub-region of the given image object to be redrawn.
 
@@ -95,11 +116,11 @@ interface @beta Efl.Gfx.Buffer
            image object to be updated (redrawn) at the next rendering cycle.
          ]]
          params {
-            @in region: ptr(const(Eina.Rect)) @optional; [[The updated region.]]
+            @in region: const(Eina.Rect) @by_ref @nullable @optional;
+               [[The updated region, or $NULL for all of it.]]
          }
       }
 
-      /* FIXME: too low-level? */
       @property buffer_borders {
          [[Duplicated pixel borders inside this buffer.
 
@@ -117,108 +138,110 @@ interface @beta Efl.Gfx.Buffer
          }
       }
 
-      /* Note: Not for bindings, only C/C++ */
       buffer_map {
-         [[Map a region of this buffer for read or write access by the CPU.
+         [[Map every plane of this buffer for access by the CPU.
 
-           Fetches data from the GPU if needed. This operation may be slow if
-           cpu_readable_fast or cpu_writeable_fast are not true, or if the
-           required colorspace is different from the internal one.
+           Fetches data from the GPU if needed, so it may be slow when the buffer
+           is not CPU-readable or when $cspace differs from the buffer's own.
 
-           Note that if the buffer has @.buffer_borders, then $x and $y may
-           be negative.
+           $planes is yours: allocate a run of @Efl.Gfx.Buffer_Rw_Plane once and
+           hand the same memory to every call. On success it is filled with one
+           entry per plane and its length set to what was written. If it is too
+           short, nothing is mapped, its length is set to the number of bytes
+           required and $false is returned -- so passing a zero-length run is a
+           way to ask how much is needed. @.plane_count answers the same question
+           without a call that can fail.
+
+           Note that if the buffer has @.buffer_borders then a mapped region may
+           start at negative coordinates.
+
+           Mapping is all-or-nothing: a buffer whose planes cannot all be mapped
+           fails rather than handing back a partial view. Not every backend can
+           map every format, so check the return value.
          ]]
          params {
-            @in mode: Efl.Gfx.Buffer_Access_Mode; [[Specifies whether to map for read-only,
-                                                    write-only or read-write access (OR combination of flags).]]
-            @in region: ptr(const(Eina.Rect)) @optional; [[The region to map.]]
-            @in cspace: Efl.Gfx.Colorspace @optional; [[Requested colorspace. If different from the internal cspace,
-                                                        map should try to convert the data into a new buffer.
-                                                        argb8888 by default.]]
-            @in plane: int @optional; [[Plane ID. 0 by default. Useful for planar formats only.]]
-            @out stride: int @optional; [[Returns the length in bytes of a mapped line]]
+            @in mode: Efl.Gfx.Buffer_Access_Mode;
+               [[Whether to map for reading, writing or both (an OR of the flags).]]
+            @inout planes: rw_slice<Efl.Gfx.Buffer_Rw_Plane>;
+               [[Caller-provided run, filled with one entry per plane.]]
+            @in region: const(Eina.Rect) @by_ref @nullable @optional;
+               [[The region to map, or $NULL for the whole buffer.]]
+            @in cspace: Efl.Gfx.Colorspace @optional;
+               [[Requested colorspace. If it differs from the buffer's own, the
+                 data is converted into a new buffer. argb8888 by default.]]
          }
-         return: Eina.Rw_Slice; [[The data slice. In case of failure, the
-            memory pointer will be $null.]]
+         return: bool; [[$true on success.]]
       }
       buffer_unmap {
-         [[Unmap a region of this buffer, and update the internal data if needed.
+         [[Release a mapping taken with @.buffer_map, writing back if it was
+           mapped for writing.
 
-           EFL will update the internal image if the map had write access.
-
-           Note: The $slice struct does not need to be the one returned
-           by @.buffer_map, only its contents ($mem and $len) must match. But
-           after a call to @.buffer_unmap the original $slice structure is not
-           valid anymore.
+           Hand back the run @.buffer_map filled in. Every plane is released
+           together; there is no way to release one and keep another. The run's
+           contents are not valid afterwards.
          ]]
          params {
-            @in slice: Eina.Rw_Slice; [[Data slice returned by a previous call to map.]]
+            @in planes: slice<Efl.Gfx.Buffer_Rw_Plane>;
+               [[The run @.buffer_map filled in.]]
          }
-         return: bool; [[$true on success, $false otherwise]]
+         return: bool; [[$true on success.]]
       }
       buffer_copy_set {
-         [[Set the pixels for this buffer by copying them, or allocate
-           a new memory region.
+         [[Set this buffer's pixels by copying them, or allocate an empty buffer.
 
-           This will allocate a new buffer in memory and copy the input
-           $pixels to it. The internal colorspace is not guaranteed to
-           be preserved, and colorspace conversion may happen internally.
+           The input is copied, so $planes may be released afterwards. The
+           internal colorspace is not guaranteed to be preserved; conversion may
+           happen. Any previous pixel data is dropped.
 
-           If $pixels is $null, then a new empty buffer will be allocated.
-           If the buffer already had pixel data, the previous image data will
-           be dropped. This is the same as @.buffer_managed_set.
-
-           The memory buffer $pixels must be large enough to hold
-           $width x $height pixels encoded in the colorspace $cspace.
-
-           $slice should not be the return value of @.buffer_managed_get.
+           Pass a zero-length $planes to allocate an empty buffer of $size.
+           Otherwise it must hold one entry per plane, each large enough for
+           $size in $cspace. Only each plane's $pixels and $stride are read: its
+           dimensions follow from $size and $cspace, so its $size is ignored.
          ]]
          params {
-            @in slice: ptr(const(Eina.Slice)) @nullable; [[If $null, allocates an empty buffer]]
+            @in planes: slice<Efl.Gfx.Buffer_Plane>;
+               [[One entry per plane, or empty to allocate.]]
             @in size: Eina.Size2D; [[The size in pixels.]]
-            @in stride: int @optional; [[If 0, automatically guessed from the $width.]]
             @in cspace: Efl.Gfx.Colorspace @optional; [[argb8888 by default.]]
-            @in plane: int @optional; [[Plane ID. 0 by default. Useful for planar formats only.]]
          }
-         return: bool; [[$true on success, $false otherwise]]
+         return: bool; [[$true on success.]]
       }
       buffer_managed_set {
-         [[Set the pixels for this buffer, managed externally by the client.
+         [[Set this buffer's pixels without copying, leaving them owned by the
+           caller.
 
-           EFL will use the pixel data directly, and update the GPU-side
-           texture if required. This will mark the image as dirty. If $slice
-           is $null, this will detach the pixel data.
+           EFL uses the memory directly and updates the GPU-side texture when it
+           has to, so the memory must stay valid and unchanged until it is
+           replaced. Any previous pixel data is dropped.
 
-           If the buffer already had pixel data, the previous image data will
-           be dropped. This is the same as @.buffer_copy_set.
+           Pass a zero-length $planes to detach the current pixels. Otherwise it
+           must hold one entry per plane, each large enough for $size in $cspace.
+           Only each plane's $pixels and $stride are read: its dimensions follow
+           from $size and $cspace, so its $size is ignored.
 
-           The memory buffer $pixels must be large enough to hold
-           $width x $height pixels encoded in the colorspace $cspace.
-
-           See also @.buffer_copy_set if you want EFL to copy the input buffer
-           internally.
+           See @.buffer_copy_set to have EFL take a copy instead.
          ]]
          params {
-            @in slice: ptr(const(Eina.Slice)) @nullable; [[If $null, detaches the previous buffer.]]
+            @in planes: slice<Efl.Gfx.Buffer_Plane>;
+               [[One entry per plane, or empty to detach.]]
             @in size: Eina.Size2D; [[The size in pixels.]]
-            @in stride: int @optional; [[If 0, automatically guessed from the $width.]]
             @in cspace: Efl.Gfx.Colorspace @optional; [[argb8888 by default.]]
-            @in plane: int @optional; [[Plane ID. 0 by default. Useful for planar formats only.]]
          }
-         return: bool; [[$true on success, $false otherwise]]
+         return: bool; [[$true on success.]]
       }
       buffer_managed_get {
-         [[Get a direct pointer to the internal pixel data, if available.
+         [[Get the pixels previously handed over with @.buffer_managed_set.
 
-           This will return $null unless @.buffer_managed_set was used to pass
-           in an external data pointer.
+           Fills $planes the same way @.buffer_map does, including reporting the
+           required length when the run is too short. Returns $false when the
+           pixels are not caller-owned, which is the case unless
+           @.buffer_managed_set was used.
          ]]
          params {
-            @in plane: int @optional; [[Plane ID. 0 by default. Useful for
-               planar formats only.]]
+            @inout planes: rw_slice<Efl.Gfx.Buffer_Plane>;
+               [[Caller-provided run, filled with one entry per plane.]]
          }
-         return: Eina.Slice; [[The data slice. The memory pointer will be $null
-            in case of failure.]]
+         return: bool; [[$true on success.]]
       }
       /* Note: border, span and buffer flags not imported from ector buffer */
    }

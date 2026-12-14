@@ -224,7 +224,7 @@ _evas_common_rgba_image_plane_get(const RGBA_Image *im, int plane,
       case EVAS_COLORSPACE_YCBCR422601_PL:
         if (plane != 0) return EINA_FALSE;
         slice->mem = csdata[0];
-        slice->len = (h > 1) ? ((csdata[1] - csdata[0]) * h * 2) : (w * 2);
+        slice->len = (h > 1) ? ((csdata[1] - csdata[0]) * h) : (w * 2);
         return EINA_TRUE;
 
         // 2 planes

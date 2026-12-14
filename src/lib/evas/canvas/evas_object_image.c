@@ -1520,6 +1520,55 @@ _efl_canvas_image_internal_efl_gfx_buffer_colorspace_get(const Eo *eo_obj EINA_U
    return (Efl_Gfx_Colorspace)o->cur->cspace;
 }
 
+void
+_evas_image_plane_size_get(int cspace, int plane, int w, int h, int *pw, int *ph)
+{
+   if (plane > 0) switch (cspace)
+     {
+      case EVAS_COLORSPACE_YCBCR422P601_PL:
+      case EVAS_COLORSPACE_YCBCR422P709_PL:
+        /* Cb and Cr are stored as h/2 rows of w/2, not the w/2 by h that 4:2:2
+         * would suggest. */
+        w /= 2;
+        h /= 2;
+        break;
+      case EVAS_COLORSPACE_YCBCR420NV12601_PL:
+      case EVAS_COLORSPACE_YCBCR420TM12601_PL:
+        /* Cb and Cr interleaved: full width, half the rows. */
+        h /= 2;
+        break;
+      default:
+        break;
+     }
+   if (pw) *pw = w;
+   if (ph) *ph = h;
+}
+
+/* The planes _evas_common_rgba_image_plane_get() hands back for each colorspace.
+ * _evas_image_plane_size_get() gives each one's dimensions, which for a chroma
+ * plane are smaller than the buffer's.
+ */
+EOLIAN static int
+_efl_canvas_image_internal_efl_gfx_buffer_plane_count_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+{
+   switch (o->cur->cspace)
+     {
+      case EVAS_COLORSPACE_YCBCR422P601_PL:
+      case EVAS_COLORSPACE_YCBCR422P709_PL:
+        return 3;
+
+      case EVAS_COLORSPACE_RGB565_A5P:
+      case EVAS_COLORSPACE_YCBCR420NV12601_PL:
+      case EVAS_COLORSPACE_YCBCR420TM12601_PL:
+      case EVAS_COLORSPACE_ETC1_ALPHA:
+        return 2;
+
+      default:
+        /* YCBCR422601_PL included: Y, Cb, Y, Cr interleaved in one plane. */
+        return 1;
+     }
+}
+
 static void
 _on_image_native_surface_del(void *data EINA_UNUSED, Evas *e EINA_UNUSED, Evas_Object *obj, void *einfo EINA_UNUSED)
 {

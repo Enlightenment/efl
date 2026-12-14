@@ -1144,6 +1144,7 @@ extern "C" {
 #endif
 
 Evas_Object *evas_object_new(Evas *e);
+void _evas_image_plane_size_get(int cspace, int plane, int w, int h, int *pw, int *ph);
 void evas_object_change_reset(Evas_Object_Protected_Data *obj);
 void evas_object_clip_recalc_do(Evas_Object_Protected_Data *obj, Evas_Object_Protected_Data *clipper);
 void evas_object_cur_prev(Evas_Object_Protected_Data *obj);

@@ -290,33 +290,38 @@ _proxy_image_get(Evas_Image_Data *o)
      return source->proxy->surface;
 }
 
-EOLIAN static Eina_Rw_Slice
+EOLIAN static Eina_Bool
 _efl_canvas_proxy_efl_gfx_buffer_buffer_map(Eo *eo_obj, void *_pd EINA_UNUSED,
                                             Efl_Gfx_Buffer_Access_Mode mode,
+                                            Eina_Rw_Slice *planes,
                                             const Eina_Rect *region,
-                                            Efl_Gfx_Colorspace cspace, int plane,
-                                            int *stride)
+                                            Efl_Gfx_Colorspace cspace)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Efl_Gfx_Buffer_Rw_Plane *out;
    int s = 0, width = 0, height = 0;
    Eina_Rw_Slice slice = {};
    int x, y, w, h;
    void *image;
 
-   if (!ENFN->image_data_map)
-     goto end; // not implemented
+   EINA_SAFETY_ON_NULL_RETURN_VAL(planes, EINA_FALSE);
 
-   if (plane)
+   /* a proxy renders its source into one packed surface, so it is always
+    * single-plane whatever the source was */
+   if (planes->len < sizeof(*out))
      {
-        ERR("invalid plane id for proxy object");
-        goto end;
+        planes->len = sizeof(*out);
+        return EINA_FALSE;
      }
+
+   if (!ENFN->image_data_map)
+     return EINA_FALSE; // not implemented
 
    if (mode & EFL_GFX_BUFFER_ACCESS_MODE_WRITE)
      {
         ERR("invalid map mode for proxy object");
-        goto end;
+        return EINA_FALSE;
      }
 
    image = _proxy_image_get(o);
@@ -328,7 +333,7 @@ _efl_canvas_proxy_efl_gfx_buffer_buffer_map(Eo *eo_obj, void *_pd EINA_UNUSED,
         // TODO: Create a map_surface and draw there. Maybe. This could
         // depend on the flags (eg. add a "force render" flag).
         WRN("This proxy image has no data available");
-        goto end;
+        return EINA_FALSE;
      }
 
    if (region)
@@ -349,35 +354,53 @@ _efl_canvas_proxy_efl_gfx_buffer_buffer_map(Eo *eo_obj, void *_pd EINA_UNUSED,
      {
         ERR("Invalid map dimensions: %dx%d +%d,%d. Image is %dx%d.",
             w, h, x, y, width, height);
-        goto end;
+        return EINA_FALSE;
      }
 
-   if (ENFN->image_data_map(ENC, &o->engine_data, &slice, &s, x, y, w, h, (Evas_Colorspace)cspace, mode, plane))
+   if (!ENFN->image_data_map(ENC, &o->engine_data, &slice, &s, x, y, w, h,
+                             (Evas_Colorspace)cspace, mode, 0))
      {
-        DBG("map(%p, %d,%d %dx%d plane:%d) -> " EINA_SLICE_FMT,
-            eo_obj, x, y, w, h, plane, EINA_SLICE_PRINT(slice));
+        DBG("map(%p, %d,%d %dx%d) -> (null)", eo_obj, x, y, w, h);
+        return EINA_FALSE;
      }
-   else DBG("map(%p, %d,%d %dx%d plane:%d) -> (null)", eo_obj, x, y, w, h, plane);
 
-end:
-   if (stride) *stride = s;
-   return slice;
+   DBG("map(%p, %d,%d %dx%d) -> " EINA_SLICE_FMT,
+       eo_obj, x, y, w, h, EINA_SLICE_PRINT(slice));
+
+   out = planes->mem;
+   memset(out, 0, sizeof(*out));
+   out[0].pixels = slice;
+   out[0].stride = s;
+   out[0].size = EINA_SIZE2D(w, h);
+   planes->len = sizeof(*out);
+
+   return EINA_TRUE;
 }
 
 EOLIAN static Eina_Bool
 _efl_canvas_proxy_efl_gfx_buffer_buffer_unmap(Eo *eo_obj, void *_pd EINA_UNUSED,
-                                              const Eina_Rw_Slice slice)
+                                              Eina_Slice planes)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   const Efl_Gfx_Buffer_Rw_Plane *in = planes.mem;
+   size_t count = in ? planes.len / sizeof(*in) : 0;
+   Eina_Bool ret = EINA_TRUE;
+   size_t i;
 
-   if (!slice.mem || !ENFN->image_data_unmap || !o->engine_data)
+   if (!count || !ENFN->image_data_unmap || !o->engine_data)
      return EINA_FALSE;
 
-   if (!ENFN->image_data_unmap(ENC, o->engine_data, &slice))
-     return EINA_FALSE;
+   for (i = 0; i < count; i++)
+     {
+        Eina_Rw_Slice slice = in[i].pixels;
 
-   return EINA_TRUE;
+        if (!slice.mem) continue;
+        if (!ENFN->image_data_unmap(ENC, o->engine_data, &slice))
+          ret = EINA_FALSE;
+     }
+
+   return ret;
 }
 
 /* Some moron just set a proxy on a proxy.

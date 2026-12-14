@@ -1062,6 +1062,177 @@ EFL_START_TEST(evas_object_image_scale_method)
 }
 EFL_END_TEST
 
+/* efl_gfx_buffer_map() fills a caller-provided run of planes. Every mapping
+ * below uses a single-plane colorspace, so wrap the run handling once. */
+typedef struct
+{
+   Efl_Gfx_Buffer_Rw_Plane plane;
+   Eina_Rw_Slice run;
+} Test_Map;
+
+static Eina_Bool
+_test_map(Test_Map *m, Eo *o, Efl_Gfx_Buffer_Access_Mode mode,
+          const Eina_Rect *region, Efl_Gfx_Colorspace cs)
+{
+   m->run = (Eina_Rw_Slice) { .len = sizeof(m->plane), .mem = &m->plane };
+   return efl_gfx_buffer_map(o, mode, &m->run, region, cs);
+}
+
+static Eina_Bool
+_test_unmap(Test_Map *m, Eo *o)
+{
+   return efl_gfx_buffer_unmap(o, (Eina_Slice) { .len = m->run.len, .mem = m->run.mem });
+}
+
+EFL_START_TEST(evas_object_image_planar)
+{
+   Evas *e = _setup_evas();
+   const int w = 64, h = 32;
+   Efl_Gfx_Buffer_Plane in[2] = { { { 0 } } }, out[2] = { { { 0 } } };
+   unsigned char *luma, *chroma;
+   Eina_Rw_Slice got;
+   Eina_Slice run;
+   Eo *o;
+
+   luma = malloc(w * h);
+   chroma = malloc(w * (h / 2));
+   fail_if(!luma || !chroma);
+   memset(luma, 0x40, w * h);
+   memset(chroma, 0x80, w * (h / 2));
+
+   o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
+
+   /* NV12: a full-size luma plane and one chroma plane at half the height,
+    * with Cb and Cr interleaved. */
+   in[0].pixels = (Eina_Slice) { .len = w * h, .mem = luma };
+   in[0].stride = w;
+   in[0].size = EINA_SIZE2D(w, h);
+   in[1].pixels = (Eina_Slice) { .len = w * (h / 2), .mem = chroma };
+   in[1].stride = w;
+   in[1].size = EINA_SIZE2D(w, h / 2);
+   run = (Eina_Slice) { .len = sizeof(in), .mem = in };
+
+   fail_if(!efl_gfx_buffer_managed_set(o, run, EINA_SIZE2D(w, h),
+                                       EFL_GFX_COLORSPACE_YCBCR420NV12601_PL));
+
+   fail_if(efl_gfx_buffer_plane_count_get(o) != 2);
+
+   // a run that is too short fills nothing and reports what is needed
+   got = (Eina_Rw_Slice) { 0 };
+   fail_if(efl_gfx_buffer_managed_get(o, &got));
+   fail_if(got.len != sizeof(out));
+
+   got = (Eina_Rw_Slice) { .len = sizeof(out), .mem = out };
+   fail_if(!efl_gfx_buffer_managed_get(o, &got));
+   fail_if(got.len != sizeof(out));
+
+   // the pixels come back unchanged, and the chroma plane is the smaller one
+   fail_if(out[0].pixels.mem != luma);
+   fail_if(out[1].pixels.mem != chroma);
+   fail_if(out[0].size.w != w || out[0].size.h != h);
+   fail_if(out[1].size.h != (h / 2));
+   fail_if(out[1].pixels.len >= out[0].pixels.len);
+
+   // and each plane reports the stride it was handed in with
+   fail_if(out[0].stride != w);
+   fail_if(out[1].stride != w);
+
+   // detaching takes an empty run
+   fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { 0 }, EINA_SIZE2D(w, h),
+                                       EFL_GFX_COLORSPACE_ARGB8888));
+   fail_if(efl_gfx_buffer_plane_count_get(o) != 1);
+
+   efl_del(o);
+   free(luma);
+   free(chroma);
+   evas_free(e);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_image_planar_strides)
+{
+   Evas *e = _setup_evas();
+   const int w = 64, h = 32, luma_stride = w + 16, chroma_stride = (w / 2) + 8;
+   Efl_Gfx_Buffer_Plane in[3] = { { { 0 } } }, out[3] = { { { 0 } } };
+   unsigned char *luma, *cb, *cr;
+   Eina_Rw_Slice got = { .len = sizeof(out), .mem = out };
+   Eo *o;
+
+   luma = calloc(luma_stride, h);
+   cb = calloc(chroma_stride, h / 2);
+   cr = calloc(chroma_stride, h / 2);
+   fail_if(!luma || !cb || !cr);
+
+   /* 4:2:2 planar: the chroma planes are half as wide as the luma one, and
+    * every plane here carries padding after its rows. */
+   in[0].pixels = (Eina_Slice) { .len = luma_stride * h, .mem = luma };
+   in[0].stride = luma_stride;
+   in[1].pixels = (Eina_Slice) { .len = chroma_stride * (h / 2), .mem = cb };
+   in[1].stride = chroma_stride;
+   in[2].pixels = (Eina_Slice) { .len = chroma_stride * (h / 2), .mem = cr };
+   in[2].stride = chroma_stride;
+
+   o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
+   fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(in), .mem = in },
+                                       EINA_SIZE2D(w, h),
+                                       EFL_GFX_COLORSPACE_YCBCR422P601_PL));
+   fail_if(efl_gfx_buffer_plane_count_get(o) != 3);
+   fail_if(!efl_gfx_buffer_managed_get(o, &got));
+
+   fail_if(out[0].pixels.mem != luma);
+   fail_if(out[1].pixels.mem != cb);
+   fail_if(out[2].pixels.mem != cr);
+   ck_assert_int_eq(out[0].stride, luma_stride);
+   ck_assert_int_eq(out[1].stride, chroma_stride);
+   ck_assert_int_eq(out[2].stride, chroma_stride);
+   ck_assert_int_eq(out[0].size.w, w);
+   ck_assert_int_eq(out[1].size.w, w / 2);
+   ck_assert_int_eq(out[2].size.w, w / 2);
+
+   efl_del(o);
+   free(luma);
+   free(cb);
+   free(cr);
+   evas_free(e);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_image_packed_422_stride)
+{
+   Evas *e = _setup_evas();
+   const int w = 32, h = 8, pitch = (w * 2) + 16;
+   Efl_Gfx_Buffer_Plane in[1] = { { { 0 } } }, out[1] = { { { 0 } } };
+   Eina_Rw_Slice got = { .len = sizeof(out), .mem = out };
+   unsigned char *pixels;
+   Eo *o;
+
+   pixels = calloc(pitch, h);
+   fail_if(!pixels);
+
+   /* One plane of interleaved Y,Cb,Y,Cr: two bytes per pixel, plus padding
+    * after every row. */
+   in[0].pixels = (Eina_Slice) { .len = pitch * h, .mem = pixels };
+   in[0].stride = pitch;
+
+   o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
+   fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(in), .mem = in },
+                                       EINA_SIZE2D(w, h),
+                                       EFL_GFX_COLORSPACE_YCBCR422601_PL));
+   ck_assert_int_eq(efl_gfx_buffer_plane_count_get(o), 1);
+   fail_if(!efl_gfx_buffer_managed_get(o, &got));
+
+   fail_if(out[0].pixels.mem != pixels);
+   ck_assert_int_eq(out[0].stride, pitch);
+   ck_assert_int_eq(out[0].pixels.len, pitch * h);
+   ck_assert_int_eq(out[0].size.w, w);
+   ck_assert_int_eq(out[0].size.h, h);
+
+   efl_del(o);
+   free(pixels);
+   evas_free(e);
+}
+EFL_END_TEST
+
 // FIXME: belongs to another file
 EFL_START_TEST(evas_object_image_map_unmap)
 {
@@ -1074,6 +1245,7 @@ EFL_START_TEST(evas_object_image_map_unmap)
    uint32_t *data32;
    Eina_Bool all_white = 1, all_transparent = 1;
    Eina_Rw_Slice slice;
+   Test_Map m = { 0 };
    Eina_Rect r, r2;
    Eina_Size2D sz;
 
@@ -1091,20 +1263,39 @@ EFL_START_TEST(evas_object_image_map_unmap)
    r.w = (w / 2) & ~3;
    r.h = (h / 2) & ~3;
 
+   // a run that is too short maps nothing and reports what is needed
+     {
+        Eina_Rw_Slice query = { 0 };
+
+        fail_if(efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, &query,
+                                   NULL, cs));
+        fail_if(query.len != (size_t) efl_gfx_buffer_plane_count_get(o) *
+                             sizeof(Efl_Gfx_Buffer_Rw_Plane));
+     }
+
    // same cspace, full image
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, NULL, cs, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                     NULL, cs));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // same cspace, partial image
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, &r, cs, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                     &r, cs));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // argb cspace, full image
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, NULL, EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                     NULL, EFL_GFX_COLORSPACE_ARGB8888));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
    data32 = slice.mem;
@@ -1116,16 +1307,22 @@ EFL_START_TEST(evas_object_image_map_unmap)
           all_white = 0;
      }
    fail_if(all_white || all_transparent);
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // argb cspace, partial image
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, &r, EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                     &r, EFL_GFX_COLORSPACE_ARGB8888));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // argb cspace, partial image, write
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_WRITE, &r, EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_WRITE,
+                     &r, EFL_GFX_COLORSPACE_ARGB8888));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
    data32 = slice.mem;
@@ -1135,19 +1332,21 @@ EFL_START_TEST(evas_object_image_map_unmap)
           data32[y*stride/4 + x] = 0xFF00FF00;
           data32[(y+1)*stride/4 + x] = 0xFFFF0000;
        }
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // argb cspace, partial image, write
    r2 = r;
    r2.h = r.h / 2;
-   slice = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ | EFL_GFX_BUFFER_ACCESS_MODE_WRITE,
-                              &r2, EFL_GFX_COLORSPACE_GRY8, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ | EFL_GFX_BUFFER_ACCESS_MODE_WRITE,
+                     &r2, EFL_GFX_COLORSPACE_GRY8));
+   slice = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!slice.len || !slice.mem);
    fail_if(!stride);
    for (int y = 0; y < r.h / 4; y++)
      for (int x = 0; x < r.w; x++)
        slice.bytes[y*stride + x] = x & 0xFF;
-   efl_gfx_buffer_unmap(o, slice);
+   fail_if(!_test_unmap(&m, o));
 
    // save file, verify its pixels
    fd = eina_file_mkstemp("/tmp/evas-test.XXXXXX.png", &tmp);
@@ -1156,6 +1355,7 @@ EFL_START_TEST(evas_object_image_map_unmap)
    if (efl_file_save(o, tmp, NULL, NULL))
      {
         Eina_Rw_Slice sorig, sdest;
+        Test_Map morig = { 0 }, mdest = { 0 };
         int w2, h2, stride2, x, y;
         uint32_t *dest, *orig;
 
@@ -1171,11 +1371,17 @@ EFL_START_TEST(evas_object_image_map_unmap)
         fail_if(w2 != w);
         fail_if(h2 != h);
 
-        sorig = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ, NULL, EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+        fail_if(!_test_map(&morig, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                           NULL, EFL_GFX_COLORSPACE_ARGB8888));
+        sorig = morig.plane.pixels;
+        stride = morig.plane.stride;
         fail_if(!sorig.len || !sorig.mem);
         fail_if(!stride);
 
-        sdest = efl_gfx_buffer_map(o2, EFL_GFX_BUFFER_ACCESS_MODE_READ, NULL, EFL_GFX_COLORSPACE_ARGB8888, 0, &stride2);
+        fail_if(!_test_map(&mdest, o2, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                           NULL, EFL_GFX_COLORSPACE_ARGB8888));
+        sdest = mdest.plane.pixels;
+        stride2 = mdest.plane.stride;
         fail_if(sorig.len != sdest.len);
         fail_if(stride2 != stride);
 
@@ -1216,8 +1422,8 @@ EFL_START_TEST(evas_object_image_map_unmap)
           }
 #pragma GCC diagnostic pop
 
-        efl_gfx_buffer_unmap(o, sorig);
-        efl_gfx_buffer_unmap(o2, sdest);
+        fail_if(!_test_unmap(&morig, o));
+        fail_if(!_test_unmap(&mdest, o2));
      }
    else unlink(tmp);
    eina_tmpstr_del(tmp);
@@ -1241,8 +1447,9 @@ EFL_START_TEST(evas_object_image_buffer_copy)
    Evas *e = _setup_evas();
    const int w = 8, h = 4;
    const int stride = (w + 3) * 4;   /* padded rows: the harder case */
+   Efl_Gfx_Buffer_Plane plane = { { 0 } };
    unsigned int *src, *back;
-   Eina_Slice slice;
+   Eina_Slice run;
    Eo *o;
    int x, y;
 
@@ -1258,9 +1465,13 @@ EFL_START_TEST(evas_object_image_buffer_copy)
 
    o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
 
-   slice = (Eina_Slice) { .len = (size_t) stride * h, .mem = src };
-   fail_if(!efl_gfx_buffer_copy_set(o, &slice, EINA_SIZE2D(w, h), stride,
-                                    EFL_GFX_COLORSPACE_ARGB8888, 0));
+   plane.pixels = (Eina_Slice) { .len = (size_t) stride * h, .mem = src };
+   plane.stride = stride;
+   plane.size = EINA_SIZE2D(w, h);
+   run = (Eina_Slice) { .len = sizeof(plane), .mem = &plane };
+
+   fail_if(!efl_gfx_buffer_copy_set(o, run, EINA_SIZE2D(w, h),
+                                    EFL_GFX_COLORSPACE_ARGB8888));
 
    /* Copied means copied: the source goes away and the image keeps its
       pixels. */
@@ -1303,13 +1514,15 @@ _buffer_pattern_fill(unsigned char *pixels, int w, int h, int stride)
 static void
 _buffer_pattern_check(Eo *o, int w, int h)
 {
+   Test_Map m = { 0 };
    Eina_Rw_Slice map;
-   int stride = 0;
+   int stride;
    int x, y;
 
-   map = efl_gfx_buffer_map(o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
-                            &EINA_RECT(0, 0, w, h),
-                            EFL_GFX_COLORSPACE_ARGB8888, 0, &stride);
+   fail_if(!_test_map(&m, o, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                      &EINA_RECT(0, 0, w, h), EFL_GFX_COLORSPACE_ARGB8888));
+   map = m.plane.pixels;
+   stride = m.plane.stride;
    fail_if(!map.mem);
 
    for (y = 0; y < h; y++)
@@ -1324,7 +1537,7 @@ _buffer_pattern_check(Eo *o, int w, int h)
           }
      }
 
-   efl_gfx_buffer_unmap(o, map);
+   fail_if(!_test_unmap(&m, o));
 }
 
 static Ecore_Evas *
@@ -1350,7 +1563,7 @@ EFL_START_TEST(evas_object_image_buffer_managed_gl)
 {
    const int w = 8, h = 4;
    unsigned char *pixels;
-   Eina_Slice slice, managed;
+   Efl_Gfx_Buffer_Plane plane, managed = { 0 };
    Ecore_Evas *ee;
    Eo *o;
 
@@ -1362,12 +1575,15 @@ EFL_START_TEST(evas_object_image_buffer_managed_gl)
         _buffer_pattern_fill(pixels, w, h, w * 4);
 
         o = efl_add(EFL_CANVAS_IMAGE_CLASS, ecore_evas_get(ee));
-        slice = (Eina_Slice) { .len = (size_t) w * h * 4, .mem = pixels };
-        fail_if(!efl_gfx_buffer_managed_set(o, &slice, EINA_SIZE2D(w, h), 0,
-                                            EFL_GFX_COLORSPACE_ARGB8888, 0));
+        plane = (Efl_Gfx_Buffer_Plane) {
+           .pixels = { .len = (size_t) w * h * 4, .mem = pixels },
+           .stride = w * 4, .size = EINA_SIZE2D(w, h) };
+        fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(plane), .mem = &plane },
+                                            EINA_SIZE2D(w, h),
+                                            EFL_GFX_COLORSPACE_ARGB8888));
 
-        managed = efl_gfx_buffer_managed_get(o, 0);
-        fail_if(managed.mem != pixels);
+        fail_if(!efl_gfx_buffer_managed_get(o, &(Eina_Rw_Slice) { .len = sizeof(managed), .mem = &managed }));
+        fail_if(managed.pixels.mem != pixels);
         _buffer_pattern_check(o, w, h);
 
         efl_del(o);
@@ -1384,7 +1600,7 @@ EFL_START_TEST(evas_object_image_buffer_copy_gl)
    const int w = 8, h = 4;
    const int stride = (w + 3) * 4;
    unsigned char *src;
-   Eina_Slice slice;
+   Efl_Gfx_Buffer_Plane plane;
    Ecore_Evas *ee;
    Eo *o;
 
@@ -1396,9 +1612,12 @@ EFL_START_TEST(evas_object_image_buffer_copy_gl)
         _buffer_pattern_fill(src, w, h, stride);
 
         o = efl_add(EFL_CANVAS_IMAGE_CLASS, ecore_evas_get(ee));
-        slice = (Eina_Slice) { .len = (size_t) stride * h, .mem = src };
-        fail_if(!efl_gfx_buffer_copy_set(o, &slice, EINA_SIZE2D(w, h), stride,
-                                         EFL_GFX_COLORSPACE_ARGB8888, 0));
+        plane = (Efl_Gfx_Buffer_Plane) {
+           .pixels = { .len = (size_t) stride * h, .mem = src },
+           .stride = stride, .size = EINA_SIZE2D(w, h) };
+        fail_if(!efl_gfx_buffer_copy_set(o, (Eina_Slice) { .len = sizeof(plane), .mem = &plane },
+                                         EINA_SIZE2D(w, h),
+                                         EFL_GFX_COLORSPACE_ARGB8888));
 
         memset(src, 0xa5, (size_t) stride * h);
         free(src);
@@ -1997,6 +2216,9 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_map_unmap);
    tcase_add_test(tc, evas_object_image_scale_method);
    tcase_add_test(tc, evas_object_image_buffer_copy);
+   tcase_add_test(tc, evas_object_image_planar);
+   tcase_add_test(tc, evas_object_image_planar_strides);
+   tcase_add_test(tc, evas_object_image_packed_422_stride);
 #endif
    if (getenv("DISPLAY"))
      {

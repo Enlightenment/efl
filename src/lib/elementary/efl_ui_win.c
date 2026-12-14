@@ -3553,16 +3553,24 @@ _elm_win_xwin_update(Efl_Ui_Win_Data *sd)
              int w = 0, h = 0, stride = 0, x, y;
              Eina_Bool unmap = EINA_FALSE;
              Eina_Rw_Slice sl = { 0 };
+             Eina_Slice mapped = { 0 };
 
              if (efl_isa(image, EFL_CANVAS_IMAGE_CLASS))
                {
+                  Efl_Gfx_Buffer_Rw_Plane plane = { 0 };
+                  Eina_Rw_Slice planes = { .len = sizeof(plane), .mem = &plane };
                   Eina_Rect rect = { 0 };
 
-                  unmap = EINA_TRUE;
                   rect.size = efl_gfx_buffer_size_get(image);
-                  sl = efl_gfx_buffer_map(image, EFL_GFX_BUFFER_ACCESS_MODE_READ,
-                                          &rect, EFL_GFX_COLORSPACE_ARGB8888, 0,
-                                          &stride);
+                  /* an icon is argb8888, so one plane is all there is to map */
+                  unmap = efl_gfx_buffer_map(image, EFL_GFX_BUFFER_ACCESS_MODE_READ,
+                                             &planes, &rect, EFL_GFX_COLORSPACE_ARGB8888);
+                  if (unmap)
+                    {
+                       sl = plane.pixels;
+                       stride = plane.stride;
+                       mapped = (Eina_Slice) { .len = planes.len, .mem = planes.mem };
+                    }
                   w = rect.w;
                   h = rect.h;
                }
@@ -3610,7 +3618,7 @@ _elm_win_xwin_update(Efl_Ui_Win_Data *sd)
                               }
                          }
                     }
-                  if (unmap) efl_gfx_buffer_unmap(image, sl);
+                  if (unmap) efl_gfx_buffer_unmap(image, mapped);
                   else evas_object_image_data_set(image, sl.mem);
                }
           }
