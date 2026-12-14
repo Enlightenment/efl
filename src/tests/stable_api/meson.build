@@ -29,6 +29,10 @@ stable_api_consumers = [
   ['efl-observer',    'consumer_efl_observer.c',    'build_ecore',      'ecore'],
   # not an umbrella header either: the Efl.Io family
   ['efl-io',          'consumer_efl_io.c',          'build_ecore',      'ecore'],
+  # the models that sit between a source and a view: composed, stable-only
+  ['efl-model-stack', 'consumer_efl_model_stack.c', 'build_elementary', 'elementary'],
+  # the D-Bus model tree, named by string rather than by C handle
+  ['eldbus-model',    'consumer_eldbus_model.c',    'build_eldbus',     'eldbus'],
   # not an umbrella header: the widget trunk exercised through Efl_Ui.h, which is
   # what "the stable API is usable" has to mean in practice
   ['widget-trunk',    'consumer_widget_trunk.c',    'build_elementary', 'elementary'],
