@@ -671,14 +671,6 @@ _efl_canvas_image_efl_gfx_frame_controller_frame_get(const Eo *eo_obj, void *_pd
    return _evas_image_animated_frame_get(eo_obj);
 }
 
-EOLIAN static Eina_Size2D
-_efl_canvas_image_efl_gfx_buffer_buffer_size_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
-{
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
-
-   return EINA_SIZE2D(o->cur->image.w, o->cur->image.h);
-}
-
 static Eina_Bool
 _image_pixels_set(Evas_Object_Protected_Data *obj,
                   Evas_Image_Data *o, const Eina_Slice *slice,
@@ -877,118 +869,6 @@ _efl_canvas_image_efl_gfx_buffer_buffer_managed_get(Eo *eo_obj, void *_pd EINA_U
 
    planes->len = need;
    return EINA_TRUE;
-}
-
-EOLIAN static Eina_Bool
-_efl_canvas_image_efl_gfx_buffer_buffer_map(Eo *eo_obj, void *_pd EINA_UNUSED,
-                                            Efl_Gfx_Buffer_Access_Mode mode,
-                                            Eina_Rw_Slice *planes,
-                                            const Eina_Rect *region,
-                                            Efl_Gfx_Colorspace cspace)
-{
-   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
-   Efl_Gfx_Buffer_Rw_Plane *out;
-   int width = 0, height = 0, x, y, w, h;
-   int count, i;
-   size_t need;
-
-   EINA_SAFETY_ON_NULL_RETURN_VAL(planes, EINA_FALSE);
-
-   count = efl_gfx_buffer_plane_count_get(eo_obj);
-   need = (size_t) count * sizeof(*out);
-   if (planes->len < need)
-     {
-        /* not an error: this is how a caller asks how much room to provide */
-        planes->len = need;
-        return EINA_FALSE;
-     }
-
-   if (!ENFN->image_data_map)
-     return EINA_FALSE; // not implemented
-
-   if (o->engine_data)
-     ENFN->image_size_get(ENC, o->engine_data, &width, &height);
-
-   if (!o->engine_data || !width || !height)
-     {
-        WRN("This image has no data available");
-        return EINA_FALSE;
-     }
-
-   if (region)
-     {
-        x = region->x;
-        y = region->y;
-        w = region->w;
-        h = region->h;
-     }
-   else
-     {
-        x = y = 0;
-        w = width;
-        h = height;
-     }
-
-   if ((x < 0) || (y < 0) || (w <= 0) || (h <= 0) || ((x + w) > width) || ((y + h) > height))
-     {
-        ERR("Invalid map dimensions: %dx%d +%d,%d. Image is %dx%d.",
-            w, h, x, y, width, height);
-        return EINA_FALSE;
-     }
-
-   out = planes->mem;
-   memset(out, 0, need);
-
-   for (i = 0; i < count; i++)
-     {
-        Eina_Rw_Slice slice = {};
-        int stride = 0, pw = 0, ph = 0;
-
-        if (!ENFN->image_data_map(ENC, &o->engine_data, &slice, &stride,
-                                  x, y, w, h, (Evas_Colorspace)cspace, mode, i))
-          {
-             DBG("map(%p, %d,%d %dx%d plane:%d) -> (null)", eo_obj, x, y, w, h, i);
-             /* release whatever already succeeded: a partial map is not a map */
-             while (i-- > 0)
-               ENFN->image_data_unmap(ENC, o->engine_data, &out[i].pixels);
-             return EINA_FALSE;
-          }
-
-        _evas_image_plane_size_get(o->cur->cspace, i, w, h, &pw, &ph);
-        out[i].pixels = slice;
-        out[i].stride = stride;
-        out[i].size = EINA_SIZE2D(pw, ph);
-     }
-
-   planes->len = need;
-   return EINA_TRUE;
-}
-
-EOLIAN static Eina_Bool
-_efl_canvas_image_efl_gfx_buffer_buffer_unmap(Eo *eo_obj, void *_pd EINA_UNUSED,
-                                              Eina_Slice planes)
-{
-   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
-   const Efl_Gfx_Buffer_Rw_Plane *in = planes.mem;
-   Eina_Bool ok = EINA_TRUE;
-   size_t i, count;
-
-   if (!in || !ENFN->image_data_unmap || !o->engine_data)
-     return EINA_FALSE;
-
-   count = planes.len / sizeof(*in);
-   for (i = 0; i < count; i++)
-     {
-        Eina_Rw_Slice slice = in[i].pixels;
-
-        if (!slice.mem) continue;
-        if (!ENFN->image_data_unmap(ENC, o->engine_data, &slice))
-          ok = EINA_FALSE;
-     }
-
-   return ok;
 }
 
 EOLIAN static void

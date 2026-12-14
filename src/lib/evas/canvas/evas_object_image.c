@@ -1112,6 +1112,194 @@ _efl_canvas_image_base_efl_gfx_image_can_downscale_get(const Eo *eo_obj EINA_UNU
    return o->can_downscale;
 }
 
+EOLIAN static Eina_Bool
+_efl_canvas_image_base_efl_gfx_buffer_buffer_map(Eo *eo_obj, Evas_Image_Data *o,
+                                                 Efl_Gfx_Buffer_Access_Mode mode,
+                                                 Eina_Rw_Slice *planes,
+                                                 const Eina_Rect *region,
+                                                 Efl_Gfx_Colorspace cspace)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Efl_Gfx_Buffer_Rw_Plane *out;
+   int width = 0, height = 0, x, y, w, h;
+   int count, i;
+   size_t need;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(planes, EINA_FALSE);
+
+   count = efl_gfx_buffer_plane_count_get(eo_obj);
+   need = (size_t) count * sizeof(*out);
+   if (planes->len < need)
+     {
+        /* not an error: this is how a caller asks how much room to provide */
+        planes->len = need;
+        return EINA_FALSE;
+     }
+
+   if (!ENFN->image_data_map)
+     return EINA_FALSE; // not implemented
+
+   if (o->engine_data)
+     ENFN->image_size_get(ENC, o->engine_data, &width, &height);
+
+   if (!o->engine_data || !width || !height)
+     {
+        WRN("This image has no data available");
+        return EINA_FALSE;
+     }
+
+   if (region)
+     {
+        x = region->x;
+        y = region->y;
+        w = region->w;
+        h = region->h;
+     }
+   else
+     {
+        x = y = 0;
+        w = width;
+        h = height;
+     }
+
+   if ((x < 0) || (y < 0) || (w <= 0) || (h <= 0) || ((x + w) > width) || ((y + h) > height))
+     {
+        ERR("Invalid map dimensions: %dx%d +%d,%d. Image is %dx%d.",
+            w, h, x, y, width, height);
+        return EINA_FALSE;
+     }
+
+   out = planes->mem;
+   memset(out, 0, need);
+
+   for (i = 0; i < count; i++)
+     {
+        Eina_Rw_Slice slice = {};
+        int stride = 0, pw = 0, ph = 0;
+
+        if (!ENFN->image_data_map(ENC, &o->engine_data, &slice, &stride,
+                                  x, y, w, h, (Evas_Colorspace)cspace, mode, i))
+          {
+             DBG("map(%p, %d,%d %dx%d plane:%d) -> (null)", eo_obj, x, y, w, h, i);
+             /* release whatever already succeeded: a partial map is not a map */
+             while (i-- > 0)
+               ENFN->image_data_unmap(ENC, o->engine_data, &out[i].pixels);
+             return EINA_FALSE;
+          }
+
+        _evas_image_plane_size_get(o->cur->cspace, i, w, h, &pw, &ph);
+        out[i].pixels = slice;
+        out[i].stride = stride;
+        out[i].size = EINA_SIZE2D(pw, ph);
+     }
+
+   planes->len = need;
+   return EINA_TRUE;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_image_base_efl_gfx_buffer_buffer_unmap(Eo *eo_obj, Evas_Image_Data *o,
+                                                   Eina_Slice planes)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   const Efl_Gfx_Buffer_Rw_Plane *in = planes.mem;
+   Eina_Bool ok = EINA_TRUE;
+   size_t i, count;
+
+   if (!in || !ENFN->image_data_unmap || !o->engine_data)
+     return EINA_FALSE;
+
+   count = planes.len / sizeof(*in);
+   for (i = 0; i < count; i++)
+     {
+        Eina_Rw_Slice slice = in[i].pixels;
+
+        if (!slice.mem) continue;
+        if (!ENFN->image_data_unmap(ENC, o->engine_data, &slice))
+          ok = EINA_FALSE;
+     }
+
+   return ok;
+}
+
+EOLIAN static Eina_Size2D
+_efl_canvas_image_base_efl_gfx_buffer_buffer_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+{
+   return EINA_SIZE2D(o->cur->image.w, o->cur->image.h);
+}
+
+/* Efl.Gfx.Buffer and Efl.Gfx.View defaults for every canvas image.
+ *
+ * The trunk answers for the pixels it holds. Subclasses whose pixels come from
+ * somewhere else -- a proxy's source, a snapshot's backdrop -- inherit these and
+ * override only what they can genuinely do.
+ */
+
+EOLIAN static void
+_efl_canvas_image_base_efl_gfx_buffer_buffer_size_set(Eo *eo_obj EINA_UNUSED,
+                                                      Evas_Image_Data *o EINA_UNUSED,
+                                                      Eina_Size2D sz EINA_UNUSED)
+{
+   /* the interface documents this half as possibly read-only, and it is here:
+    * resizing the buffer in place would throw the pixels away */
+   WRN("buffer_size is read-only on a canvas image; use buffer_copy_set() or "
+       "buffer_managed_set() to replace the pixels.");
+}
+
+EOLIAN static void
+_efl_canvas_image_base_efl_gfx_view_view_size_set(Eo *eo_obj EINA_UNUSED,
+                                                  Evas_Image_Data *o EINA_UNUSED,
+                                                  Eina_Size2D sz EINA_UNUSED)
+{
+   /* likewise documented as possibly unimplemented: a decoded pixmap's view is
+    * its buffer, and rescaling belongs to the fill */
+   WRN("view_size is read-only on a canvas image; it follows the image size.");
+}
+
+EOLIAN static void
+_efl_canvas_image_base_efl_gfx_buffer_buffer_borders_get(const Eo *eo_obj EINA_UNUSED,
+                                                         Evas_Image_Data *o EINA_UNUSED,
+                                                         unsigned int *l, unsigned int *r,
+                                                         unsigned int *t, unsigned int *b)
+{
+   /* evas duplicates border pixels inside the engine for GL textures, but does
+    * not expose them through this object's buffer */
+   if (l) *l = 0;
+   if (r) *r = 0;
+   if (t) *t = 0;
+   if (b) *b = 0;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_image_base_efl_gfx_buffer_buffer_managed_get(Eo *eo_obj EINA_UNUSED,
+                                                         Evas_Image_Data *o EINA_UNUSED,
+                                                         Eina_Rw_Slice *planes EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_image_base_efl_gfx_buffer_buffer_managed_set(Eo *eo_obj EINA_UNUSED,
+                                                         Evas_Image_Data *o EINA_UNUSED,
+                                                         Eina_Slice planes EINA_UNUSED,
+                                                         Eina_Size2D size EINA_UNUSED,
+                                                         Efl_Gfx_Colorspace cspace EINA_UNUSED)
+{
+   WRN("this image's pixels come from elsewhere and cannot be set.");
+   return EINA_FALSE;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_image_base_efl_gfx_buffer_buffer_copy_set(Eo *eo_obj EINA_UNUSED,
+                                                      Evas_Image_Data *o EINA_UNUSED,
+                                                      Eina_Slice planes EINA_UNUSED,
+                                                      Eina_Size2D size EINA_UNUSED,
+                                                      Efl_Gfx_Colorspace cspace EINA_UNUSED)
+{
+   WRN("this image's pixels come from elsewhere and cannot be set.");
+   return EINA_FALSE;
+}
+
 EOLIAN static void
 _efl_canvas_image_base_efl_gfx_fill_fill_auto_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool setting)
 {

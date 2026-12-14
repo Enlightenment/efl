@@ -1,16 +1,29 @@
-/* FIXME: invalid type from evas/emile! */
-/* type @extern Evas.Animated_Loop_Hint: int; */
+enum Efl.Gfx.Frame_Controller_Loop_Hint {
+   [[How a frame-based animation should be replayed.
 
-enum @beta Efl.Gfx.Frame_Controller_Loop_Hint {
-   [[Frame loop modes]]
+     @since 1.30
+   ]]
    none = 0,       [[No looping order specified.]]
    loop = 1,       [[Standard loop: 1->2->3->1->2->3->1]]
    pingpong = 2    [[Ping-pong bouncing loop: 1->2->3->2->1->2->3->1]]
 }
 
-interface @beta Efl.Gfx.Frame_Controller
+interface Efl.Gfx.Frame_Controller
 {
-   [[Efl frame controller of frame based animated object interface.]]
+   [[An object whose content is a sequence of frames.
+
+     Implemented by anything that decodes to more than one image: an animated
+     GIF or WebP loaded into Efl.Canvas.Image, a Lottie or SVG animation in
+     Efl.Canvas.Vg_Object. It describes the sequence -- how many frames there
+     are, how long they last, how the loop should run -- and lets a player pick
+     which frame is showing. It does not run the animation itself; that is
+     @Efl.Player's job.
+
+     Every member reports what the loaded content says. On an object that is not
+     animated, @.frame_count is -1 and the rest is meaningless.
+
+     @since 1.30
+   ]]
 
    methods {
       @property animated {
@@ -48,7 +61,6 @@ interface @beta Efl.Gfx.Frame_Controller
          }
       }
       @property loop_type {
-         /* FIXME: external type used from evas / emile */
          [[The kind of looping the animated object does.
 
            If it returns @Efl.Gfx.Frame_Controller_Loop_Hint.loop, you should
@@ -98,8 +110,11 @@ interface @beta Efl.Gfx.Frame_Controller
             duration: double; [[Duration in seconds]]
          }
       }
-      @property sector {
+      @property sector @beta {
          [[The sector for playing section.
+
+           Stays beta: named sectors come from Lottie, only Efl.Canvas.Vg_Object
+           implements them, and every other frame source answers $false.
 
            Returns the start and end frame of the sector specified by the name.
          ]]

@@ -1,10 +1,14 @@
-class @beta Efl.Canvas.Proxy extends Efl.Canvas.Image_Base
+class Efl.Canvas.Proxy extends Efl.Canvas.Image_Base
 {
-   [[Low-level proxy image object.
+   [[An image whose pixels are another object's.
 
-     A proxy is a special kind of image containing the pixels from a source
-     object attached to it. It can be used to apply some sort of image
-     transformation to any object (eg. filters, map or zoom).
+     Set @.source and this object shows whatever that object draws, live. What
+     it is for is applying image operations to something that is not an image:
+     a filter, a map, a zoom, or simply the same widget drawn twice in two
+     places. The source keeps being drawn where it is; a proxy is a second view
+     of it, not a move.
+
+     @since 1.30
    ]]
    data: null;
    methods {

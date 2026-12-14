@@ -1,10 +1,15 @@
-class @beta Efl.Canvas.Snapshot extends Efl.Canvas.Image_Base
+class Efl.Canvas.Snapshot extends Efl.Canvas.Image_Base
 {
-   [[Low-level snapshot image object.
+   [[An image of whatever is drawn beneath it.
 
-     A snapshot is a special kind of image containing the pixels from
-     all the objects below it. This allows applications to save screenshots
-     of all or part of their UI, or apply filters to parts of the UI.
+     Place one over part of the canvas and it captures what is under it, which
+     is how an application screenshots its own UI, or applies a filter -- a blur
+     behind a popup, say -- to a region rather than to one object.
+
+     Unlike @Efl.Canvas.Proxy it is tied to a place on the canvas rather than to
+     a particular object, and it does not follow what it captured.
+
+     @since 1.30
    ]]
    data: null;
    implements {

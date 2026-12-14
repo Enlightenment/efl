@@ -102,6 +102,19 @@ EFL_START_TEST(evas_canvas_image_missing_file_error)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_canvas_image_file_set_error)
+{
+   Evas *e = _setup_evas();
+   Evas_Object *o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
+
+   /* setting a file is enough, nothing here asks for it to be loaded */
+   fail_if(efl_file_set(o, "/nonexistent/missing.png") == 0);
+   ck_assert_int_eq(efl_gfx_image_load_error_get(o), EFL_GFX_IMAGE_LOAD_ERROR_DOES_NOT_EXIST);
+
+   efl_del(o);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_object_image_loader)
 {
    Evas *e = _setup_evas();
@@ -2233,6 +2246,7 @@ void evas_test_image_object(TCase *tc)
    tcase_add_test(tc, evas_object_image_load_head_skip);
    tcase_add_test(tc, evas_object_image_missing_file_error);
    tcase_add_test(tc, evas_canvas_image_missing_file_error);
+   tcase_add_test(tc, evas_canvas_image_file_set_error);
 #ifdef BUILD_ENGINE_BUFFER
    tcase_add_test(tc, evas_object_image_buffer_crop_property);
    tcase_add_test(tc, evas_object_image_buffer_crop_render);

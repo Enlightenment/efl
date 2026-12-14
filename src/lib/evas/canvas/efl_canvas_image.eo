@@ -1,21 +1,32 @@
-class @beta Efl.Canvas.Image extends Efl.Canvas.Image_Base implements
+class Efl.Canvas.Image extends Efl.Canvas.Image_Base implements
                         Efl.Gfx.Image_Load_Controller, Efl.Gfx.Frame_Controller,
                         Efl.File
 {
-   [[Low-level Image object.
+   [[An image, from a file or from pixels the caller supplies.
 
-     This replaces the legacy Evas Object Image, with only image-related
-     interfaces: file and data images only. This object does not implement
-     any special features such as proxy, snapshot or GL.
+     The plain case: point it at a file with @Efl.File.file, or hand it pixels
+     through @Efl.Gfx.Buffer, and it draws them. Multi-frame content is exposed
+     through @Efl.Gfx.Frame_Controller, and loading can be steered with
+     @Efl.Gfx.Image_Load_Controller.
+
+     This is the drawing primitive, not the widget. An application arranging a
+     picture in a layout wants Efl.Ui.Image, which handles sizing, scaling
+     policy and theming on top of this.
+
+     Its siblings take their pixels from elsewhere: @Efl.Canvas.Proxy from
+     another object, @Efl.Canvas.Snapshot from whatever is drawn beneath it.
+
+     @since 1.30
    ]]
    data: null;
+   constructors {
+      Efl.File.file @optional;
+      Efl.File.key @optional;
+   }
    implements {
       Efl.Gfx.Buffer.buffer_managed_get;
       Efl.Gfx.Buffer.buffer_managed_set;
       Efl.Gfx.Buffer.buffer_copy_set;
-      Efl.Gfx.Buffer.buffer_size { get; }
-      Efl.Gfx.Buffer.buffer_map;
-      Efl.Gfx.Buffer.buffer_unmap;
       Efl.File.file { set; }
       Efl.File.loaded { get; }
       Efl.File.mmap { get; }
