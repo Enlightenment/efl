@@ -16,10 +16,6 @@
  * @}
  */
 
-
-#include "efl_loop_message_future.eo.h"
-#include "efl_loop_message_future_handler.eo.h"
-
 /**
  * @addtogroup Ecore_Main_Loop_Group
  *
@@ -30,17 +26,11 @@
 #include "efl_core_proc_env.eo.h"
 #include "efl_core_command_line.eo.h"
 
-#include "efl_loop_message.eo.h"
-#include "efl_loop_message_handler.eo.h"
-
 #include "efl_task.eo.h"
-#include "efl_thread.eo.h"
-#include "efl_threadio.eo.h"
 #include "efl_exe.eo.h"
 
 #include "efl_loop.eo.h"
 #include "efl_app.eo.h"
-#include "efl_appthread.eo.h"
 
 /* To be deprecated at some point */
 
@@ -74,7 +64,6 @@ EAPI int efl_loop_exit_code_process(Eina_Value *value);
 EAPI Eina_Future_Scheduler *efl_loop_future_scheduler_get(const Eo *obj);
 
 #include "efl_loop_fd.eo.h"
-#include "efl_loop_handler.eo.h"
 
 #include "efl_linear_interpolator.eo.h"
 #include "efl_accelerate_interpolator.eo.h"
@@ -124,7 +113,6 @@ EAPI Eo *efl_main_loop_get(void);
 
 #include "efl_loop_model.eo.h"
 #include "efl_generic_model.eo.h"
-#include "efl_container_model.eo.h"
 #include "efl_composite_model.eo.h"
 #include "efl_boolean_model.eo.h"
 #include "efl_filter_model.eo.h"

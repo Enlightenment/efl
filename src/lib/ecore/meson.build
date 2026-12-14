@@ -6,44 +6,14 @@ if sys_sun == true
    ecore_deps += [malloc]
 endif
 
-pub_legacy_eo_files = [
-  'ecore_event_message.eo',
-  'ecore_event_message_handler.eo',
-]
-
 pub_eo_file_target = []
-foreach eo_file : pub_legacy_eo_files
-  # Both generated files are declared, so ninja knows the .eo.c exists and puts
-  # it back if it goes missing. Only the header goes into the target list: the
-  # .eo.c is #included by a hand-written source, and meson would otherwise
-  # compile it alone, where it cannot see the types it needs. Indexing keeps
-  # the dependency on the whole target.
-  _eo_ct = custom_target('eolian_gen_' + eo_file,
-    input : eo_file,
-    output : [eo_file + '.h', eo_file + '.c'],
-    depfile : eo_file + '.d',
-    install : true,
-    install_dir : [dir_package_include, false],
-    command : eolian_gen + [ '-I', meson.current_source_dir(), eolian_include_directories,
-                           '-o', 'h:' + join_paths(meson.current_build_dir(), eo_file + '.h'),
-                           '-o', 'c:' + join_paths(meson.current_build_dir(), eo_file + '.c'),
-                           '-o', 'D:' + join_paths(meson.current_build_dir(), eo_file + '.d'),
-                           '-gchD', '@INPUT@'])
-  pub_eo_file_target += _eo_ct[0]
-endforeach
 
 pub_eo_files = [
   'efl_app.eo',
   'efl_loop.eo',
   'efl_loop_consumer.eo',
   'efl_loop_fd.eo',
-  'efl_loop_handler.eo',
-  'efl_loop_message.eo',
-  'efl_loop_message_handler.eo',
   'efl_exe.eo',
-  'efl_thread.eo',
-  'efl_threadio.eo',
-  'efl_appthread.eo',
   'efl_task.eo',
   'efl_io_closer_fd.eo',
   'efl_io_positioner_fd.eo',
@@ -64,11 +34,8 @@ pub_eo_files = [
   'efl_bounce_interpolator.eo',
   'efl_spring_interpolator.eo',
   'efl_cubic_bezier_interpolator.eo',
-  'efl_loop_message_future_handler.eo',
-  'efl_loop_message_future.eo',
   'efl_loop_model.eo',
   'efl_generic_model.eo',
-  'efl_container_model.eo',
   'efl_boolean_model.eo',
   'efl_composite_model.eo',
   'efl_core_env.eo',
@@ -99,6 +66,44 @@ foreach eo_file : pub_eo_files
 endforeach
 
 pub_eo_types_files = []
+
+# Built and used by ecore, never installed: the plumbing under the legacy
+# ecore_event and fd handler API, the Eo thread classes, and a model that is
+# not one a binding can use. None of them is named by an installed .eo or
+# header, so nothing outside the tree can reach them, and the C API that does
+# the same work stays. See each .eo for why it stays out.
+priv_eo_files = [
+  'ecore_event_message.eo',
+  'ecore_event_message_handler.eo',
+  'efl_loop_handler.eo',
+  'efl_loop_message.eo',
+  'efl_loop_message_handler.eo',
+  'efl_loop_message_future.eo',
+  'efl_loop_message_future_handler.eo',
+  'efl_thread.eo',
+  'efl_threadio.eo',
+  'efl_appthread.eo',
+  'efl_container_model.eo',
+]
+
+priv_eo_file_target = []
+foreach eo_file : priv_eo_files
+  # Both generated files are declared, so ninja knows the .eo.c exists and puts
+  # it back if it goes missing. Only the header goes into the target list: the
+  # .eo.c is #included by a hand-written source, and meson would otherwise
+  # compile it alone, where it cannot see the types it needs. Indexing keeps
+  # the dependency on the whole target.
+  _eo_ct = custom_target('eolian_gen_' + eo_file,
+    input : eo_file,
+    output : [eo_file + '.h', eo_file + '.c'],
+    depfile : eo_file + '.d',
+    command : eolian_gen + [ '-I', meson.current_source_dir(), eolian_include_directories,
+                           '-o', 'h:' + join_paths(meson.current_build_dir(), eo_file + '.h'),
+                           '-o', 'c:' + join_paths(meson.current_build_dir(), eo_file + '.c'),
+                           '-o', 'D:' + join_paths(meson.current_build_dir(), eo_file + '.d'),
+                           '-gchD', '@INPUT@'])
+  priv_eo_file_target += _eo_ct[0]
+endforeach
 
 eolian_include_directories += ['-I', meson.current_source_dir()]
 
@@ -211,7 +216,7 @@ if get_option('g-mainloop') == true
 endif
 
 ecore_lib = library('ecore',
-    ecore_src, pub_eo_file_target,
+    ecore_src, pub_eo_file_target, priv_eo_file_target,
     dependencies: ecore_pub_deps + [ecore_deps, ecore_ext_deps],
     include_directories : config_dir + [include_directories(join_paths('..','..'))],
     install: true,

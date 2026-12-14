@@ -1,3 +1,4 @@
+/* Not installed (priv_eo_files): glue under the legacy ecore_event API. */
 class @beta Ecore.Event.Message extends Efl.Loop_Message
 {
    [[ For Legacy API usage Only. Legacy Ecore Events ]]

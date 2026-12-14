@@ -1,3 +1,6 @@
+/* Not installed (priv_eo_files): ecore's own fd and win32 handle watcher,
+ * under the legacy Ecore_Fd_Handler and inside Efl.Exe. Applications watch an
+ * fd with Efl.Loop_Fd; what this adds is a win32 void_ptr and legacy hooks. */
 enum @beta Efl.Loop_Handler_Flags {
    [[ A set of flags that can be OR'd together to indicate which are
    desired ]]

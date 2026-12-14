@@ -35,6 +35,20 @@
 # endif
 #endif
 
+/* Not installed; see priv_eo_files in meson.build. Declared after EAPI is,
+ * since the first declaration is what decides whether the symbol is exported:
+ * Ecore.h undefines EAPI on its way out, and a header read before this point
+ * declared every function hidden. */
+#include "efl_loop_message.eo.h"
+#include "efl_loop_message_handler.eo.h"
+#include "efl_loop_message_future.eo.h"
+#include "efl_loop_message_future_handler.eo.h"
+#include "efl_loop_handler.eo.h"
+#include "efl_threadio.eo.h"
+#include "efl_thread.eo.h"
+#include "efl_appthread.eo.h"
+#include "efl_container_model.eo.h"
+
 extern int _ecore_log_dom;
 #ifdef  _ECORE_DEFAULT_LOG_DOM
 # undef _ECORE_DEFAULT_LOG_DOM

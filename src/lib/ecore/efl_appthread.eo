@@ -1,3 +1,5 @@
+/* Not installed (priv_eo_files): the loop Efl.Thread runs in its thread; see
+ * Efl.Thread. */
 class @beta Efl.Appthread extends Efl.Loop
                           implements Efl.ThreadIO, Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer, Efl.Core.Command_Line
 {

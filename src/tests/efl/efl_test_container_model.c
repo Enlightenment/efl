@@ -24,6 +24,8 @@
 
 #include <Efl.h>
 #include <Ecore.h>
+/* Not installed: Efl.Container_Model is built for ecore and this test only. */
+#include "efl_container_model.eo.h"
 
 typedef struct _Test_Container_Item_Data {
    unsigned int index;

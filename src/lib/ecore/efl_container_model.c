@@ -8,6 +8,7 @@
 #include <Ecore.h>
 
 #include "ecore_internal.h"
+#include "ecore_private.h"
 
 typedef struct _Efl_Container_Property_Data Efl_Container_Property_Data;
 typedef struct _Efl_Container_Model_Data Efl_Container_Model_Data;

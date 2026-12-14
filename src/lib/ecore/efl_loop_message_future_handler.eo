@@ -1,3 +1,5 @@
+/* Not installed (priv_eo_files): every loop makes one, and nothing sends
+ * through it. Kept for whoever finishes or removes it. */
 class @beta Efl.Loop_Message_Future_Handler extends Efl.Loop_Message_Handler
 {
    [[ Internal use for future on an efl loop - replacing legacy ecore events ]]

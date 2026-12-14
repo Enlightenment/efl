@@ -1,3 +1,6 @@
+/* Not installed (priv_eo_files): the message queue under the legacy
+ * ecore_event_* API. It takes no lock, so it cannot be the way to reach a loop
+ * from another thread either; that is ecore_main_loop_thread_safe_call_*. */
 class @beta Efl.Loop_Message extends Efl.Object
 {
    [[Base message payload object class. Inherit this and extend for

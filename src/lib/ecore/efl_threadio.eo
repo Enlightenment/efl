@@ -1,3 +1,4 @@
+/* Not installed (priv_eo_files): see Efl.Thread. */
 function @beta EflThreadIOCall {
    [[A Function to be called asynchronously on a different thread.]]
    params {

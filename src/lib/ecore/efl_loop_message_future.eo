@@ -1,3 +1,5 @@
+/* Not installed (priv_eo_files): every loop makes a handler for these, and
+ * nothing sends one. Kept for whoever finishes or removes it. */
 class @beta Efl.Loop_Message_Future extends Efl.Loop_Message
 {
    [[ Used internally for futures on the loop ]]

@@ -1,3 +1,4 @@
+/* Not installed (priv_eo_files): glue under the legacy ecore_event API. */
 class @beta Ecore.Event.Message.Handler extends Efl.Loop_Message_Handler
 {
    [[ For Legacy API usage Only

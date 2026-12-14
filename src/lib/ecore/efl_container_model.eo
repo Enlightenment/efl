@@ -1,3 +1,6 @@
+/* Not installed (priv_eo_files): values go in as an untyped void_ptr
+ * iterator no binding can produce, and Efl.Generic_Model already builds a
+ * model by hand. */
 import eina_types;
 
 class @beta Efl.Container_Model extends Efl.Composite_Model

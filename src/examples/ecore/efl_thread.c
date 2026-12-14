@@ -5,6 +5,14 @@
 #include <Eo.h>
 #include <Efl_Core.h>
 
+/* Efl.Thread is not installed: it is built for ecore and kept here, but an
+ * application cannot include it. This example only builds inside the tree.
+ * What an application uses to run work off the main loop is ecore_thread_run()
+ * and ecore_main_loop_thread_safe_call_async(); see ecore_thread_example.c. */
+#include "efl_threadio.eo.h"
+#include "efl_thread.eo.h"
+#include "efl_appthread.eo.h"
+
 static void _th_read_change(void *data EINA_UNUSED, const Efl_Event *ev);
 static void _th_main(void *data EINA_UNUSED, const Efl_Event *ev);
 static void _read_change(void *data EINA_UNUSED, const Efl_Event *ev);

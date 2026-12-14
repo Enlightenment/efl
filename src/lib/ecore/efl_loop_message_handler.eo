@@ -1,3 +1,5 @@
+/* Not installed (priv_eo_files): the message queue under the legacy
+ * ecore_event_* API, not something an application or a binding calls. */
 class @beta Efl.Loop_Message_Handler extends Efl.Object
 {
    [[Message handlers represent a single message type on the Efl.Loop
