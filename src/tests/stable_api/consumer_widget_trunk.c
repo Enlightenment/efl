@@ -47,6 +47,8 @@ build_a_collection(void)
    grid = efl_add(EFL_UI_GRID_VIEW_CLASS, win);
    efl_ui_collection_view_position_manager_set(grid,
      efl_add(EFL_UI_POSITION_MANAGER_GRID_CLASS, grid));
+   efl_ui_collection_view_item_scroll(grid, 0, EINA_FALSE);
+   efl_ui_collection_view_item_scroll_align(list, 0, 0.5, EINA_FALSE);
 }
 
 int

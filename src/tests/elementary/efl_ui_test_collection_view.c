@@ -3194,6 +3194,323 @@ EFL_START_TEST(efl_ui_list_view_scroll_keeps_the_themes_with_a_theme_of_its_own)
 }
 EFL_END_TEST
 
+/* A row nobody has an item for yet can be scrolled to: the view goes where the
+ * position manager puts it, and the item is made as the row comes into view. */
+static Efl_Ui_Collection_View *
+_scroll_view_make(Efl_Ui_Win *win, const Efl_Class *view_class, const Efl_Class *item_class,
+                  Efl_Ui_Layout_Orientation dir, Eina_List **realized)
+{
+   Efl_Model *model = _make_model(win);
+   Efl_Ui_Factory *fl;
+   Efl_Ui_Collection_View *lv;
+   int i;
+
+   for (i = 0; i < 450; i++)
+     {
+        efl_model_child_add(model);
+     }
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, item_class));
+   lv = efl_add(view_class, win,
+                efl_ui_layout_orientation_set(efl_added, dir),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, realized);
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, realized);
+   efl_content_set(win, lv);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(lv);
+   wait_timer(0.3);
+   return lv;
+}
+
+EFL_START_TEST(efl_ui_collection_view_item_scroll_to_an_unrealized_row)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL;
+   Eina_Rect view, shown;
+   Eo *item;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   lv = _scroll_view_make(win, EFL_UI_LIST_VIEW_CLASS, EFL_UI_LIST_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &realized);
+
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, 0);
+   ck_assert_ptr_null(_realized_row(realized, 300));
+
+   efl_ui_collection_view_item_scroll(lv, 300, EINA_FALSE);
+   wait_timer(0.3);
+
+   ck_assert_int_gt(efl_ui_scrollable_content_pos_get(lv).y, 0);
+   item = _realized_row(realized, 300);
+   ck_assert_ptr_nonnull(item);
+   view = efl_ui_scrollable_viewport_geometry_get(lv);
+   shown = efl_gfx_entity_geometry_get(item);
+   ck_assert_int_ge(shown.y, view.y);
+   ck_assert_int_le(shown.y + shown.h, view.y + view.h + 1);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* Where the row lands follows align: at the start of the viewport for 0.0, at
+ * its end for 1.0, and in between for the rest. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_align_places_the_row)
+{
+   const double aligns[] = { 0.0, 0.5, 1.0 };
+   Efl_Ui_Win *win;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL;
+   unsigned int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   lv = _scroll_view_make(win, EFL_UI_LIST_VIEW_CLASS, EFL_UI_LIST_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &realized);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(aligns); i++)
+     {
+        Eina_Rect view, shown;
+        Eo *item;
+        int want;
+
+        /* From the top each time, so that none of them is where the last
+           one left the row already. */
+        efl_ui_collection_view_item_scroll(lv, 0, EINA_FALSE);
+        wait_timer(0.3);
+        efl_ui_collection_view_item_scroll_align(lv, 200, aligns[i], EINA_FALSE);
+        wait_timer(0.3);
+
+        item = _realized_row(realized, 200);
+        ck_assert_ptr_nonnull(item);
+        view = efl_ui_scrollable_viewport_geometry_get(lv);
+        shown = efl_gfx_entity_geometry_get(item);
+        want = view.y + (int) (aligns[i] * (view.h - shown.h));
+        ck_assert_msg(abs(shown.y - want) <= 2, "align %.1f: row at %d, wanted %d", aligns[i], shown.y, want);
+     }
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* Where the row is along the scrolling axis, from the start of the viewport. */
+static int
+_row_offset(Eo *lv, Eo *item, Efl_Ui_Layout_Orientation dir, int *room)
+{
+   Eina_Rect view = efl_ui_scrollable_viewport_geometry_get(lv);
+   Eina_Rect shown = efl_gfx_entity_geometry_get(item);
+
+   if (dir == EFL_UI_LAYOUT_ORIENTATION_VERTICAL)
+     {
+        *room = view.h - shown.h;
+        return shown.y - view.y;
+     }
+   *room = view.w - shown.w;
+   return shown.x - view.x;
+}
+
+static void
+_item_scroll_align_check(Eo *lv, Eina_List *realized, Efl_Ui_Layout_Orientation dir,
+                         unsigned int row, double align, double expected)
+{
+   Eo *item;
+   int offset, room;
+
+   /* From the start each time, so that none of them is where the last one
+      left the row already. */
+   efl_ui_collection_view_item_scroll(lv, 0, EINA_FALSE);
+   wait_timer(0.3);
+   efl_ui_collection_view_item_scroll_align(lv, row, align, EINA_FALSE);
+   wait_timer(0.3);
+
+   item = _realized_row(realized, row);
+   ck_assert_ptr_nonnull(item);
+   offset = _row_offset(lv, item, dir, &room);
+   ck_assert_msg(abs(offset - (int) (expected * room)) <= 2,
+                 "align %.1f: row at %d of %d, wanted %.1f", align, offset, room, expected);
+}
+
+/* Along a horizontal list the row is placed by x, not by y. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_align_horizontal)
+{
+   const double aligns[] = { 0.0, 0.5, 1.0 };
+   Efl_Ui_Win *win;
+   Efl_Ui_Collection_View *lv;
+   Eina_List *realized = NULL;
+   unsigned int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   lv = _scroll_view_make(win, EFL_UI_LIST_VIEW_CLASS, EFL_UI_LIST_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL, &realized);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(aligns); i++)
+     {
+        _item_scroll_align_check(lv, realized, EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL, 200,
+                                 aligns[i], aligns[i]);
+     }
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* A grid places a cell the same way, by the line it is in. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_align_grid)
+{
+   const double aligns[] = { 0.0, 0.5, 1.0 };
+   Efl_Ui_Win *win;
+   Efl_Ui_Collection_View *gv;
+   Eina_List *realized = NULL;
+   unsigned int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   gv = _scroll_view_make(win, EFL_UI_GRID_VIEW_CLASS, EFL_UI_GRID_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &realized);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(aligns); i++)
+     {
+        _item_scroll_align_check(gv, realized, EFL_UI_LAYOUT_ORIENTATION_VERTICAL, 200,
+                                 aligns[i], aligns[i]);
+     }
+   efl_event_callback_del(gv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(gv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* An align past 1.0 is 1.0, and a negative one brings the row in with as
+   little scrolling as it takes: none for a row that is in view already, and
+   the row against the end of the viewport for one that is further on. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_align_out_of_range)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL;
+   Eo *item;
+   Eina_Position2D before;
+   int offset, room;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   lv = _scroll_view_make(win, EFL_UI_LIST_VIEW_CLASS, EFL_UI_LIST_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &realized);
+
+   _item_scroll_align_check(lv, realized, EFL_UI_LAYOUT_ORIENTATION_VERTICAL, 200, 7.5, 1.0);
+
+   efl_ui_collection_view_item_scroll(lv, 0, EINA_FALSE);
+   wait_timer(0.3);
+   before = efl_ui_scrollable_content_pos_get(lv);
+   efl_ui_collection_view_item_scroll_align(lv, 1, -1.0, EINA_FALSE);
+   wait_timer(0.3);
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, before.y);
+
+   efl_ui_collection_view_item_scroll_align(lv, 200, -1.0, EINA_FALSE);
+   wait_timer(0.3);
+   item = _realized_row(realized, 200);
+   ck_assert_ptr_nonnull(item);
+   offset = _row_offset(lv, item, EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &room);
+   ck_assert_msg(abs(offset - room) <= 2, "row at %d of %d", offset, room);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* A row past the last one is nothing to scroll to, and the align variant goes
+ * to rows as well. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_align_and_past_the_end)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized = NULL;
+   int y;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+   lv = _scroll_view_make(win, EFL_UI_LIST_VIEW_CLASS, EFL_UI_LIST_DEFAULT_ITEM_CLASS,
+                          EFL_UI_LAYOUT_ORIENTATION_VERTICAL, &realized);
+
+   efl_ui_collection_view_item_scroll(lv, 500, EINA_FALSE);
+   efl_ui_collection_view_item_scroll(lv, 4000000, EINA_FALSE);
+   wait_timer(0.2);
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, 0);
+
+   efl_ui_collection_view_item_scroll_align(lv, 200, 0.0, EINA_FALSE);
+   wait_timer(0.3);
+   y = efl_ui_scrollable_content_pos_get(lv).y;
+   ck_assert_int_gt(y, 0);
+   ck_assert_ptr_nonnull(_realized_row(realized, 200));
+
+   efl_ui_collection_view_item_scroll(lv, 0, EINA_FALSE);
+   wait_timer(0.3);
+   ck_assert_int_lt(efl_ui_scrollable_content_pos_get(lv).y, y);
+   ck_assert_ptr_nonnull(_realized_row(realized, 0));
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED, _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
+/* An index past the model's last row does nothing, also once rows are taken
+ * away from the end, and the last row is still one to scroll to. */
+EFL_START_TEST(efl_ui_collection_view_item_scroll_after_rows_are_removed)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model, *rows[NUM_ITEMS];
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eina_Value v;
+   int i, n;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   eina_value_setup(&v, EINA_VALUE_TYPE_STRING);
+   eina_value_set(&v, "Row");
+   for (i = 0; i < NUM_ITEMS; i++)
+     {
+        rows[i] = efl_model_child_add(model);
+        efl_model_property_set(rows[i], "title", &v);
+     }
+   eina_value_flush(&v);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   efl_gfx_entity_visible_set(win, EINA_TRUE);
+   get_me_to_those_events(lv);
+   wait_timer(0.3);
+
+   for (n = 1; n <= 3; n++)
+     {
+        efl_model_child_del(model, rows[NUM_ITEMS - n]);
+        wait_timer(0.1);
+     }
+   ck_assert_int_eq(efl_model_children_count_get(model), NUM_ITEMS - 3);
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, 0);
+
+   efl_ui_collection_view_item_scroll(lv, NUM_ITEMS - 2, EINA_FALSE);
+   efl_ui_collection_view_item_scroll_align(lv, NUM_ITEMS - 1, 0.0, EINA_FALSE);
+   wait_timer(0.3);
+   ck_assert_int_eq(efl_ui_scrollable_content_pos_get(lv).y, 0);
+
+   efl_ui_collection_view_item_scroll(lv, NUM_ITEMS - 4, EINA_FALSE);
+   wait_timer(0.3);
+   ck_assert_int_gt(efl_ui_scrollable_content_pos_get(lv).y, 0);
+}
+EFL_END_TEST
+
 void efl_ui_test_collection_view(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_list_view_scroll_keeps_the_themes_of_reused_items);
@@ -3248,4 +3565,11 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_average_model_grid_prepend);
    tcase_add_test(tc, efl_ui_collection_view_lets_go_of_its_factory);
    tcase_add_test(tc, efl_ui_collection_view_keeps_a_given_select_model);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_to_an_unrealized_row);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_align_and_past_the_end);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_align_places_the_row);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_align_horizontal);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_align_grid);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_align_out_of_range);
+   tcase_add_test(tc, efl_ui_collection_view_item_scroll_after_rows_are_removed);
 }

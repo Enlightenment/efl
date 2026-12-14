@@ -62,11 +62,11 @@ follows.
 | `elm_genlist_item_append` / `prepend` / `insert_before` / `insert_after` | Imperative: `efl_pack_end` / `efl_pack_begin` / `efl_pack_before` / `efl_pack_after` on `Efl.Ui.List`. Model-driven: insert into the `Efl.Model`; the view follows |
 | `elm_genlist_item_selected_set`, `elm_genlist_selected_item_get` | `Efl.Ui.Selectable.selected` on the item; the container's `Efl.Ui.Multi_Selectable.select_mode` sets the policy, and `Efl.Ui.Multi_Selectable_Object_Range.selected_iterator_new` (or `..._Index_Range.selected_ndx_iterator_new` for views) reads the selection |
 | `"selected"` / `"unselected"` smart callbacks | `Efl.Ui.Selectable.selected,changed` per item, or the container's coalesced `Efl.Ui.Single_Selectable.selection_changed` |
-| `"realized"` / `"unrealized"` callbacks, `elm_genlist_realized_items_update` | The factory's lifecycle events: `Efl.Ui.Factory.item,constructing`, `item,building`, `item,created`, `item,releasing`. To restyle, change model properties rather than reaching for the item |
+| `"realized"` / `"unrealized"` callbacks, `elm_genlist_realized_items_update` | `Efl.Ui.Collection_View` events `item,realized` and `item,unrealized`, and for the factory's lifecycle `Efl.Ui.Factory.item,constructing`, `item,building`, `item,created`, `item,releasing`. To restyle, change model properties rather than reaching for the item |
 | `elm_genlist_homogeneous_set` | Item size estimation is the view's business; see the caveat below |
 | `elm_genlist_filter_set` | Compose an `Efl.Filter_Model` under the view's model (still beta) |
 | `elm_scroller_policy_set` and friends | `Efl.Ui.Scrollbar.bar_mode` - collections composite the scrollable interfaces, so scrolling API is on the widget itself |
-| `elm_genlist_item_bring_in` / `show` | `Efl.Ui.Collection.item_scroll` with an animation flag, or `Efl.Ui.Scrollable.scroll` for a raw region |
+| `elm_genlist_item_bring_in` / `show` | `Efl.Ui.Collection.item_scroll` with an animation flag, or `Efl.Ui.Scrollable.scroll` for a raw region. For a view, `Efl.Ui.Collection_View.item_scroll` takes the index of the row in the model, which needs no item yet, and `item_scroll_align` places it in the viewport (0.0 start, 0.5 middle, 1.0 end) |
 | Group items (`ELM_GENLIST_ITEM_GROUP`) | `Efl.Ui.Group_Item`, still beta - see below |
 | Tree items (`ELM_GENLIST_ITEM_TREE`) | Not yet - see below |
 | `elm_genlist_reorder_mode_set` | Not yet - see below |

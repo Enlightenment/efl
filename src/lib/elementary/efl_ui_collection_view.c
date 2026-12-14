@@ -2037,11 +2037,15 @@ EFL_CALLBACKS_ARRAY_DEFINE(manager_cbs,
  { EFL_UI_POSITION_MANAGER_ENTITY_EVENT_VISIBLE_RANGE_CHANGED, _manager_content_visible_range_changed_cb }
 )
 
+/* A negative align brings the row in with as little scrolling as it takes;
+ * one between 0.0 and 1.0 puts the row there along the scrolling axis, 0.0
+ * being the first position the row can have in the viewport and 1.0 the last.
+ * What the manager says of a row that has not been measured is an estimate. */
 static void
 _item_scroll_internal(Eo *obj EINA_UNUSED,
                       Efl_Ui_Collection_View_Data *pd,
                       unsigned int index,
-                      double align EINA_UNUSED,
+                      double align,
                       Eina_Bool anim)
 {
    Eina_Rect ipos, view;
@@ -2056,11 +2060,53 @@ _item_scroll_internal(Eo *obj EINA_UNUSED,
    ipos.x = ipos.x + vpos.x - view.x;
    ipos.y = ipos.y + vpos.y - view.y;
 
-   //FIXME scrollable needs some sort of align, the docs do not even garantee to completely move in the element
+   if (align >= 0.0)
+     {
+        /* A region as big as the viewport is shown from its start: that is
+           where the row has to be for it to be where it was asked to. */
+        if (align > 1.0) align = 1.0;
+        if (pd->direction == EFL_UI_LAYOUT_ORIENTATION_VERTICAL)
+          {
+             ipos.y -= (int) (align * (view.h - ipos.h));
+             ipos.x = vpos.x;
+          }
+        else
+          {
+             ipos.x -= (int) (align * (view.w - ipos.w));
+             ipos.y = vpos.y;
+          }
+        ipos.w = view.w;
+        ipos.h = view.h;
+     }
    efl_ui_scrollable_scroll(pd->scroller, ipos, anim);
 }
 
 // Exported function
+
+/* The model is asked, not the count last seen: _efl_model_count_changed
+ * can leave that one behind. */
+static Eina_Bool
+_item_scroll_index_valid(Efl_Ui_Collection_View_Data *pd, unsigned int index)
+{
+   if (!pd->manager || !pd->model) return EINA_FALSE;
+   return index < efl_model_children_count_get(pd->model);
+}
+
+EOLIAN static void
+_efl_ui_collection_view_item_scroll(Eo *obj, Efl_Ui_Collection_View_Data *pd,
+                                    unsigned int index, Eina_Bool animation)
+{
+   if (!_item_scroll_index_valid(pd, index)) return;
+   _item_scroll_internal(obj, pd, index, -1.0, animation);
+}
+
+EOLIAN static void
+_efl_ui_collection_view_item_scroll_align(Eo *obj, Efl_Ui_Collection_View_Data *pd,
+                                          unsigned int index, double align, Eina_Bool animation)
+{
+   if (!_item_scroll_index_valid(pd, index)) return;
+   _item_scroll_internal(obj, pd, index, align, animation);
+}
 
 EOLIAN static void
 _efl_ui_collection_view_factory_set(Eo *obj EINA_UNUSED, Efl_Ui_Collection_View_Data *pd,
@@ -3090,7 +3136,7 @@ _efl_ui_collection_view_focus_manager_efl_ui_focus_manager_manager_focus_set(Eo 
    /* However focus got there, the row it is on is shown. Without
       animation: the rows around it are only built as the view scrolls, and
       the next key may already want one of them. */
-   _item_scroll_internal(pd->collection, cpd, item_id, .0, EINA_FALSE);
+   _item_scroll_internal(pd->collection, cpd, item_id, -1.0, EINA_FALSE);
    if (remember) efl_replace(&cpd->focus.previously, item);
    efl_ui_focus_manager_focus_set(efl_super(obj, EFL_UI_COLLECTION_VIEW_FOCUS_MANAGER_CLASS), focus);
 }

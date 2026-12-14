@@ -39,6 +39,41 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
      @since 1.23
    ]]
    methods {
+      item_scroll {
+         [[Brings the row at the given index into the viewport.
+
+           The row need not have an item yet: the view scrolls to where the
+           @.position_manager puts it, and the item is made as it comes into
+           view. An index past the last row does nothing.
+
+           @since 1.30]]
+         params {
+            @in index: uint; [[The index of the row, in the model, to move into view.]]
+            @in animation: bool; [[If you want to have an animated transition.]]
+         }
+      }
+      item_scroll_align {
+         [[Brings the row at the given index into the viewport and aligns it.
+
+           $align selects the final position of the row inside the viewport. 0.0 will move it
+           to the first visible position inside the viewport, 1.0 will move it to the last visible
+           position, and values in between will move it accordingly to positions in between, along the
+           scrolling axis. A value above 1.0 is taken as 1.0. A negative value does not align the
+           row: the view scrolls as little as needed to have it in view, not at all if it already is.
+
+           Until the rows have been measured the view scrolls to where the
+           @.position_manager estimates the row to be, which with rows of
+           different sizes is not exactly where it ends up.
+
+           @since 1.30]]
+         params {
+            @in index: uint; [[The index of the row, in the model, to move into view.]]
+            @in align: double; [[0.0 to have this row at the upper or left side of the viewport,
+                                 1.0 to have this row at the lower or right side of the viewport. Above 1.0 is
+                                 clamped to 1.0, and a negative value scrolls as little as needed.]]
+            @in animation: bool; [[If you want to have an animated transition.]]
+         }
+      }
       @property factory {
          [[Define the factory used to create all the items.]]
          get {}
