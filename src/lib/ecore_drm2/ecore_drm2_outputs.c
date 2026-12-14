@@ -1377,6 +1377,23 @@ _output_mode_atomic_set(Ecore_Drm2_Output *output, Ecore_Drm2_Output_Mode *mode)
           }
      }
 
+   /* An active CRTC needs a connector: when the connector was left
+    * detached, by a previous DRM master or by a console that never lit it,
+    * nothing else attaches it. */
+   if (mode)
+     {
+        output->conn_state->crtc.value = output->crtc_id;
+        ret = sym_drmModeAtomicAddProperty(req, output->conn_state->obj_id,
+                                           output->conn_state->crtc.id,
+                                           output->conn_state->crtc.value);
+        if (ret < 0)
+          {
+             ERR("Could not add atomic property");
+             ret = EINA_FALSE;
+             goto err;
+          }
+     }
+
    ret = sym_drmModeAtomicCommit(output->fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET,
                                  output);
    if (ret < 0)

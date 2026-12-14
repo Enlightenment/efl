@@ -12,6 +12,7 @@
 #define FAKE_CONN_ID 140
 #define FAKE_ENC_ID 50
 #define FAKE_OTHER_ENC_ID 60
+#define FAKE_CONN_CRTC_PROP_ID 7
 
 static uint32_t _fake_crtcs[] = { 85, 91, 97 };
 static uint32_t _fake_encoders[] = { FAKE_ENC_ID, FAKE_OTHER_ENC_ID };
@@ -27,6 +28,15 @@ static drmModeRes _fake_res;
 static drmModeConnector _fake_conn;
 static drmModeEncoder _fake_enc;
 static drmModeEncoder _fake_other_enc;
+
+typedef struct _Fake_Property
+{
+   uint32_t object_id, property_id;
+   uint64_t value;
+} Fake_Property;
+
+static Fake_Property _fake_props[16];
+static int _fake_props_count = 0;
 
 static drmModeResPtr
 _fake_get_resources(int fd EINA_UNUSED)
@@ -75,6 +85,24 @@ _fake_create_blob(int fd EINA_UNUSED, const void *data EINA_UNUSED,
                   size_t size EINA_UNUSED, uint32_t *id)
 {
    *id = 33;
+   return 0;
+}
+
+static int
+_fake_record_property(drmModeAtomicReqPtr req EINA_UNUSED, uint32_t object_id,
+                      uint32_t property_id, uint64_t value)
+{
+   ck_assert_int_lt(_fake_props_count, EINA_C_ARRAY_LENGTH(_fake_props));
+   _fake_props[_fake_props_count].object_id = object_id;
+   _fake_props[_fake_props_count].property_id = property_id;
+   _fake_props[_fake_props_count].value = value;
+   return ++_fake_props_count;
+}
+
+static int
+_fake_commit(int fd EINA_UNUSED, drmModeAtomicReqPtr req EINA_UNUSED,
+             uint32_t flags EINA_UNUSED, void *user_data EINA_UNUSED)
+{
    return 0;
 }
 
@@ -127,6 +155,8 @@ _fake_kms_reset(void)
    memset(&_fake_other_enc, 0, sizeof(_fake_other_enc));
    _fake_other_enc.encoder_id = FAKE_OTHER_ENC_ID;
    _fake_other_enc.possible_crtcs = 0x7;
+
+   _fake_props_count = 0;
 }
 
 EFL_START_TEST(ecore_test_drm2_output_possible_crtc_without_bound_encoder)
@@ -161,9 +191,59 @@ EFL_START_TEST(ecore_test_drm2_output_possible_crtc_ignores_other_connectors)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_output_atomic_mode_set_binds_connector)
+{
+   int (*add_property)(drmModeAtomicReqPtr, uint32_t, uint32_t, uint64_t);
+   int (*commit)(int, drmModeAtomicReqPtr, uint32_t, void *);
+   Ecore_Drm2_Output output;
+   Ecore_Drm2_Crtc_State crtc_state;
+   Ecore_Drm2_Connector_State conn_state;
+   Ecore_Drm2_Output_Mode mode;
+   Eina_Bool bound = EINA_FALSE;
+   Eina_Bool use_atomic = _ecore_drm2_use_atomic;
+   int i;
+
+   _fake_kms_reset();
+   memset(&output, 0, sizeof(output));
+   memset(&crtc_state, 0, sizeof(crtc_state));
+   memset(&conn_state, 0, sizeof(conn_state));
+   memset(&mode, 0, sizeof(mode));
+   crtc_state.obj_id = _fake_crtcs[1];
+   conn_state.obj_id = FAKE_CONN_ID;
+   conn_state.crtc.id = FAKE_CONN_CRTC_PROP_ID;
+   output.conn_id = FAKE_CONN_ID;
+   output.crtc_id = _fake_crtcs[1];
+   output.crtc_state = &crtc_state;
+   output.conn_state = &conn_state;
+   mode.info = _fake_mode;
+
+   add_property = sym_drmModeAtomicAddProperty;
+   commit = sym_drmModeAtomicCommit;
+   sym_drmModeAtomicAddProperty = _fake_record_property;
+   sym_drmModeAtomicCommit = _fake_commit;
+   _ecore_drm2_use_atomic = EINA_TRUE;
+
+   ck_assert(ecore_drm2_output_mode_set(&output, &mode, 0, 0));
+
+   sym_drmModeAtomicAddProperty = add_property;
+   sym_drmModeAtomicCommit = commit;
+   _ecore_drm2_use_atomic = use_atomic;
+
+   for (i = 0; i < _fake_props_count; i++)
+     {
+        if ((_fake_props[i].object_id == FAKE_CONN_ID) &&
+            (_fake_props[i].property_id == FAKE_CONN_CRTC_PROP_ID) &&
+            (_fake_props[i].value == _fake_crtcs[1]))
+          bound = EINA_TRUE;
+     }
+   ck_assert(bound);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_outputs(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_without_bound_encoder);
    tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_ignores_other_connectors);
+   tcase_add_test(tc, ecore_test_drm2_output_atomic_mode_set_binds_connector);
 }
