@@ -1,7 +1,16 @@
 import eina_types;
 
-interface @beta Efl.Gfx.Fill {
-   [[Efl graphics fill interface]]
+interface Efl.Gfx.Fill {
+   [[How the content of an object is mapped onto the area it occupies.
+
+     Implemented by objects that draw a source image: the @.fill rectangle sets
+     where the source is drawn and at what size, and it repeats from there across
+     the object. The rectangle does not crop the source.
+     Leaving @.fill_auto set, which is the default, keeps the source stretched to
+     the object's whole area and is what most callers want.
+
+     @since 1.30
+   ]]
    methods {
       @property fill_auto {
          [[Binds the object's @.fill property to its actual geometry.
