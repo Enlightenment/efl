@@ -65,6 +65,7 @@ extern "C" {
 #include <canvas/efl_text_formatter.eo.h>
 #include <canvas/efl_canvas_textblock.eo.h>
 #include <canvas/efl_canvas_textblock_factory.eo.h>
+#include <canvas/efl_canvas_textgrid.eo.h>
 #include <canvas/efl_canvas_vg_node.eo.h>
 #include <canvas/efl_canvas_vg_container.eo.h>
 #include <canvas/efl_canvas_vg_gradient.eo.h>
@@ -75,15 +76,6 @@ extern "C" {
 #include <canvas/efl_canvas_vg_shape.eo.h>
 #include <canvas/efl_gfx_vg_value_provider.eo.h>
 #include <canvas/efl_gfx_mapping.eo.h>
-
-#include <canvas/efl_input_clickable.eo.h>
-#include <canvas/efl_input_event.eo.h>
-#include <canvas/efl_input_focus.eo.h>
-#include <canvas/efl_input_hold.eo.h>
-#include <canvas/efl_input_interface.eo.h>
-#include <canvas/efl_input_key.eo.h>
-#include <canvas/efl_input_pointer.eo.h>
-#include <canvas/efl_input_state.eo.h>
 
 #include <gesture/efl_canvas_gesture_double_tap.eo.h>
 #include <gesture/efl_canvas_gesture_flick.eo.h>

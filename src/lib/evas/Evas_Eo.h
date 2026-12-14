@@ -31,6 +31,16 @@ struct _Efl_Canvas_Object_Animation_Event
  */
 
 /**
+ * @ingroup Efl_Canvas_Textgrid
+ *
+ * @{
+ */
+#include "canvas/efl_canvas_textgrid.eo.h"
+/**
+ * @}
+ */
+
+/**
  * @ingroup Evas_Object_Polygon
  *
  * @{

@@ -23,7 +23,6 @@
 
 #include "canvas/evas_canvas_eo.h"
 #include "canvas/evas_text_eo.h"
-#include "canvas/evas_textgrid_eo.h"
 #include "canvas/evas_line_eo.h"
 #include "canvas/evas_box_eo.h"
 #include "canvas/evas_table_eo.h"

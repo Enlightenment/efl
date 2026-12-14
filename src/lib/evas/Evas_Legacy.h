@@ -6512,7 +6512,7 @@ EVAS_API void evas_object_text_font_get(const Eo *obj, const char **font, Evas_F
  */
 EVAS_API Evas_Object *evas_object_textgrid_add(Evas *e);
 
-#include "canvas/evas_textgrid_eo.legacy.h"
+#include "canvas/efl_canvas_textgrid_eo.legacy.h"
 
 /**
  *

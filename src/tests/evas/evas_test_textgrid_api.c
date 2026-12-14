@@ -14,6 +14,7 @@
 #include "evas_common_private.h"
 #include "evas_private.h"
 #include "evas_tests_helpers.h"
+#include <Efl_Canvas.h>
 
 /* What the textgrid does through its API: sizes, cell rows, palettes, the
  * pixels it renders and the layout of a cell.
@@ -230,6 +231,199 @@ EFL_START_TEST(evas_textgrid_cell_layout)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_textgrid_eo_cell_layout)
+{
+   /* The bindings-visible cell and the legacy bitfield cell are two views of
+    * the same eight bytes. If this ever stops holding, the row slice hands out
+    * garbage, so it is checked rather than assumed.
+    */
+   Evas_Textgrid_Cell legacy;
+   Efl_Canvas_Textgrid_Cell *view = (Efl_Canvas_Textgrid_Cell *) &legacy;
+
+   ck_assert_int_eq(sizeof(Efl_Canvas_Textgrid_Cell), sizeof(Evas_Textgrid_Cell));
+   ck_assert_int_eq(offsetof(Efl_Canvas_Textgrid_Cell, codepoint),
+                    offsetof(Evas_Textgrid_Cell, codepoint));
+   ck_assert_int_eq(offsetof(Efl_Canvas_Textgrid_Cell, fg),
+                    offsetof(Evas_Textgrid_Cell, fg));
+   ck_assert_int_eq(offsetof(Efl_Canvas_Textgrid_Cell, bg),
+                    offsetof(Evas_Textgrid_Cell, bg));
+
+   /* every attribute bit lines up with the bitfield it stands for */
+#define CHECK_BIT(field, flag) \
+   do { \
+      memset(&legacy, 0, sizeof(legacy)); \
+      legacy.field = 1; \
+      ck_assert_int_eq(view->attributes, (flag)); \
+      memset(&legacy, 0, sizeof(legacy)); \
+      view->attributes = (flag); \
+      ck_assert_int_eq(legacy.field, 1); \
+   } while (0)
+
+   CHECK_BIT(bold, EFL_CANVAS_TEXTGRID_ATTRIBUTE_BOLD);
+   CHECK_BIT(italic, EFL_CANVAS_TEXTGRID_ATTRIBUTE_ITALIC);
+   CHECK_BIT(underline, EFL_CANVAS_TEXTGRID_ATTRIBUTE_UNDERLINE);
+   CHECK_BIT(strikethrough, EFL_CANVAS_TEXTGRID_ATTRIBUTE_STRIKETHROUGH);
+   CHECK_BIT(fg_extended, EFL_CANVAS_TEXTGRID_ATTRIBUTE_FG_EXTENDED);
+   CHECK_BIT(bg_extended, EFL_CANVAS_TEXTGRID_ATTRIBUTE_BG_EXTENDED);
+   CHECK_BIT(double_width, EFL_CANVAS_TEXTGRID_ATTRIBUTE_DOUBLE_WIDTH);
+#undef CHECK_BIT
+
+   /* and the character and colours read the same either way */
+   memset(&legacy, 0, sizeof(legacy));
+   legacy.codepoint = 0x4E00;
+   legacy.fg = 7;
+   legacy.bg = 3;
+   ck_assert_int_eq(view->codepoint, 0x4E00);
+   ck_assert_int_eq(view->fg, 7);
+   ck_assert_int_eq(view->bg, 3);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_textgrid_eo_size)
+{
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+   Eina_Size2D sz;
+
+   efl_text_font_family_set(tg, "Sans");
+   efl_text_font_size_set(tg, 10);
+
+   efl_canvas_textgrid_grid_size_set(tg, EINA_SIZE2D(LEGACY_GRID_W, LEGACY_GRID_H));
+   sz = efl_canvas_textgrid_grid_size_get(tg);
+   ck_assert_int_eq(sz.w, LEGACY_GRID_W);
+   ck_assert_int_eq(sz.h, LEGACY_GRID_H);
+
+   sz = efl_canvas_textgrid_cell_size_get(tg);
+   ck_assert_int_gt(sz.w, 0);
+   ck_assert_int_gt(sz.h, 0);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_textgrid_eo_rows)
+{
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+   Efl_Canvas_Textgrid_Cell *cells;
+   Eina_Rw_Slice row;
+
+   efl_text_font_family_set(tg, "Sans");
+   efl_text_font_size_set(tg, 10);
+   efl_canvas_textgrid_grid_size_set(tg, EINA_SIZE2D(LEGACY_GRID_W, LEGACY_GRID_H));
+
+   /* the slice is as long as the grid is wide, and it is the grid's memory */
+   row = efl_canvas_textgrid_cell_row_get(tg, 0);
+   ck_assert_ptr_ne(row.mem, NULL);
+   ck_assert_int_eq(row.len, LEGACY_GRID_W * sizeof(Efl_Canvas_Textgrid_Cell));
+
+   cells = row.mem;
+   cells[2].codepoint = 'Z';
+   cells[2].attributes = EFL_CANVAS_TEXTGRID_ATTRIBUTE_BOLD;
+   efl_canvas_textgrid_cells_update(tg, 0, 0, LEGACY_GRID_W, 1);
+
+   row = efl_canvas_textgrid_cell_row_get(tg, 0);
+   ck_assert_ptr_eq(row.mem, cells);
+   ck_assert_int_eq(((Efl_Canvas_Textgrid_Cell *) row.mem)[2].codepoint, 'Z');
+
+   /* what the legacy view sees through the same memory */
+   ck_assert_int_eq(evas_object_textgrid_cellrow_get(tg, 0)[2].bold, 1);
+
+   /* an out-of-range row is an empty slice rather than a crash */
+   row = efl_canvas_textgrid_cell_row_get(tg, LEGACY_GRID_H);
+   ck_assert_int_eq(row.len, 0);
+   ck_assert_ptr_eq(row.mem, NULL);
+
+   row = efl_canvas_textgrid_cell_row_get(tg, -1);
+   ck_assert_int_eq(row.len, 0);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_textgrid_eo_cell)
+{
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+   Efl_Canvas_Textgrid_Cell cell = { 0, 0, 0, 0 };
+
+   efl_text_font_family_set(tg, "Sans");
+   efl_text_font_size_set(tg, 10);
+   efl_canvas_textgrid_grid_size_set(tg, EINA_SIZE2D(LEGACY_GRID_W, LEGACY_GRID_H));
+
+   cell.codepoint = 'Q';
+   cell.fg = 5;
+   cell.attributes = EFL_CANVAS_TEXTGRID_ATTRIBUTE_UNDERLINE;
+   efl_canvas_textgrid_cell_set(tg, 3, 2, cell);
+
+   cell = efl_canvas_textgrid_cell_get(tg, 3, 2);
+   ck_assert_int_eq(cell.codepoint, 'Q');
+   ck_assert_int_eq(cell.fg, 5);
+   ck_assert_int_eq(cell.attributes, EFL_CANVAS_TEXTGRID_ATTRIBUTE_UNDERLINE);
+
+   /* it went into the grid, not into a copy */
+   ck_assert_int_eq(evas_object_textgrid_cellrow_get(tg, 2)[3].codepoint, 'Q');
+   ck_assert_int_eq(evas_object_textgrid_cellrow_get(tg, 2)[3].underline, 1);
+
+   /* neighbours are untouched */
+   ck_assert_int_eq(efl_canvas_textgrid_cell_get(tg, 4, 2).codepoint, 0);
+
+   /* out of range reads as an empty cell and writes nowhere */
+   cell = efl_canvas_textgrid_cell_get(tg, LEGACY_GRID_W, 0);
+   ck_assert_int_eq(cell.codepoint, 0);
+   efl_canvas_textgrid_cell_set(tg, -1, -1, cell);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_textgrid_eo_palette)
+{
+   Evas *e = EVAS_TEST_INIT_EVAS();
+   Eo *tg = efl_add(EFL_CANVAS_TEXTGRID_CLASS, e);
+   int r = -1, g = -1, b = -1, a = -1;
+
+   efl_canvas_textgrid_palette_set(tg, EFL_CANVAS_TEXTGRID_PALETTE_STANDARD, 2,
+                                   200, 100, 50, 255);
+   efl_canvas_textgrid_palette_get(tg, EFL_CANVAS_TEXTGRID_PALETTE_STANDARD, 2,
+                                   &r, &g, &b, &a);
+   ck_assert_int_eq(r, 200);
+   ck_assert_int_eq(g, 100);
+   ck_assert_int_eq(b, 50);
+   ck_assert_int_eq(a, 255);
+
+   /* the two palettes are separate, and the legacy view agrees with this one */
+   efl_canvas_textgrid_palette_set(tg, EFL_CANVAS_TEXTGRID_PALETTE_EXTENDED, 2,
+                                   1, 2, 3, 255);
+   r = -1;
+   evas_object_textgrid_palette_get(tg, EVAS_TEXTGRID_PALETTE_STANDARD, 2,
+                                    &r, &g, &b, &a);
+   ck_assert_int_eq(r, 200);
+   r = -1;
+   evas_object_textgrid_palette_get(tg, EVAS_TEXTGRID_PALETTE_EXTENDED, 2,
+                                    &r, &g, &b, &a);
+   ck_assert_int_eq(r, 1);
+
+   /* the values are the legacy ones, so a value that names no palette in one
+    * names none in the other, and leaves what is stored alone */
+   ck_assert_int_eq(EFL_CANVAS_TEXTGRID_PALETTE_STANDARD, EVAS_TEXTGRID_PALETTE_STANDARD);
+   ck_assert_int_eq(EFL_CANVAS_TEXTGRID_PALETTE_EXTENDED, EVAS_TEXTGRID_PALETTE_EXTENDED);
+   efl_canvas_textgrid_palette_set(tg, (Efl_Canvas_Textgrid_Palette) EVAS_TEXTGRID_PALETTE_NONE,
+                                   2, 9, 9, 9, 255);
+   efl_canvas_textgrid_palette_set(tg, (Efl_Canvas_Textgrid_Palette) EVAS_TEXTGRID_PALETTE_LAST,
+                                   2, 9, 9, 9, 255);
+   r = -1;
+   efl_canvas_textgrid_palette_get(tg, (Efl_Canvas_Textgrid_Palette) EVAS_TEXTGRID_PALETTE_NONE,
+                                   2, &r, &g, &b, &a);
+   ck_assert_int_eq(r, -1);
+   efl_canvas_textgrid_palette_get(tg, EFL_CANVAS_TEXTGRID_PALETTE_STANDARD, 2,
+                                   &r, &g, &b, &a);
+   ck_assert_int_eq(r, 200);
+
+   evas_free(e);
+}
+EFL_END_TEST
+
 void
 evas_test_textgrid_api(TCase *tc)
 {
@@ -238,6 +432,11 @@ evas_test_textgrid_api(TCase *tc)
    tcase_add_test(tc, evas_textgrid_palette);
    tcase_add_test(tc, evas_textgrid_render);
    tcase_add_test(tc, evas_textgrid_cell_layout);
+   tcase_add_test(tc, evas_textgrid_eo_cell_layout);
+   tcase_add_test(tc, evas_textgrid_eo_size);
+   tcase_add_test(tc, evas_textgrid_eo_rows);
+   tcase_add_test(tc, evas_textgrid_eo_cell);
+   tcase_add_test(tc, evas_textgrid_eo_palette);
 }
 
 #endif // BUILD_ENGINE_BUFFER

@@ -42,6 +42,7 @@ pub_eo_files = [
   'efl_canvas_event_grabber.eo',
   'efl_text_cursor_object.eo',
   'efl_canvas_textblock.eo',
+  'efl_canvas_textgrid.eo',
   'efl_text_formatter.eo',
   'efl_canvas_object_animation.eo',
 ]
@@ -138,6 +139,7 @@ evas_legacy_h = files([
   'evas_line_eo.legacy.h',
   'evas_table_eo.legacy.h',
   'evas_text_eo.legacy.h',
+  'efl_canvas_textgrid_eo.legacy.h',
   'evas_textgrid_eo.legacy.h',
 ])
 

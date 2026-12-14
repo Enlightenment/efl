@@ -1,0 +1,209 @@
+import efl_text_font_properties;
+
+enum @beta Efl.Canvas.Textgrid_Attribute {
+   [[What a cell looks like, beyond its character and colours.
+
+     A bitmask: combine values with bitwise OR. Held in
+     @Efl.Canvas.Textgrid_Cell.attributes.
+
+     @since 1.29
+   ]]
+   none = 0,             [[Plain.]]
+   bold = 1,             [[Bold variant of the font.]]
+   italic = 2,           [[Oblique variant of the font.]]
+   underline = 4,        [[Underlined.]]
+   strikethrough = 8,    [[Struck through.]]
+   fg_extended = 16,     [[Read $fg from the extended palette, not the standard one.]]
+   bg_extended = 32,     [[Read $bg from the extended palette, not the standard one.]]
+   double_width = 64,    [[This character occupies two cells. The cell to the
+                           right must also be marked $double_width and carry
+                           codepoint 0.]]
+}
+
+struct @beta Efl.Canvas.Textgrid_Cell {
+   [[One cell of a textgrid: a character, two palette indices, and how it looks.
+
+     Eight bytes, laid out to match what the legacy $Evas_Textgrid_Cell
+     bitfields compile to, so the two are two views of the same memory.
+
+     @since 1.29
+   ]]
+   codepoint: uint32; [[The Unicode codepoint, or 0 for the right half of a
+                        double-width character.]]
+   fg: uint8; [[Index into the foreground palette.]]
+   bg: uint8; [[Index into the background palette.]]
+   attributes: uint16; [[An OR of @Efl.Canvas.Textgrid_Attribute values.]]
+}
+
+enum @beta Efl.Canvas.Textgrid_Palette {
+   [[Selects which color palette is used for a textgrid cell.
+
+     Each palette holds up to 256 pre-multiplied ARGB color entries.
+     The standard palette is typically used for the 16 ANSI terminal colors,
+     while the extended palette provides up to 256 entries for richer
+     color sets such as the xterm-256color table.
+
+     The values are those of the legacy $Evas_Textgrid_Palette, in which 0
+     names no palette.
+
+     @since 1.29
+   ]]
+   standard = 1, [[The standard palette, typically the 16 ANSI terminal colours.]]
+   extended = 2, [[The extended palette, typically the 256 xterm colours.]]
+}
+
+class @beta Efl.Canvas.Textgrid extends Efl.Canvas.Object
+   implements Efl.Text_Font_Properties
+{
+   [[A canvas-level, terminal-style grid of fixed-width character cells.
+
+     Each cell in the grid holds a single Unicode codepoint together with
+     per-cell formatting (bold, italic, underline, strikethrough,
+     double-width flag) and two palette-color indices for the foreground
+     and background.
+
+     The grid is sized in character cells (columns x rows); the pixel size
+     of each cell is determined by the monospace font and size set via
+     @Efl.Text_Font_Properties.font_family and
+     @Efl.Text_Font_Properties.font_size.
+
+     Typical usage:
+     1. Create the object with @Efl.Object.constructor.
+     2. Set a monospace font with @Efl.Text_Font_Properties.font_family and
+        @Efl.Text_Font_Properties.font_size.
+     3. Call @.grid_size.set to define the number of columns and rows.
+     4. Query @.cell_size.get to learn the pixel dimensions of a cell.
+     5. Take a row with @.cell_row_get, write cells into it, and call
+        @.cells_update to say what changed. For one or two cells, @.cell is
+        simpler and marks itself.
+
+     @since 1.29
+   ]]
+
+   methods {
+      @property grid_size {
+         [[How many cells the grid has, across and down.
+
+           Setting it allocates the cell buffer; the contents are not
+           preserved across a resize.
+
+           @since 1.29
+         ]]
+         set {}
+         get {}
+         values {
+            size: Eina.Size2D; [[The grid size, in cells.]]
+         }
+      }
+
+      @property cell_size {
+         [[How big one cell is, in pixels.
+
+           Follows the font: it is recomputed when the font or its size
+           changes, and is (0, 0) until a font is set.
+
+           @since 1.29
+         ]]
+         get {}
+         values {
+            size: Eina.Size2D; [[The cell size, in pixels.]]
+         }
+      }
+
+      cell_row_get {
+         [[A writable view of one row's cells.
+
+           The slice is the grid's own storage, so writing through it writes
+           the grid; its length is in bytes, the number of columns times the
+           size of a cell. Call @.cells_update afterwards to say what changed,
+           or nothing is redrawn.
+
+           Valid until @.grid_size changes. An out-of-range row gives an empty
+           slice.
+
+           @since 1.29
+         ]]
+         params {
+            @in row: int; [[Which row, from 0.]]
+         }
+         return: rw_slice<Efl.Canvas.Textgrid_Cell>; [[The row's cells.]]
+      }
+
+      @property cell {
+         [[One cell, read or written.
+
+           Writing marks that cell for redraw, so unlike @.cell_row_get this
+           needs no @.cells_update. For anything more than a few cells, take
+           the row.
+
+           A double-width character occupies two cells: write both, the second
+           with codepoint 0, and both marked
+           @Efl.Canvas.Textgrid_Attribute.double_width.
+
+           @since 1.29
+         ]]
+         set {}
+         get {}
+         keys {
+            x: int; [[Column, from 0.]]
+            y: int; [[Row, from 0.]]
+         }
+         values {
+            cell: Efl.Canvas.Textgrid_Cell; [[The cell.]]
+         }
+      }
+
+      cells_update {
+         [[Say which cells changed, so they are redrawn.
+
+           Coordinates and size are in cells, not pixels. Pairs with
+           @.cell_row_get, which does not mark anything itself.
+
+           @since 1.29
+         ]]
+         params {
+            @in x: int; [[Leftmost column.]]
+            @in y: int; [[Topmost row.]]
+            @in w: int; [[Width in cells.]]
+            @in h: int; [[Height in cells.]]
+         }
+      }
+
+      @property palette {
+         [[A colour in one of the two palettes.
+
+           Colours are premultiplied: each of $r, $g and $b must be no greater
+           than $a. Setting an index above those already set fills the ones in
+           between with transparent black.
+
+           Reading an index that was never set gives no colour, and the values
+           are then unspecified: do not use them to tell that case apart.
+
+           @since 1.29
+         ]]
+         set {}
+         get {}
+         keys {
+            palette: Efl.Canvas.Textgrid_Palette; [[Which palette.]]
+            index: int; [[The entry, 0 to 255.]]
+         }
+         values {
+            r: int; [[Red.]]
+            g: int; [[Green.]]
+            b: int; [[Blue.]]
+            a: int; [[Alpha.]]
+         }
+      }
+
+   }
+
+   implements {
+      Efl.Object.constructor;
+      Efl.Object.destructor;
+      Efl.Text_Font_Properties.font_family { get; set; }
+      Efl.Text_Font_Properties.font_size { get; set; }
+      Efl.Text_Font_Properties.font_source { get; set; }
+      Efl.Text_Font_Properties.font_bitmap_scalable { get; set; }
+      Efl.Gfx.Entity.scale { set; }
+   }
+}

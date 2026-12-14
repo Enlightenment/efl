@@ -1,15 +1,19 @@
+#include <assert.h>
+
 #include "evas_common_private.h" /* Includes evas_bidi_utils stuff. */
 #include "evas_private.h"
 
-#define MY_CLASS EVAS_TEXTGRID_CLASS
+#define MY_CLASS EFL_CANVAS_TEXTGRID_CLASS
 
-#define MY_CLASS_NAME "Evas_Textgrid"
+#define MY_CLASS_NAME "Efl_Canvas_Textgrid"
 
-/* private magic number for text objects */
+/* private magic number for textgrid objects */
 static const char o_type[] = "textgrid";
 
 /* private struct for line object internal data */
 typedef struct _Evas_Textgrid_Data         Evas_Textgrid_Data;
+/* Alias used by the Eolian-generated .eo.c code */
+typedef struct _Evas_Textgrid_Data         Efl_Canvas_Textgrid_Data;
 typedef struct _Evas_Object_Textgrid_Cell  Evas_Object_Textgrid_Cell;
 typedef struct _Evas_Object_Textgrid_Color Evas_Object_Textgrid_Color;
 
@@ -441,7 +445,7 @@ evas_object_textgrid_init(Evas_Object *eo_obj)
    obj->private_data = efl_data_ref(eo_obj, MY_CLASS);
    obj->type = o_type;
 
-   Evas_Textgrid_Data *o = obj->private_data;
+   Efl_Canvas_Textgrid_Data *o = obj->private_data;
    o->prev.bitmap_scalable = o->cur.bitmap_scalable = EFL_TEXT_FONT_BITMAP_SCALABLE_COLOR;
    o->prev = o->cur;
    /* Unset palette entries stay zeroed (alpha 0 = no color) for the
@@ -477,7 +481,7 @@ evas_object_textgrid_row_reset(Evas_Textgrid_Data *o EINA_UNUSED,
 /* Fully free a row's arrays and reset all counters/alloc fields.
  * This is the teardown path: called on grid resize and object destruction. */
 static void
-evas_object_textgrid_row_clear(Evas_Textgrid_Data *o EINA_UNUSED,
+evas_object_textgrid_row_clear(Efl_Canvas_Textgrid_Data *o EINA_UNUSED,
                                Evas_Object_Textgrid_Row *r)
 {
    int i;
@@ -512,7 +516,7 @@ evas_object_textgrid_rows_clear(Evas_Object *eo_obj)
 {
    int i;
 
-   Evas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
+   Efl_Canvas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
    if (!o->cur.rows) return;
    for (i = 0; i < o->cur.h; i++)
      {
@@ -570,7 +574,7 @@ evas_object_textgrid_engine_image_unset(Evas_Object *eo_obj)
 static void
 evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
 {
-   Evas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
+   Efl_Canvas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
 
    /* free obj */
    _textgrid_bg_image_free(obj, o);
@@ -602,7 +606,7 @@ evas_object_textgrid_free(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
 }
 
 EOLIAN static void
-_evas_textgrid_efl_object_destructor(Eo *eo_obj, Evas_Textgrid_Data *o EINA_UNUSED)
+_efl_canvas_textgrid_efl_object_destructor(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o EINA_UNUSED)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    evas_object_textgrid_free(eo_obj, obj);
@@ -638,7 +642,7 @@ evas_object_textgrid_row_rect_append(Evas_Object_Textgrid_Row *row,
 }
 
 static Evas_Font_Set *
-_textgrid_font_get(Evas_Textgrid_Data *o,
+_textgrid_font_get(Efl_Canvas_Textgrid_Data *o,
                    Eina_Bool is_bold,
                    Eina_Bool is_italic)
 {
@@ -696,7 +700,7 @@ _textgrid_liga_key_build(Evas_Textgrid_Liga *liga, Evas_Font_Instance *fi,
 static int
 evas_object_textgrid_row_text_append(Evas_Object_Textgrid_Row *row,
                                      Evas_Object_Protected_Data *obj,
-                                     Evas_Textgrid_Data *o,
+                                     Efl_Canvas_Textgrid_Data *o,
                                      int x,
                                      const Eina_Unicode *cps,
                                      int len,
@@ -1116,7 +1120,7 @@ evas_object_textgrid_render(Evas_Object *eo_obj,
    Evas_Font_Array sync_texts = { NULL, 0 };
 
    /* render object to surface with context, and offset by x,y */
-   Evas_Textgrid_Data *o = type_private_data;
+   Efl_Canvas_Textgrid_Data *o = type_private_data;
    ENFN->context_multiplier_unset(engine, context);
    ENFN->context_render_op_set(engine, context, obj->cur->render_op);
 
@@ -1500,7 +1504,7 @@ evas_object_textgrid_render_pre(Evas_Object *eo_obj,
 				void *type_private_data)
 {
    int is_v, was_v;
-   Evas_Textgrid_Data *o = type_private_data;
+   Efl_Canvas_Textgrid_Data *o = type_private_data;
 
    /* don't pre-render the obj twice! */
    if (obj->pre_render_done) return;
@@ -1648,7 +1652,7 @@ evas_object_textgrid_render_post(Evas_Object *eo_obj EINA_UNUSED,
    /* this moves the current data to the previous state parts of the object */
    /* in whatever way is safest for the object. also if we don't need object */
    /* data anymore we can free it if the object deems this is a good idea */
-   Evas_Textgrid_Data *o = type_private_data;
+   Efl_Canvas_Textgrid_Data *o = type_private_data;
    /* remove those pesky changes */
    evas_object_clip_changes_clean(obj);
    /* move cur to prev safely for object data */
@@ -1659,7 +1663,7 @@ evas_object_textgrid_render_post(Evas_Object *eo_obj EINA_UNUSED,
 static void *
 evas_object_textgrid_engine_data_get(Evas_Object *eo_obj)
 {
-   Evas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
+   Efl_Canvas_Textgrid_Data *o = efl_data_scope_get(eo_obj, MY_CLASS);
    if (!o) return NULL;
    return o->font_normal; /* TODO: why ? */
 }
@@ -1685,7 +1689,7 @@ evas_object_textgrid_was_opaque(Evas_Object *eo_obj EINA_UNUSED,
 }
 
 EOLIAN static void
-_evas_textgrid_efl_gfx_entity_scale_set(Evas_Object *eo_obj, Evas_Textgrid_Data *o,
+_efl_canvas_textgrid_efl_gfx_entity_scale_set(Evas_Object *eo_obj, Efl_Canvas_Textgrid_Data *o,
                                      double scale)
 {
    int font_size;
@@ -1714,11 +1718,11 @@ evas_object_textgrid_add(Evas *e)
 {
    e = evas_find(e);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_isa(e, EVAS_CANVAS_CLASS), NULL);
-   return efl_add(EVAS_TEXTGRID_CLASS, e, efl_canvas_object_legacy_ctor(efl_added));
+   return efl_add(EFL_CANVAS_TEXTGRID_CLASS, e, efl_canvas_object_legacy_ctor(efl_added));
 }
 
 EOLIAN static Eo *
-_evas_textgrid_efl_object_constructor(Eo *eo_obj, Evas_Textgrid_Data *class_data EINA_UNUSED)
+_efl_canvas_textgrid_efl_object_constructor(Eo *eo_obj, Efl_Canvas_Textgrid_Data *class_data EINA_UNUSED)
 {
    eo_obj = efl_constructor(efl_super(eo_obj, MY_CLASS));
 
@@ -1727,9 +1731,32 @@ _evas_textgrid_efl_object_constructor(Eo *eo_obj, Evas_Textgrid_Data *class_data
    return eo_obj;
 }
 
+/* Efl_Canvas_Textgrid_Cell is what bindings see; Evas_Textgrid_Cell is the
+ * bitfield view the legacy API hands out. The row slice and the cell property
+ * pass the same memory through both, so their layouts have to agree. Bitfield
+ * allocation is fixed per platform by the C psABI, so this is checkable rather
+ * than hopeful -- and checked here so a mismatch is a build error, not a
+ * corrupted terminal.
+ */
+#if defined(EFL_BYTE_ORDER_BIG_ENDIAN) || (defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__))
+# error "textgrid cell attribute bits are allocated the other way round on big-endian; a converting row accessor is needed before this builds there"
+#endif
+
+static_assert(sizeof(Efl_Canvas_Textgrid_Cell) == sizeof(Evas_Textgrid_Cell),
+              "textgrid cell views must be the same size");
+static_assert(sizeof(Efl_Canvas_Textgrid_Cell) == 8,
+              "textgrid cell must stay eight bytes");
+static_assert(offsetof(Efl_Canvas_Textgrid_Cell, codepoint) == offsetof(Evas_Textgrid_Cell, codepoint),
+              "textgrid cell codepoint must line up");
+static_assert(offsetof(Efl_Canvas_Textgrid_Cell, fg) == offsetof(Evas_Textgrid_Cell, fg),
+              "textgrid cell fg must line up");
+static_assert(offsetof(Efl_Canvas_Textgrid_Cell, bg) == offsetof(Evas_Textgrid_Cell, bg),
+              "textgrid cell bg must line up");
+
 EOLIAN static void
-_evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
+_efl_canvas_textgrid_grid_size_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Eina_Size2D size)
 {
+   int w = size.w, h = size.h;
    int i;
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1827,15 +1854,14 @@ _evas_textgrid_grid_size_set(Eo *eo_obj, Evas_Textgrid_Data *o, int w, int h)
    evas_object_change(eo_obj, obj);
 }
 
-EOLIAN static void
-_evas_textgrid_grid_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, int *w, int *h)
+EOLIAN static Eina_Size2D
+_efl_canvas_textgrid_grid_size_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
-   if (w) *w = o->cur.w;
-   if (h) *h = o->cur.h;
+   return EINA_SIZE2D(o->cur.w, o->cur.h);
 }
 
 EOLIAN static void
-_evas_textgrid_efl_text_font_font_source_set(Eo *eo_obj, Evas_Textgrid_Data *o, const char *font_source)
+_efl_canvas_textgrid_efl_text_font_properties_font_source_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, const char *font_source)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1853,14 +1879,14 @@ _evas_textgrid_efl_text_font_font_source_set(Eo *eo_obj, Evas_Textgrid_Data *o, 
 }
 
 EOLIAN static const char*
-_evas_textgrid_efl_text_font_font_source_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o)
+_efl_canvas_textgrid_efl_text_font_properties_font_source_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
    return o->cur.font_source;
 }
 
 static int
 _alternate_font_weight_slant(Evas_Object_Protected_Data *obj,
-                             Evas_Textgrid_Data *o,
+                             Efl_Canvas_Textgrid_Data *o,
                              Evas_Font_Set **fontp,
                              Evas_Font_Description *fdesc,
                              const char *kind)
@@ -1925,7 +1951,7 @@ _alternate_font_weight_slant(Evas_Object_Protected_Data *obj,
 }
 
 static void
-_evas_textgrid_font_reload(Eo *eo_obj, Evas_Textgrid_Data *o)
+_evas_textgrid_font_reload(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Eina_Bool pass = EINA_FALSE, freeze = EINA_FALSE;
@@ -2098,8 +2124,8 @@ _evas_textgrid_font_reload(Eo *eo_obj, Evas_Textgrid_Data *o)
 }
 
 EOLIAN static void
-_evas_textgrid_efl_text_font_font_family_set(Eo *eo_obj,
-                                            Evas_Textgrid_Data *o,
+_efl_canvas_textgrid_efl_text_font_properties_font_family_set(Eo *eo_obj,
+                                            Efl_Canvas_Textgrid_Data *o,
                                             const char *font_name)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
@@ -2131,14 +2157,14 @@ _evas_textgrid_efl_text_font_font_family_set(Eo *eo_obj,
 }
 
 EOLIAN static const char *
-_evas_textgrid_efl_text_font_font_family_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o)
+_efl_canvas_textgrid_efl_text_font_properties_font_family_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
    return o->cur.font_name;
 }
 
 EOLIAN static void
-_evas_textgrid_efl_text_font_font_size_set(Eo *eo_obj,
-                                            Evas_Textgrid_Data *o,
+_efl_canvas_textgrid_efl_text_font_properties_font_size_set(Eo *eo_obj,
+                                            Efl_Canvas_Textgrid_Data *o,
                                             Evas_Font_Size font_size)
 {
    EINA_SAFETY_ON_TRUE_RETURN(font_size <= 0);
@@ -2151,20 +2177,19 @@ _evas_textgrid_efl_text_font_font_size_set(Eo *eo_obj,
 }
 
 EOLIAN static Evas_Font_Size
-_evas_textgrid_efl_text_font_font_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o)
+_efl_canvas_textgrid_efl_text_font_properties_font_size_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
    return o->cur.font_size;
 }
 
-EOLIAN static void
-_evas_textgrid_cell_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, int *w, int *h)
+EOLIAN static Eina_Size2D
+_efl_canvas_textgrid_cell_size_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
-   if (w) *w = o->cur.char_width;
-   if (h) *h = o->cur.char_height;
+   return EINA_SIZE2D(o->cur.char_width, o->cur.char_height);
 }
 
 EOLIAN static void
-_evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Palette pal, int idx, int r, int g, int b, int a)
+_efl_canvas_textgrid_palette_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Efl_Canvas_Textgrid_Palette palette_sel, int index, int r, int g, int b, int a)
 {
 
    Evas_Object_Textgrid_Color *palette;
@@ -2172,7 +2197,7 @@ _evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Pale
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    unsigned short *count;
 
-   if ((idx < 0) || (idx > 255)) return;
+   if ((index < 0) || (index > 255)) return;
 
    if (a > 255) a = 255;
    if (a < 0) a = 0;
@@ -2199,13 +2224,13 @@ _evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Pale
      }
 
    evas_object_async_block(obj);
-   switch (pal)
+   switch (palette_sel)
      {
-     case EVAS_TEXTGRID_PALETTE_STANDARD:
+     case EFL_CANVAS_TEXTGRID_PALETTE_STANDARD:
        palette = o->palette_standard;
        count = &(o->palette_standard_count);
        break;
-     case EVAS_TEXTGRID_PALETTE_EXTENDED:
+     case EFL_CANVAS_TEXTGRID_PALETTE_EXTENDED:
        palette = o->palette_extended;
        count = &(o->palette_extended_count);
        break;
@@ -2213,9 +2238,9 @@ _evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Pale
        return;
      }
 
-   if (idx < *count)
+   if (index < *count)
      {
-        color = &(palette[idx]);
+        color = &(palette[index]);
         if (color->a == a &&
             color->r == r &&
             color->g == g &&
@@ -2224,10 +2249,10 @@ _evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Pale
      }
    else
      {
-        /* Entries between the old count and idx are already zeroed
+        /* Entries between the old count and index are already zeroed
          * (alpha 0) since init, and stay that way. */
-        *count = idx + 1;
-        color = &(palette[idx]);
+        *count = index + 1;
+        color = &(palette[index]);
      }
 
    color->a = a;
@@ -2242,30 +2267,30 @@ _evas_textgrid_palette_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Pale
 }
 
 EOLIAN static void
-_evas_textgrid_palette_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, Evas_Textgrid_Palette pal, int idx, int *r, int *g, int *b, int *a)
+_efl_canvas_textgrid_palette_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o, Efl_Canvas_Textgrid_Palette palette_sel, int index, int *r, int *g, int *b, int *a)
 {
    Evas_Object_Textgrid_Color *color;
    Evas_Object_Textgrid_Color *palette;
    unsigned short count;
 
-   if (idx < 0) return;
+   if (index < 0) return;
 
-   switch (pal)
+   switch (palette_sel)
      {
-      case EVAS_TEXTGRID_PALETTE_STANDARD:
-        palette = ((Evas_Textgrid_Data *)o)->palette_standard;
-        count = ((Evas_Textgrid_Data *)o)->palette_standard_count;
+      case EFL_CANVAS_TEXTGRID_PALETTE_STANDARD:
+        palette = o->palette_standard;
+        count = o->palette_standard_count;
         break;
-      case EVAS_TEXTGRID_PALETTE_EXTENDED:
-        palette = ((Evas_Textgrid_Data *)o)->palette_extended;
-        count = ((Evas_Textgrid_Data *)o)->palette_extended_count;
+      case EFL_CANVAS_TEXTGRID_PALETTE_EXTENDED:
+        palette = o->palette_extended;
+        count = o->palette_extended_count;
         break;
       default:
         return;
      }
 
-   if (idx >= (int)count) return;
-   color = &(palette[idx]);
+   if (index >= (int)count) return;
+   color = &(palette[index]);
 
    if (a) *a = color->a;
    if (r) *r = color->r;
@@ -2273,45 +2298,50 @@ _evas_textgrid_palette_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, 
    if (b) *b = color->b;
 }
 
-EOLIAN static void
-_evas_textgrid_supported_font_styles_set(Eo *eo_obj, Evas_Textgrid_Data *o, Evas_Textgrid_Font_Style styles)
-{
-   /* FIXME: to do */
-   if (styles)
-     {
-        Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-        o->changed = 1;
-        evas_object_change(eo_obj, obj);
-     }
-}
-
-EOLIAN static Evas_Textgrid_Font_Style
-_evas_textgrid_supported_font_styles_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o EINA_UNUSED)
-{
-   /* FIXME: to do */
-   return EVAS_TEXTGRID_FONT_STYLE_NORMAL;
-}
-
-EOLIAN static void
-_evas_textgrid_cellrow_set(Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, int y, const Evas_Textgrid_Cell *row)
-{
-   if (!row) return;
-
-   if ((y < 0) || (y >= o->cur.h)) return;
-}
-
-EOLIAN static Evas_Textgrid_Cell*
-_evas_textgrid_cellrow_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o, int y)
+EOLIAN static Eina_Rw_Slice
+_efl_canvas_textgrid_cell_row_get(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int row)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   evas_object_async_block(obj);
-   if ((y < 0) || (y >= o->cur.h)) return NULL;
+   Eina_Rw_Slice slice = { 0 };
 
-   return o->cur.cells + (y * o->cur.w);
+   evas_object_async_block(obj);
+   if ((row < 0) || (row >= o->cur.h)) return slice;
+
+   /* the grid's own storage, so writing through it writes the grid */
+   slice.mem = o->cur.cells + ((size_t) row * o->cur.w);
+   slice.len = (size_t) o->cur.w * sizeof(Evas_Textgrid_Cell);
+
+   return slice;
 }
 
 EOLIAN static void
-_evas_textgrid_update_add(Eo *eo_obj, Evas_Textgrid_Data *o, int x, int y, int w, int h)
+_efl_canvas_textgrid_cell_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int x, int y, Efl_Canvas_Textgrid_Cell cell)
+{
+   Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+
+   if ((x < 0) || (x >= o->cur.w) || (y < 0) || (y >= o->cur.h)) return;
+
+   evas_object_async_block(obj);
+   memcpy(o->cur.cells + ((size_t) y * o->cur.w) + x, &cell, sizeof(cell));
+
+   /* unlike a row, a single cell marks itself */
+   efl_canvas_textgrid_cells_update(eo_obj, x, y, 1, 1);
+}
+
+EOLIAN static Efl_Canvas_Textgrid_Cell
+_efl_canvas_textgrid_cell_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o, int x, int y)
+{
+   Efl_Canvas_Textgrid_Cell cell = { 0, 0, 0, 0 };
+
+   if ((x < 0) || (x >= o->cur.w) || (y < 0) || (y >= o->cur.h)) return cell;
+
+   memcpy(&cell, o->cur.cells + ((size_t) y * o->cur.w) + x, sizeof(cell));
+
+   return cell;
+}
+
+EOLIAN static void
+_efl_canvas_textgrid_cells_update(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, int x, int y, int w, int h)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    int i, x2;
@@ -2360,7 +2390,7 @@ _evas_textgrid_update_add(Eo *eo_obj, Evas_Textgrid_Data *o, int x, int y, int w
 }
 
 EOLIAN static void
-_evas_textgrid_efl_object_dbg_info_get(Eo *eo_obj, Evas_Textgrid_Data *o EINA_UNUSED, Efl_Dbg_Info *root)
+_efl_canvas_textgrid_efl_object_dbg_info_get(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o EINA_UNUSED, Efl_Dbg_Info *root)
 {
    efl_dbg_info_get(efl_super(eo_obj, MY_CLASS), root);
    Efl_Dbg_Info *group = EFL_DBG_INFO_LIST_APPEND(root, MY_CLASS_NAME);
@@ -2377,11 +2407,11 @@ _evas_textgrid_efl_object_dbg_info_get(Eo *eo_obj, Evas_Textgrid_Data *o EINA_UN
    EFL_DBG_INFO_APPEND(group, "Font source", EINA_VALUE_TYPE_STRING, text);
 
      {
-        int w, h;
-        evas_obj_textgrid_grid_size_get(eo_obj, &w, &h);
+        Eina_Size2D gsz = efl_canvas_textgrid_grid_size_get(eo_obj);
+
         node = EFL_DBG_INFO_LIST_APPEND(group, "Grid size");
-        EFL_DBG_INFO_APPEND(node, "w", EINA_VALUE_TYPE_INT, w);
-        EFL_DBG_INFO_APPEND(node, "h", EINA_VALUE_TYPE_INT, h);
+        EFL_DBG_INFO_APPEND(node, "w", EINA_VALUE_TYPE_INT, gsz.w);
+        EFL_DBG_INFO_APPEND(node, "h", EINA_VALUE_TYPE_INT, gsz.h);
      }
 }
 
@@ -2530,11 +2560,11 @@ evas_object_textgrid_truecolor_cellrow_set(Eo *eo_obj, int y,
    evas_object_async_block(obj);
    memcpy(o->cur.truecolors + (y * o->cur.w), row,
           o->cur.w * sizeof(Evas_Textgrid_Truecolor));
-   _evas_textgrid_update_add(eo_obj, o, 0, y, o->cur.w, 1);
+   _efl_canvas_textgrid_cells_update(eo_obj, o, 0, y, o->cur.w, 1);
 }
 
 EOLIAN static void
-_evas_textgrid_efl_text_font_font_bitmap_scalable_set(Eo *eo_obj, Evas_Textgrid_Data *o, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
+_efl_canvas_textgrid_efl_text_font_properties_font_bitmap_scalable_set(Eo *eo_obj, Efl_Canvas_Textgrid_Data *o, Efl_Text_Font_Bitmap_Scalable bitmap_scalable)
 {
    if (o->cur.bitmap_scalable == bitmap_scalable) return;
    o->prev.bitmap_scalable = o->cur.bitmap_scalable;
@@ -2543,12 +2573,13 @@ _evas_textgrid_efl_text_font_font_bitmap_scalable_set(Eo *eo_obj, Evas_Textgrid_
 }
 
 EOLIAN static Efl_Text_Font_Bitmap_Scalable
-_evas_textgrid_efl_text_font_font_bitmap_scalable_get(const Eo *eo_obj EINA_UNUSED, Evas_Textgrid_Data *o)
+_efl_canvas_textgrid_efl_text_font_properties_font_bitmap_scalable_get(const Eo *eo_obj EINA_UNUSED, Efl_Canvas_Textgrid_Data *o)
 {
    return o->cur.bitmap_scalable;
 }
 
-#define EVAS_TEXTGRID_EXTRA_OPS \
-   EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _evas_textgrid_efl_object_dbg_info_get)
+#define EFL_CANVAS_TEXTGRID_EXTRA_OPS \
+   EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _efl_canvas_textgrid_efl_object_dbg_info_get)
 
-#include "canvas/evas_textgrid_eo.c"
+#include "efl_canvas_textgrid.eo.c"
+#include "efl_canvas_textgrid_eo.legacy.c"

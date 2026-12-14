@@ -1,5 +1,5 @@
-#ifndef _EVAS_TEXTGRID_EO_H_
-#define _EVAS_TEXTGRID_EO_H_
+#ifndef _EFL_CANVAS_TEXTGRID_EO_LEGACY_H_
+#define _EFL_CANVAS_TEXTGRID_EO_LEGACY_H_
 
 #ifndef _EVAS_TEXTGRID_EO_CLASS_TYPE
 #define _EVAS_TEXTGRID_EO_CLASS_TYPE
@@ -47,13 +47,6 @@ typedef struct _Evas_Textgrid_Cell Evas_Textgrid_Cell;
 
 
 #endif
-/** Evas textgrid class
- *
- * @ingroup Evas_Textgrid
- */
-#define EVAS_TEXTGRID_CLASS evas_textgrid_class_get()
-
-EVAS_API EVAS_API_WEAK const Efl_Class *evas_textgrid_class_get(void) EINA_CONST;
 
 /**
  * @brief This function is not implemented yet, do not use.
@@ -61,9 +54,9 @@ EVAS_API EVAS_API_WEAK const Efl_Class *evas_textgrid_class_get(void) EINA_CONST
  * @param[in] obj The object.
  * @param[in] styles EVAS_TEXTGRID_FONT_STYLE_NORMAL
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_supported_font_styles_set(Eo *obj, Evas_Textgrid_Font_Style styles);
+EVAS_API void evas_object_textgrid_supported_font_styles_set(Evas_Textgrid *obj, Evas_Textgrid_Font_Style styles);
 
 /**
  * @brief This function is not implemented yet, do not use.
@@ -72,9 +65,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_supported_font_styles_set(Eo *obj,
  *
  * @return EVAS_TEXTGRID_FONT_STYLE_NORMAL
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK Evas_Textgrid_Font_Style evas_obj_textgrid_supported_font_styles_get(const Eo *obj);
+EVAS_API Evas_Textgrid_Font_Style evas_object_textgrid_supported_font_styles_get(const Evas_Textgrid *obj);
 
 /**
  * @brief Set the size of the textgrid object.
@@ -89,9 +82,9 @@ EVAS_API EVAS_API_WEAK Evas_Textgrid_Font_Style evas_obj_textgrid_supported_font
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_grid_size_set(Eo *obj, int w, int h);
+EVAS_API void evas_object_textgrid_size_set(Evas_Textgrid *obj, int w, int h);
 
 /**
  * @brief Get the size of the textgrid object.
@@ -106,9 +99,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_grid_size_set(Eo *obj, int w, int 
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_grid_size_get(const Eo *obj, int *w, int *h);
+EVAS_API void evas_object_textgrid_size_get(const Evas_Textgrid *obj, int *w, int *h);
 
 /**
  * @brief Retrieve the size of a cell of the given textgrid object in pixels.
@@ -120,7 +113,7 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_grid_size_get(const Eo *obj, int *
  * are set to 0.
  *
  * See also @ref efl_text_font_size_set, @ref efl_text_font_family_set and
- * @ref evas_obj_textgrid_supported_font_styles_set
+ * @ref evas_object_textgrid_supported_font_styles_set
  *
  * @param[in] obj The object.
  * @param[out] width A pointer to the location to store the cell's width in
@@ -130,9 +123,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_grid_size_get(const Eo *obj, int *
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cell_size_get(const Eo *obj, int *width, int *height);
+EVAS_API void evas_object_textgrid_cell_size_get(const Evas_Textgrid *obj, int *width, int *height);
 
 /**
  * @brief Indicate for evas that part of a textgrid region (cells) has been
@@ -141,9 +134,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cell_size_get(const Eo *obj, int *
  * This function declares to evas that a region of cells was updated by code
  * and needs refreshing.
  *
- * See also @ref evas_obj_textgrid_cellrow_set,
- *  @ref evas_obj_textgrid_cellrow_get and
- * @ref evas_obj_textgrid_grid_size_set.
+ * See also @ref evas_object_textgrid_cellrow_set,
+ *  @ref evas_object_textgrid_cellrow_get and
+ * @ref evas_object_textgrid_size_set.
  *
  * @param[in] obj The object.
  * @param[in] x The rect region of cells top-left x (column).
@@ -153,9 +146,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cell_size_get(const Eo *obj, int *
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_update_add(Eo *obj, int x, int y, int w, int h);
+EVAS_API void evas_object_textgrid_update_add(Evas_Textgrid *obj, int x, int y, int w, int h);
 
 /**
  * @brief Set the string at the given row of the given textgrid object.
@@ -165,8 +158,8 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_update_add(Eo *obj, int x, int y, 
  * row pointer returned by evas_object_textgrid_cellrow_get for the same row
  * @c y.
  *
- * See also @ref evas_obj_textgrid_cellrow_get,
- * @ref evas_obj_textgrid_grid_size_set and @ref evas_obj_textgrid_update_add.
+ * See also @ref evas_object_textgrid_cellrow_get,
+ * @ref evas_object_textgrid_size_set and @ref evas_object_textgrid_update_add.
  *
  * @param[in] obj The object.
  * @param[in] y The row index of the grid.
@@ -174,9 +167,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_update_add(Eo *obj, int x, int y, 
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cellrow_set(Eo *obj, int y, const Evas_Textgrid_Cell *row);
+EVAS_API void evas_object_textgrid_cellrow_set(Evas_Textgrid *obj, int y, const Evas_Textgrid_Cell *row);
 
 /**
  * @brief Get the string at the given row of the given textgrid object.
@@ -185,8 +178,8 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cellrow_set(Eo *obj, int y, const 
  * textgrid object @c obj. If @c y is not between 0 and the number of lines of
  * the grid - 1, or on error, this function return @c null.
  *
- * See also @ref evas_obj_textgrid_cellrow_set,
- * @ref evas_obj_textgrid_grid_size_set and @ref evas_obj_textgrid_update_add.
+ * See also @ref evas_object_textgrid_cellrow_set,
+ * @ref evas_object_textgrid_size_set and @ref evas_object_textgrid_update_add.
  *
  * @param[in] obj The object.
  * @param[in] y The row index of the grid.
@@ -195,9 +188,9 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_cellrow_set(Eo *obj, int y, const 
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK Evas_Textgrid_Cell *evas_obj_textgrid_cellrow_get(const Eo *obj, int y);
+EVAS_API Evas_Textgrid_Cell *evas_object_textgrid_cellrow_get(const Evas_Textgrid *obj, int y);
 
 /**
  * @brief The set color to the given palette at the given index of the given
@@ -213,7 +206,7 @@ EVAS_API EVAS_API_WEAK Evas_Textgrid_Cell *evas_obj_textgrid_cellrow_get(const E
  * greater than the latest set color, the colors between this last index and
  * @c idx - 1 are set to black (0, 0, 0, 0).
  *
- * See also @ref evas_obj_textgrid_palette_get.
+ * See also @ref evas_object_textgrid_palette_get.
  *
  * @param[in] obj The object.
  * @param[in] pal The type of the palette to set the color.
@@ -225,9 +218,9 @@ EVAS_API EVAS_API_WEAK Evas_Textgrid_Cell *evas_obj_textgrid_cellrow_get(const E
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_palette_set(Eo *obj, Evas_Textgrid_Palette pal, int idx, int r, int g, int b, int a);
+EVAS_API void evas_object_textgrid_palette_set(Evas_Textgrid *obj, Evas_Textgrid_Palette pal, int idx, int r, int g, int b, int a);
 
 /**
  * @brief The retrieve color to the given palette at the given index of the
@@ -240,7 +233,7 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_palette_set(Eo *obj, Evas_Textgrid
  * or #EVAS_TEXTGRID_PALETTE_LAST, the values of the components are 0. @c r,
  * @c g, @c b and @c a can be @c null.
  *
- * See also @ref evas_obj_textgrid_palette_set.
+ * See also @ref evas_object_textgrid_palette_set.
  *
  * @param[in] obj The object.
  * @param[in] pal The type of the palette to set the color.
@@ -252,8 +245,8 @@ EVAS_API EVAS_API_WEAK void evas_obj_textgrid_palette_set(Eo *obj, Evas_Textgrid
  *
  * @since 1.7
  *
- * @ingroup Evas_Textgrid
+ * @ingroup Evas_Object_Textgrid_Group
  */
-EVAS_API EVAS_API_WEAK void evas_obj_textgrid_palette_get(const Eo *obj, Evas_Textgrid_Palette pal, int idx, int *r, int *g, int *b, int *a);
+EVAS_API void evas_object_textgrid_palette_get(const Evas_Textgrid *obj, Evas_Textgrid_Palette pal, int idx, int *r, int *g, int *b, int *a);
 
 #endif
