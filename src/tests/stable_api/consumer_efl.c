@@ -39,6 +39,16 @@ never_called(Eo *o)
    efl_ui_drag_page_move(o, 1.0, 0.0);
 }
 
+/* Not called either: Efl.Gfx.Arrangement.content_padding. */
+static void
+pad(Eo *container)
+{
+   unsigned int horiz, vert;
+
+   efl_gfx_arrangement_content_padding_set(container, 4, 4);
+   efl_gfx_arrangement_content_padding_get(container, &horiz, &vert);
+}
+
 /* Efl.Cached.Item is an interface an application's own item class implements,
  * to tell a caching factory what it holds, so the check is that such a class
  * can be written with the beta API off. */
@@ -87,6 +97,7 @@ main(void)
    (void) sym;
    (void) item;
    (void) never_called;
+   (void) pad;
 
    return 0;
 }

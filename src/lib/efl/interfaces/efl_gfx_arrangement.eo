@@ -27,14 +27,19 @@ interface Efl.Gfx.Arrangement
             align_vert:  Efl.Gfx.Align(0.5); [[Controls the vertical alignment.]]
          }
       }
-      @property content_padding @beta {
+      @property content_padding {
          [[This property determines the space between a container's content items.
 
            It is different than the @Efl.Gfx.Hint.hint_margin property in that it is applied to each
            content item within the container instead of a single item. The calculation for these two properties
            is cumulative.
 
+           A container with a single content item has no space between items
+           to apply it to: it keeps the value but it has no visible effect.
+
            See also @Efl.Gfx.Hint.hint_margin.
+
+           @since 1.30
          ]]
          set {}
          get {}

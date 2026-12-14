@@ -59,6 +59,7 @@ struct _Efl_Ui_Image_Data
    double                frame_duration;
    double                playback_speed;
    double                align_x, align_y;
+   unsigned int          pad_x, pad_y; /* kept, but one image has nothing to pad between */
 
    struct {
       int                      l, r, t, b;

@@ -2205,6 +2205,20 @@ _efl_ui_image_efl_gfx_arrangement_content_align_get(const Eo *obj EINA_UNUSED, E
    if (align_y) *align_y = sd->align_y;
 }
 
+EOLIAN static void
+_efl_ui_image_efl_gfx_arrangement_content_padding_set(Eo *obj EINA_UNUSED, Efl_Ui_Image_Data *sd, unsigned int pad_horiz, unsigned int pad_vert)
+{
+   sd->pad_x = pad_horiz;
+   sd->pad_y = pad_vert;
+}
+
+EOLIAN static void
+_efl_ui_image_efl_gfx_arrangement_content_padding_get(const Eo *obj EINA_UNUSED, Efl_Ui_Image_Data *sd, unsigned int *pad_horiz, unsigned int *pad_vert)
+{
+   if (pad_horiz) *pad_horiz = sd->pad_x;
+   if (pad_vert) *pad_vert = sd->pad_y;
+}
+
 // A11Y
 
 EOLIAN static Eina_Rect
