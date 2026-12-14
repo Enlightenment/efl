@@ -4040,11 +4040,16 @@ typedef int (*Gbm_Bo_Get_Fd_For_Plane)(struct gbm_bo *bo, int plane);
 
 /* With no modifier, a linear buffer made with the flag. With one, as the
  * engine allocates: gbm_bo_create_with_modifiers2() only exists since Mesa
- * 21.3, so it is looked up at run time, as the other gl_drm test does. */
+ * 21.3, so it is looked up at run time, as the other gl_drm test does.
+ *
+ * A driver without modifiers (radeonsi before GFX9) lists none, and gbm then
+ * refuses any list, even linear alone: like the engine, linear is then made
+ * with the flag. */
 static struct gbm_bo *
 _bo_new(Test_Gbm *g, int w, int h, const uint64_t *modifier)
 {
    Gbm_Bo_Create_With_Modifiers2 create_with_modifiers2;
+   struct gbm_bo *bo;
 
    if (!modifier)
      return gbm_bo_create(g->gbm, w, h, GBM_FORMAT_XRGB8888,
@@ -4053,10 +4058,14 @@ _bo_new(Test_Gbm *g, int w, int h, const uint64_t *modifier)
    create_with_modifiers2 = (Gbm_Bo_Create_With_Modifiers2)
      dlsym(RTLD_DEFAULT, "gbm_bo_create_with_modifiers2");
    if (create_with_modifiers2)
-     return create_with_modifiers2(g->gbm, w, h, GBM_FORMAT_XRGB8888,
-                                   modifier, 1, GBM_BO_USE_RENDERING);
-   return gbm_bo_create_with_modifiers(g->gbm, w, h, GBM_FORMAT_XRGB8888,
+     bo = create_with_modifiers2(g->gbm, w, h, GBM_FORMAT_XRGB8888,
+                                 modifier, 1, GBM_BO_USE_RENDERING);
+   else
+     bo = gbm_bo_create_with_modifiers(g->gbm, w, h, GBM_FORMAT_XRGB8888,
                                        modifier, 1);
+   if ((!bo) && (*modifier == DRM_FORMAT_MOD_LINEAR))
+     return _bo_new(g, w, h, NULL);
+   return bo;
 }
 
 /* Fresh descriptors, which the caller closes. gbm_bo_get_fd_for_plane() is
