@@ -249,11 +249,35 @@ _output_edid_find(Ecore_Drm2_Output *output, const drmModeConnector *conn)
    sym_drmModeFreePropertyBlob(blob);
 }
 
+static Eina_Bool
+_output_crtc_taken(Ecore_Drm2_Device *dev, const drmModeRes *res, uint32_t crtc)
+{
+   Ecore_Drm2_Output *output;
+   drmModeEncoder *enc;
+   Eina_List *l;
+   Eina_Bool taken = EINA_FALSE;
+   int i;
+
+   EINA_LIST_FOREACH(dev->outputs, l, output)
+     if (output->crtc_id == crtc) return EINA_TRUE;
+
+   /* A connector created later may still be lit on this CRTC. */
+   for (i = 0; (i < res->count_encoders) && (!taken); i++)
+     {
+        enc = sym_drmModeGetEncoder(dev->fd, res->encoders[i]);
+        if (!enc) continue;
+        taken = (enc->crtc_id == crtc);
+        sym_drmModeFreeEncoder(enc);
+     }
+
+   return taken;
+}
+
 static int
-_output_crtc_find(const drmModeRes *res, const drmModeConnector *conn, int fd)
+_output_crtc_find(Ecore_Drm2_Device *dev, const drmModeRes *res, const drmModeConnector *conn)
 {
    drmModeEncoder *enc;
-   uint32_t crtc;
+   uint32_t crtc, possible;
    int i = 0, j = 0;
 
    /* Skip all disconnected connectors...
@@ -267,7 +291,7 @@ _output_crtc_find(const drmModeRes *res, const drmModeConnector *conn, int fd)
 
    for (j = 0; j < conn->count_encoders; j++)
      {
-        enc = sym_drmModeGetEncoder(fd, conn->encoders[j]);
+        enc = sym_drmModeGetEncoder(dev->fd, conn->encoders[j]);
         if (!enc) continue;
 
         crtc = enc->crtc_id;
@@ -276,6 +300,23 @@ _output_crtc_find(const drmModeRes *res, const drmModeConnector *conn, int fd)
         for (i = 0; i < res->count_crtcs; i++)
           if (crtc == res->crtcs[i])
             return i;
+     }
+
+   /* Nothing drives the connector, as when every output was left off:
+    * take a CRTC it can use that no other output holds. */
+   for (j = 0; j < conn->count_encoders; j++)
+     {
+        enc = sym_drmModeGetEncoder(dev->fd, conn->encoders[j]);
+        if (!enc) continue;
+
+        possible = enc->possible_crtcs;
+        sym_drmModeFreeEncoder(enc);
+
+        for (i = 0; i < res->count_crtcs; i++)
+          {
+             if (!(possible & (1ULL << i))) continue;
+             if (!_output_crtc_taken(dev, res, res->crtcs[i])) return i;
+          }
      }
 
    return -1;
@@ -738,7 +779,7 @@ _output_create(Ecore_Drm2_Device *dev, const drmModeRes *res, const drmModeConne
 
    if (w) *w = 0;
 
-   i = _output_crtc_find(res, conn, dev->fd);
+   i = _output_crtc_find(dev, res, conn);
    if (i < 0) return EINA_FALSE;
 
    output = calloc(1, sizeof(Ecore_Drm2_Output));

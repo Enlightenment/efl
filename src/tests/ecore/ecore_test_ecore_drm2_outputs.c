@@ -240,10 +240,60 @@ EFL_START_TEST(ecore_test_drm2_output_atomic_mode_set_binds_connector)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_output_crtc_find_keeps_bound_crtc)
+{
+   Ecore_Drm2_Device dev;
+
+   _fake_kms_reset();
+   _fake_enc.crtc_id = _fake_crtcs[1];
+   memset(&dev, 0, sizeof(dev));
+
+   ck_assert_int_eq(_output_crtc_find(&dev, &_fake_res, &_fake_conn), 1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_output_crtc_find_without_bound_encoder)
+{
+   Ecore_Drm2_Device dev;
+
+   _fake_kms_reset();
+   memset(&dev, 0, sizeof(dev));
+
+   ck_assert_int_eq(_output_crtc_find(&dev, &_fake_res, &_fake_conn), 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_drm2_output_crtc_find_skips_taken_crtcs)
+{
+   Ecore_Drm2_Device dev;
+   Ecore_Drm2_Output other;
+
+   _fake_kms_reset();
+   _fake_enc.possible_crtcs = 0x7;
+   /* The first CRTC belongs to an output already made, the second one is
+    * still lit by a connector not made into an output yet. */
+   memset(&other, 0, sizeof(other));
+   other.crtc_id = _fake_crtcs[0];
+   _fake_other_enc.crtc_id = _fake_crtcs[1];
+   memset(&dev, 0, sizeof(dev));
+   dev.outputs = eina_list_append(NULL, &other);
+
+   ck_assert_int_eq(_output_crtc_find(&dev, &_fake_res, &_fake_conn), 2);
+
+   _fake_enc.possible_crtcs = 0x3;
+   ck_assert_int_eq(_output_crtc_find(&dev, &_fake_res, &_fake_conn), -1);
+
+   eina_list_free(dev.outputs);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_outputs(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_without_bound_encoder);
    tcase_add_test(tc, ecore_test_drm2_output_possible_crtc_ignores_other_connectors);
    tcase_add_test(tc, ecore_test_drm2_output_atomic_mode_set_binds_connector);
+   tcase_add_test(tc, ecore_test_drm2_output_crtc_find_keeps_bound_crtc);
+   tcase_add_test(tc, ecore_test_drm2_output_crtc_find_without_bound_encoder);
+   tcase_add_test(tc, ecore_test_drm2_output_crtc_find_skips_taken_crtcs);
 }
