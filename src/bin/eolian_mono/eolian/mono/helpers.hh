@@ -93,7 +93,11 @@ inline bool is_csharp_value_type(attributes::type_def const& type)
 
    if (auto const* regular = efl::eina::get<attributes::regular_type_def>(&type.original_type))
      {
-        if (regular->is_struct() || regular->is_enum())
+        // An opaque struct is generated as a C# struct too, a placeholder
+        // holding the handle, so it is as much a value type as a full one.
+        // Taken for a reference type, @nullable would become Nullable<T>, a
+        // non-blittable generic that .NET refuses to marshal.
+        if (regular->is_struct() || regular->is_struct_opaque() || regular->is_enum())
           return true;
         /* An alias is generated as a C# struct wrapping the type it aliases,
          * and every alias in the tree aliases a scalar. */

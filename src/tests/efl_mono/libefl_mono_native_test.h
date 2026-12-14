@@ -62,6 +62,8 @@
 # endif
 #endif
 
+typedef struct _Dummy_Opaque_Handle Dummy_Opaque_Handle;
+
 #include "dummy_test_iface.eo.h"
 #include "dummy_nullable_iface.eo.h"
 #include "dummy_lockable.eo.h"

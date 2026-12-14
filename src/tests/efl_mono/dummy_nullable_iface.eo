@@ -1,5 +1,9 @@
 import eina_types;
 
+struct @beta @extern Dummy.Opaque_Handle; [[A handle that only the C side looks inside.
+
+   @since 1.30]]
+
 interface Dummy.Nullable_Iface
 {
    [[Where null is a legitimate value and where it is not, so that the
@@ -26,6 +30,12 @@ interface Dummy.Nullable_Iface
       take_struct {
          params {
             @in position: const(Eina.Position2D) @by_ref @nullable;
+         }
+      }
+
+      take_opaque @beta {
+         params {
+            @in handle: ptr(Dummy.Opaque_Handle) @nullable;
          }
       }
 

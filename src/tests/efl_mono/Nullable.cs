@@ -62,6 +62,18 @@ class TestNullable
         Test.AssertEquals(typeof(Eina.Position2D).MakeByRefType(), position.ParameterType);
     }
 
+#if EFL_BETA
+    public static void test_nullable_opaque_struct_is_not_a_nullable_value()
+    {
+        // The pointer really can be null, and Nullable<T> of a struct is a
+        // generic that .NET refuses to marshal, so the parameter stays the
+        // placeholder struct the generator makes for the handle.
+        ParameterInfo handle = Method("TakeOpaque").GetParameters()[0];
+
+        Test.AssertEquals(typeof(Dummy.OpaqueHandle), handle.ParameterType);
+    }
+#endif
+
     public static void test_properties_follow_their_accessors()
     {
         NullabilityInfo plain = Context.Create(Property("Plain"));
