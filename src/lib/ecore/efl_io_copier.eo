@@ -1,6 +1,6 @@
 import eina_types;
 
-class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
+class Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
     [[Copy from an @Efl.Io.Reader source to @Efl.Io.Writer destination.
 
       During usage it will keep reference to @.source and
@@ -59,6 +59,8 @@ class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
       @Efl.Io.Closer.close_on_exec and
       @Efl.Io.Closer.close_on_invalidate are respected and applied to
       both source and destination. Both default to $true.
+
+      @since 1.30
     ]]
 
     methods {
@@ -192,7 +194,7 @@ class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
                [[Changes line delimiter to use. If empty, no delimiter is to be used]]
             }
             values {
-                slice: const(Eina.Slice); [[The contents may contain \0 and will be copied]]
+                slice: const(slice<ubyte>); [[The contents may contain \0 and will be copied]]
             }
         }
 
@@ -368,9 +370,9 @@ class @beta Efl.Io.Copier extends Efl.Loop_Consumer implements Efl.Io.Closer {
         done: void; [[All available data was copied from source to destination]]
         error: Eina.Error; [[An error happened and the copy stopped]]
         progress: void; [[Total size changed or Data was read/written]]
-        data: ptr(const(Eina.Slice)); [[When data is read to internal buffer, it's emitted in this event. The memory
+        data: slice<ubyte>; [[When data is read to internal buffer, it's emitted in this event. The memory
                                         is only valid during event callback dispatched and should not be modified.]]
-        line: ptr(const(Eina.Slice)); [[If @.line_delimiter is set, will be emitted with current line. The memory is
+        line: slice<ubyte>; [[If @.line_delimiter is set, will be emitted with current line. The memory is
                                         only valid during event callback dispatched and should not be modified.]]
     }
 

@@ -1,11 +1,14 @@
-class @beta Efl.Loop_Fd extends Efl.Loop_Consumer
+class Efl.Loop_Fd extends Efl.Loop_Consumer
 {
    [[Fds are objects that watch the activity on a given
      file descriptor. This file descriptor can be a
      network, a file, provided by a library.
 
      The object will trigger relevant events depending
-     on what's happening.]]
+     on what's happening.
+
+     @since 1.30
+   ]]
 
    methods {
       @property fd {

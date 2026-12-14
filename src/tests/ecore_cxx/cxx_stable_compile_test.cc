@@ -22,12 +22,43 @@
 #include <Eo.hh>
 #include <Ecore.hh>
 
+#include <cstring>
+
 #ifdef EFL_BETA_API_SUPPORT
 # error "this test must be built without EFL_BETA_API_SUPPORT"
 #endif
 
+/* The Efl.Io family is stable: a buffer written then read back, and a copier
+ * made on a loop and given a source and a destination. */
+static int
+io_round_trip(efl::Loop const &loop)
+{
+   static const unsigned char text[] = "stable io";
+   unsigned char back[sizeof(text)] = { 0 };
+   efl::io::Buffer buffer(efl::eo::instantiate);
+   efl::io::Buffer sink(efl::eo::instantiate);
+   efl::io::Copier copier(efl::eo::instantiate, loop);
+   efl::eina::slice<unsigned char> to_write(text, sizeof(text));
+   efl::eina::rw_slice<unsigned char> to_read(back, sizeof(back));
+   Eina_Slice remaining = { 0, NULL };
+
+   if (buffer.write(to_write, &remaining)) return 1;
+   if (remaining.len) return 1;
+   if (to_write.size() != sizeof(text)) return 1;
+
+   if (buffer.read(to_read)) return 1;
+   if (to_read.size() != sizeof(text)) return 1;
+   if (memcmp(back, text, sizeof(text))) return 1;
+
+   copier.source_set(buffer);
+   copier.destination_set(sink);
+   return 0;
+}
+
 int main()
 {
+   int failed;
+
    ecore_init();
    {
       efl::Loop loop(efl_ref(efl_main_loop_get()));
@@ -36,7 +67,9 @@ int main()
 
       loop.iterate();
       pending.cancel();
+
+      failed = io_round_trip(loop);
    }
    ecore_shutdown();
-   return 0;
+   return failed;
 }

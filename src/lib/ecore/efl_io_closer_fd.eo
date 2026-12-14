@@ -1,5 +1,7 @@
-mixin @beta Efl.Io.Closer_Fd requires Efl.Object extends Efl.Io.Closer {
+mixin Efl.Io.Closer_Fd requires Efl.Object extends Efl.Io.Closer {
     [[Close fd using close(2).
+
+      @since 1.30
     ]]
 
     methods {

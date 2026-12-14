@@ -1,4 +1,4 @@
-class @beta Efl.Io.Queue extends Efl.Object implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer {
+class Efl.Io.Queue extends Efl.Object implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer {
     [[Generic In-memory queue of data to be used as I/O.
 
       This class is to be used to receive temporary data using
@@ -7,6 +7,8 @@ class @beta Efl.Io.Queue extends Efl.Object implements Efl.Io.Reader, Efl.Io.Wri
 
       A fixed sized queue can be implemented by setting @.limit
       followed by @.preallocate
+
+      @since 1.30
     ]]
 
     methods {
@@ -55,7 +57,7 @@ class @beta Efl.Io.Queue extends Efl.Object implements Efl.Io.Reader, Efl.Io.Wri
             ]]
             get { }
             values {
-                slice: Eina.Slice; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
+                slice: slice<ubyte>; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
                                      @Efl.Io.Closer.close or @Efl.Io.Reader.read are called.
                                      It is the full slice available for reading.]]
             }

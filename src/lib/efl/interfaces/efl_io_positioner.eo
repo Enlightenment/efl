@@ -1,14 +1,19 @@
 import eina_types;
 
-enum @beta Efl.Io.Positioner_Whence {
-    [[Seek position modes]]
+enum Efl.Io.Positioner_Whence {
+    [[Seek position modes
+
+      @since 1.30
+    ]]
     start, [[Seek from start of the stream/file]]
     current, [[Seek from current position]]
     end, [[Seek from the end of stream/file]]
 }
 
-mixin @beta Efl.Io.Positioner {
+mixin Efl.Io.Positioner {
     [[Generic interface for objects that can change or report position.
+
+      @since 1.30
     ]]
 
     data: null;

@@ -1,4 +1,4 @@
-class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer {
+class Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer {
     [[A wrapper object offering easy to use buffered streams over existing I/O class.
 
       The buffered stream encapsulates an actual @Efl.Io.Reader or
@@ -31,6 +31,8 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
       and can be retrieved with @.inner_io.get, which should be used
       with care -- calling @Efl.Io.Reader.read and
       @Efl.Io.Writer.write on it may produce unexpected results.
+
+      @since 1.30
     ]]
 
     methods {
@@ -99,7 +101,7 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
                [[Changes line delimiter to use. If empty no delimiter is to be used]]
             }
             values {
-                slice: const(Eina.Slice); [[The contents may contain \0 and will be copied]]
+                slice: const(slice<ubyte>); [[The contents may contain \0 and will be copied]]
             }
         }
 
@@ -177,7 +179,7 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
             ]]
             get { }
             values {
-                slice: Eina.Slice; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
+                slice: slice<ubyte>; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
                                      @Efl.Io.Closer.close or @Efl.Io.Reader.read are called. It is the full
                                      slice available for reading.]]
             }
@@ -258,7 +260,7 @@ class @beta Efl.Io.Buffered_Stream extends Efl.Loop_Consumer implements Efl.Io.R
         error: Eina.Error; [[An error has occurred and I/O has stopped]]
         progress: void; [[Property @.progress changed]]
         slice,changed: void; [[The read-slice returned by @.slice may have changed.]]
-        line: ptr(const(Eina.Slice)); [[If @.line_delimiter is set, will be emitted with current line. The memory is
+        line: slice<ubyte>; [[If @.line_delimiter is set, will be emitted with current line. The memory is
                                         only valid during event callback dispatched and should not be modified.
                                         Note that the line slice may not be inside @.slice.]]
     }

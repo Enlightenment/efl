@@ -1,5 +1,7 @@
-mixin @beta Efl.Io.Writer_Fd extends Efl.Io.Writer {
+mixin Efl.Io.Writer_Fd extends Efl.Io.Writer {
     [[Writes fd using write(2).
+
+      @since 1.30
     ]]
 
     methods {

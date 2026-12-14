@@ -1,4 +1,4 @@
-class @beta Efl.Io.Buffer extends Efl.Object
+class Efl.Io.Buffer extends Efl.Object
                           implements Efl.Io.Reader, Efl.Io.Writer, Efl.Io.Closer, Efl.Io.Sizer, Efl.Io.Positioner {
     [[Generic In-memory buffer of data to be used as I/O.
 
@@ -11,6 +11,8 @@ class @beta Efl.Io.Buffer extends Efl.Object
 
       A fixed sized buffer can be implemented by setting @.limit
       followed by @.preallocate
+
+      @since 1.30
     ]]
 
     methods {
@@ -32,7 +34,7 @@ class @beta Efl.Io.Buffer extends Efl.Object
               "slice,changed" events.
             ]]
             params {
-                @in slice: const(Eina.Slice); [[Slice to adopt as read-only]]
+                @in slice: const(slice<ubyte>); [[Slice to adopt as read-only]]
             }
         }
 
@@ -50,7 +52,7 @@ class @beta Efl.Io.Buffer extends Efl.Object
               using realloc().
             ]]
             params {
-                @in slice: Eina.Rw_Slice; [[Slice to adopt as read-write]]
+                @in slice: rw_slice<ubyte>; [[Slice to adopt as read-write]]
             }
         }
 
@@ -122,7 +124,7 @@ class @beta Efl.Io.Buffer extends Efl.Object
             ]]
             get { }
             values {
-                slice: Eina.Slice; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
+                slice: slice<ubyte>; [[Slice of the current buffer, may be invalidated if @Efl.Io.Writer.write,
                                      @Efl.Io.Closer.close or @Efl.Io.Sizer.resize are called.
                                      It is the full slice, not a partial one starting at current position.]]
             }
