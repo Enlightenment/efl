@@ -1,0 +1,27 @@
+collections {
+   text_classes {
+      text_class { name: "test_text_class";
+         font: "Sans";
+         size: 10;
+      }
+   }
+   styles {
+      style { name: "test_text_class_style";
+         base: "text_class=test_text_class";
+      }
+   }
+   group { name: "test_textblock_group";
+      parts {
+         textblock { "label";
+            desc { "default";
+               text {
+                  text: "observed";
+                  style: "test_text_class_style";
+                  /* so the part reports the size its style gives it */
+                  min: 1 1;
+               }
+            }
+         }
+      }
+   }
+}

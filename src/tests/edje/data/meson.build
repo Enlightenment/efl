@@ -2,6 +2,8 @@ edc_files = [
   'complex_layout.edc',
   'test_box.edc',
   'test_color_class.edc',
+  'test_text_class.edc',
+  'test_text_class_other.edc',
   'test_combine_keywords.edc',
   'test_filters.edc',
   'test_layout.edc',

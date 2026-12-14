@@ -12,6 +12,7 @@ static const Efl_Test_Case etc[] = {
   { "Edje", edje_test_edje },
   { "Container", edje_test_container },
   { "Features", edje_test_features },
+  { "Observer", edje_test_observer },
   { "Signal", edje_test_signal },
   { "Swallow", edje_test_swallow },
   { "Text", edje_test_text },

@@ -7,6 +7,7 @@ edje_suite_src = [
   'edje_test_container.c',
   'edje_test_edje.c',
   'edje_test_features.c',
+  'edje_test_observer.c',
   'edje_test_signal.c',
   'edje_test_swallow.c',
   'edje_test_text.c',
