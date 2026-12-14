@@ -1,14 +1,34 @@
-interface @beta Efl.Observer {
-   [[Efl observer interface]]
+interface Efl.Observer {
+   [[Something that wants to be told when a named thing changes.
+
+     An observer registers with an @Efl.Observable under one or more keys, and
+     is called back when anything updates a key it registered for. What a key
+     means and what the payload carries are the observable's to define; the
+     interface only promises that the payload is a value rather than an
+     address.
+
+     This is a keyed multicast, which is what distinguishes it from an Eo
+     event: an event goes to whoever is listening to *one object*, while this
+     goes to whoever is listening for *one name*, however many objects that is.
+     Reach for an event when the thing that changed is the object; reach for
+     this when the thing that changed is shared and the objects using it are
+     not otherwise related.
+
+     @since 1.30
+   ]]
    methods {
       update {
-         [[Update observer according to the changes of observable object.
+         [[Tell this observer that $key changed on $obs.
+
+           Called by @Efl.Observable.observers_update on every observer
+           registered for that key, and callable directly to tell just one.
          ]]
          params {
-            /* FIXME: obs should be Efl.Observable, but cyclic dependency error occurs. */
-            @in obs: Efl.Object; [[An observable object]]
+            @in obs: Efl.Observable; [[The observable reporting the change.]]
             @in key: string; [[A key to classify observer groups]]
-            @in data: void_ptr; [[Required data to update the observer, usually passed by observable object]]
+            @in data: const(any_value); [[What changed, as the observable defines it.
+                                          An empty value when there is nothing to say
+                                          beyond the key.]]
          }
       }
    }

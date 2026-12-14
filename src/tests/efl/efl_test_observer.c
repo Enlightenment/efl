@@ -9,7 +9,7 @@
 
 static void
 _observer_update(Eo *obj EINA_UNUSED, void *pd EINA_UNUSED, Efl_Object *obs EINA_UNUSED,
-                 const char *key EINA_UNUSED, void *data EINA_UNUSED)
+                 const char *key EINA_UNUSED, const Eina_Value data EINA_UNUSED)
 {
 }
 
@@ -43,11 +43,11 @@ _observer_class_get(void)
 static unsigned int
 _observed_keys_count(Efl_Observable *observable)
 {
-   Eina_Iterator *it = efl_observable_iterator_tuple_new(observable);
-   Efl_Observable_Tuple *tuple;
+   Eina_Iterator *it = efl_observable_keys_get(observable);
+   const char *key;
    unsigned int count = 0;
 
-   EINA_ITERATOR_FOREACH(it, tuple)
+   EINA_ITERATOR_FOREACH(it, key)
      {
         count++;
      }

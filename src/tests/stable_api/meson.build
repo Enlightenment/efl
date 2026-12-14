@@ -24,6 +24,9 @@ stable_api_consumers = [
   ['efl-layout',      'consumer_efl_layout.c',      'build_edje',       'edje'],
   ['efl-net',         'consumer_efl_net.c',         'build_ecore_con',  'ecore_con'],
   ['efl-ui',          'consumer_efl_ui.c',          'build_elementary', 'elementary'],
+  # Efl.Observable/Efl.Observer: a keyed multicast. This one actually runs --
+  # see the note in the file.
+  ['efl-observer',    'consumer_efl_observer.c',    'build_ecore',      'ecore'],
   # not an umbrella header: the widget trunk exercised through Efl_Ui.h, which is
   # what "the stable API is usable" has to mean in practice
   ['widget-trunk',    'consumer_widget_trunk.c',    'build_elementary', 'elementary'],

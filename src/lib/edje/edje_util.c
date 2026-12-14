@@ -38,6 +38,50 @@ Efl_Observable *_edje_color_class_member = NULL;
 Efl_Observable *_edje_text_class_member = NULL;
 Efl_Observable *_edje_size_class_member = NULL;
 
+/* Efl.Observer's payload is an Eina_Value, and these are the three shapes edje
+ * puts in it. A value carries its own type, so the scope of a text class
+ * change is told apart by that:
+ *
+ *   empty value  -- every layout using this class
+ *   a string     -- the layouts loaded from the file at that path
+ *   a uchar      -- the single layout being updated directly
+ *
+ * Read back in _efl_canvas_layout_efl_observer_update.
+ */
+static Eina_Value
+_edje_class_string_value(const char *str)
+{
+   Eina_Value v = EINA_VALUE_EMPTY;
+
+   eina_value_setup(&v, EINA_VALUE_TYPE_STRING);
+   eina_value_set(&v, str);
+   return v;
+}
+
+static Eina_Value
+_edje_text_class_scope_object(void)
+{
+   Eina_Value v = EINA_VALUE_EMPTY;
+
+   eina_value_setup(&v, EINA_VALUE_TYPE_UCHAR);
+   eina_value_set(&v, 1);
+   return v;
+}
+
+#define EDJE_OBSERVERS_UPDATE(observable, key, value_expr)                  \
+  do {                                                                      \
+     Eina_Value _ev = (value_expr);                                         \
+     efl_observable_observers_update((observable), (key), _ev);             \
+     eina_value_flush(&_ev);                                                \
+  } while (0)
+
+#define EDJE_OBSERVER_UPDATE(obj, observable, key, value_expr)              \
+  do {                                                                      \
+     Eina_Value _ev = (value_expr);                                         \
+     efl_observer_update((obj), (observable), (key), _ev);                  \
+     eina_value_flush(&_ev);                                                \
+  } while (0)
+
 static Eina_Rbtree *_edje_box_layout_registry = NULL;
 
 char *_edje_fontset_append = NULL;
@@ -707,7 +751,7 @@ edje_color_class_set(const char *color_class, int r, int g, int b, int a, int r2
 
    // either of them changes then request an update.
    if (result && (normal || outline || shadow))
-     efl_observable_observers_update(_edje_color_class_member, color_class, "color_class,set");
+     EDJE_OBSERVERS_UPDATE(_edje_color_class_member, color_class, _edje_class_string_value("color_class,set"));
 
    return result;
 }
@@ -741,7 +785,7 @@ _edje_global_efl_gfx_color_class_color_class_set(Eo *obj EINA_UNUSED, void *pd E
    int_ret = _edje_color_class_set_internal(_edje_color_class_hash, color_class, layer, r, g, b, a, &need_update);
 
    if ((int_ret) && (need_update))
-     efl_observable_observers_update(_edje_color_class_member, color_class, "color_class,set");
+     EDJE_OBSERVERS_UPDATE(_edje_color_class_member, color_class, _edje_class_string_value("color_class,set"));
 
    return int_ret;
 }
@@ -792,7 +836,7 @@ _edje_global_efl_gfx_color_class_color_class_del(Eo *obj EINA_UNUSED, void *pd E
    eina_stringshare_del(cc->name);
    free(cc);
 
-   efl_observable_observers_update(_edje_color_class_member, color_class, "color_class,del");
+   EDJE_OBSERVERS_UPDATE(_edje_color_class_member, color_class, _edje_class_string_value("color_class,del"));
 }
 
 Eina_List *
@@ -813,6 +857,8 @@ struct _Edje_Active_Color_Class_Iterator
 {
    Eina_Iterator    iterator;
 
+   Efl_Observable  *observable;
+
    Edje_Color_Class cc;
 
    Eina_Iterator   *classes;
@@ -822,15 +868,25 @@ static Eina_Bool
 _edje_color_class_active_iterator_next(Eina_Iterator *it, void **data)
 {
    Edje_Active_Color_Class_Iterator *et = (void *)it;
-   Efl_Observable_Tuple *tuple = NULL;
+   Eina_Iterator *observers;
+   const char *key = NULL;
    Efl_Observer *o;
    Edje *ed;
    Edje_Color_Class *cc = NULL;
 
-   if (!eina_iterator_next(et->classes, (void **)&tuple)) return EINA_FALSE;
-   if (!tuple) return EINA_FALSE;
+   if (!eina_iterator_next(et->classes, (void **)&key)) return EINA_FALSE;
+   if (!key) return EINA_FALSE;
 
-   if (!eina_iterator_next(tuple->data, (void **)&o)) return EINA_FALSE;
+   /* One live observer is enough: the value is read off a real object, and any
+      of them will do. */
+   observers = efl_observable_observers_iterator_new(et->observable, key);
+   if (!observers) return EINA_FALSE;
+   if (!eina_iterator_next(observers, (void **)&o))
+     {
+        eina_iterator_free(observers);
+        return EINA_FALSE;
+     }
+   eina_iterator_free(observers);
 
    ed = efl_data_scope_get(o, EFL_CANVAS_LAYOUT_CLASS);
    if (!ed) return EINA_FALSE;
@@ -840,7 +896,7 @@ _edje_color_class_active_iterator_next(Eina_Iterator *it, void **data)
       It is being assumed that the color key are the same for all object here.
       This can some times not be the case, but for now we should be fine.
     */
-   cc = _edje_color_class_recursive_find(ed, tuple->key);
+   cc = _edje_color_class_recursive_find(ed, key);
    if (!cc) return EINA_FALSE;
    et->cc = *cc;
 
@@ -849,7 +905,7 @@ _edje_color_class_active_iterator_next(Eina_Iterator *it, void **data)
       description for this color class. Let's bet on that for now.
     */
    if (ed->file)
-     cc = eina_hash_find(ed->file->color_hash, tuple->key);
+     cc = eina_hash_find(ed->file->color_hash, key);
    if (!cc) return EINA_FALSE;
    et->cc.desc = cc->desc;
 
@@ -884,7 +940,8 @@ edje_color_class_active_iterator_new(void)
    if (!it) return NULL;
 
    EINA_MAGIC_SET(&it->iterator, EINA_MAGIC_ITERATOR);
-   it->classes = efl_observable_iterator_tuple_new(_edje_color_class_member);
+   it->observable = _edje_color_class_member;
+   it->classes = efl_observable_keys_get(_edje_color_class_member);
 
    it->iterator.version = EINA_ITERATOR_VERSION;
    it->iterator.next = _edje_color_class_active_iterator_next;
@@ -1199,7 +1256,7 @@ _edje_global_efl_gfx_text_class_text_class_set(Eo *obj EINA_UNUSED, void *pd EIN
      }
 
    /* Tell all members of the text class to recalc */
-   efl_observable_observers_update(_edje_text_class_member, text_class, NULL);
+   efl_observable_observers_update(_edje_text_class_member, text_class, EINA_VALUE_EMPTY);
 
    return EINA_TRUE;
 }
@@ -1256,7 +1313,7 @@ _edje_global_efl_gfx_text_class_text_class_del(Eo *obj EINA_UNUSED, void *pd EIN
    eina_stringshare_del(tc->font);
    free(tc);
 
-   efl_observable_observers_update(_edje_text_class_member, text_class, NULL);
+   efl_observable_observers_update(_edje_text_class_member, text_class, EINA_VALUE_EMPTY);
 }
 
 Eina_List *
@@ -1275,6 +1332,8 @@ typedef struct _Edje_Active_Text_Class_Iterator Edje_Active_Text_Class_Iterator;
 struct _Edje_Active_Text_Class_Iterator
 {
    Eina_Iterator    iterator;
+
+   Efl_Observable  *observable;
    Edje_Text_Class  tc;
    Eina_Iterator   *classes;
 };
@@ -1283,15 +1342,25 @@ static Eina_Bool
 _edje_text_class_active_iterator_next(Eina_Iterator *it, void **data)
 {
    Edje_Active_Text_Class_Iterator *et = (void *)it;
-   Efl_Observable_Tuple *tuple = NULL;
+   Eina_Iterator *observers;
+   const char *key = NULL;
    Efl_Observer *o;
    Edje *ed;
    Edje_Text_Class *tc;
 
-   if (!eina_iterator_next(et->classes, (void **)&tuple)) return EINA_FALSE;
-   if (!tuple) return EINA_FALSE;
+   if (!eina_iterator_next(et->classes, (void **)&key)) return EINA_FALSE;
+   if (!key) return EINA_FALSE;
 
-   if (!eina_iterator_next(tuple->data, (void **)&o)) return EINA_FALSE;
+   /* One live observer is enough: the value is read off a real object, and any
+      of them will do. */
+   observers = efl_observable_observers_iterator_new(et->observable, key);
+   if (!observers) return EINA_FALSE;
+   if (!eina_iterator_next(observers, (void **)&o))
+     {
+        eina_iterator_free(observers);
+        return EINA_FALSE;
+     }
+   eina_iterator_free(observers);
 
    ed = efl_data_scope_get(o, EFL_CANVAS_LAYOUT_CLASS);
    if (!ed) return EINA_FALSE;
@@ -1301,7 +1370,7 @@ _edje_text_class_active_iterator_next(Eina_Iterator *it, void **data)
       It is being assumed that the size key are the same for all object here.
       This can some times not be the case, but for now we should be fine.
     */
-   tc = _edje_text_class_find(ed, tuple->key);
+   tc = _edje_text_class_find(ed, key);
    if (!tc) return EINA_FALSE;
    et->tc = *tc;
 
@@ -1336,7 +1405,8 @@ edje_text_class_active_iterator_new(void)
    if (!it) return NULL;
 
    EINA_MAGIC_SET(&it->iterator, EINA_MAGIC_ITERATOR);
-   it->classes = efl_observable_iterator_tuple_new(_edje_text_class_member);
+   it->observable = _edje_text_class_member;
+   it->classes = efl_observable_keys_get(_edje_text_class_member);
 
    it->iterator.version = EINA_ITERATOR_VERSION;
    it->iterator.next = _edje_text_class_active_iterator_next;
@@ -1427,7 +1497,7 @@ edje_file_text_class_del(const char *file, const char *text_class)
    free(tc);
 
    /* Tell all members of the text class to recalc */
-   efl_observable_observers_update(_edje_text_class_member, text_class, edf);
+   EDJE_OBSERVERS_UPDATE(_edje_text_class_member, text_class, _edje_class_string_value(edf->path));
 
    ret = EINA_TRUE;
 end:
@@ -1480,7 +1550,7 @@ edje_file_text_class_set(const char *file, const char *text_class, const char *f
 
 
    /* Tell all members of the text class to recalc */
-   efl_observable_observers_update(_edje_text_class_member, text_class, edf);
+   EDJE_OBSERVERS_UPDATE(_edje_text_class_member, text_class, _edje_class_string_value(edf->path));
 
 success_end:
    ret = EINA_TRUE;
@@ -1555,7 +1625,7 @@ _efl_canvas_layout_efl_gfx_text_class_text_class_set(Eo *obj EINA_UNUSED, Edje *
                                  text_class, font, size);
      }
 
-   efl_observer_update(obj, _edje_text_class_member, text_class, ed);
+   EDJE_OBSERVER_UPDATE(obj, _edje_text_class_member, text_class, _edje_text_class_scope_object());
 
    return EINA_TRUE;
 }
@@ -1614,7 +1684,7 @@ _efl_canvas_layout_efl_gfx_text_class_text_class_del(Eo *obj EINA_UNUSED, Edje *
           efl_gfx_text_class_del(rp->typedata.swallow->swallowed_object, text_class);
      }
 
-   efl_observer_update(obj, _edje_text_class_member, text_class, ed);
+   EDJE_OBSERVER_UPDATE(obj, _edje_text_class_member, text_class, _edje_text_class_scope_object());
 }
 
 typedef struct _Edje_File_Text_Class_Iterator Edje_File_Text_Class_Iterator;
@@ -1740,7 +1810,7 @@ _edje_global_efl_gfx_size_class_size_class_set(Eo *obj EINA_UNUSED, void *pd EIN
      }
 
    /* Tell all members of the size class to recalc */
-   efl_observable_observers_update(_edje_size_class_member, size_class, NULL);
+   efl_observable_observers_update(_edje_size_class_member, size_class, EINA_VALUE_EMPTY);
 
    return EINA_TRUE;
 }
@@ -1800,7 +1870,7 @@ _edje_global_efl_gfx_size_class_size_class_del(Eo *obj EINA_UNUSED, void *pd EIN
    eina_stringshare_del(sc->name);
    free(sc);
 
-   efl_observable_observers_update(_edje_size_class_member, size_class, NULL);
+   efl_observable_observers_update(_edje_size_class_member, size_class, EINA_VALUE_EMPTY);
 }
 
 Eina_List *
@@ -1819,6 +1889,8 @@ typedef struct _Edje_Active_Size_Class_Iterator Edje_Active_Size_Class_Iterator;
 struct _Edje_Active_Size_Class_Iterator
 {
    Eina_Iterator    iterator;
+
+   Efl_Observable  *observable;
    Edje_Size_Class  sc;
    Eina_Iterator   *classes;
 };
@@ -1827,15 +1899,25 @@ static Eina_Bool
 _edje_size_class_active_iterator_next(Eina_Iterator *it, void **data)
 {
    Edje_Active_Size_Class_Iterator *et = (void *)it;
-   Efl_Observable_Tuple *tuple = NULL;
+   Eina_Iterator *observers;
+   const char *key = NULL;
    Efl_Observer *o;
    Edje *ed;
    Edje_Size_Class *sc;
 
-   if (!eina_iterator_next(et->classes, (void **)&tuple)) return EINA_FALSE;
-   if (!tuple) return EINA_FALSE;
+   if (!eina_iterator_next(et->classes, (void **)&key)) return EINA_FALSE;
+   if (!key) return EINA_FALSE;
 
-   if (!eina_iterator_next(tuple->data, (void **)&o)) return EINA_FALSE;
+   /* One live observer is enough: the value is read off a real object, and any
+      of them will do. */
+   observers = efl_observable_observers_iterator_new(et->observable, key);
+   if (!observers) return EINA_FALSE;
+   if (!eina_iterator_next(observers, (void **)&o))
+     {
+        eina_iterator_free(observers);
+        return EINA_FALSE;
+     }
+   eina_iterator_free(observers);
 
    ed = efl_data_scope_get(o, EFL_CANVAS_LAYOUT_CLASS);
    if (!ed) return EINA_FALSE;
@@ -1845,7 +1927,7 @@ _edje_size_class_active_iterator_next(Eina_Iterator *it, void **data)
       It is being assumed that the size key are the same for all object here.
       This can some times not be the case, but for now we should be fine.
     */
-   sc = _edje_size_class_find(ed, tuple->key);
+   sc = _edje_size_class_find(ed, key);
    if (!sc) return EINA_FALSE;
    et->sc = *sc;
 
@@ -1880,7 +1962,8 @@ edje_size_class_active_iterator_new(void)
    if (!it) return NULL;
 
    EINA_MAGIC_SET(&it->iterator, EINA_MAGIC_ITERATOR);
-   it->classes = efl_observable_iterator_tuple_new(_edje_size_class_member);
+   it->observable = _edje_size_class_member;
+   it->classes = efl_observable_keys_get(_edje_size_class_member);
 
    it->iterator.version = EINA_ITERATOR_VERSION;
    it->iterator.next = _edje_size_class_active_iterator_next;
@@ -1963,7 +2046,7 @@ _efl_canvas_layout_efl_gfx_size_class_size_class_set(Eo *obj EINA_UNUSED, Edje *
                                  size_class, minw, minh, maxw, maxh);
      }
 
-   efl_observable_observers_update(_edje_size_class_member, size_class, NULL);
+   efl_observable_observers_update(_edje_size_class_member, size_class, EINA_VALUE_EMPTY);
 
    return EINA_TRUE;
 }
@@ -2026,7 +2109,7 @@ _efl_canvas_layout_efl_gfx_size_class_size_class_del(Eo *obj EINA_UNUSED, Edje *
           efl_gfx_size_class_del(rp->typedata.swallow->swallowed_object, size_class);
      }
 
-   efl_observable_observers_update(_edje_size_class_member, size_class, NULL);
+   efl_observable_observers_update(_edje_size_class_member, size_class, EINA_VALUE_EMPTY);
 }
 
 typedef struct _Edje_File_Size_Class_Iterator Edje_File_Size_Class_Iterator;

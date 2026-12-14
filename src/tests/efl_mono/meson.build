@@ -90,6 +90,7 @@ efl_mono_src = [
       'ValueEolian.cs',
       'Inheritance.cs',
       'Hash.cs',
+      'Observer.cs',
       'List.cs',
       'Array.cs',
 ]

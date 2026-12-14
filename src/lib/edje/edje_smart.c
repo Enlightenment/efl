@@ -503,9 +503,18 @@ _efl_canvas_layout_efl_canvas_object_paragraph_direction_set(Eo *obj, Edje *ed, 
 }
 
 EOLIAN static void
-_efl_canvas_layout_efl_observer_update(Eo *obj EINA_UNUSED, Edje *ed, Efl_Object *obs, const char *key, void *data)
+_efl_canvas_layout_efl_observer_update(Eo *obj EINA_UNUSED, Edje *ed, Efl_Observable *obs, const char *key, const Eina_Value data)
 {
+   const Eina_Value_Type *type;
+
    if (!obs) return;
+
+   /* What the payload carries is described where it is produced, in
+    * edje_util.c: a signal name for a colour class, a scope for a text class,
+    * nothing for a size class. A value carries its own type, so the three
+    * text-class scopes are told apart by that.
+    */
+   type = eina_value_type_get(&data);
 
    ed->dirty = EINA_TRUE;
    ed->recalc_call = EINA_TRUE;
@@ -521,12 +530,27 @@ _efl_canvas_layout_efl_observer_update(Eo *obj EINA_UNUSED, Edje *ed, Efl_Object
      }
    else if (obs == _edje_text_class_member)
      {
-        if (data == ed)
-          // Object level update
+        if (type == EINA_VALUE_TYPE_UCHAR)
+          // Object level update: a direct call on this one layout
           _edje_object_textblock_style_all_update_text_class(ed, key);
-        else if ((data == ed->file) || // File level update will pass ed->file
-                 (!data)) // Global update will pass NULL
-          _edje_file_textblock_styles_all_update_text_class(ed, key);
+        else
+          {
+             Eina_Bool mine = EINA_TRUE;
+
+             if (type == EINA_VALUE_TYPE_STRING)
+               {
+                  // File level update: only the layouts loaded from that file
+                  const char *path = NULL;
+
+                  eina_value_get(&data, &path);
+                  mine = (ed->file && path && ed->file->path &&
+                          !strcmp(ed->file->path, path));
+               }
+             // else: an empty value, which is every layout using this class
+
+             if (mine)
+               _edje_file_textblock_styles_all_update_text_class(ed, key);
+          }
 #ifdef EDJE_CALC_CACHE
         ed->text_part_change = EINA_TRUE;
 #endif
@@ -536,8 +560,12 @@ _efl_canvas_layout_efl_observer_update(Eo *obj EINA_UNUSED, Edje *ed, Efl_Object
 
    if (obs == _edje_color_class_member)
      {
-        if (data)
-          _edje_emit(ed, (const char *)data, key);
+        const char *signal = NULL;
+
+        if (type == EINA_VALUE_TYPE_STRING)
+          eina_value_get(&data, &signal);
+        if (signal && signal[0])
+          _edje_emit(ed, signal, key);
 
         if ((ed->file) && (ed->file->color_tree))
           {

@@ -94,9 +94,9 @@ _efl_observable_observer_clean(Eo *obj EINA_UNUSED, Efl_Observable_Data *pd, Efl
    Eina_List *emptied = NULL;
    const char *key;
 
-   /* A group that loses its last observer goes with it, the way observer_del
-    * has always done it. Leaving the empty group behind kept a hash alive
-    * until the observable died and listed a name nobody was observing.
+   /* A group that loses its last observer goes with it, as observer_del does:
+    * an empty group would keep a hash alive until the observable dies and
+    * would be listed by the keys property although nobody observes it.
     *
     * The keys are collected and deleted after the walk: taking entries out of
     * a hash while iterating it is not safe.
@@ -186,7 +186,7 @@ _efl_observable_observers_iterator_new(Eo *obj EINA_UNUSED, Efl_Observable_Data 
 }
 
 EOLIAN static void
-_efl_observable_observers_update(Eo *obj, Efl_Observable_Data *pd EINA_UNUSED, const char *key, void *data)
+_efl_observable_observers_update(Eo *obj, Efl_Observable_Data *pd EINA_UNUSED, const char *key, const Eina_Value data)
 {
    Eina_Iterator *it;
    Efl_Observer *o;
@@ -202,84 +202,10 @@ _efl_observable_observers_update(Eo *obj, Efl_Observable_Data *pd EINA_UNUSED, c
    eina_iterator_free(it);
 }
 
-typedef struct
-{
-   Eina_Iterator iterator;
-   Eina_Iterator *classes;
-   Efl_Observable *obs;
-   Eina_List *tuples;
-} Efl_Observable_Iterator;
-
-static Eina_Bool
-_efl_observable_iterator_tuple_next(Eina_Iterator *it, void **data)
-{
-   Efl_Observable_Iterator *et = (void *)it;
-   Efl_Observable_Tuple *tuple;
-   const char *key;
-
-   if (!eina_iterator_next(et->classes, (void **)&key)) return EINA_FALSE;
-   if (!key) return EINA_FALSE;
-
-   tuple = calloc(1, sizeof(Efl_Observable_Tuple));
-   if (!tuple) return EINA_FALSE;
-
-   tuple->key = key;
-   tuple->data = efl_observable_observers_iterator_new(et->obs, key);
-
-   et->tuples = eina_list_append(et->tuples, tuple);
-   *data = tuple;
-
-   return EINA_TRUE;
-}
-
-static void *
-_efl_observable_iterator_tuple_container(Eina_Iterator *it EINA_UNUSED)
-{
-   return NULL;
-}
-
-static void
-_efl_observable_iterator_tuple_free(Eina_Iterator *it)
-{
-   Efl_Observable_Iterator *et = (void *)it;
-   Efl_Observable_Tuple *tuple;
-
-   eina_iterator_free(et->classes);
-   EINA_LIST_FREE(et->tuples, tuple)
-     {
-        if (tuple->data)
-          eina_iterator_free(tuple->data);
-        free(tuple);
-     }
-   EINA_MAGIC_SET(&et->iterator, 0);
-   free(et);
-}
-
 EOLIAN static Eina_Iterator *
-_efl_observable_iterator_tuple_new(Eo *obj, Efl_Observable_Data *pd)
+_efl_observable_keys_get(const Eo *obj EINA_UNUSED, Efl_Observable_Data *pd)
 {
-   Efl_Observable_Iterator *it;
-
-   it = calloc(1, sizeof(Efl_Observable_Iterator));
-   if (!it) return NULL;
-
-   EINA_MAGIC_SET(&it->iterator, EINA_MAGIC_ITERATOR);
-   it->classes = eina_hash_iterator_key_new(pd->observers);
-   it->obs = obj;
-
-   it->iterator.version = EINA_ITERATOR_VERSION;
-   it->iterator.next = _efl_observable_iterator_tuple_next;
-   it->iterator.get_container = _efl_observable_iterator_tuple_container;
-   it->iterator.free = _efl_observable_iterator_tuple_free;
-
-   return &it->iterator;
-}
-
-EAPI void
-efl_observable_tuple_free(Efl_Observable_Tuple *tuple)
-{
-   //key is not owned
-   eina_iterator_free(tuple->data);
+   return eina_hash_iterator_key_new(pd->observers);
 }
 
 #include "interfaces/efl_observable.eo.c"

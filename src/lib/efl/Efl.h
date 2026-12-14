@@ -239,10 +239,6 @@ EAPI Efl_Object *efl_part(const Eo *obj, const char *name);
 
 #ifdef EFL_BETA_API_SUPPORT
 
-EAPI void efl_observable_tuple_free(Efl_Observable_Tuple *tuple);
-
-
-
 static inline Eina_Bool
 efl_config_bool_set(Efl_Config *obj, const char * name, Eina_Bool val)
 {
