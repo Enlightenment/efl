@@ -9,7 +9,14 @@ Eina_Value *
 _recognizer_config_get(const Eo *obj, const char *name)
 {
    Eo *config = efl_provider_find(obj, EFL_CONFIG_INTERFACE);
-   EINA_SAFETY_ON_NULL_RETURN_VAL(config, NULL);
+
+   /* A plain canvas has no configuration provider -- elementary installs one,
+    * evas on its own does not -- and every caller already falls back to its
+    * compiled default when this returns NULL. That is a supported setup, not a
+    * programming error, so do not raise a safety check on it.
+    */
+   if (!config) return NULL;
+
    return efl_config_get(config, name);
 }
 

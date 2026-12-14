@@ -1,3 +1,4 @@
+#define EFL_CANVAS_GESTURE_PROTECTED
 #include "efl_canvas_gesture_private.h"
 
 #define MY_CLASS                       EFL_CANVAS_GESTURE_RECOGNIZER_FLICK_CLASS
@@ -151,8 +152,8 @@ _efl_canvas_gesture_recognizer_flick_efl_canvas_gesture_recognizer_recognize(Eo 
    //without mouse up.
    //Recognizing the gesture again, even though it was canceled during gesture
    //recognition.
-   if (efl_gesture_state_get(gesture) == EFL_GESTURE_STATE_CANCELED)
-     efl_gesture_state_set(gesture, EFL_GESTURE_STATE_NONE);
+   if (efl_gesture_state_get(gesture) == EFL_CANVAS_GESTURE_STATE_CANCELED)
+     efl_gesture_state_set(gesture, EFL_CANVAS_GESTURE_STATE_NONE);
 
    if (efl_gesture_touch_state_get(event) == EFL_GESTURE_TOUCH_STATE_END)
      touch_up = EINA_TRUE;

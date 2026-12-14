@@ -24,6 +24,7 @@ void evas_test_mask(TCase *tc);
 void evas_test_evasgl(TCase *tc);
 void evas_test_object_smart(TCase *tc);
 void evas_test_events(TCase *tc);
+void evas_test_gesture(TCase *tc);
 void efl_test_canvas_animation(TCase *tc);
 void evas_test_map(TCase *tc);
 void evas_test_premul(TCase *tc);

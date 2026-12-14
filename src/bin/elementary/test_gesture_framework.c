@@ -424,13 +424,13 @@ tap_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_tap_start(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_tap_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_tap_end(data, g);
          break;
       default:
@@ -444,13 +444,13 @@ flick_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_flick_start(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_flick_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_flick_end(data, g);
          break;
       default:
@@ -464,13 +464,13 @@ rotate_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_rotate_start(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_rotate_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_rotate_end(data, g);
          break;
       default:
@@ -484,13 +484,13 @@ zoom_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_zoom_start(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_zoom_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_zoom_end(data, g);
          break;
       default:
@@ -504,16 +504,16 @@ momentum_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_momentum_start(data, g);
          break;
-      case EFL_GESTURE_STATE_UPDATED:
+      case EFL_CANVAS_GESTURE_STATE_UPDATED:
          finger_momentum_update(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_momentum_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_momentum_end(data, g);
          break;
       default:
@@ -527,16 +527,16 @@ triple_tap_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_triple_tap_start(data, g);
          break;
-      case EFL_GESTURE_STATE_UPDATED:
+      case EFL_CANVAS_GESTURE_STATE_UPDATED:
          finger_triple_tap_update(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_triple_tap_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_triple_tap_end(data, g);
          break;
       default:
@@ -550,16 +550,16 @@ double_tap_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_double_tap_start(data, g);
          break;
-      case EFL_GESTURE_STATE_UPDATED:
+      case EFL_CANVAS_GESTURE_STATE_UPDATED:
          finger_double_tap_update(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_double_tap_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_double_tap_end(data, g);
          break;
       default:
@@ -573,16 +573,16 @@ long_press_gesture_cb(void *data , const Efl_Event *ev)
    Efl_Canvas_Gesture *g = ev->info;
    switch(efl_gesture_state_get(g))
    {
-      case EFL_GESTURE_STATE_STARTED:
+      case EFL_CANVAS_GESTURE_STATE_STARTED:
          finger_long_press_start(data, g);
          break;
-      case EFL_GESTURE_STATE_UPDATED:
+      case EFL_CANVAS_GESTURE_STATE_UPDATED:
          finger_long_press_update(data, g);
          break;
-      case EFL_GESTURE_STATE_CANCELED:
+      case EFL_CANVAS_GESTURE_STATE_CANCELED:
          finger_long_press_abort(data, g);
          break;
-      case EFL_GESTURE_STATE_FINISHED:
+      case EFL_CANVAS_GESTURE_STATE_FINISHED:
          finger_long_press_end(data, g);
          break;
       default:

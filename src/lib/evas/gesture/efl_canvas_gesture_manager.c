@@ -286,8 +286,8 @@ _gesture_recognizer_process_internal(Efl_Canvas_Gesture_Manager_Data *pd, Efl_Ca
    //Such as the case of canceling gesture recognition after a mouse down.
    if (efl_gesture_touch_state_get(touch_event) == EFL_GESTURE_TOUCH_STATE_UNKNOWN)
      return;
-   if ((!rd->continues) && ((efl_gesture_state_get(gesture) == EFL_GESTURE_STATE_CANCELED) ||
-       (efl_gesture_state_get(gesture) == EFL_GESTURE_STATE_FINISHED)))
+   if ((!rd->continues) && ((efl_gesture_state_get(gesture) == EFL_CANVAS_GESTURE_STATE_CANCELED) ||
+       (efl_gesture_state_get(gesture) == EFL_CANVAS_GESTURE_STATE_FINISHED)))
      goto post_event;
 
    /* this is the "default" value for the event, recognizers may modify it if necessary */
@@ -299,14 +299,14 @@ _gesture_recognizer_process_internal(Efl_Canvas_Gesture_Manager_Data *pd, Efl_Ca
 
    if (recog_state == EFL_GESTURE_RECOGNIZER_RESULT_TRIGGER)
      {
-        if (efl_gesture_state_get(gesture) == EFL_GESTURE_STATE_NONE)
-          efl_gesture_state_set(gesture, EFL_GESTURE_STATE_STARTED);
+        if (efl_gesture_state_get(gesture) == EFL_CANVAS_GESTURE_STATE_NONE)
+          efl_gesture_state_set(gesture, EFL_CANVAS_GESTURE_STATE_STARTED);
         else
-          efl_gesture_state_set(gesture, EFL_GESTURE_STATE_UPDATED);
+          efl_gesture_state_set(gesture, EFL_CANVAS_GESTURE_STATE_UPDATED);
      }
    else if (recog_state == EFL_GESTURE_RECOGNIZER_RESULT_FINISH)
      {
-        efl_gesture_state_set(gesture, EFL_GESTURE_STATE_FINISHED);
+        efl_gesture_state_set(gesture, EFL_CANVAS_GESTURE_STATE_FINISHED);
      }
    else if (recog_state == EFL_GESTURE_RECOGNIZER_RESULT_MAYBE)
      {
@@ -314,8 +314,8 @@ _gesture_recognizer_process_internal(Efl_Canvas_Gesture_Manager_Data *pd, Efl_Ca
      }
    else if (recog_state == EFL_GESTURE_RECOGNIZER_RESULT_CANCEL)
      {
-        if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE)
-          efl_gesture_state_set(gesture, EFL_GESTURE_STATE_CANCELED);
+        if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE)
+          efl_gesture_state_set(gesture, EFL_CANVAS_GESTURE_STATE_CANCELED);
         else
           {
              if (rd->continues)

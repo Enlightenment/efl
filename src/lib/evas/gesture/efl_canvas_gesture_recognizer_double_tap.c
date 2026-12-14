@@ -1,3 +1,4 @@
+#define EFL_CANVAS_GESTURE_PROTECTED
 #include "efl_canvas_gesture_private.h"
 
 #define MY_CLASS     EFL_CANVAS_GESTURE_RECOGNIZER_DOUBLE_TAP_CLASS
@@ -27,7 +28,7 @@ _tap_timeout_cb(void *data)
 
    pd = efl_data_scope_get(data, EFL_CANVAS_GESTURE_RECOGNIZER_DOUBLE_TAP_CLASS);
 
-   efl_gesture_state_set(pd->gesture, EFL_GESTURE_STATE_CANCELED);
+   efl_gesture_state_set(pd->gesture, EFL_CANVAS_GESTURE_STATE_CANCELED);
    efl_event_callback_call(pd->target, EFL_EVENT_GESTURE_DOUBLE_TAP, pd->gesture);
 
    efl_gesture_manager_recognizer_cleanup(efl_provider_find(data, EFL_CANVAS_GESTURE_MANAGER_CLASS), data,
@@ -99,7 +100,7 @@ _efl_canvas_gesture_recognizer_double_tap_efl_canvas_gesture_recognizer_recogniz
           }
          result = EFL_GESTURE_RECOGNIZER_RESULT_IGNORE;
 
-         if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE &&
+         if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE &&
              !_event_multi_touch_get(event))
            {
               dist = efl_gesture_touch_distance(event, efl_gesture_touch_current_data_get(event)->id);
@@ -124,7 +125,7 @@ _efl_canvas_gesture_recognizer_double_tap_efl_canvas_gesture_recognizer_recogniz
 
       case EFL_GESTURE_TOUCH_STATE_END:
       {
-         if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE &&
+         if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE &&
              !_event_multi_touch_get(event))
            {
               if (efl_gesture_touch_previous_data_get(event))

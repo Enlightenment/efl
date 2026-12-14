@@ -1,3 +1,4 @@
+#define EFL_CANVAS_GESTURE_PROTECTED
 #include "efl_canvas_gesture_private.h"
 
 #define MY_CLASS                                 EFL_CANVAS_GESTURE_RECOGNIZER_TAP_CLASS
@@ -18,7 +19,7 @@ _tap_timeout_cb(void *data)
    Efl_Canvas_Gesture_Recognizer_Tap_Data *pd = data;
    pd->timeout = NULL;
 
-   efl_gesture_state_set(pd->gesture, EFL_GESTURE_STATE_CANCELED);
+   efl_gesture_state_set(pd->gesture, EFL_CANVAS_GESTURE_STATE_CANCELED);
    efl_event_callback_call(pd->target, EFL_EVENT_GESTURE_TAP, pd->gesture);
 
    return ECORE_CALLBACK_CANCEL;
@@ -78,7 +79,7 @@ new_tap:
               pd->timeout = NULL;
            }
          if (_event_multi_touch_get(event)) return EFL_GESTURE_RECOGNIZER_RESULT_IGNORE;
-         if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE)
+         if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE)
            {
               dist = efl_gesture_touch_distance(event, efl_gesture_touch_current_data_get(event)->id);
               length = fabs(dist.x) + fabs(dist.y);

@@ -29,6 +29,7 @@ static const Efl_Test_Case etc[] = {
   { "Evas GL", evas_test_evasgl },
   { "Object Smart", evas_test_object_smart },
   { "Events", evas_test_events },
+  { "Gestures", evas_test_gesture },
   { "Efl Canvas Animation", efl_test_canvas_animation },
   { "Map", evas_test_map },
   { "Premul", evas_test_premul },

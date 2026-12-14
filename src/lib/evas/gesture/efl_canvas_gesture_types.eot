@@ -11,10 +11,12 @@ enum @beta Efl.Canvas.Gesture_Touch_State
    end,         [[A touch point has been released.]]
 }
 
-enum @beta Efl.Canvas.Gesture_State
+enum Efl.Canvas.Gesture_State
 {
-   [[ This enum type describes the state of a gesture. ]]
-   legacy: efl_gesture_state;
+   [[How far along a gesture is, from first detection to recognition.
+
+     @since 1.30
+   ]]
    none    = 0, [[No gesture state.]]
    started = 1, [[A gesture has started.]]
    updated,     [[A gesture has triggered.]]

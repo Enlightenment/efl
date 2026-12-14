@@ -15,11 +15,11 @@
 /*
 typedef enum
 {
-  EFL_GESTURE_STATE_NONE = 0,
-  EFL_GESTURE_STATE_STARTED = 1,
-  EFL_GESTURE_STATE_UPDATED,
-  EFL_GESTURE_STATE_FINISHED,
-  EFL_GESTURE_STATE_CANCELED
+  EFL_CANVAS_GESTURE_STATE_NONE = 0,
+  EFL_CANVAS_GESTURE_STATE_STARTED = 1,
+  EFL_CANVAS_GESTURE_STATE_UPDATED,
+  EFL_CANVAS_GESTURE_STATE_FINISHED,
+  EFL_CANVAS_GESTURE_STATE_CANCELED
 } Efl_Canvas_Gesture_State;
 */
 
@@ -42,13 +42,13 @@ static int count[LAST][4] = {0};
 
 /* macros to simplify checking gesture counts */
 #define CHECK_START(type, val) \
-   ck_assert_int_eq(count[(type)][EFL_GESTURE_STATE_STARTED - 1], (val))
+   ck_assert_int_eq(count[(type)][EFL_CANVAS_GESTURE_STATE_STARTED - 1], (val))
 #define CHECK_UPDATE(type, val) \
-   ck_assert_int_eq(count[(type)][EFL_GESTURE_STATE_UPDATED - 1], (val))
+   ck_assert_int_eq(count[(type)][EFL_CANVAS_GESTURE_STATE_UPDATED - 1], (val))
 #define CHECK_FINISH(type, val) \
-   ck_assert_int_eq(count[(type)][EFL_GESTURE_STATE_FINISHED - 1], (val))
+   ck_assert_int_eq(count[(type)][EFL_CANVAS_GESTURE_STATE_FINISHED - 1], (val))
 #define CHECK_CANCEL(type, val) \
-   ck_assert_int_eq(count[(type)][EFL_GESTURE_STATE_CANCELED - 1], (val))
+   ck_assert_int_eq(count[(type)][EFL_CANVAS_GESTURE_STATE_CANCELED - 1], (val))
 #define CHECK_ALL(type, ...) \
   do {\
     int state_vals[] = {__VA_ARGS__}; \
@@ -457,10 +457,10 @@ EFL_START_TEST(test_efl_ui_gesture_flick)
    CHECK_CANCEL(MOMENTUM, 0);
 
    /* flick checks a tolerance value for straight lines, so "start" will be >= 1 */
-   ck_assert_int_ge(count[FLICK][EFL_GESTURE_STATE_STARTED - 1], 1);
+   ck_assert_int_ge(count[FLICK][EFL_CANVAS_GESTURE_STATE_STARTED - 1], 1);
    CHECK_FINISH(FLICK, 0);
    /* flick checks a tolerance value for straight lines, so "start" will be >= 1 */
-   ck_assert_int_ge(count[FLICK][EFL_GESTURE_STATE_CANCELED - 1], 1);
+   ck_assert_int_ge(count[FLICK][EFL_CANVAS_GESTURE_STATE_CANCELED - 1], 1);
    CHECK_ZERO(ROTATE);
    CHECK_ZERO(ZOOM);
 
@@ -481,10 +481,10 @@ EFL_START_TEST(test_efl_ui_gesture_flick)
    CHECK_CANCEL(MOMENTUM, 0);
 
    /* flick checks a tolerance value for straight lines, so "start" will be >= 1 */
-   ck_assert_int_ge(count[FLICK][EFL_GESTURE_STATE_STARTED - 1], 1);
+   ck_assert_int_ge(count[FLICK][EFL_CANVAS_GESTURE_STATE_STARTED - 1], 1);
    CHECK_FINISH(FLICK, 0);
    /* flick checks a tolerance value for straight lines, so "start" will be >= 1 */
-   ck_assert_int_ge(count[FLICK][EFL_GESTURE_STATE_CANCELED - 1], 1);
+   ck_assert_int_ge(count[FLICK][EFL_CANVAS_GESTURE_STATE_CANCELED - 1], 1);
    CHECK_ZERO(ROTATE);
    CHECK_ZERO(ZOOM);
 
@@ -519,7 +519,7 @@ EFL_START_TEST(test_efl_ui_gesture_zoom)
    /* started 1x */
    CHECK_START(ZOOM, 1);
    /* 2 touch points tracked, so this will be roughly (2 * moves) but probably less */
-   ck_assert_int_ge(count[ZOOM][EFL_GESTURE_STATE_UPDATED - 1], moves);
+   ck_assert_int_ge(count[ZOOM][EFL_CANVAS_GESTURE_STATE_UPDATED - 1], moves);
    /* finished 1x */
    CHECK_FINISH(ZOOM, 1);
    CHECK_CANCEL(ZOOM, 0);
@@ -549,7 +549,7 @@ EFL_START_TEST(test_efl_ui_gesture_zoom)
    /* started 1x */
    CHECK_START(ZOOM, 1);
    /* 2 touch points tracked, so this will be roughly (2 * moves) but probably less */
-   ck_assert_int_ge(count[ZOOM][EFL_GESTURE_STATE_UPDATED - 1], moves);
+   ck_assert_int_ge(count[ZOOM][EFL_CANVAS_GESTURE_STATE_UPDATED - 1], moves);
    /* finished 1x */
    CHECK_FINISH(ZOOM, 1);
    CHECK_CANCEL(ZOOM, 0);
@@ -585,8 +585,8 @@ EFL_START_TEST(test_efl_ui_gesture_rotate)
    CHECK_ALL(TRIPLE_TAP, 0, 0, 0, 1);
 
    CHECK_START(MOMENTUM, 1);
-   momentum_moves = count[MOMENTUM][EFL_GESTURE_STATE_UPDATED - 1];
-   ck_assert_int_ge(count[MOMENTUM][EFL_GESTURE_STATE_UPDATED - 1], moves - 5);
+   momentum_moves = count[MOMENTUM][EFL_CANVAS_GESTURE_STATE_UPDATED - 1];
+   ck_assert_int_ge(count[MOMENTUM][EFL_CANVAS_GESTURE_STATE_UPDATED - 1], moves - 5);
    CHECK_FINISH(MOMENTUM, 1);
    CHECK_CANCEL(MOMENTUM, 0);
 
@@ -742,7 +742,7 @@ EFL_START_TEST(test_efl_ui_gesture_sequence)
 
    CHECK_START(ZOOM, 1);
    /* 2 touch points tracked, so this will be roughly (2 * moves) but probably less */
-   ck_assert_int_ge(count[ZOOM][EFL_GESTURE_STATE_UPDATED - 1], moves);
+   ck_assert_int_ge(count[ZOOM][EFL_CANVAS_GESTURE_STATE_UPDATED - 1], moves);
    /* finished 1x */
    CHECK_FINISH(ZOOM, 1);
    CHECK_CANCEL(ZOOM, 0);

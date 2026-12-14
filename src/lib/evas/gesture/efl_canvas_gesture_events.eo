@@ -1,6 +1,14 @@
-interface @beta Efl.Canvas.Gesture_Events
+interface Efl.Canvas.Gesture_Events
 {
-   [[Interface for objects capable of emitting gesture events, like @Efl.Canvas.Object.
+   [[An object that reports gestures performed on it.
+
+     Attach a handler to the gesture you care about and it arrives already
+     recognised, carrying its own payload class: where it happened, how many
+     fingers, how far it moved. Recognition itself -- the recognizers and the
+     manager driving them -- is a separate, still-beta surface; this is the
+     consuming half.
+
+     @since 1.30
    ]]
    event_c_prefix: efl;
    events {

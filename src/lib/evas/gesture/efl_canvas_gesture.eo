@@ -1,9 +1,9 @@
 import efl_canvas_gesture_types;
 parse efl_canvas_gesture_events;
 
-abstract @beta Efl.Canvas.Gesture extends Efl.Object
+abstract Efl.Canvas.Gesture extends Efl.Object
 {
-   [[Base abstract class to support gesture-specific classes.
+   [[What an object hands you when it recognises a gesture.
 
      A gesture object holds the current state of that gesture (i.e. whether the gesture has
      just been started, it is in progress or it has finished) along with any gesture-specific
@@ -12,6 +12,11 @@ abstract @beta Efl.Canvas.Gesture extends Efl.Object
      Typically this class is not used directly, instead, some sub-class of it (like
      @Efl.Canvas.Gesture_Tap or @Efl.Canvas.Gesture_Zoom) is retrieved from gesture events
      (like @[Efl.Canvas.Gesture_Events.gesture,tap] or @[Efl.Canvas.Gesture_Events.gesture,zoom]).
+
+     Read it in the handler and act on it. Everything that changes a gesture's
+     state belongs to the recognizer that produced it and is protected.
+
+     @since 1.30
    ]]
    c_prefix: efl_gesture;
    methods {
@@ -19,7 +24,7 @@ abstract @beta Efl.Canvas.Gesture extends Efl.Object
          [[Current state of the gesture, from initial detection to successful recognition.]]
          get {
          }
-         set {
+         set @protected {
          }
          values {
             state: Efl.Canvas.Gesture_State; [[State.]]
@@ -31,7 +36,7 @@ abstract @beta Efl.Canvas.Gesture extends Efl.Object
            reflects the current position of the last touch event.]]
          get {
          }
-         set {
+         set @protected {
          }
          values {
             hotspot: Eina.Position2D;[[Hotspot coordinates.]]
@@ -41,7 +46,7 @@ abstract @beta Efl.Canvas.Gesture extends Efl.Object
          [[Moment when the gesture currently being analyzed started.]]
          get {
          }
-         set {
+         set @protected {
          }
          values {
             timestamp: uint;[[The time-stamp, valued in milliseconds.]]

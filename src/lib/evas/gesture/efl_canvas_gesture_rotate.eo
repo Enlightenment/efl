@@ -1,10 +1,12 @@
-class @beta Efl.Canvas.Gesture_Rotate extends Efl.Canvas.Gesture
+class Efl.Canvas.Gesture_Rotate extends Efl.Canvas.Gesture
 {
    [[Rotate gesture class holding state information.
      See @Efl.Canvas.Gesture to see what this state is and
      @[Efl.Canvas.Gesture_Events.gesture,rotate] for a description of the Rotate gesture.
 
      Application developers receive these objects inside a gesture event and do not typically need to create their own.
+
+     @since 1.30
    ]]
    c_prefix: efl_gesture_rotate;
    methods {

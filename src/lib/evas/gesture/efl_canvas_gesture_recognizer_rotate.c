@@ -169,7 +169,7 @@ _efl_canvas_gesture_recognizer_rotate_efl_canvas_gesture_recognizer_recognize(Eo
          if (td->touch_down > 2)
            {
               _reset_recognizer(pd);
-              if (efl_gesture_state_get(gesture) == EFL_GESTURE_STATE_CANCELED)
+              if (efl_gesture_state_get(gesture) == EFL_CANVAS_GESTURE_STATE_CANCELED)
                 return EFL_GESTURE_RECOGNIZER_RESULT_IGNORE;
               return EFL_GESTURE_RECOGNIZER_RESULT_CANCEL;
            }
@@ -198,8 +198,8 @@ _efl_canvas_gesture_recognizer_rotate_efl_canvas_gesture_recognizer_recognize(Eo
                                      pd->rotate_st.cur.pos.x, pd->rotate_st.cur.pos.y,
                                      pd->rotate_st1.cur.pos.x, pd->rotate_st1.cur.pos.y,
                                      &pd->base_angle, EINA_TRUE);
-              if ((efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_STARTED) &&
-                  (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_UPDATED))
+              if ((efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_STARTED) &&
+                  (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_UPDATED))
                 return EFL_GESTURE_RECOGNIZER_RESULT_TRIGGER;
 
               return EFL_GESTURE_RECOGNIZER_RESULT_CANCEL;
@@ -252,7 +252,7 @@ _efl_canvas_gesture_recognizer_rotate_efl_canvas_gesture_recognizer_recognize(Eo
               return EFL_GESTURE_RECOGNIZER_RESULT_FINISH;
            }
 
-         if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE)
+         if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE)
            {
               return EFL_GESTURE_RECOGNIZER_RESULT_CANCEL;
            }

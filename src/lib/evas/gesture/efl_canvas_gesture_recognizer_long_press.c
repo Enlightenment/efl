@@ -1,3 +1,4 @@
+#define EFL_CANVAS_GESTURE_PROTECTED
 #include "efl_canvas_gesture_private.h"
 
 #define MY_CLASS                      EFL_CANVAS_GESTURE_RECOGNIZER_LONG_PRESS_CLASS
@@ -28,7 +29,7 @@ _long_press_timeout_cb(void *data)
    /* FIXME: Needs to propagate this event back to evas! */
    pd->is_timeout = EINA_TRUE;
 
-   efl_gesture_state_set(pd->gesture, EFL_GESTURE_STATE_UPDATED);
+   efl_gesture_state_set(pd->gesture, EFL_CANVAS_GESTURE_STATE_UPDATED);
    efl_event_callback_call(pd->target, EFL_EVENT_GESTURE_LONG_PRESS, pd->gesture);
 
    return ECORE_CALLBACK_RENEW;
@@ -114,7 +115,7 @@ _efl_canvas_gesture_recognizer_long_press_efl_canvas_gesture_recognizer_recogniz
               pd->timeout = NULL;
            }
 
-         if (efl_gesture_state_get(gesture) != EFL_GESTURE_STATE_NONE &&
+         if (efl_gesture_state_get(gesture) != EFL_CANVAS_GESTURE_STATE_NONE &&
              !_event_multi_touch_get(event))
            {
               dist = efl_gesture_touch_distance(event, efl_gesture_touch_current_data_get(event)->id);

@@ -10,7 +10,8 @@ struct Efl.Event_Animator_Tick {
 
 abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, Efl.Gfx.Color, Efl.Gfx.Stack,
                             Efl.Input.Interface, Efl.Gfx.Hint,
-                            Efl.Gfx.Mapping, Efl.Canvas.Pointer, Efl.Canvas.Object_Animation
+                            Efl.Gfx.Mapping, Efl.Canvas.Pointer, Efl.Canvas.Object_Animation,
+                            Efl.Canvas.Gesture_Events
 {
    [[Efl canvas object abstract class
 
