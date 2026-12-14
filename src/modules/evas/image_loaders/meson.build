@@ -3,9 +3,9 @@ foreach loader_inst : evas_image_loaders_file
   loader_type = loader_inst[1]
   loader_deps = loader_inst[2]
   if get_option('evas-loaders-disabler').contains(loader) == false
-    #its helper programs are not built in full-static yet
+    #its helper programs are not built in full-static
     if full_static and loader == 'generic'
-      message('full-static: the image loader generic is not linked in yet')
+      message('full-static: the image loader generic is not linked in')
     elif loader_type == 'shared'
       config_h.set('BUILD_LOADER_'+loader.to_upper(), '1')
       file = join_paths(meson.project_source_root(), 'src', 'modules', 'evas', 'image_loaders', loader, 'evas_image_load_'+loader+'.c')

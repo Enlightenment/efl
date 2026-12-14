@@ -199,7 +199,7 @@ elementary_config = executable('elementary_config',
         link_args: link_args
 )
 
-if sys_windows == false
+if sys_windows == false and not full_static
   elementary_quicklaunch_src = [
      'quicklaunch.c'
   ]
@@ -261,7 +261,7 @@ else
   elm_prefs_cc_exe = [env, asan_option, 'EFL_RUN_IN_TREE=1', elm_prefs_cc.full_path()]
 endif
 
-if sys_windows == false
+if sys_windows == false and not full_static
   elementary_run_src = [
      'run.c'
   ]

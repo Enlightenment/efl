@@ -5,12 +5,14 @@ exactness_bin = executable('exactness',
   install: true,
   )
 
-exactness_inject_bin = executable('exactness_inject',
-  [ 'injector.c', 'common.c', 'common.h' ],
-  dependencies: [ elementary ],
-  c_args: '-DDATA_DIR="'+join_paths(dir_data, 'exactness')+'"',
-  install: true,
-  )
+if not full_static
+  exactness_inject_bin = executable('exactness_inject',
+    [ 'injector.c', 'common.c', 'common.h' ],
+    dependencies: [ elementary ],
+    c_args: '-DDATA_DIR="'+join_paths(dir_data, 'exactness')+'"',
+    install: true,
+    )
+endif
 
 exactness_inspect_bin = executable('exactness_inspect',
   [ 'inspect.c', 'common.c', 'common.h' ],

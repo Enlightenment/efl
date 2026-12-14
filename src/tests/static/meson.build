@@ -303,6 +303,20 @@ test('efl-static-module-prefixes', python3,
   timeout : 120
 )
 
+test('efl-static-no-helpers', python3,
+  args : [
+    files('efl_static_no_helpers.py'),
+    '--build-root', meson.build_root(),
+    '--name',
+    'efreetd', 'efreet_desktop_cache_create', 'efreet_icon_cache_create',
+    'efreet_mime_cache_create', 'ethumbd', 'ethumbd_client', 'ethumbd_slave',
+    'efl_debug', 'efl_debugd', 'efl_net_proxy_helper', 'bqmgr',
+    'elementary_quicklaunch', 'elementary_run', 'exactness_inject',
+    '--installed-suffix', 'org.enlightenment.Ethumb.service', 'ethumb.service',
+  ],
+  timeout : 60
+)
+
 #an application links the bundle through the installed efl-one.pc, which the
 #test stages from the build
 if not meson.is_cross_build()
