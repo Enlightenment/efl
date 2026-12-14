@@ -447,7 +447,7 @@ evas_object_free(Evas_Object_Protected_Data *obj, Eina_Bool clean_layer)
    if (!obj) return ;
    eo_obj = obj->object;
 
-   if (efl_isa(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS))
+   if (efl_isa(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS))
      _evas_object_image_free(eo_obj);
    evas_object_map_set(eo_obj, NULL);
    if (obj->map->prev.map) evas_map_free(obj->map->prev.map);
@@ -1120,7 +1120,7 @@ _efl_canvas_object_efl_object_invalidate(Eo *eo_obj, Evas_Object_Protected_Data 
      {
         EINA_LIST_FOREACH_SAFE(obj->proxy->proxies, l, l2, proxy)
           {
-             if (efl_isa(proxy, EFL_CANVAS_IMAGE_INTERNAL_CLASS))
+             if (efl_isa(proxy, EFL_CANVAS_IMAGE_BASE_CLASS))
                evas_object_image_source_unset(proxy);
              if (efl_isa(proxy, EFL_GFX_FILTER_INTERFACE))
                efl_gfx_filter_source_set(proxy, NULL, eo_obj);

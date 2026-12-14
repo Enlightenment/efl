@@ -37,4 +37,4 @@ static const Efl_Class_Description _evas_image_class_desc = {
    NULL
 };
 
-EFL_DEFINE_CLASS(evas_image_class_get, &_evas_image_class_desc, EFL_CANVAS_IMAGE_INTERNAL_CLASS, EFL_FILE_MIXIN, NULL);
+EFL_DEFINE_CLASS(evas_image_class_get, &_evas_image_class_desc, EFL_CANVAS_IMAGE_BASE_CLASS, EFL_FILE_MIXIN, NULL);

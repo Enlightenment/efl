@@ -107,7 +107,7 @@ struct _Efl_Canvas_Object_Animation_Event
 #include "canvas/efl_canvas_object_animation.eo.h"
 #include "canvas/efl_canvas_event_grabber.eo.h"
 
-#include "canvas/efl_canvas_image_internal.eo.h"
+#include "canvas/efl_canvas_image_base.eo.h"
 #include "canvas/efl_canvas_image.eo.h"
 #include "canvas/efl_canvas_snapshot.eo.h"
 #include "canvas/efl_canvas_proxy.eo.h"

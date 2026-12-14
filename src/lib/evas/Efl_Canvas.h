@@ -53,7 +53,7 @@ extern "C" {
 #include <canvas/efl_canvas_event_grabber.eo.h>
 #include <canvas/efl_canvas_group.eo.h>
 #include <canvas/efl_canvas_image.eo.h>
-#include <canvas/efl_canvas_image_internal.eo.h>
+#include <canvas/efl_canvas_image_base.eo.h>
 #include <canvas/efl_canvas_polygon.eo.h>
 #include <canvas/efl_canvas_proxy.eo.h>
 #include <canvas/efl_canvas_rectangle.eo.h>

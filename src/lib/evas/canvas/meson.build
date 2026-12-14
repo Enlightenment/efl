@@ -1,7 +1,7 @@
 
 pub_eo_files = [
   'efl_canvas_polygon.eo',
-  'efl_canvas_image_internal.eo',
+  'efl_canvas_image_base.eo',
   'efl_canvas_image.eo',
   'efl_canvas_snapshot.eo',
   'efl_canvas_proxy.eo',

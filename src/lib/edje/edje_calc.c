@@ -3719,7 +3719,7 @@ _edje_map_prop_set(Evas_Map *map, const Edje_Calc_Params *pf,
 
    if (ep->part->type == EDJE_PART_TYPE_IMAGE ||
        ((ep->part->type == EDJE_PART_TYPE_SWALLOW) &&
-        (efl_isa(mo, EFL_CANVAS_IMAGE_INTERNAL_CLASS) &&
+        (efl_isa(mo, EFL_CANVAS_IMAGE_BASE_CLASS) &&
          (!evas_object_image_source_get(mo))))
        )
      {

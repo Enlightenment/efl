@@ -927,7 +927,7 @@ _map_uv_set(Evas_Object *obj, Evas_Map *map)
    Evas_Coord x, y, w, h;
 
    // FIXME: only handles filled obj
-   if (efl_isa(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS) &&
+   if (efl_isa(obj, EFL_CANVAS_IMAGE_BASE_CLASS) &&
        !evas_object_image_source_get(obj))
      {
         int iw, ih;

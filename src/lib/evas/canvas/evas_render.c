@@ -2476,7 +2476,7 @@ evas_render_mask_subrender(Evas_Public_Data *evas,
    RD(level, "evas_render_mask_subrender(mask: %s, prev: %s, %s)\n",
       RDNAME(mask), RDNAME(prev_mask), do_async ? "async" : "sync");
 
-   is_image = efl_isa(mask->object, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   is_image = efl_isa(mask->object, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    {
       Eina_Rectangle clip = _evas_render_mask_geometry_get(mask);
@@ -3249,7 +3249,7 @@ _evas_planes(Evas_Public_Data *evas)
           obj2 = ao->obj;
           eo_obj2 = obj2->object;
 
-          if (!efl_isa(eo_obj2, EFL_CANVAS_IMAGE_INTERNAL_CLASS)) continue;
+          if (!efl_isa(eo_obj2, EFL_CANVAS_IMAGE_BASE_CLASS)) continue;
 
           /* Find the output the object was in */
           EINA_LIST_FOREACH(evas->outputs, lo, output)

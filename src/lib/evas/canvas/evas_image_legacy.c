@@ -3,7 +3,7 @@
 #include "evas_image_eo.h"
 
 #define EVAS_IMAGE_API(_o, ...) do { \
-   if (EINA_UNLIKELY(!efl_isa(_o, EFL_CANVAS_IMAGE_INTERNAL_CLASS))) { \
+   if (EINA_UNLIKELY(!efl_isa(_o, EFL_CANVAS_IMAGE_BASE_CLASS))) { \
       EINA_SAFETY_ERROR("object is not an image!"); \
       return __VA_ARGS__; \
    } } while (0)
@@ -59,7 +59,7 @@ evas_object_image_fill_set(Evas_Object *obj,
                            Evas_Coord w, Evas_Coord h)
 {
    EVAS_IMAGE_API(obj);
-   _evas_image_fill_set(obj, efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS), x, y, w, h);
+   _evas_image_fill_set(obj, efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS), x, y, w, h);
 }
 
 EVAS_API void
@@ -139,7 +139,7 @@ evas_object_image_buffer_crop_get(const Evas_Object *obj, int *x, int *y, int *w
 {
    Eina_Rect region = EINA_RECT_EMPTY();
 
-   if (efl_isa(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS))
+   if (efl_isa(obj, EFL_CANVAS_IMAGE_BASE_CLASS))
      region = efl_gfx_image_buffer_crop_get(obj);
    else
      EINA_SAFETY_ERROR("object is not an image!");
@@ -199,7 +199,7 @@ EVAS_API int
 evas_object_image_stride_get(const Evas_Object *obj)
 {
    EVAS_IMAGE_API(obj, 0);
-   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    return o->cur->image.stride;
 }
 
@@ -445,7 +445,7 @@ evas_object_image_orient_set(Evas_Object *obj, Evas_Image_Orient orient)
 {
    EVAS_IMAGE_API(obj);
 
-   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    _evas_image_orientation_set(obj, o, orient);
 }
 
@@ -454,7 +454,7 @@ evas_object_image_orient_get(const Evas_Object *obj)
 {
    EVAS_IMAGE_API(obj, EVAS_IMAGE_ORIENT_NONE);
 
-   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    return o->cur->orient;
 }
@@ -570,7 +570,7 @@ evas_object_image_native_surface_set(Evas_Object *eo_obj, Evas_Native_Surface *s
 
    if (surf && !ret)
      {
-        Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+        Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
         o->load_error = EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
      }
@@ -589,7 +589,7 @@ evas_object_image_pixels_get_callback_set(Eo *eo_obj, Evas_Object_Image_Pixels_G
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    evas_object_async_block(obj);
    EINA_COW_PIXEL_WRITE_BEGIN(o, pixi_write)
@@ -606,7 +606,7 @@ evas_object_image_pixels_dirty_set(Eo *eo_obj, Eina_Bool dirty)
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    evas_object_async_block(obj);
    if (dirty)
@@ -624,7 +624,7 @@ evas_object_image_pixels_dirty_get(const Eo *eo_obj)
 {
    EVAS_IMAGE_API(eo_obj, EINA_FALSE);
 
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    return (o->dirty_pixels ? 1 : 0);
 }
@@ -635,7 +635,7 @@ evas_object_image_data_set(Eo *eo_obj, void *data)
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    void *p_data, *pixels;
    Eina_Bool resize_call = EINA_FALSE;
 
@@ -743,7 +743,7 @@ evas_object_image_data_get(const Eo *eo_obj, Eina_Bool for_writing)
 {
    EVAS_IMAGE_API(eo_obj, NULL);
 
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    Evas_Image_Legacy_Pixels_Entry *px_entry = NULL;
    Eina_Bool tofree = 0;
    void *pixels = NULL;
@@ -826,7 +826,7 @@ evas_object_image_data_copy_set(Eo *eo_obj, void *data)
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    if (!data) return;
    evas_object_async_block(obj);
@@ -874,7 +874,7 @@ evas_object_image_size_set(Evas_Object *eo_obj, int w, int h)
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    int stride = 0;
 
    evas_object_async_block(obj);
@@ -945,7 +945,7 @@ evas_object_image_colorspace_set(Evas_Object *eo_obj, Evas_Colorspace cspace)
    EVAS_IMAGE_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    evas_object_async_block(obj);
    _evas_image_cleanup(eo_obj, obj, o);
@@ -966,7 +966,7 @@ evas_object_image_video_surface_set(Evas_Object *eo_obj, Evas_Video_Surface *sur
    EVAS_IMAGE_LEGACY_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    evas_object_async_block(obj);
 
    _evas_image_cleanup(eo_obj, obj, o);
@@ -1026,7 +1026,7 @@ evas_object_image_video_surface_get(const Evas_Object *eo_obj)
 {
    EVAS_IMAGE_LEGACY_API(eo_obj, NULL);
 
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    return (!o->video_surface ? NULL : &o->pixels->video);
 }
 
@@ -1036,7 +1036,7 @@ evas_object_image_video_surface_caps_set(Evas_Object *eo_obj, unsigned int caps)
    EVAS_IMAGE_LEGACY_API(eo_obj);
 
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    evas_object_async_block(obj);
 
    _evas_image_cleanup(eo_obj, obj, o);
@@ -1054,7 +1054,7 @@ evas_object_image_video_surface_caps_get(const Evas_Object *eo_obj)
 {
    EVAS_IMAGE_LEGACY_API(eo_obj, 0);
 
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    /* The generic hardware plane code calls this function on
     * non-video surfaces, return stacking check for those to
@@ -1095,7 +1095,7 @@ evas_object_image_source_visible_set(Evas_Object *eo, Eina_Bool visible)
    Evas_Object_Protected_Data *src_obj;
    Evas_Image_Data *o;
 
-   o = efl_data_scope_get(eo, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   o = efl_data_scope_get(eo, EFL_CANVAS_IMAGE_BASE_CLASS);
    if (!o->cur->source) return;
 
    visible = !!visible;
@@ -1127,7 +1127,7 @@ evas_object_image_source_visible_get(const Evas_Object *eo)
    Evas_Image_Data *o;
    Eina_Bool visible;
 
-   o = efl_data_scope_get(eo, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   o = efl_data_scope_get(eo, EFL_CANVAS_IMAGE_BASE_CLASS);
    if (!o->cur->source) visible = EINA_FALSE;
    src_obj = efl_data_scope_get(o->cur->source, EFL_CANVAS_OBJECT_CLASS);
    if (src_obj) visible = !src_obj->proxy->src_invisible;
@@ -1157,7 +1157,7 @@ evas_object_image_data_convert(Evas_Object *eo_obj, Evas_Colorspace to_cspace)
      }
 
    evas_object_async_block(obj);
-   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    if (!o->engine_data) return NULL;
    if (o->video_surface)
      o->pixels->video.update_pixels(o->pixels->video.data, eo_obj, &o->pixels->video);
@@ -1187,7 +1187,7 @@ evas_object_image_reload(Evas_Object *eo_obj)
    Evas_Image_Data *o;
 
    evas_object_async_block(obj);
-   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    if ((!o->cur->f) || (o->pixels_checked_out > 0)) return;
    if ((o->preload & EVAS_IMAGE_PRELOADING) && (o->engine_data))
      {
@@ -1233,7 +1233,7 @@ evas_object_image_pixels_import(Evas_Object *eo_obj, Evas_Pixel_Import_Source *p
      }
 
    evas_object_async_block(obj);
-   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    _evas_image_cleanup(eo_obj, obj, o);
    if ((pixels->w != o->cur->image.w) || (pixels->h != o->cur->image.h)) return EINA_FALSE;
 
@@ -1319,7 +1319,7 @@ evas_object_image_alpha_mask_set(Evas_Object *eo_obj EINA_UNUSED, Eina_Bool isma
 EOLIAN static Eina_Bool
 _evas_image_efl_file_loaded_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
 {
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    if (!o->skip_head)
      return efl_file_loaded_get(efl_super(eo_obj, EVAS_IMAGE_CLASS));
    return !!o->cur->f;
@@ -1328,7 +1328,7 @@ _evas_image_efl_file_loaded_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
 EOLIAN static const Eina_File *
 _evas_image_efl_file_mmap_get(const Eo *eo_obj, void *_pd EINA_UNUSED)
 {
-   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    if (!o->skip_head)
      return efl_file_mmap_get(efl_super(eo_obj, EVAS_IMAGE_CLASS));
    return o->cur->f;
@@ -1348,7 +1348,7 @@ _evas_image_efl_file_load(Eo *obj, void *pd EINA_UNUSED)
 {
    EVAS_IMAGE_API(obj, EINA_FALSE);
    if (efl_file_loaded_get(obj)) return 0;
-   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS);
    Eina_Error err = 0;
 
    if (!o->skip_head)

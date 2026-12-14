@@ -209,7 +209,7 @@ _evas_filter_source_hash_free_cb(void *data)
 static inline Eina_Bool
 _evas_filter_color_modulates(const Eo *eo_obj)
 {
-   return efl_isa(eo_obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   return efl_isa(eo_obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 }
 
 static inline Eina_Bool

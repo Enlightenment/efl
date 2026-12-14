@@ -1,7 +1,7 @@
 
 #include "evas_image_private.h"
 
-#define MY_CLASS      EFL_CANVAS_IMAGE_INTERNAL_CLASS
+#define MY_CLASS      EFL_CANVAS_IMAGE_BASE_CLASS
 #define MY_CLASS_NAME "Evas_Image"
 
 /* private magic number for image objects */
@@ -209,7 +209,7 @@ _init_cow(void)
 }
 
 EOLIAN static Eo *
-_efl_canvas_image_internal_efl_object_constructor(Eo *eo_obj, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_object_constructor(Eo *eo_obj, Evas_Image_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Colorspace cspace;
@@ -244,7 +244,7 @@ _efl_canvas_image_internal_efl_object_constructor(Eo *eo_obj, Evas_Image_Data *o
 }
 
 EOLIAN static Eo *
-_efl_canvas_image_internal_efl_object_finalize(Eo *eo_obj, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_object_finalize(Eo *eo_obj, Evas_Image_Data *o)
 {
    if (!o->filled_set)
      efl_gfx_fill_auto_set(eo_obj, EINA_TRUE);
@@ -423,7 +423,7 @@ _evas_image_orientation_set(Eo *eo_obj, Evas_Image_Data *o, Evas_Image_Orient or
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_orientable_image_orientation_set(Eo *obj, Evas_Image_Data *o, Efl_Gfx_Image_Orientation efl_orient)
+_efl_canvas_image_base_efl_gfx_image_orientable_image_orientation_set(Eo *obj, Evas_Image_Data *o, Efl_Gfx_Image_Orientation efl_orient)
 {
    // This array takes an Efl_Gfx_Image_Orientation and turns it into an Elm_Image_Orient
    static const Evas_Image_Orient evas_orient[16] = {
@@ -451,13 +451,13 @@ _efl_canvas_image_internal_efl_gfx_image_orientable_image_orientation_set(Eo *ob
 }
 
 EOLIAN static Efl_Gfx_Image_Orientation
-_efl_canvas_image_internal_efl_gfx_image_orientable_image_orientation_get(const Eo *obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_orientable_image_orientation_get(const Eo *obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->orient_value;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_object_dbg_info_get(Eo *eo_obj, Evas_Image_Data *o, Efl_Dbg_Info *root)
+_efl_canvas_image_base_efl_object_dbg_info_get(Eo *eo_obj, Evas_Image_Data *o, Efl_Dbg_Info *root)
 {
    efl_dbg_info_get(efl_super(eo_obj, MY_CLASS), root);
    Efl_Dbg_Info *group = EFL_DBG_INFO_LIST_APPEND(root, MY_CLASS_NAME);
@@ -536,7 +536,7 @@ _stretch_region_load(Evas_Object_Protected_Data *obj, Evas_Image_Data *o)
 }
 
 static Eina_Rect
-_efl_canvas_image_internal_efl_gfx_image_content_region_get(const Eo *eo_obj, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_content_region_get(const Eo *eo_obj, Evas_Image_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Eina_Rect r;
@@ -599,7 +599,7 @@ _efl_canvas_image_internal_efl_gfx_image_content_region_get(const Eo *eo_obj, Ev
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_border_insets_set(Eo *eo_obj, Evas_Image_Data *o, int l, int r, int t, int b)
+_efl_canvas_image_base_efl_gfx_image_border_insets_set(Eo *eo_obj, Evas_Image_Data *o, int l, int r, int t, int b)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -626,7 +626,7 @@ _efl_canvas_image_internal_efl_gfx_image_border_insets_set(Eo *eo_obj, Evas_Imag
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_border_insets_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o, int *l, int *r, int *t, int *b)
+_efl_canvas_image_base_efl_gfx_image_border_insets_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o, int *l, int *r, int *t, int *b)
 {
    if (l) *l = o->cur->border.l;
    if (r) *r = o->cur->border.r;
@@ -635,7 +635,7 @@ _efl_canvas_image_internal_efl_gfx_image_border_insets_get(const Eo *eo_obj EINA
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_buffer_crop_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Rect region)
+_efl_canvas_image_base_efl_gfx_image_buffer_crop_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Rect region)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -663,14 +663,14 @@ _efl_canvas_image_internal_efl_gfx_image_buffer_crop_set(Eo *eo_obj, Evas_Image_
 }
 
 EOLIAN static Eina_Rect
-_efl_canvas_image_internal_efl_gfx_image_buffer_crop_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_buffer_crop_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return EINA_RECT(o->cur->crop.x, o->cur->crop.y,
                     o->cur->crop.w, o->cur->crop.h);
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_center_fill_mode_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Center_Fill_Mode _fill)
+_efl_canvas_image_base_efl_gfx_image_center_fill_mode_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Center_Fill_Mode _fill)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Evas_Border_Fill_Mode fill = (Evas_Border_Fill_Mode)_fill;
@@ -686,7 +686,7 @@ _efl_canvas_image_internal_efl_gfx_image_center_fill_mode_set(Eo *eo_obj, Evas_I
 }
 
 EOLIAN static Efl_Gfx_Center_Fill_Mode
-_efl_canvas_image_internal_efl_gfx_image_center_fill_mode_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_center_fill_mode_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return (Efl_Gfx_Center_Fill_Mode)o->cur->border.fill;
 }
@@ -704,9 +704,9 @@ _toggle_fill_listener(Eo *eo_obj, Evas_Image_Data *o)
 }
 
 static inline Eina_Bool
-_efl_canvas_image_internal_stretch_region_push(uint8_t **stretch_region,
-                                               uint32_t *stretch_region_length,
-                                               const uint8_t region)
+_efl_canvas_image_base_stretch_region_push(uint8_t **stretch_region,
+                                           uint32_t *stretch_region_length,
+                                           const uint8_t region)
 {
    uint8_t *tmp;
 
@@ -720,15 +720,15 @@ _efl_canvas_image_internal_stretch_region_push(uint8_t **stretch_region,
 }
 
 static inline Eina_Error
-_efl_canvas_image_internal_stretch_region_build(uint8_t **stretch_region,
-                                                uint32_t *stretch_region_length,
-                                                uint32_t value, uint8_t mask)
+_efl_canvas_image_base_stretch_region_build(uint8_t **stretch_region,
+                                            uint32_t *stretch_region_length,
+                                            uint32_t value, uint8_t mask)
 {
    while (value > 0x7F)
      {
-        if (!_efl_canvas_image_internal_stretch_region_push(stretch_region,
-                                                          stretch_region_length,
-                                                          mask | 0x7F))
+        if (!_efl_canvas_image_base_stretch_region_push(stretch_region,
+                                                        stretch_region_length,
+                                                        mask | 0x7F))
           {
              free(*stretch_region);
              return ENOMEM;
@@ -739,9 +739,9 @@ _efl_canvas_image_internal_stretch_region_build(uint8_t **stretch_region,
 
    if (!value) return 0;
 
-   if (!_efl_canvas_image_internal_stretch_region_push(stretch_region,
-                                                     stretch_region_length,
-                                                     mask | value))
+   if (!_efl_canvas_image_base_stretch_region_push(stretch_region,
+                                                   stretch_region_length,
+                                                   mask | value))
      {
         free(*stretch_region);
         return ENOMEM;
@@ -751,7 +751,7 @@ _efl_canvas_image_internal_stretch_region_build(uint8_t **stretch_region,
 }
 
 static inline uint8_t *
-_efl_canvas_image_internal_stretch_region_iterate(Eina_Iterator *it)
+_efl_canvas_image_base_stretch_region_iterate(Eina_Iterator *it)
 {
    Efl_Gfx_Image_Stretch_Region sz;
    uint8_t *stretch_region = NULL;
@@ -759,21 +759,21 @@ _efl_canvas_image_internal_stretch_region_iterate(Eina_Iterator *it)
 
    EINA_ITERATOR_FOREACH(it, sz)
      {
-        if (_efl_canvas_image_internal_stretch_region_build(&stretch_region,
-                                                          &stretch_region_length,
-                                                          sz.offset, 0))
+        if (_efl_canvas_image_base_stretch_region_build(&stretch_region,
+                                                        &stretch_region_length,
+                                                        sz.offset, 0))
           return NULL;
 
         // The upper bit means stretchable region if set
-        if (_efl_canvas_image_internal_stretch_region_build(&stretch_region,
-                                                          &stretch_region_length,
-                                                          sz.length, 0x80))
+        if (_efl_canvas_image_base_stretch_region_build(&stretch_region,
+                                                        &stretch_region_length,
+                                                        sz.length, 0x80))
           return NULL;
      }
 
-   if (!_efl_canvas_image_internal_stretch_region_push(&stretch_region,
-                                                     &stretch_region_length,
-                                                     0))
+   if (!_efl_canvas_image_base_stretch_region_push(&stretch_region,
+                                                   &stretch_region_length,
+                                                   0))
      {
         free(stretch_region);
         return NULL;
@@ -783,9 +783,9 @@ _efl_canvas_image_internal_stretch_region_iterate(Eina_Iterator *it)
 }
 
 static Eina_Error
-_efl_canvas_image_internal_efl_gfx_image_stretch_region_set(Eo *eo_obj, Evas_Image_Data *pd,
-                                                            Eina_Iterator *horizontal,
-                                                            Eina_Iterator *vertical)
+_efl_canvas_image_base_efl_gfx_image_stretch_region_set(Eo *eo_obj, Evas_Image_Data *pd,
+                                                        Eina_Iterator *horizontal,
+                                                        Eina_Iterator *vertical)
 {
    uint8_t *fhsz = NULL, *fvsz = NULL, *walk;
    uint32_t hstretch = 0, vstretch = 0;
@@ -819,9 +819,9 @@ _efl_canvas_image_internal_efl_gfx_image_stretch_region_set(Eo *eo_obj, Evas_Ima
 
    err = ENOMEM;
 
-   fhsz = _efl_canvas_image_internal_stretch_region_iterate(horizontal);
+   fhsz = _efl_canvas_image_base_stretch_region_iterate(horizontal);
    if (!fhsz) goto on_error;
-   fvsz = _efl_canvas_image_internal_stretch_region_iterate(vertical);
+   fvsz = _efl_canvas_image_base_stretch_region_iterate(vertical);
    if (!fvsz) goto on_error;
 
    for (walk = fhsz; *walk; walk++)
@@ -915,10 +915,10 @@ _efl_gfx_image_stretch_region_iterator_free(Eina_Iterator *it)
 }
 
 static void
-_efl_canvas_image_internal_efl_gfx_image_stretch_region_get(const Eo *eo_obj,
-                                                            Evas_Image_Data *pd,
-                                                            Eina_Iterator **horizontal,
-                                                            Eina_Iterator **vertical)
+_efl_canvas_image_base_efl_gfx_image_stretch_region_get(const Eo *eo_obj,
+                                                        Evas_Image_Data *pd,
+                                                        Eina_Iterator **horizontal,
+                                                        Eina_Iterator **vertical)
 {
    Efl_Gfx_Image_Stretch_Region_Iterator *it;
 
@@ -1063,8 +1063,8 @@ _evas_image_fill_auto_apply(Eo *eo_obj, Evas_Image_Data *o)
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_scale_method_set(Eo *eo_obj, Evas_Image_Data *o,
-                                                          Efl_Gfx_Image_Scale_Method scale_method)
+_efl_canvas_image_base_efl_gfx_image_scale_method_set(Eo *eo_obj, Evas_Image_Data *o,
+                                                      Efl_Gfx_Image_Scale_Method scale_method)
 {
    if (o->scale_method == scale_method) return;
    o->scale_method = scale_method;
@@ -1072,15 +1072,15 @@ _efl_canvas_image_internal_efl_gfx_image_scale_method_set(Eo *eo_obj, Evas_Image
 }
 
 EOLIAN static Efl_Gfx_Image_Scale_Method
-_efl_canvas_image_internal_efl_gfx_image_scale_method_get(const Eo *eo_obj EINA_UNUSED,
-                                                          Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_scale_method_get(const Eo *eo_obj EINA_UNUSED,
+                                                      Evas_Image_Data *o)
 {
    return o->scale_method;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_can_upscale_set(Eo *eo_obj, Evas_Image_Data *o,
-                                                         Eina_Bool upscale)
+_efl_canvas_image_base_efl_gfx_image_can_upscale_set(Eo *eo_obj, Evas_Image_Data *o,
+                                                     Eina_Bool upscale)
 {
    upscale = !!upscale;
    if (o->can_upscale == upscale) return;
@@ -1089,15 +1089,15 @@ _efl_canvas_image_internal_efl_gfx_image_can_upscale_set(Eo *eo_obj, Evas_Image_
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_gfx_image_can_upscale_get(const Eo *eo_obj EINA_UNUSED,
-                                                         Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_can_upscale_get(const Eo *eo_obj EINA_UNUSED,
+                                                     Evas_Image_Data *o)
 {
    return o->can_upscale;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_can_downscale_set(Eo *eo_obj, Evas_Image_Data *o,
-                                                           Eina_Bool downscale)
+_efl_canvas_image_base_efl_gfx_image_can_downscale_set(Eo *eo_obj, Evas_Image_Data *o,
+                                                       Eina_Bool downscale)
 {
    downscale = !!downscale;
    if (o->can_downscale == downscale) return;
@@ -1106,14 +1106,14 @@ _efl_canvas_image_internal_efl_gfx_image_can_downscale_set(Eo *eo_obj, Evas_Imag
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_gfx_image_can_downscale_get(const Eo *eo_obj EINA_UNUSED,
-                                                           Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_can_downscale_get(const Eo *eo_obj EINA_UNUSED,
+                                                       Evas_Image_Data *o)
 {
    return o->can_downscale;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_fill_fill_auto_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool setting)
+_efl_canvas_image_base_efl_gfx_fill_fill_auto_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool setting)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    setting = !!setting;
@@ -1131,13 +1131,13 @@ _efl_canvas_image_internal_efl_gfx_fill_fill_auto_set(Eo *eo_obj, Evas_Image_Dat
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_gfx_fill_fill_auto_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_fill_fill_auto_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->filled;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_border_insets_scale_set(Eo *eo_obj, Evas_Image_Data *o, double scale)
+_efl_canvas_image_base_efl_gfx_image_border_insets_scale_set(Eo *eo_obj, Evas_Image_Data *o, double scale)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1152,7 +1152,7 @@ _efl_canvas_image_internal_efl_gfx_image_border_insets_scale_set(Eo *eo_obj, Eva
 }
 
 EOLIAN static double
-_efl_canvas_image_internal_efl_gfx_image_border_insets_scale_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_border_insets_scale_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->cur->border.scale;
 }
@@ -1188,7 +1188,7 @@ _evas_image_fill_set(Eo *eo_obj, Evas_Image_Data *o, int x, int y, int w, int h)
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_fill_fill_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Rect fill)
+_efl_canvas_image_base_efl_gfx_fill_fill_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Rect fill)
 {
    // Should (0,0,0,0) reset the filled flag to true?
    o->filled = EINA_FALSE;
@@ -1198,19 +1198,19 @@ _efl_canvas_image_internal_efl_gfx_fill_fill_set(Eo *eo_obj, Evas_Image_Data *o,
 }
 
 EOLIAN static Eina_Rect
-_efl_canvas_image_internal_efl_gfx_fill_fill_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_fill_fill_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return (Eina_Rect) o->cur->fill;
 }
 
 EOLIAN static Eina_Size2D
-_efl_canvas_image_internal_efl_gfx_image_image_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_image_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return EINA_SIZE2D(o->file_size.w, o->file_size.h);
 }
 
 EOLIAN static Eina_Size2D
-_efl_canvas_image_internal_efl_gfx_view_view_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_view_view_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    int uvw, uvh;
    Evas_Object_Protected_Data *source = NULL;
@@ -1244,7 +1244,7 @@ _efl_canvas_image_internal_efl_gfx_view_view_size_get(const Eo *eo_obj EINA_UNUS
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_buffer_buffer_update_add(Eo *eo_obj, Evas_Image_Data *o, const Eina_Rect *region)
+_efl_canvas_image_base_efl_gfx_buffer_buffer_update_add(Eo *eo_obj, Evas_Image_Data *o, const Eina_Rect *region)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    Eina_Rectangle *r;
@@ -1317,7 +1317,7 @@ _efl_canvas_image_internal_efl_gfx_buffer_buffer_update_add(Eo *eo_obj, Evas_Ima
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_buffer_alpha_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool has_alpha)
+_efl_canvas_image_base_efl_gfx_buffer_alpha_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool has_alpha)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1366,13 +1366,13 @@ _efl_canvas_image_internal_efl_gfx_buffer_alpha_set(Eo *eo_obj, Evas_Image_Data 
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_gfx_buffer_alpha_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_buffer_alpha_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->cur->has_alpha;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_smooth_scale_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool smooth_scale)
+_efl_canvas_image_base_efl_gfx_image_smooth_scale_set(Eo *eo_obj, Evas_Image_Data *o, Eina_Bool smooth_scale)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -1389,26 +1389,26 @@ _efl_canvas_image_internal_efl_gfx_image_smooth_scale_set(Eo *eo_obj, Evas_Image
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_gfx_image_smooth_scale_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_smooth_scale_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->cur->smooth_scale;
 }
 
 EOLIAN static double
-_efl_canvas_image_internal_efl_gfx_image_ratio_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_ratio_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    if (!o->cur->image.h) return 1.0;
    return (double)o->cur->image.w / (double)o->cur->image.h;
 }
 
 EOLIAN static Eina_Error
-_efl_canvas_image_internal_efl_gfx_image_image_load_error_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_image_load_error_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->load_error;
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_file_save_save(const Eo *eo_obj, Evas_Image_Data *o, const char *file, const char *key, const Efl_File_Save_Info *info)
+_efl_canvas_image_base_efl_file_save_save(const Eo *eo_obj, Evas_Image_Data *o, const char *file, const char *key, const Efl_File_Save_Info *info)
 {
    int quality = 80, compress = 9, ok = 0;
    const char *encoding = NULL;
@@ -1515,7 +1515,7 @@ no_pixels:
 }
 
 EOLIAN static Efl_Gfx_Colorspace
-_efl_canvas_image_internal_efl_gfx_buffer_colorspace_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_buffer_colorspace_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return (Efl_Gfx_Colorspace)o->cur->cspace;
 }
@@ -1549,7 +1549,7 @@ _evas_image_plane_size_get(int cspace, int plane, int w, int h, int *pw, int *ph
  * plane are smaller than the buffer's.
  */
 EOLIAN static int
-_efl_canvas_image_internal_efl_gfx_buffer_plane_count_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_buffer_plane_count_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    switch (o->cur->cspace)
      {
@@ -1627,7 +1627,7 @@ _evas_image_native_surface_get(const Evas_Object *eo_obj)
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_scale_hint_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Image_Scale_Hint hint)
+_efl_canvas_image_base_efl_gfx_image_scale_hint_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Image_Scale_Hint hint)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    evas_object_async_block(obj);
@@ -1654,13 +1654,13 @@ _efl_canvas_image_internal_efl_gfx_image_scale_hint_set(Eo *eo_obj, Evas_Image_D
 }
 
 EOLIAN static Efl_Gfx_Image_Scale_Hint
-_efl_canvas_image_internal_efl_gfx_image_scale_hint_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_scale_hint_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->scale_hint;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_image_content_hint_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Image_Content_Hint hint)
+_efl_canvas_image_base_efl_gfx_image_content_hint_set(Eo *eo_obj, Evas_Image_Data *o, Efl_Gfx_Image_Content_Hint hint)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
    evas_object_async_block(obj);
@@ -1687,7 +1687,7 @@ _efl_canvas_image_internal_efl_gfx_image_content_hint_set(Eo *eo_obj, Evas_Image
 }
 
 EOLIAN static Efl_Gfx_Image_Content_Hint
-_efl_canvas_image_internal_efl_gfx_image_content_hint_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_gfx_image_content_hint_get(const Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o)
 {
    return o->content_hint;
 }
@@ -1900,7 +1900,7 @@ evas_object_image_init(Evas_Object *eo_obj)
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_object_destructor(Eo *eo_obj, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_object_destructor(Eo *eo_obj, Evas_Image_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -2176,7 +2176,7 @@ evas_process_dirty_pixels(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj, 
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, Evas_Image_Data *o)
+_efl_canvas_image_base_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, Evas_Image_Data *o)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
 
@@ -2186,22 +2186,22 @@ _efl_canvas_image_internal_efl_canvas_filter_internal_filter_dirty(Eo *eo_obj, E
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_canvas_filter_internal_filter_input_alpha(
+_efl_canvas_image_base_efl_canvas_filter_internal_filter_input_alpha(
   Eo *eo_obj EINA_UNUSED, Evas_Image_Data *o EINA_UNUSED)
 {
    return EINA_FALSE;
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_gfx_filter_filter_program_set(Eo *obj, Evas_Image_Data *pd,
-                                                             const char *code, const char *name)
+_efl_canvas_image_base_efl_gfx_filter_filter_program_set(Eo *obj, Evas_Image_Data *pd,
+                                                         const char *code, const char *name)
 {
    pd->has_filter = (code != NULL);
    efl_gfx_filter_program_set(efl_super(obj, MY_CLASS), code, name);
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_canvas_filter_internal_filter_state_prepare(
+_efl_canvas_image_base_efl_canvas_filter_internal_filter_state_prepare(
   Eo *eo_obj, Evas_Image_Data *o EINA_UNUSED, Efl_Canvas_Filter_State *state, void *data EINA_UNUSED)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
@@ -2307,7 +2307,7 @@ _image_is_scaled(Evas_Object_Protected_Data *obj, Evas_Image_Data *o)
 }
 
 EOLIAN static Eina_Bool
-_efl_canvas_image_internal_efl_canvas_filter_internal_filter_input_render(
+_efl_canvas_image_base_efl_canvas_filter_internal_filter_input_render(
   Eo *eo_obj, Evas_Image_Data *o,
   void *_filter, void *engine, void *output, void *context, void *data EINA_UNUSED,
   int l, int r EINA_UNUSED, int t, int b EINA_UNUSED,
@@ -4257,7 +4257,7 @@ _evas_image_data_convert_internal(Evas_Image_Data *o, void *data, Evas_Colorspac
 static void
 evas_object_image_filled_resize_listener(void *data EINA_UNUSED, Evas *e EINA_UNUSED, Evas_Object *obj, void *einfo EINA_UNUSED)
 {
-   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_INTERNAL_CLASS);
+   Evas_Image_Data *o = efl_data_scope_get(obj, EFL_CANVAS_IMAGE_BASE_CLASS);
 
    _evas_image_fill_auto_apply(obj, o);
 }
@@ -4395,7 +4395,7 @@ _evas_object_image_surface_get(Evas_Object_Protected_Data *obj, Eina_Bool create
 }
 
 EOLIAN static void
-_efl_canvas_image_internal_efl_object_debug_name_override(Eo *eo_obj, Evas_Image_Data *o, Eina_Strbuf *sb)
+_efl_canvas_image_base_efl_object_debug_name_override(Eo *eo_obj, Evas_Image_Data *o, Eina_Strbuf *sb)
 {
    efl_debug_name_override(efl_super(eo_obj, MY_CLASS), sb);
    if (o->cur->f)
@@ -4418,9 +4418,9 @@ _efl_canvas_image_internal_efl_object_debug_name_override(Eo *eo_obj, Evas_Image
      }
 }
 
-#define EFL_CANVAS_IMAGE_INTERNAL_EXTRA_OPS \
-  EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _efl_canvas_image_internal_efl_object_dbg_info_get)
+#define EFL_CANVAS_IMAGE_BASE_EXTRA_OPS \
+  EFL_OBJECT_OP_FUNC(efl_dbg_info_get, _efl_canvas_image_base_efl_object_dbg_info_get)
 
-#include "canvas/efl_canvas_image_internal.eo.c"
+#include "canvas/efl_canvas_image_base.eo.c"
 
 /* vim:set ts=8 sw=3 sts=3 expandtab cino=>5n-2f0^-2{2(0W1st0 :*/

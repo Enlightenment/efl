@@ -4,7 +4,7 @@
 
 extern "C" {
 #include "efl_canvas_filter_internal.eo.h"
-#include "efl_canvas_image_internal.eo.h"
+#include "efl_canvas_image_base.eo.h"
 #include "efl_canvas_object.eo.h"
 #include "efl_canvas_pointer.eo.h"
 #include "efl_class.eo.h"
@@ -36,7 +36,7 @@ extern "C" {
 #include <Eina.hh>
 #include <Eo.hh>
 #include "efl_canvas_filter_internal.eo.hh"
-#include "efl_canvas_image_internal.eo.hh"
+#include "efl_canvas_image_base.eo.hh"
 #include "efl_canvas_object.eo.hh"
 #include "efl_canvas_pointer.eo.hh"
 #include "efl_class.eo.hh"
@@ -283,15 +283,15 @@ namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::Orient
 namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::Orientation const> : ::std::true_type {}; } }
 namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::Orientation const&> : ::std::true_type {}; } }
 #endif
-#ifndef EFL_CANVAS_IMAGE_INTERNAL_FWD_GUARD
-#define EFL_CANVAS_IMAGE_INTERNAL_FWD_GUARD
+#ifndef EFL_CANVAS_IMAGE_BASE_FWD_GUARD
+#define EFL_CANVAS_IMAGE_BASE_FWD_GUARD
 namespace efl { namespace canvas { 
-struct Image_Internal;
+struct Image_Base;
 } } 
-namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Internal> : ::std::true_type {}; } }
-namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Internal&> : ::std::true_type {}; } }
-namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Internal const> : ::std::true_type {}; } }
-namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Internal const&> : ::std::true_type {}; } }
+namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Base> : ::std::true_type {}; } }
+namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Base&> : ::std::true_type {}; } }
+namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Base const> : ::std::true_type {}; } }
+namespace efl { namespace eo { template<> struct is_eolian_object< ::efl::canvas::Image_Base const&> : ::std::true_type {}; } }
 #endif
 #ifndef EFL_GFX_MAPPING_FWD_GUARD
 #define EFL_GFX_MAPPING_FWD_GUARD
@@ -366,8 +366,8 @@ struct Image {
    operator ::evas::Image&();
    operator ::evas::Image const&() const;
    /// @cond LOCAL
-    ::efl::eolian::address_of_operator<Image,  ::efl::File,  ::efl::File_Save,  ::efl::Loop_Consumer,  ::efl::Object,  ::efl::Orientation,  ::efl::canvas::Image_Internal,  ::efl::canvas::Object,  ::efl::canvas::Pointer,  ::efl::canvas::filter::Internal,  ::efl::gfx::Buffer,  ::efl::gfx::Color,  ::efl::gfx::Entity,  ::efl::gfx::Fill,  ::efl::gfx::Filter,  ::efl::gfx::Hint,  ::efl::gfx::Image,  ::efl::gfx::Mapping,  ::efl::gfx::Stack,  ::efl::gfx::View,  ::efl::input::Interface,  ::efl::ui::I18n> operator&() { return {this}; }
-    ::efl::eolian::address_of_operator<Image const ,  ::efl::File const ,  ::efl::File_Save const ,  ::efl::Loop_Consumer const ,  ::efl::Object const ,  ::efl::Orientation const ,  ::efl::canvas::Image_Internal const ,  ::efl::canvas::Object const ,  ::efl::canvas::Pointer const ,  ::efl::canvas::filter::Internal const ,  ::efl::gfx::Buffer const ,  ::efl::gfx::Color const ,  ::efl::gfx::Entity const ,  ::efl::gfx::Fill const ,  ::efl::gfx::Filter const ,  ::efl::gfx::Hint const ,  ::efl::gfx::Image const ,  ::efl::gfx::Mapping const ,  ::efl::gfx::Stack const ,  ::efl::gfx::View const ,  ::efl::input::Interface const ,  ::efl::ui::I18n const > operator&() const { return {this}; }
+    ::efl::eolian::address_of_operator<Image,  ::efl::File,  ::efl::File_Save,  ::efl::Loop_Consumer,  ::efl::Object,  ::efl::Orientation,  ::efl::canvas::Image_Base,  ::efl::canvas::Object,  ::efl::canvas::Pointer,  ::efl::canvas::filter::Internal,  ::efl::gfx::Buffer,  ::efl::gfx::Color,  ::efl::gfx::Entity,  ::efl::gfx::Fill,  ::efl::gfx::Filter,  ::efl::gfx::Hint,  ::efl::gfx::Image,  ::efl::gfx::Mapping,  ::efl::gfx::Stack,  ::efl::gfx::View,  ::efl::input::Interface,  ::efl::ui::I18n> operator&() { return {this}; }
+    ::efl::eolian::address_of_operator<Image const ,  ::efl::File const ,  ::efl::File_Save const ,  ::efl::Loop_Consumer const ,  ::efl::Object const ,  ::efl::Orientation const ,  ::efl::canvas::Image_Base const ,  ::efl::canvas::Object const ,  ::efl::canvas::Pointer const ,  ::efl::canvas::filter::Internal const ,  ::efl::gfx::Buffer const ,  ::efl::gfx::Color const ,  ::efl::gfx::Entity const ,  ::efl::gfx::Fill const ,  ::efl::gfx::Filter const ,  ::efl::gfx::Hint const ,  ::efl::gfx::Image const ,  ::efl::gfx::Mapping const ,  ::efl::gfx::Stack const ,  ::efl::gfx::View const ,  ::efl::input::Interface const ,  ::efl::ui::I18n const > operator&() const { return {this}; }
    /// @endcond
 };
 } 
@@ -379,7 +379,7 @@ struct Image : private ::efl::eo::concrete
    , EO_CXX_INHERIT(::efl::Loop_Consumer)
    , EO_CXX_INHERIT(::efl::Object)
    , EO_CXX_INHERIT(::efl::Orientation)
-   , EO_CXX_INHERIT(::efl::canvas::Image_Internal)
+   , EO_CXX_INHERIT(::efl::canvas::Image_Base)
    , EO_CXX_INHERIT(::efl::canvas::Object)
    , EO_CXX_INHERIT(::efl::canvas::Pointer)
    , EO_CXX_INHERIT(::efl::canvas::filter::Internal)
@@ -436,8 +436,8 @@ struct Image : private ::efl::eo::concrete
    }
    Eo* _eo_ptr() const { return *(reinterpret_cast<Eo **>(const_cast<Image *>(this))); }
    /// @cond LOCAL
-    ::efl::eolian::address_of_operator<Image,  ::efl::File,  ::efl::File_Save,  ::efl::Loop_Consumer,  ::efl::Object,  ::efl::Orientation,  ::efl::canvas::Image_Internal,  ::efl::canvas::Object,  ::efl::canvas::Pointer,  ::efl::canvas::filter::Internal,  ::efl::gfx::Buffer,  ::efl::gfx::Color,  ::efl::gfx::Entity,  ::efl::gfx::Fill,  ::efl::gfx::Filter,  ::efl::gfx::Hint,  ::efl::gfx::Image,  ::efl::gfx::Mapping,  ::efl::gfx::Stack,  ::efl::gfx::View,  ::efl::input::Interface,  ::efl::ui::I18n> operator&() { return {this}; }
-    ::efl::eolian::address_of_operator<Image const ,  ::efl::File const ,  ::efl::File_Save const ,  ::efl::Loop_Consumer const ,  ::efl::Object const ,  ::efl::Orientation const ,  ::efl::canvas::Image_Internal const ,  ::efl::canvas::Object const ,  ::efl::canvas::Pointer const ,  ::efl::canvas::filter::Internal const ,  ::efl::gfx::Buffer const ,  ::efl::gfx::Color const ,  ::efl::gfx::Entity const ,  ::efl::gfx::Fill const ,  ::efl::gfx::Filter const ,  ::efl::gfx::Hint const ,  ::efl::gfx::Image const ,  ::efl::gfx::Mapping const ,  ::efl::gfx::Stack const ,  ::efl::gfx::View const ,  ::efl::input::Interface const ,  ::efl::ui::I18n const > operator&() const { return {this}; }
+    ::efl::eolian::address_of_operator<Image,  ::efl::File,  ::efl::File_Save,  ::efl::Loop_Consumer,  ::efl::Object,  ::efl::Orientation,  ::efl::canvas::Image_Base,  ::efl::canvas::Object,  ::efl::canvas::Pointer,  ::efl::canvas::filter::Internal,  ::efl::gfx::Buffer,  ::efl::gfx::Color,  ::efl::gfx::Entity,  ::efl::gfx::Fill,  ::efl::gfx::Filter,  ::efl::gfx::Hint,  ::efl::gfx::Image,  ::efl::gfx::Mapping,  ::efl::gfx::Stack,  ::efl::gfx::View,  ::efl::input::Interface,  ::efl::ui::I18n> operator&() { return {this}; }
+    ::efl::eolian::address_of_operator<Image const ,  ::efl::File const ,  ::efl::File_Save const ,  ::efl::Loop_Consumer const ,  ::efl::Object const ,  ::efl::Orientation const ,  ::efl::canvas::Image_Base const ,  ::efl::canvas::Object const ,  ::efl::canvas::Pointer const ,  ::efl::canvas::filter::Internal const ,  ::efl::gfx::Buffer const ,  ::efl::gfx::Color const ,  ::efl::gfx::Entity const ,  ::efl::gfx::Fill const ,  ::efl::gfx::Filter const ,  ::efl::gfx::Hint const ,  ::efl::gfx::Image const ,  ::efl::gfx::Mapping const ,  ::efl::gfx::Stack const ,  ::efl::gfx::View const ,  ::efl::input::Interface const ,  ::efl::ui::I18n const > operator&() const { return {this}; }
    /// @endcond
    ::efl::eo::wref<Image> _get_wref() const { return ::efl::eo::wref<Image>(*this); }
    ::efl::eo::concrete const& _get_concrete() const { return *this; }
