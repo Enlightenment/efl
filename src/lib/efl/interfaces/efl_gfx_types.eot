@@ -228,11 +228,18 @@ enum Efl.Gfx.Hint_Aspect
               aspect.]]
 }
 
-enum @beta Efl.Gfx.Color_Class_Layer {
-   [[Efl Gfx Color Class layer enum]]
-   normal = 0, [[Default color]]
-   outline, [[Outline color]]
-   shadow [[Shadow color]]
+enum Efl.Gfx.Color_Class_Layer {
+   [[Which of a color class's three colors is being read or written.
+
+     A color class names a color rather than fixing one, so that a theme can
+     decide it and an application can override it. Text carries two more
+     colors than everything else does, which is what the last two are for.
+
+     @since 1.30
+   ]]
+   normal = 0, [[The color of the object itself.]]
+   outline, [[The color of a text part's outline. Meaningless elsewhere.]]
+   shadow [[The color of a text part's shadow. Meaningless elsewhere.]]
 }
 
 type Efl.Font.Size: int; [[Efl font size type @since 1.24]]

@@ -1,31 +1,39 @@
 import efl_gfx_types;
 
-mixin @beta Efl.Gfx.Color_Class
+mixin Efl.Gfx.Color_Class
 {
-   [[This mixin provides an interface for objects supporting color classes
-     (this is, named colors) and provides a helper method to also allow hexadecimal
-     color codes.
+   [[Objects whose colors are named rather than fixed.
+
+     A color class is a name a theme gives to a color, so that the theme
+     decides what it is and an application can override it without knowing
+     which parts use it. Setting one here multiplies the color of every part of
+     this object that asks for that name by the class color; the global value
+     applies to everything that does not override it.
+
+     Colors are given as four channels through @.color_class, or as a
+     hexadecimal string through @.color_class_code, whichever reads better at
+     the call site. Both address the same colors.
+
+     @since 1.30
    ]]
    data: null;
    methods {
       @property color_class @pure_virtual {
-         [[Color for the color class.
+         [[The color this object gives to a color class, as four channels.
 
-           This property sets the color values for a color class. This will
-           cause all edje parts in the specified object that have the specified
-           color class to have their colors multiplied by these values.
+           Every part of this object that asks for $color_class has its own
+           color multiplied by this one. $layer chooses which of the three
+           colors a text part carries; leave it out for the color of the object
+           itself, which is the only one anything else has.
 
-           The first color is the object, the second is the text outline, and
-           the third is the text shadow. (Note that the last two only apply
-           to text parts).
+           Reading back a color class this object has never set answers with
+           the value in force globally, so the getter says what will actually
+           be applied rather than only what was overridden here.
 
-           Setting color emits a signal "color_class,set" with source being
-           the given color.
+           The channels are premultiplied by $a.
 
-           When retrieving the color of an object, if no explicit
-           object color is set, then global values will be used.
-
-           Note: These color values are expected to be premultiplied by $a.]]
+           Setting emits the signal "color_class,set", with the color class as
+           the source.]]
          set {
             return: bool; [[$true if setting the color succeeded, $false otherwise]]
          }
@@ -33,8 +41,8 @@ mixin @beta Efl.Gfx.Color_Class
             return: bool; [[$true if getting the color succeeded, $false otherwise]]
          }
          keys {
-            color_class: string; [[The name of color class]]
-            layer: Efl.Gfx.Color_Class_Layer @optional; [[The layer to set the color]]
+            color_class: string; [[The name of the color class.]]
+            layer: Efl.Gfx.Color_Class_Layer @optional; [[Which of the three colors. Defaults to the object's own.]]
          }
          values {
             r: int; [[The intensity of the red color]]
@@ -44,69 +52,62 @@ mixin @beta Efl.Gfx.Color_Class
          }
       }
       @property color_class_code {
-          [[Hexadecimal color code string of the color class.
+          [[The same color as @.color_class, written as a hexadecimal string.
 
-            This property sets the color values for a color class. This will
-            cause all edje parts in the specified object that have the specified
-            color class to have their colors multiplied by these values.
+            This addresses exactly what @.color_class does and differs only in
+            how the color is spelled: "#rrggbbaa" rather than four numbers.
+            Use whichever reads better where it is being written -- a value
+            copied from a design tool is usually a string, a value being
+            computed is usually not.
 
-            The first color is the object, the second is the text outline, and
-            the third is the text shadow. (Note that the last two only apply
-            to text parts).
-
-            Setting color emits a signal "color_class,set" with source being
-            the given color.
-
-            When retrieving the color of an object, if no explicit
-            object color is set, then global values will be used.
-
-            Note: These color values are expected to be premultiplied by the alpha.]]
+            The channels are premultiplied by alpha, and setting emits
+            "color_class,set", both as in @.color_class.]]
           set {
             return: bool; [[$true if setting the color succeeded, $false otherwise]]
           }
           get {
           }
           keys {
-             color_class: string; [[The name of color class]]
-             layer: Efl.Gfx.Color_Class_Layer @optional; [[The layer to set the color]]
+             color_class: string; [[The name of the color class.]]
+             layer: Efl.Gfx.Color_Class_Layer @optional; [[Which of the three colors. Defaults to the object's own.]]
           }
           values {
-             colorcode: string @nullable; [[the hex color code. Can be $null.]]
+             colorcode: string @nullable; [[The color as "#rrggbbaa", or $null if this object has no such color class.]]
          }
       }
       @property color_class_description @pure_virtual {
-         [[Get the description of a color class.
+         [[What a color class is for, as the theme that defined it explains it.
 
-           This function gets the description of a color class in use by an object.]]
+           A theme names its colors and can say what each name means, which is
+           what an editor or a theme-aware settings panel shows next to it.
+           $null when the object has no such color class, or when the theme
+           gave it no description.]]
          get {
          }
          keys {
-            color_class: string; [[The name of color class]]
+            color_class: string; [[The name of the color class.]]
          }
          values {
             description: string @nullable; [[The description of the target color class or $null if not found]]
          }
       }
       color_class_del @pure_virtual {
-         [[Delete the color class.
+         [[Stop overriding one color class on this object.
 
-           This function deletes any values for the specified color class.
+           What this object had set for $color_class is dropped, and the color
+           goes back to whatever applies without it: the value in force
+           globally, or failing that the theme's own.
 
-           Deleting the color class will revert it to the values defined
-           by @.color_class.set() or the color class defined in the theme file.
-
-           Deleting the color class will emit the signal "color_class,del"
-           for the given Edje object.]]
+           Emits the signal "color_class,del".]]
          params {
-            @in color_class: string; [[The name of color_class]]
+            @in color_class: string; [[The name of the color class.]]
          }
       }
       color_class_clear @pure_virtual {
-         [[Delete all color classes defined in object level.
+         [[Stop overriding every color class on this object.
 
-           This function deletes any color classes defined in object level.
-           Clearing color classes will revert the color of all edje parts to
-           the values defined in global level or theme file.
+           @.color_class_del for all of them at once, leaving the object drawn
+           entirely in the colors that apply without it.
          ]]
       }
    }
