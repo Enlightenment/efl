@@ -1575,6 +1575,455 @@ EFL_START_TEST(efl_test_select_model_clear_after_all_select)
 }
 EFL_END_TEST
 
+/* Efl.Ui.State_Model: visible, disabled and marked, three plain booleans per
+ * child. Children are fetched with a slice, which is asynchronous. */
+typedef struct
+{
+   Eo *kids[8];
+   unsigned int count;
+} State_Kids;
+
+static Eina_Value
+_state_kids_then(void *data, const Eina_Value v,
+                 const Eina_Future *dead_future EINA_UNUSED)
+{
+   State_Kids *k = data;
+   unsigned int i, len;
+   Eo *c;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, c)
+     {
+        ck_assert_int_lt(i, 8);
+        // Volatile children go once nobody holds them
+        k->kids[i] = efl_ref(c);
+     }
+   k->count = len;
+   ecore_main_loop_quit();
+   return v;
+}
+
+static void
+_state_kids_unref(State_Kids *k)
+{
+   unsigned int i;
+
+   for (i = 0; i < k->count; i++) efl_unref(k->kids[i]);
+   k->count = 0;
+}
+
+static void
+_state_kids_get(Eo *model, unsigned int n, State_Kids *k)
+{
+   memset(k, 0, sizeof(*k));
+   eina_future_then(efl_model_children_slice_get(model, 0, n),
+                    _state_kids_then, k, NULL);
+   ecore_main_loop_begin();
+   ck_assert_int_eq(k->count, n);
+}
+
+static Eina_Future *
+_state_set(Eo *child, const char *name, Eina_Value v)
+{
+   Eina_Future *f = efl_model_property_set(child, name, &v);
+
+   eina_value_flush(&v);
+   return f;
+}
+
+static Eo *
+_state_base_new(unsigned int n)
+{
+   Eo *base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   unsigned int i;
+
+   for (i = 0; i < n; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   return base;
+}
+
+// 1 once the future resolved, 2 once it was rejected
+static Eina_Value
+_state_outcome(void *data, const Eina_Value v,
+               const Eina_Future *dead_future EINA_UNUSED)
+{
+   int *outcome = data;
+
+   *outcome = (eina_value_type_get(&v) == EINA_VALUE_TYPE_ERROR) ? 2 : 1;
+   return v;
+}
+
+static int
+_state_set_outcome(Eo *child, const char *name, Eina_Value v)
+{
+   int outcome = 0, n;
+
+   eina_future_then(_state_set(child, name, v), _state_outcome, &outcome, NULL);
+   for (n = 0; n < 4 && !outcome; n++) ecore_main_loop_iterate();
+   return outcome;
+}
+
+static void
+_state_changed_count(void *data, const Efl_Event *ev)
+{
+   Efl_Model_Property_Event *pe = ev->info;
+   unsigned int *counts = data; // visible, disabled, marked, names, events
+   static const char *names[] = { "visible", "disabled", "marked" };
+   unsigned int i, j;
+   Eina_Stringshare *s;
+   Eina_Array_Iterator it;
+
+   counts[4]++; // events
+   counts[3] += eina_array_count(pe->changed_properties); // names carried
+   EINA_ARRAY_ITER_NEXT(pe->changed_properties, j, s, it)
+     {
+        for (i = 0; i < 3; i++)
+          {
+             if (!strcmp(s, names[i])) counts[i]++;
+          }
+     }
+}
+
+EFL_START_TEST(efl_test_state_model_defaults)
+{
+   Eo *base = _state_base_new(3), *model;
+   State_Kids k;
+   unsigned int i;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   ck_assert(!!model);
+   _state_kids_get(model, 3, &k);
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(_state_get(k.kids[i], "visible"));
+        ck_assert(!_state_get(k.kids[i], "disabled"));
+        ck_assert(!_state_get(k.kids[i], "marked"));
+     }
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_state_model_lists_properties)
+{
+   Eo *base = _state_base_new(1), *model;
+   State_Kids k;
+   Eina_Iterator *it;
+   const char *name;
+   unsigned int seen = 0;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   _state_kids_get(model, 1, &k);
+   it = efl_model_properties_get(k.kids[0]);
+   EINA_ITERATOR_FOREACH(it, name)
+     {
+        if (!strcmp(name, "visible")) seen |= 1;
+        else if (!strcmp(name, "disabled")) seen |= 2;
+        else if (!strcmp(name, "marked")) seen |= 4;
+     }
+   eina_iterator_free(it);
+   ck_assert_uint_eq(seen, 7);
+
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_state_model_set_and_changed)
+{
+   Eo *base = _state_base_new(3), *model;
+   State_Kids k;
+   unsigned int counts[5] = { 0, 0, 0, 0, 0 };
+   static const char *names[] = { "visible", "disabled", "marked" };
+   static const Eina_Bool initial[] = { EINA_TRUE, EINA_FALSE, EINA_FALSE };
+   unsigned int i;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   _state_kids_get(model, 3, &k);
+   efl_event_callback_add(k.kids[1], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _state_changed_count, counts);
+
+   for (i = 0; i < 3; i++)
+     {
+        Eina_Bool flipped = !initial[i];
+
+        // An equal value resolves, is not rejected, and raises nothing
+        ck_assert_int_eq(_state_set_outcome(k.kids[1], names[i],
+                                            eina_value_bool_init(initial[i])), 1);
+        ck_assert_uint_eq(counts[i], 0);
+        // A real change raises once and reads back
+        eina_future_then(_state_set(k.kids[1], names[i], eina_value_bool_init(flipped)),
+                         _state_ignore, NULL, NULL);
+        ck_assert_uint_eq(counts[i], 1);
+        ck_assert(_state_get(k.kids[1], names[i]) == flipped);
+        // Same again: nothing more
+        eina_future_then(_state_set(k.kids[1], names[i], eina_value_bool_init(flipped)),
+                         _state_ignore, NULL, NULL);
+        ck_assert_uint_eq(counts[i], 1);
+     }
+   // One event per change, each carrying the one property that changed
+   ck_assert_uint_eq(counts[4], 3);
+   ck_assert_uint_eq(counts[3], 3);
+   // The siblings were not touched
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(_state_get(k.kids[0], names[i]) == initial[i]);
+        ck_assert(_state_get(k.kids[2], names[i]) == initial[i]);
+     }
+
+   efl_event_callback_del(k.kids[1], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _state_changed_count, counts);
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static Eina_Value
+_state_expect_error(void *data, const Eina_Value v,
+                    const Eina_Future *dead_future EINA_UNUSED)
+{
+   Eina_Error *err = data;
+
+   ck_assert(eina_value_type_get(&v) == EINA_VALUE_TYPE_ERROR);
+   eina_value_error_get(&v, err);
+   return v;
+}
+
+// Records the error of a future, 0 when it resolved
+static Eina_Value
+_state_error_or_zero(void *data, const Eina_Value v,
+                     const Eina_Future *dead_future EINA_UNUSED)
+{
+   Eina_Error *err = data;
+
+   *err = EINA_ERROR_NO_ERROR;
+   if (eina_value_type_get(&v) == EINA_VALUE_TYPE_ERROR)
+     eina_value_error_get(&v, err);
+   return v;
+}
+
+EFL_START_TEST(efl_test_state_model_refuses_unconvertible)
+{
+   Eo *base = _state_base_new(2), *model;
+   State_Kids k;
+   static const char *names[] = { "visible", "disabled", "marked" };
+   unsigned int i;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   _state_kids_get(model, 2, &k);
+
+   for (i = 0; i < 3; i++)
+     {
+        Eina_Bool before = _state_get(k.kids[0], names[i]);
+        Eina_Error err = 0;
+        unsigned int n;
+        // Nothing converts an array to a boolean
+        Eina_Value *bad = eina_value_array_new(EINA_VALUE_TYPE_INT, 0);
+
+        eina_future_then(efl_model_property_set(k.kids[0], names[i], bad),
+                         _state_expect_error, &err, NULL);
+        for (n = 0; n < 4 && !err; n++) ecore_main_loop_iterate();
+        ck_assert_int_eq(err, EFL_MODEL_ERROR_INCORRECT_VALUE);
+        ck_assert(_state_get(k.kids[0], names[i]) == before);
+        eina_value_free(bad);
+     }
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* Values are accepted the way Select_Model's self.selected accepts them: what
+ * converts to a boolean is a boolean. */
+EFL_START_TEST(efl_test_state_model_converts_values)
+{
+   Eo *base = _state_base_new(1), *model;
+   State_Kids k;
+   Eina_Error err = 0;
+   int n;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   _state_kids_get(model, 1, &k);
+
+   eina_future_then(_state_set(k.kids[0], "disabled", eina_value_int_init(3)),
+                    _state_error_or_zero, &err, NULL);
+   for (n = 0; n < 4; n++) ecore_main_loop_iterate();
+   ck_assert_int_eq(err, 0);
+   ck_assert(_state_get(k.kids[0], "disabled"));
+   eina_future_then(_state_set(k.kids[0], "disabled", eina_value_int_init(0)),
+                    _state_error_or_zero, &err, NULL);
+   for (n = 0; n < 4; n++) ecore_main_loop_iterate();
+   ck_assert_int_eq(err, 0);
+   ck_assert(!_state_get(k.kids[0], "disabled"));
+
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* The root answers for the model it wraps: only a child of a State_Model has
+ * these three states, so a root-level "disabled" is the wrapped model's own. */
+EFL_START_TEST(efl_test_state_model_root_passes_through)
+{
+   Eo *base = _state_base_new(2), *model;
+   Eina_Value *r;
+   Eina_Error err = 0;
+   int i = 0, n;
+
+   eina_future_then(_state_set(base, "disabled", eina_value_int_init(5)),
+                    _state_ignore, NULL, NULL);
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+
+   // Not a boolean, and not refused: it is not this model's property
+   eina_future_then(_state_set(model, "disabled", eina_value_int_init(7)),
+                    _state_error_or_zero, &err, NULL);
+   for (n = 0; n < 4; n++) ecore_main_loop_iterate();
+   ck_assert_int_eq(err, 0);
+   r = efl_model_property_get(model, "disabled");
+   ck_assert(!!r);
+   ck_assert(eina_value_type_get(r) == EINA_VALUE_TYPE_INT);
+   eina_value_get(r, &i);
+   eina_value_free(r);
+   ck_assert_int_eq(i, 7);
+   r = efl_model_property_get(base, "disabled");
+   eina_value_get(r, &i);
+   eina_value_free(r);
+   ck_assert_int_eq(i, 7);
+
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_state_added_keep(void *data, const Efl_Event *ev)
+{
+   Efl_Model_Children_Event *cev = ev->info;
+   Eo **kept = data;
+
+   *kept = efl_ref(cev->child);
+}
+
+/* Efl.Generic_Model only appends, so the child is really added, at the end,
+ * and the one that moves things is a real removal above the marked rows. Both
+ * change the count and the indexes together. */
+EFL_START_TEST(efl_test_state_model_add_remove_keeps_states)
+{
+   Eo *base = _state_base_new(5), *model, *row, *added = NULL;
+   State_Kids k;
+
+   model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   _state_kids_get(model, 5, &k);
+   eina_future_then(_state_set(k.kids[2], "disabled", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   eina_future_then(_state_set(k.kids[2], "marked", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _state_added_keep, &added);
+   row = efl_model_child_add(base);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _state_added_keep, &added);
+   ck_assert_ptr_ne(row, NULL);
+   ck_assert_ptr_ne(added, NULL);
+   ck_assert_ptr_eq(efl_ui_view_model_get(added), row);
+   ck_assert_uint_eq(efl_model_children_count_get(base), 6);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 6);
+   ck_assert_int_eq(efl_composite_model_index_get(added), 5);
+
+   // The new row has the defaults, the others are as they were
+   ck_assert(_state_get(added, "visible"));
+   ck_assert(!_state_get(added, "disabled"));
+   ck_assert(!_state_get(added, "marked"));
+   ck_assert(_state_get(k.kids[2], "disabled"));
+   ck_assert(_state_get(k.kids[2], "marked"));
+
+   // A row above goes: the marked one is one index closer and keeps its states
+   efl_model_child_del(base, efl_ui_view_model_get(k.kids[1]));
+   ck_assert_uint_eq(efl_model_children_count_get(model), 5);
+   ck_assert_int_eq(efl_composite_model_index_get(k.kids[2]), 1);
+   ck_assert(_state_get(k.kids[2], "disabled"));
+   ck_assert(_state_get(k.kids[2], "marked"));
+   ck_assert(!_state_get(k.kids[3], "disabled"));
+   ck_assert(!_state_get(k.kids[3], "marked"));
+   ck_assert(!_state_get(added, "marked"));
+
+   efl_unref(added);
+   _state_kids_unref(&k);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* marked is a plain state: it does not shadow, nor is it shadowed by, the
+ * selected of a Select_Model, whichever one is on top. */
+EFL_START_TEST(efl_test_state_model_stacks_with_select_model)
+{
+   Eo *base = _state_base_new(3), *sel, *state, *state2, *sel2;
+   State_Kids ks, kt;
+
+   // State over Select
+   sel = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                     efl_ui_view_model_set(efl_added, base));
+   efl_ui_multi_selectable_select_mode_set(sel, EFL_UI_SELECT_MODE_MULTI);
+   state = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, sel));
+   _state_kids_get(state, 3, &kt);
+   eina_future_then(_state_set(kt.kids[1], "marked", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   eina_future_then(_state_set(kt.kids[1], "self.selected", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   eina_future_then(_state_set(kt.kids[2], "self.selected", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   ck_assert(_state_get(kt.kids[1], "marked"));
+   ck_assert(_state_get(kt.kids[1], "selected"));
+   ck_assert(_state_get(kt.kids[1], "self.selected"));
+   ck_assert(!_state_get(kt.kids[2], "marked"));
+   ck_assert(_state_get(kt.kids[2], "self.selected"));
+   ck_assert(!_state_get(kt.kids[0], "marked"));
+   ck_assert(!_state_get(kt.kids[0], "self.selected"));
+   // Unmarking leaves the selection alone
+   eina_future_then(_state_set(kt.kids[1], "marked", eina_value_bool_init(EINA_FALSE)),
+                    _state_ignore, NULL, NULL);
+   ck_assert(_state_get(kt.kids[1], "self.selected"));
+
+   // Select over State
+   state2 = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base));
+   sel2 = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                      efl_ui_view_model_set(efl_added, state2));
+   efl_ui_multi_selectable_select_mode_set(sel2, EFL_UI_SELECT_MODE_MULTI);
+   _state_kids_get(sel2, 3, &ks);
+   eina_future_then(_state_set(ks.kids[0], "marked", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   eina_future_then(_state_set(ks.kids[2], "self.selected", eina_value_bool_init(EINA_TRUE)),
+                    _state_ignore, NULL, NULL);
+   ck_assert(_state_get(ks.kids[0], "marked"));
+   ck_assert(!_state_get(ks.kids[0], "self.selected"));
+   ck_assert(_state_get(ks.kids[2], "self.selected"));
+   ck_assert(!_state_get(ks.kids[2], "marked"));
+   ck_assert(_state_get(ks.kids[2], "visible"));
+
+   _state_kids_unref(&ks);
+   _state_kids_unref(&kt);
+   efl_unref(sel2);
+   efl_unref(state2);
+   efl_unref(state);
+   efl_unref(sel);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_select_model(TCase *tc)
 {
@@ -1607,4 +2056,12 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_pick_follows_added_row);
    tcase_add_test(tc, efl_test_select_model_pick_of_removed_row);
    tcase_add_test(tc, efl_test_select_model_none_drops_the_picks);
+   tcase_add_test(tc, efl_test_state_model_defaults);
+   tcase_add_test(tc, efl_test_state_model_lists_properties);
+   tcase_add_test(tc, efl_test_state_model_set_and_changed);
+   tcase_add_test(tc, efl_test_state_model_refuses_unconvertible);
+   tcase_add_test(tc, efl_test_state_model_root_passes_through);
+   tcase_add_test(tc, efl_test_state_model_converts_values);
+   tcase_add_test(tc, efl_test_state_model_add_remove_keeps_states);
+   tcase_add_test(tc, efl_test_state_model_stacks_with_select_model);
 }

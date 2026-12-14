@@ -1,18 +1,44 @@
-class @beta Efl.Ui.State_Model extends Efl.Boolean_Model
+class Efl.Ui.State_Model extends Efl.Boolean_Model
 {
-   [[Efl model handling visibility, enable and selected state]]
+   [[An @Efl.Boolean_Model carrying the states a view puts an item in.
+
+     Whether an item is shown, whether it can be interacted with, and a flag
+     the application puts on it (checked, starred, flagged) are three booleans
+     per child, which is what
+     @Efl.Boolean_Model stores cheaply. Keeping them in the model rather than
+     on the item means they survive the item being recycled as the view
+     scrolls.
+
+     Each child carries three booleans, read and written with
+     @Efl.Model.property on the child, by these exact names:
+     - "visible", $true by default: whether the item is shown.
+     - "disabled", $false by default: whether it cannot be interacted with.
+       It has the meaning of @Efl.Ui.Widget.disabled, so it binds onto it
+       with @Efl.Ui.Property_Bind as "visible" binds onto
+       @Efl.Gfx.Entity.visible, with no transform in between.
+     - "marked", $false by default: an application flag, whatever the
+       application means by it: checked, starred, flagged.
+
+     Setting one accepts any value that converts to a boolean, the way
+     @Efl.Ui.Select_Model does for "self.selected". A value that cannot be
+     converted is refused with a rejected future carrying
+     EFL_MODEL_ERROR_INCORRECT_VALUE, and nothing changes. Setting a value the
+     property already has succeeds and raises nothing; changing it raises
+     @[Efl.Model.properties,changed] once, for that property alone. Only a child
+     has them: on the model itself, and for any other property, a get or a set
+     goes to the model this one wraps unchanged.
+
+     "marked" is not a selection. Selection, and its policies (single or
+     multiple, and what to fall back to), belong to @Efl.Ui.Select_Model, which
+     stores "selected" and which a view reads as "self.selected". A State_Model
+     neither applies nor reads that policy, so one stacked with a Select_Model,
+     above or below it, keeps both: "marked" and "selected" never shadow each
+     other.
+
+     @since 1.30
+   ]]
    implements {
       Efl.Object.constructor;
       Efl.Model.property { set; }
-   }
-   events {
-      /* FIXME: Nobody is emitting these
-      enable;
-      disable;
-      show;
-      hide;
-      selected;
-      unselected;
-      */
    }
 }
