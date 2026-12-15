@@ -646,8 +646,29 @@ The smoke test (`meson test efl-static-smoke`) lists what the bundle still
 needs from the machine in `src/tests/static/expected_gaps.txt`. It needs
 `strace`, and is skipped without it. It needs a prefix with no EFL
 installed, so do not run `ninja install` of the full-static build into the
-test prefix: `strace -f` follows an installed `efreetd` and its opens are
+test prefix: an installed EFL makes more files resolve, and their opens are
 reported as unexpected.
+
+The helper programs are not built in this mode: `efreetd`,
+`efreet_desktop_cache_create`, `efreet_icon_cache_create`,
+`efreet_mime_cache_create`, `ethumbd`, `ethumbd_client`, `ethumbd_slave`,
+`efl_debug`, `efl_debugd`, `efl_net_proxy_helper`, `bqmgr`,
+`elementary_quicklaunch`, `elementary_run` and `exactness_inject`. The Ethumb
+D-Bus and systemd service files are not installed either. A full-static
+program never connects to `efl_debugd`, so `efl_debug` cannot attach to it.
+efreet reads the caches in `~/.cache/efreet`, but it never starts or connects
+to `efreetd`. Freedesktop icons, desktop files and mime typing, special files
+and magic included, need a cache written by an installed EFL until `efreetd`
+runs as a thread in a later version. One warning per process is logged when a
+cache is missing or has another version. `ethumb_client_connect()` fails at
+once, so an `elm_thumb` widget shows no thumbnail until `ethumbd` runs as a
+thread. The ethumb library and the `ethumb` tool still make thumbnails
+in-process. ecore_buffer queues do not work, since `bqmgr` is not built.
+ecore_con does not use the system or PAC proxy settings of libproxy.
+Explicit proxies and the usual proxy environment variables (`http_proxy`,
+`https_proxy`, `socks_proxy`, `all_proxy` and `no_proxy`) still work. The
+generic image loaders (pdf, ps, raw, svg through rsvg, xcf and video) are
+not linked in.
 
 ### Quick build help
 
