@@ -89,6 +89,29 @@ _mark_from(Efl_Composite_Model_Data *root, Eina_Array *mark, const unsigned int 
    _mark_from((void*) EINA_RBTREE_GET(root)->son[0], mark, lower);
 }
 
+// Whether a model lists "child.index" among its properties: it is a composite, or a model
+// that knows where it is in its parent, and nothing here needs to keep that for it.
+static Eina_Bool
+_provides_index(Efl_Model *model)
+{
+   Eina_Iterator *properties;
+   const char *property;
+   Eina_Bool found = EINA_FALSE;
+
+   properties = efl_model_properties_get(model);
+   EINA_ITERATOR_FOREACH(properties, property)
+     {
+        if (eina_streq(property, EFL_COMPOSITE_MODEL_CHILD_INDEX))
+          {
+             found = EINA_TRUE;
+             break;
+          }
+     }
+   eina_iterator_free(properties);
+
+   return found;
+}
+
 static void
 _efl_composite_model_efl_object_invalidate(Eo *obj, Efl_Composite_Model_Data *pd)
 {
@@ -129,7 +152,9 @@ _efl_composite_model_efl_object_finalize(Eo *obj, Efl_Composite_Model_Data *pd)
    pd->self = obj;
 
    parent = efl_parent_get(obj);
-   if (efl_isa(parent, EFL_COMPOSITE_MODEL_CLASS) && !pd->inserted && !pd->detached)
+   // (a row whose source tells where it is has no index of its own to keep in step)
+   if (efl_isa(parent, EFL_COMPOSITE_MODEL_CLASS) && pd->need_index &&
+       !pd->inserted && !pd->detached)
      {
         Efl_Composite_Model_Data *ppd = efl_data_scope_get(parent, EFL_COMPOSITE_MODEL_CLASS);
         Efl_Composite_Model_Data *lookup;
@@ -167,19 +192,23 @@ _efl_composite_model_index_set(Eo *obj EINA_UNUSED, Efl_Composite_Model_Data *pd
 }
 
 static unsigned int
-_efl_composite_model_index_get(const Eo *obj, Efl_Composite_Model_Data *pd)
+_efl_composite_model_index_get(const Eo *obj EINA_UNUSED, Efl_Composite_Model_Data *pd)
 {
-   Eina_Value *fetch = NULL;
+   Eina_Value *fetch;
    unsigned int r = 0xFFFFFFFF;
 
-   if (pd->set_index)
-     return pd->index;
-   if (pd->need_index)
-     return 0xFFFFFFFF;
+   // A row that keeps its own index, or that has left its source, is where it was put.
+   if (pd->need_index || !pd->source)
+     return pd->set_index ? pd->index : 0xFFFFFFFF;
 
-   fetch = efl_model_property_get(obj, EFL_COMPOSITE_MODEL_CHILD_INDEX);
-   if (!eina_value_uint_convert(fetch, &r))
-     return 0xFFFFFFFF;
+   // The source says where it is, and the index of an event is a hint that does not
+   // always say where it went: ask it every time. A composite answers its own property
+   // from index_get, so for one the value need not be made.
+   if (efl_isa(pd->source, EFL_COMPOSITE_MODEL_CLASS))
+     return efl_composite_model_index_get(pd->source);
+
+   fetch = efl_model_property_get(pd->source, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+   if (!eina_value_uint_convert(fetch, &r)) r = 0xFFFFFFFF;
    eina_value_free(fetch);
 
    return r;
@@ -316,9 +345,6 @@ EFL_CALLBACKS_ARRAY_DEFINE(composite_callbacks,
 static void
 _efl_composite_model_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Efl_Composite_Model_Data *pd, Efl_Model *model)
 {
-   Eina_Iterator *properties;
-   const char *property;
-
    if (pd->source == model) return;
    if (pd->source != NULL)
      {
@@ -331,18 +357,7 @@ _efl_composite_model_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Efl_Composite_Mo
    efl_event_callback_forwarder_priority_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, EFL_CALLBACK_PRIORITY_BEFORE, obj);
    efl_event_callback_forwarder_priority_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, EFL_CALLBACK_PRIORITY_BEFORE, obj);
 
-   pd->need_index = EINA_TRUE;
-
-   properties = efl_model_properties_get(pd->source);
-   EINA_ITERATOR_FOREACH(properties, property)
-     {
-        if (eina_streq(property, EFL_COMPOSITE_MODEL_CHILD_INDEX))
-          {
-             pd->need_index = EINA_FALSE;
-             break;
-          }
-     }
-   eina_iterator_free(properties);
+   pd->need_index = !_provides_index(model);
 }
 
 static Efl_Model *
@@ -465,8 +480,10 @@ _efl_composite_model_then(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
      {
         Eo *composite;
 
-        // Fetch an existing composite model for this model or create a new one if none exist
-        if (_request_index(req, i) == COMPOSITE_GONE)
+        // Fetch an existing composite model for this model or create a new one if none exist.
+        // A row that tells where it is says so itself when it left, and the index of the
+        // event that put this one here may only have been a hint.
+        if ((_request_index(req, i) == COMPOSITE_GONE) && !_provides_index(target))
           composite = _efl_composite_gone_add(req->self, req->parent, target);
         else
           composite = _efl_composite_lookup(req->self, req->parent, target, _request_index(req, i));

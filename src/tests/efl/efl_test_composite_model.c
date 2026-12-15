@@ -1296,6 +1296,62 @@ EFL_START_TEST(efl_test_composite_model_pending_slice_removed_row)
 }
 EFL_END_TEST
 
+/* A composite over a composite does not keep the index of its rows: the rows
+ * it is made of say it. The index that comes with an event is a hint, which a
+ * model that orders its rows may give as 0 for "from here on", so it moves
+ * nothing and finds nobody. */
+static void
+_stacked_hint_check(const Efl_Event_Description *description)
+{
+   Efl_Model_Children_Event ev = { 0 };
+   Pending_Slice lower, ps;
+   Eo *base, *model, *upper, *rows[4];
+   unsigned int i;
+
+   model = _pending_setup(&base, rows, 4);
+   upper = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, model));
+   _pending_slice_get(model, 0, 3, &lower);
+   _pending_slice_wait(&lower);
+   _pending_slice_get(upper, 0, 3, &ps);
+   _pending_slice_wait(&ps);
+   ck_assert_uint_eq(ps.len, 3);
+
+   /* Nothing changed in the rows, and a hint that everything may have. */
+   efl_event_callback_call(model, description, &ev);
+
+   for (i = 0; i < 3; i++)
+     {
+        Eina_Value *p = efl_model_property_get(ps.kids[i], "child.index");
+        unsigned int idx = 0xFFFFFFFF;
+
+        ck_assert_ptr_eq(efl_ui_view_model_get(ps.kids[i]), lower.kids[i]);
+        ck_assert_uint_eq(efl_composite_model_index_get(lower.kids[i]), i);
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i);
+        ck_assert(eina_value_uint_convert(p, &idx));
+        ck_assert_uint_eq(idx, i);
+        eina_value_free(p);
+     }
+
+   _pending_slice_unref(&ps);
+   _pending_slice_unref(&lower);
+   efl_unref(upper);
+   efl_unref(model);
+   efl_unref(base);
+}
+
+EFL_START_TEST(efl_test_composite_model_stacked_asks_its_source_added)
+{
+   _stacked_hint_check(EFL_MODEL_EVENT_CHILD_ADDED);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_composite_model_stacked_asks_its_source_removed)
+{
+   _stacked_hint_check(EFL_MODEL_EVENT_CHILD_REMOVED);
+}
+EFL_END_TEST
+
 // A slice whose count wraps start + count around asks for nothing that exists.
 static Eina_Value
 _wrap_error(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
@@ -1671,6 +1727,8 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_pending_slice_insert);
    tcase_add_test(tc, efl_test_composite_model_pending_slice_remove);
    tcase_add_test(tc, efl_test_composite_model_pending_slice_removed_row);
+   tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_added);
+   tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_removed);
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
    tcase_add_test(tc, efl_test_filter_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
