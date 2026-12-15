@@ -30,7 +30,12 @@ typedef struct {
    char                  **proxies;
 } Efl_Net_Proxy_Helper_Thq_Msg;
 
+#ifdef EFL_STATIC
+static Eina_Bool            _efl_net_proxy_helper_works            = EINA_FALSE;
+static Eina_Bool            _efl_net_proxy_helper_informed         = EINA_FALSE;
+#else
 static Eina_Bool            _efl_net_proxy_helper_works            = EINA_TRUE;
+#endif
 static Ecore_Exe           *_efl_net_proxy_helper_exe              = NULL;
 static Eina_Prefix         *_efl_net_proxy_helper_prefix           = NULL;
 static Eina_Spinlock        _efl_net_proxy_helper_queue_lock;
@@ -432,6 +437,15 @@ _efl_net_proxy_helper_init(void)
    _efl_net_proxy_helper_init_num++;
    if (_efl_net_proxy_helper_init_num > 1) return;
    if (_efl_net_proxy_helper_prefix) return;
+#ifdef EFL_STATIC
+   if (!_efl_net_proxy_helper_informed)
+     {
+        _efl_net_proxy_helper_informed = EINA_TRUE;
+        INF("libproxy settings are not used by a full-static program, only "
+            "explicit and environment proxies are");
+     }
+   return;
+#endif
    _efl_net_proxy_helper_prefix = eina_prefix_new
      (NULL, ecore_con_init, "ECORE_CON", "ecore_con", "checkme",
       PACKAGE_BIN_DIR, PACKAGE_LIB_DIR, PACKAGE_DATA_DIR, PACKAGE_DATA_DIR);

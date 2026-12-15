@@ -20,6 +20,8 @@
 #include <Elementary.h>
 #include <Efreet.h>
 #include <Ethumb_Client.h>
+#include <Ecore_Con.h>
+#include <Efl_Net.h>
 #ifdef EFL_STATIC_WL2
 # include <Ecore_Wl2.h>
 #endif
@@ -1078,6 +1080,63 @@ _check_ethumb_client_no_ethumbd(void)
           (_log_unexpected_total == errors));
 }
 
+static Ecore_Timer *_net_dialer_timer = NULL;
+static Eina_Bool _net_dialer_connected = EINA_FALSE;
+
+static void
+_net_dialer_connected_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   _net_dialer_connected = EINA_TRUE;
+   ecore_main_loop_quit();
+}
+
+static Eina_Bool
+_net_dialer_timeout_cb(void *data EINA_UNUSED)
+{
+   _net_dialer_timer = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* a dial with no proxy configured goes straight to the server: the proxy
+ * helper is not built, so asking it would be an exec the test rejects */
+static void
+_check_net_dial_no_proxy_helper(void)
+{
+   Eo *loop;
+   Eo *server;
+   Eo *dialer;
+   Eina_Bool ok = EINA_FALSE;
+
+   if (!ecore_con_init())
+     {
+        _check("net-dial-no-proxy-helper", EINA_FALSE);
+        return;
+     }
+   loop = efl_main_loop_get();
+   server = efl_add(EFL_NET_SERVER_TCP_CLASS, loop);
+   if (server && !efl_net_server_serve(server, "127.0.0.1:0"))
+     {
+        dialer = efl_add(EFL_NET_DIALER_TCP_CLASS, loop,
+                         efl_event_callback_add(efl_added,
+                                                EFL_NET_DIALER_EVENT_DIALER_CONNECTED,
+                                                _net_dialer_connected_cb, NULL));
+        _net_dialer_connected = EINA_FALSE;
+        _net_dialer_timer = ecore_timer_add(5.0, _net_dialer_timeout_cb, NULL);
+        if (dialer && !efl_net_dialer_dial(dialer, efl_net_server_address_get(server)))
+          {
+             ecore_main_loop_begin();
+             ok = _net_dialer_connected;
+          }
+        if (_net_dialer_timer) ecore_timer_del(_net_dialer_timer);
+        _net_dialer_timer = NULL;
+        efl_del(dialer);
+     }
+   efl_del(server);
+   ecore_con_shutdown();
+   _check("net-dial-no-proxy-helper", ok);
+}
+
 int
 main(void)
 {
@@ -1116,6 +1175,7 @@ main(void)
 
    _check_efreet_no_efreetd();
    _check_ethumb_client_no_ethumbd();
+   _check_net_dial_no_proxy_helper();
    _check_ecore_evas_engines();
    _check_ecore_evas_modules();
    _check_ecore_imf();

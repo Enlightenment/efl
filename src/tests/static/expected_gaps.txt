@@ -188,3 +188,7 @@ open:*/openssl.cnf
 # when there is one.
 ?connect:/run/dbus/system_bus_socket
 ?connect:/var/run/dbus/system_bus_socket
+
+# Optional: glibc's getaddrinfo asks the name service cache daemon, when the
+# host has one, for the address a dialer resolves.
+?connect:/var/run/nscd/socket
