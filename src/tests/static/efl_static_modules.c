@@ -33,6 +33,7 @@
 #endif
 #ifdef EFL_STATIC_BUFFER
 # include <Ecore_Buffer.h>
+# include <Ecore_Buffer_Queue.h>
 #endif
 #ifdef EFL_STATIC_EEZE
 # include <Eeze.h>
@@ -522,6 +523,46 @@ _check_ecore_buffer(void)
         if (buffer) ecore_buffer_free(buffer);
         if (inited) ecore_buffer_shutdown();
      }
+}
+
+static unsigned int _ecore_buffer_queue_warnings = 0;
+
+static void
+_log_ecore_buffer_queue_warnings_count(const Eina_Log_Domain *d, Eina_Log_Level level,
+                                       const char *file, const char *fnc, int line,
+                                       const char *fmt, void *data, va_list args)
+{
+   if ((level == EINA_LOG_LEVEL_WARN) && !strcmp(d->name, "ecore_buffer_queue"))
+     _ecore_buffer_queue_warnings++;
+   _log_filter(d, level, file, fnc, line, fmt, data, args);
+}
+
+/* bqmgr is not built: the queues fail to start before any connect to
+ * bq_mgr_daemon, with one warning for the process */
+static void
+_check_ecore_buffer_no_bq_mgr(void)
+{
+   unsigned int errors = _log_unexpected_total;
+   Eina_Bool ok = EINA_TRUE;
+   int level;
+   int i;
+
+   level = eina_log_domain_level_get("ecore_buffer_queue");
+   eina_log_print_cb_set(_log_ecore_buffer_queue_warnings_count, NULL);
+   eina_log_domain_level_set("ecore_buffer_queue", EINA_LOG_LEVEL_WARN);
+   for (i = 0; i < 2; i++)
+     {
+        if (ecore_buffer_queue_init() > 0)
+          {
+             ecore_buffer_queue_shutdown();
+             ok = EINA_FALSE;
+          }
+     }
+   eina_log_domain_level_set("ecore_buffer_queue", level);
+   eina_log_print_cb_set(_log_filter, NULL);
+   _check("ecore-buffer-no-bq-mgr",
+          ok && (_ecore_buffer_queue_warnings == 1) &&
+          (_log_unexpected_total == errors));
 }
 #endif
 
@@ -1200,6 +1241,7 @@ main(void)
 #endif
 #ifdef EFL_STATIC_BUFFER
    _check_ecore_buffer();
+   _check_ecore_buffer_no_bq_mgr();
 #endif
 
    ee = ecore_evas_buffer_new(64, 64);

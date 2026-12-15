@@ -160,12 +160,24 @@ struct wl_registry_listener _ecore_buffer_registry_listener =
    _ecore_buffer_con_cb_registry_global_remove
 };
 
+#ifdef EFL_STATIC
+static Eina_Bool _bq_mgr_missing_warned = EINA_FALSE;
+#endif
+
 Eina_Bool
 _ecore_buffer_con_init(void)
 {
    struct wl_callback *callback;
    const char *name = "bq_mgr_daemon";
 
+#ifdef EFL_STATIC
+   if (!_bq_mgr_missing_warned)
+     {
+        _bq_mgr_missing_warned = EINA_TRUE;
+        WARN("bq_mgr is not available in a full-static program");
+     }
+   return EINA_FALSE;
+#endif
    DBG("Ecore_Buffer_Con Init - name %s", name);
 
    _connection = calloc(1, sizeof(Ecore_Buffer_Con));
