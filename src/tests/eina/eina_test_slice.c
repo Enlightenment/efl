@@ -298,6 +298,65 @@ EFL_START_TEST(eina_test_slice_find)
 }
 EFL_END_TEST
 
+typedef struct _Slice_Test_Cell
+{
+   double weight;
+   int id;
+   char tag;
+} Slice_Test_Cell;
+
+static size_t
+_slice_test_cell_count(const Eina_Slice cells)
+{
+   return EINA_SLICE_COUNT(cells, Slice_Test_Cell);
+}
+
+EFL_START_TEST(eina_test_slice_typed)
+{
+   Slice_Test_Cell cells[] = { { 1.0, 1, 'a' }, { 2.0, 2, 'b' }, { 3.0, 3, 'c' } };
+   const Slice_Test_Cell *cursor = cells;
+   const Slice_Test_Cell *none = NULL;
+   unsigned int evaluated = 0;
+   Eina_Rw_Slice rw;
+   Eina_Slice ro;
+
+   ro = EINA_SLICE_N(cells, 2);
+   ck_assert_ptr_eq(ro.mem, cells);
+   ck_assert_uint_eq(ro.len, 2 * sizeof(Slice_Test_Cell));
+   ck_assert_uint_eq(EINA_SLICE_COUNT(ro, Slice_Test_Cell), 2);
+
+   ck_assert_uint_eq(_slice_test_cell_count(EINA_SLICE_N(cells + 1, 2)), 2);
+   ck_assert_uint_eq(_slice_test_cell_count(EINA_SLICE_C_ARRAY(cells)), 3);
+
+   ro = EINA_SLICE_C_ARRAY(cells);
+   ck_assert_ptr_eq(ro.mem, cells);
+   ck_assert_uint_eq(ro.len, sizeof(cells));
+
+   ro = EINA_SLICE_N(none, 0);
+   ck_assert_ptr_eq(ro.mem, NULL);
+   ck_assert_uint_eq(ro.len, 0);
+
+   ro = EINA_SLICE_N(cursor++, (evaluated++, 1));
+   ck_assert_ptr_eq(ro.mem, cells);
+   ck_assert_ptr_eq(cursor, cells + 1);
+   ck_assert_uint_eq(evaluated, 1);
+
+   rw = EINA_RW_SLICE_N(cells + 1, 2);
+   ck_assert_uint_eq(rw.len, 2 * sizeof(Slice_Test_Cell));
+   ck_assert_uint_eq(EINA_SLICE_COUNT(rw, Slice_Test_Cell), 2);
+   ((Slice_Test_Cell *)rw.mem)[1].id = 42;
+   ck_assert_int_eq(cells[2].id, 42);
+
+   ro = eina_slice_init(cells, 5);
+   ck_assert_ptr_eq(ro.mem, cells);
+   ck_assert_uint_eq(ro.len, 5);
+
+   rw = eina_rw_slice_init(cells, 7);
+   ck_assert_ptr_eq(rw.mem, cells);
+   ck_assert_uint_eq(rw.len, 7);
+}
+EFL_END_TEST
+
 void
 eina_test_slice(TCase *tc)
 {
@@ -306,4 +365,5 @@ eina_test_slice(TCase *tc)
    tcase_add_test(tc, eina_test_slice_rw);
    tcase_add_test(tc, eina_test_slice_print);
    tcase_add_test(tc, eina_test_slice_find);
+   tcase_add_test(tc, eina_test_slice_typed);
 }

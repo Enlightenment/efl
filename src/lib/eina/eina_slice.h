@@ -131,6 +131,35 @@ struct _Eina_Rw_Slice
 static inline Eina_Slice eina_rw_slice_slice_get(const Eina_Rw_Slice rw_slice);
 
 /**
+ * @brief Creates a read-only slice from a pointer and a length.
+ *
+ * Unlike a compound literal, this is an expression in both C and C++,
+ * so it can be passed straight to a function taking an Eina_Slice.
+ *
+ * @param[in] mem the start of the memory, may be @c NULL when @a len is 0.
+ * @param[in] len the size of the memory, in bytes.
+ * @return the slice covering @a len bytes at @a mem.
+ *
+ * @see EINA_SLICE_N() to give a number of elements rather than bytes.
+ *
+ * @since 1.30
+ */
+static inline Eina_Slice eina_slice_init(const void *mem, size_t len);
+
+/**
+ * @brief Creates a read-write slice from a pointer and a length.
+ *
+ * @param[in] mem the start of the memory, may be @c NULL when @a len is 0.
+ * @param[in] len the size of the memory, in bytes.
+ * @return the slice covering @a len bytes at @a mem.
+ *
+ * @see EINA_RW_SLICE_N() to give a number of elements rather than bytes.
+ *
+ * @since 1.30
+ */
+static inline Eina_Rw_Slice eina_rw_slice_init(void *mem, size_t len);
+
+/**
  * @brief Creates a duplicate of slice's memory.
  *
  * @param[in] slice the input to duplicate
@@ -487,6 +516,87 @@ static inline char *eina_rw_slice_strdup(const Eina_Rw_Slice rw_slice);
 #else
 #define EINA_SLICE_STR_FULL(str) {.len = strlen((str)) + 1, .mem = (str)}
 #endif
+
+/**
+ * @def EINA_SLICE_N(ptr, count)
+ *
+ * Creates a read-only slice over @a count elements starting at @a ptr.
+ *
+ * The size of one element is taken from the type @a ptr points to, so it
+ * cannot disagree with the array. This is the usual way to pass an array to
+ * an Eolian @c slice<T> parameter, whose @c len is in bytes.
+ *
+ * @param[in] ptr pointer to the first element, of a complete type. It may be
+ *            @c NULL when @a count is 0.
+ * @param[in] count the number of elements.
+ * @return the Eina_Slice, as an expression.
+ *
+ * @code
+ * efl_gfx_path_set(obj, EINA_SLICE_N(cmds, ncmds), EINA_SLICE_N(points, npts));
+ * @endcode
+ *
+ * @see EINA_SLICE_COUNT() for the other direction.
+ *
+ * @since 1.30
+ */
+#define EINA_SLICE_N(ptr, count) eina_slice_init((ptr), (count) * sizeof(*(ptr)))
+
+/**
+ * @def EINA_RW_SLICE_N(ptr, count)
+ *
+ * Creates a read-write slice over @a count elements starting at @a ptr.
+ *
+ * @param[in] ptr pointer to the first element, of a complete type. It may be
+ *            @c NULL when @a count is 0.
+ * @param[in] count the number of elements.
+ * @return the Eina_Rw_Slice, as an expression.
+ *
+ * @see EINA_SLICE_N()
+ *
+ * @since 1.30
+ */
+#define EINA_RW_SLICE_N(ptr, count) eina_rw_slice_init((ptr), (count) * sizeof(*(ptr)))
+
+/**
+ * @def EINA_SLICE_C_ARRAY(arr)
+ *
+ * Creates a read-only slice over every element of the C array @a arr.
+ *
+ * Unlike EINA_SLICE_ARRAY(), which is an initializer, this is an expression
+ * and can be passed as a function argument. @a arr must be an array, not a
+ * pointer to one.
+ *
+ * @param[in] arr the array.
+ * @return the Eina_Slice, as an expression.
+ *
+ * @code
+ * Efl_Gfx_Dash dash[] = { { 4, 2 }, { 1, 2 } };
+ * efl_gfx_shape_stroke_dash_set(obj, EINA_SLICE_C_ARRAY(dash));
+ * @endcode
+ *
+ * @since 1.30
+ */
+#define EINA_SLICE_C_ARRAY(arr) EINA_SLICE_N((arr), EINA_C_ARRAY_LENGTH(arr))
+
+/**
+ * @def EINA_SLICE_COUNT(s, type)
+ *
+ * The number of elements of type @a type that the slice @a s holds.
+ *
+ * @note This macro is usable with both Eina_Slice or Eina_Rw_Slice.
+ *
+ * @param[in] s The slice.
+ * @param[in] type the element type.
+ * @return @c len divided by the size of @a type.
+ *
+ * @code
+ * Eina_Slice s = efl_gfx_gradient_stop_get(obj);
+ * unsigned int n = EINA_SLICE_COUNT(s, Efl_Gfx_Gradient_Stop);
+ * @endcode
+ *
+ * @since 1.30
+ */
+#define EINA_SLICE_COUNT(s, type) ((s).len / sizeof(type))
 
 
 /**

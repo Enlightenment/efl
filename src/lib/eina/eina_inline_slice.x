@@ -30,6 +30,24 @@ eina_rw_slice_slice_get(const Eina_Rw_Slice rw_slice)
    return ret;
 }
 
+static inline Eina_Slice
+eina_slice_init(const void *mem, size_t len)
+{
+   Eina_Slice ret;
+   ret.len = len;
+   ret.mem = mem;
+   return ret;
+}
+
+static inline Eina_Rw_Slice
+eina_rw_slice_init(void *mem, size_t len)
+{
+   Eina_Rw_Slice ret;
+   ret.len = len;
+   ret.mem = mem;
+   return ret;
+}
+
 static inline Eina_Rw_Slice
 eina_slice_dup(const Eina_Slice slice)
 {

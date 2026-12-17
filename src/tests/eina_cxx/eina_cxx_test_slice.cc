@@ -142,6 +142,24 @@ EFL_START_TEST(eina_cxx_slice_relops)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eina_cxx_slice_c_macros)
+{
+  cell cells[3] = {{1, 1}, {2, 2}, {3, 3}};
+
+  /* the C helpers are expressions in C++ too, and feed the typed views */
+  efl::eina::slice<cell> s(EINA_SLICE_N(cells, 2));
+  ck_assert_int_eq(static_cast<int>(s.size()), 2);
+  ck_assert_int_eq(s[1].a, 2);
+
+  efl::eina::rw_slice<cell> rw(EINA_RW_SLICE_N(cells + 1, 2));
+  rw[1].a = 30;
+  ck_assert_int_eq(cells[2].a, 30);
+
+  Eina_Slice all = EINA_SLICE_C_ARRAY(cells);
+  ck_assert_int_eq(static_cast<int>(EINA_SLICE_COUNT(all, cell)), 3);
+}
+EFL_END_TEST
+
 void
 eina_test_slice(TCase* tc)
 {
@@ -151,4 +169,5 @@ eina_test_slice(TCase* tc)
   tcase_add_test(tc, eina_cxx_slice_native_round_trip);
   tcase_add_test(tc, eina_cxx_slice_native_by_value);
   tcase_add_test(tc, eina_cxx_slice_relops);
+  tcase_add_test(tc, eina_cxx_slice_c_macros);
 }
