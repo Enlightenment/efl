@@ -14,7 +14,7 @@ _ector_renderer_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
                                                                 Ector_Renderer_Gradient_Data *pd,
                                                                 Eina_Slice colors)
 {
-   unsigned int length = colors.len / sizeof(Efl_Gfx_Gradient_Stop);
+   unsigned int length = EINA_SLICE_COUNT(colors, Efl_Gfx_Gradient_Stop);
 
    pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
    if (!pd->colors)
@@ -31,8 +31,7 @@ static Eina_Slice
 _ector_renderer_gradient_efl_gfx_gradient_stop_get(const Eo *obj EINA_UNUSED,
                                                                 Ector_Renderer_Gradient_Data *pd)
 {
-   return (Eina_Slice){ .len = pd->colors_count * sizeof(Efl_Gfx_Gradient_Stop),
-                        .mem = pd->colors };
+   return EINA_SLICE_N(pd->colors, pd->colors_count);
 }
 
 static void
