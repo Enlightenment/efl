@@ -15,6 +15,10 @@
 
 #include <math.h>
 #include <stdio.h>
+#ifndef _WIN32
+# include <sys/mman.h>
+# include <unistd.h>
+#endif
 
 #include <Evas.h>
 #include <Ecore_Evas.h>
@@ -828,6 +832,43 @@ EFL_START_TEST(evas_vg_json_dash_is_in_the_path)
    _lottie_unload(ee, f, vg);
 }
 EFL_END_TEST
+
+#ifndef _WIN32
+// A virtual file is any memory the application hands over, with no
+// terminator after it. The Lottie data sits hard against an unmapped page,
+// so reading past its end faults instead of finding whatever comes next.
+EFL_START_TEST(evas_vg_json_virtual_file_is_read_within_bounds)
+{
+   const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+   const size_t len = sizeof(_lottie_rect) - 1;
+   const size_t body = ((len + page - 1) / page) * page;
+   Ecore_Evas *ee;
+   Eina_File *f;
+   char *mem, *json;
+   Eo *vg;
+
+   mem = mmap(NULL, body + page, PROT_READ | PROT_WRITE,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   ck_assert_ptr_ne(mem, MAP_FAILED);
+   ck_assert_int_eq(mprotect(mem + body, page, PROT_NONE), 0);
+   json = mem + body - len;
+   memcpy(json, _lottie_rect, len);
+
+   ee = ecore_evas_new("buffer", 0, 0, WIN_W, WIN_H, NULL);
+   ck_assert_ptr_nonnull(ee);
+   f = eina_file_virtualize("vg-unterminated.json", json, len, EINA_FALSE);
+   ck_assert_ptr_nonnull(f);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(100, 100));
+   ck_assert_int_eq(efl_file_simple_mmap_load(vg, f, NULL), EINA_TRUE);
+   ck_assert_ptr_nonnull(efl_canvas_vg_object_root_node_get(vg));
+
+   _lottie_unload(ee, f, vg);
+   munmap(mem, body + page);
+}
+EFL_END_TEST
+#endif
 #endif
 
 void evas_test_vg(TCase *tc)
@@ -851,5 +892,8 @@ void evas_test_vg(TCase *tc)
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
+#ifndef _WIN32
+   tcase_add_test(tc, evas_vg_json_virtual_file_is_read_within_bounds);
+#endif
 #endif
 }

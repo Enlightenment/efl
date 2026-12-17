@@ -57,10 +57,16 @@ evas_vg_load_file_open_json(Eina_File *file,
    if (eina_file_virtual(file))
      {
         const char *data = (const char*) eina_file_map_all(file, EINA_FILE_SEQUENTIAL);
+        char *json;
+
         if (!data) goto err;
-        //@TODO pass corrct external_resource path.
-        lot_anim = lottie_animation_from_data(data, key ? key:eina_file_filename_get(file), " ");
+        // rlottie reads a C string, and nothing ends a virtual file's mapping.
+        json = eina_strndup(data, eina_file_size_get(file));
         eina_file_map_free(file, (void *) data);
+        if (!json) goto err;
+        //@TODO pass corrct external_resource path.
+        lot_anim = lottie_animation_from_data(json, key ? key:eina_file_filename_get(file), " ");
+        free(json);
      }
    else
      lot_anim = lottie_animation_from_file(eina_file_filename_get(file));
