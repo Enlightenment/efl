@@ -148,25 +148,6 @@ _construct_drawable_nodes(Efl_Canvas_Vg_Container *parent, const LOTLayerNode *l
              efl_gfx_shape_stroke_join_set(shape, join);
 
              efl_gfx_shape_stroke_miterlimit_set(shape, node->mStroke.miterLimit);
-
-             //Stroke Dash
-             if (node->mStroke.dashArraySize > 0)
-               {
-                  int size = (node->mStroke.dashArraySize / 2);
-                  Efl_Gfx_Dash *dash = malloc(sizeof(Efl_Gfx_Dash) * size);
-                  if (dash)
-                    {
-                       for (int i = 0; i <= size; i+=2)
-                         {
-                            dash[i].length = node->mStroke.dashArray[i];
-                            dash[i].gap = node->mStroke.dashArray[i + 1];
-                         }
-                       efl_gfx_shape_stroke_dash_set(shape,
-                                                     (Eina_Slice){ .len = size * sizeof (Efl_Gfx_Dash),
-                                                                   .mem = dash });
-                       free(dash);
-                    }
-               }
           }
 
         //2: Fill Method

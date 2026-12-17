@@ -686,7 +686,8 @@ EFL_START_TEST(evas_vg_load_after_unload_draws_again)
 EFL_END_TEST
 
 #ifdef BUILD_VG_LOADER_JSON
-// One rectangle, filled with a red to blue linear gradient.
+// One rectangle, filled with a red to blue linear gradient and stroked with
+// a dash of two pairs: Lottie lists them as dash, gap, dash, gap, offset.
 static const char _lottie_rect[] =
    "{\"v\":\"5.5.2\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":100,\"h\":100,\"layers\":["
    "{\"ty\":4,\"ind\":1,\"ip\":0,\"op\":1,\"st\":0,"
@@ -698,7 +699,12 @@ static const char _lottie_rect[] =
    "\"r\":{\"a\":0,\"k\":0}},"
    "{\"ty\":\"gf\",\"o\":{\"a\":0,\"k\":100},\"r\":1,\"t\":1,"
    "\"s\":{\"a\":0,\"k\":[0,0]},\"e\":{\"a\":0,\"k\":[100,0]},"
-   "\"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,1,0,0,1,0,0,1]}}}"
+   "\"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,1,0,0,1,0,0,1]}}},"
+   "{\"ty\":\"st\",\"c\":{\"a\":0,\"k\":[0,0,1,1]},\"o\":{\"a\":0,\"k\":100},"
+   "\"w\":{\"a\":0,\"k\":2},\"lc\":1,\"lj\":1,\"ml\":4,\"d\":["
+   "{\"n\":\"d\",\"v\":{\"a\":0,\"k\":4}},{\"n\":\"g\",\"v\":{\"a\":0,\"k\":2}},"
+   "{\"n\":\"d\",\"v\":{\"a\":0,\"k\":8}},{\"n\":\"g\",\"v\":{\"a\":0,\"k\":6}},"
+   "{\"n\":\"o\",\"v\":{\"a\":0,\"k\":0}}]}"
    "]}]}";
 
 static Eo *
@@ -725,6 +731,13 @@ _vg_shape_has_gradient_fill(Eo *node)
 {
    return efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS) &&
       efl_canvas_vg_shape_fill_get(node);
+}
+
+static Eina_Bool
+_vg_shape_is_stroked(Eo *node)
+{
+   return efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS) &&
+      (efl_gfx_shape_stroke_width_get(node) > 0.0);
 }
 
 static Eo *
@@ -785,6 +798,36 @@ EFL_START_TEST(evas_vg_json_gradient_stops_are_loaded)
    _lottie_unload(ee, f, vg);
 }
 EFL_END_TEST
+
+// rlottie applies the dash itself and hands over a path already cut in
+// dashes: the shape gets no dash of its own, and each dash starts its own
+// subpath.
+EFL_START_TEST(evas_vg_json_dash_is_in_the_path)
+{
+   const Efl_Gfx_Path_Command_Type *cmds;
+   unsigned int i, moves = 0;
+   Ecore_Evas *ee;
+   Eina_File *f;
+   Eina_Slice op, points;
+   Eo *vg, *shape;
+
+   vg = _lottie_load(&ee, &f);
+   shape = _vg_tree_find(efl_canvas_vg_object_root_node_get(vg),
+                         _vg_shape_is_stroked);
+   ck_assert_ptr_nonnull(shape);
+   ck_assert_uint_eq(efl_gfx_shape_stroke_dash_get(shape).len, 0);
+
+   efl_gfx_path_get(shape, &op, &points);
+   cmds = op.mem;
+   for (i = 0; i < op.len / sizeof(Efl_Gfx_Path_Command_Type); i++)
+     {
+        if (cmds[i] == EFL_GFX_PATH_COMMAND_TYPE_MOVE_TO) moves++;
+     }
+   ck_assert_uint_gt(moves, 1);
+
+   _lottie_unload(ee, f, vg);
+}
+EFL_END_TEST
 #endif
 
 void evas_test_vg(TCase *tc)
@@ -807,5 +850,6 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_load_after_unload_draws_again);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
+   tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
 #endif
 }
