@@ -45,8 +45,8 @@ EFL_START_TEST(evas_gfx_path_round_trips_through_slices)
    Eina_Slice got_cmds = { 0 }, got_pts = { 0 };
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice){ .len = sizeof(cmds), .mem = cmds },
-                    (Eina_Slice){ .len = sizeof(pts), .mem = pts });
+                    EINA_SLICE_C_ARRAY(cmds),
+                    EINA_SLICE_C_ARRAY(pts));
 
    efl_gfx_path_get(shape, &got_cmds, &got_pts);
 
@@ -113,12 +113,12 @@ EFL_START_TEST(evas_gfx_path_refuses_too_few_points)
    Eina_Slice got_cmds = { 0 }, got_pts = { 0 };
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice){ .len = sizeof(valid_cmds), .mem = valid_cmds },
-                    (Eina_Slice){ .len = sizeof(valid_pts), .mem = valid_pts });
+                    EINA_SLICE_C_ARRAY(valid_cmds),
+                    EINA_SLICE_C_ARRAY(valid_pts));
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice){ .len = sizeof(cmds), .mem = cmds },
-                    (Eina_Slice){ .len = sizeof(pts), .mem = pts });
+                    EINA_SLICE_C_ARRAY(cmds),
+                    EINA_SLICE_C_ARRAY(pts));
 
    /* Refused, and the object is left as it was rather than half-written. */
    efl_gfx_path_get(shape, &got_cmds, &got_pts);
@@ -141,8 +141,8 @@ EFL_START_TEST(evas_gfx_path_empty_slice_clears)
    Eina_Slice got = { 0 };
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice){ .len = sizeof(cmds), .mem = cmds },
-                    (Eina_Slice){ .len = sizeof(pts), .mem = pts });
+                    EINA_SLICE_C_ARRAY(cmds),
+                    EINA_SLICE_C_ARRAY(pts));
    efl_gfx_path_get(shape, &got, NULL);
    ck_assert_int_eq(got.len, sizeof(cmds));
 
@@ -185,12 +185,12 @@ EFL_START_TEST(evas_gfx_path_length_matches_path_get)
    ck_assert_uint_eq(npts, 0);
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice){ .len = sizeof(cmds), .mem = cmds },
-                    (Eina_Slice){ .len = sizeof(pts), .mem = pts });
+                    EINA_SLICE_C_ARRAY(cmds),
+                    EINA_SLICE_C_ARRAY(pts));
    efl_gfx_path_get(shape, &got_cmds, &got_pts);
    efl_gfx_path_length_get(shape, &ncmds, &npts);
-   ck_assert_uint_eq(ncmds, got_cmds.len / sizeof(Efl_Gfx_Path_Command_Type));
-   ck_assert_uint_eq(npts, got_pts.len / sizeof(double));
+   ck_assert_uint_eq(ncmds, EINA_SLICE_COUNT(got_cmds, Efl_Gfx_Path_Command_Type));
+   ck_assert_uint_eq(npts, EINA_SLICE_COUNT(got_pts, double));
    ck_assert_uint_eq(ncmds, 3);
    ck_assert_uint_eq(npts, 8);
 
@@ -199,8 +199,8 @@ EFL_START_TEST(evas_gfx_path_length_matches_path_get)
    efl_gfx_path_append_line_to(shape, 3, 4);
    efl_gfx_path_get(shape, &got_cmds, &got_pts);
    efl_gfx_path_length_get(shape, &ncmds, &npts);
-   ck_assert_uint_eq(ncmds, got_cmds.len / sizeof(Efl_Gfx_Path_Command_Type));
-   ck_assert_uint_eq(npts, got_pts.len / sizeof(double));
+   ck_assert_uint_eq(ncmds, EINA_SLICE_COUNT(got_cmds, Efl_Gfx_Path_Command_Type));
+   ck_assert_uint_eq(npts, EINA_SLICE_COUNT(got_pts, double));
 
    _shape_del(shape);
    evas_free(evas);
@@ -260,8 +260,8 @@ EFL_START_TEST(evas_gfx_path_append_matches_slice_set)
    efl_gfx_path_append_line_to(built, 3, 4);
 
    efl_gfx_path_set(assigned,
-                    (Eina_Slice){ .len = sizeof(cmds), .mem = cmds },
-                    (Eina_Slice){ .len = sizeof(pts), .mem = pts });
+                    EINA_SLICE_C_ARRAY(cmds),
+                    EINA_SLICE_C_ARRAY(pts));
 
    efl_gfx_path_get(built, &a_cmds, &a_pts);
    efl_gfx_path_get(assigned, &b_cmds, &b_pts);
@@ -293,7 +293,7 @@ EFL_START_TEST(evas_gfx_shape_dash_round_trips)
    ck_assert_int_eq(got.len, 0);
 
    efl_gfx_shape_stroke_dash_set(shape,
-                                 (Eina_Slice){ .len = sizeof(dash), .mem = dash });
+                                 EINA_SLICE_C_ARRAY(dash));
    got = efl_gfx_shape_stroke_dash_get(shape);
    ck_assert_int_eq(got.len, sizeof(dash));
    ck_assert(memcmp(got.mem, dash, sizeof(dash)) == 0);
@@ -320,7 +320,7 @@ EFL_START_TEST(evas_gfx_gradient_stops_round_trip)
    Eina_Slice got;
 
    efl_gfx_gradient_stop_set(grad,
-                             (Eina_Slice){ .len = sizeof(stops), .mem = stops });
+                             EINA_SLICE_C_ARRAY(stops));
    got = efl_gfx_gradient_stop_get(grad);
 
    ck_assert_int_eq(got.len, sizeof(stops));

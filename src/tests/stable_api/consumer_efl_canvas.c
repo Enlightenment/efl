@@ -66,16 +66,16 @@ draw_vector(Eo *shape, Eo *gradient)
    Eina_Slice cmds_out, points_out;
 
    efl_gfx_path_set(shape,
-                    (Eina_Slice) { .len = sizeof(commands), .mem = commands },
-                    (Eina_Slice) { .len = sizeof(points), .mem = points });
+                    EINA_SLICE_C_ARRAY(commands),
+                    EINA_SLICE_C_ARRAY(points));
    efl_gfx_path_get(shape, &cmds_out, &points_out);
    (void) efl_gfx_path_command_length(EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO);
 
    efl_gfx_shape_stroke_width_set(shape, 2.0);
-   efl_gfx_shape_stroke_dash_set(shape, (Eina_Slice) { .len = sizeof(dashes), .mem = dashes });
+   efl_gfx_shape_stroke_dash_set(shape, EINA_SLICE_C_ARRAY(dashes));
    efl_gfx_shape_fill_rule_set(shape, EFL_GFX_FILL_RULE_ODD_EVEN);
 
-   efl_gfx_gradient_stop_set(gradient, (Eina_Slice) { .len = sizeof(stops), .mem = stops });
+   efl_gfx_gradient_stop_set(gradient, EINA_SLICE_C_ARRAY(stops));
 }
 
 /* Color classes: a name a theme gives to a color, overridden by the caller. */

@@ -719,8 +719,7 @@ _apply_gradient_property(Svg_Style_Gradient *g, Efl_VG *vg, Efl_VG *parent, Vg_F
              i++;
           }
         efl_gfx_gradient_stop_set(grad_obj,
-                                  (Eina_Slice){ .len = stop_count * sizeof (Efl_Gfx_Gradient_Stop),
-                                                .mem = stops });
+                                  EINA_SLICE_N(stops, stop_count));
         free(stops);
      }
    return grad_obj;
@@ -786,8 +785,7 @@ _apply_vg_property(Svg_Node *node, Efl_VG *vg, Efl_VG *parent, Vg_File_Data *vg_
    efl_gfx_shape_stroke_scale_set(vg, style->stroke.scale);
    if (style->stroke.dash && style->stroke.dash_count > 0)
      efl_gfx_shape_stroke_dash_set(vg,
-                                   (Eina_Slice){ .len = style->stroke.dash_count * sizeof (Efl_Gfx_Dash),
-                                                 .mem = style->stroke.dash });
+                                   EINA_SLICE_N(style->stroke.dash, style->stroke.dash_count));
 
    // if stroke property is NULL then do nothing
    if (style->stroke.paint.none)
@@ -942,12 +940,11 @@ vg_common_create_vg_node_helper(Svg_Node *node, Efl_VG *parent, Vg_File_Data *vg
            /* commands_count includes the END terminator that path_set adds
               back itself, so hand over only what precedes it. */
            efl_gfx_path_set(vg,
-                            (Eina_Slice){ .len = node->node.command.commands_count
-                                                 ? (node->node.command.commands_count - 1) * sizeof (Efl_Gfx_Path_Command)
-                                                 : 0,
-                                          .mem = node->node.command.commands },
-                            (Eina_Slice){ .len = node->node.command.points_count * sizeof (double),
-                                          .mem = node->node.command.points });
+                            EINA_SLICE_N(node->node.command.commands,
+                                         node->node.command.commands_count
+                                         ? (node->node.command.commands_count - 1) : 0),
+                            EINA_SLICE_N(node->node.command.points,
+                                         node->node.command.points_count));
            break;
        default:
            break;
@@ -1043,7 +1040,7 @@ _create_gradient_node(Efl_VG *vg)
       Eina_Slice s = efl_gfx_gradient_stop_get(vg);
 
       stops = s.mem;
-      count = s.len / sizeof (Efl_Gfx_Gradient_Stop);
+      count = EINA_SLICE_COUNT(s, Efl_Gfx_Gradient_Stop);
    }
    for (i = 0; i < count; i++)
      {

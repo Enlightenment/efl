@@ -295,7 +295,7 @@ evas_vg_shape_stroke_dash_get(Evas_Vg_Shape *obj, const Evas_Vg_Dash **dash, uns
    Eina_Slice s = efl_gfx_shape_stroke_dash_get(obj);
 
    if (dash) *dash = (const Evas_Vg_Dash *)s.mem;
-   if (length) *length = s.len / sizeof (Efl_Gfx_Dash);
+   if (length) *length = EINA_SLICE_COUNT(s, Efl_Gfx_Dash);
 }
 
 EVAS_API void
@@ -349,10 +349,8 @@ evas_vg_shape_path_set(Evas_Vg_Shape *obj, const Evas_Vg_Path_Command *op, const
        }
 
    efl_gfx_path_set(obj,
-                    (Eina_Slice){ .len = ncmds * sizeof (Efl_Gfx_Path_Command),
-                                  .mem = cmds },
-                    (Eina_Slice){ .len = npts * sizeof (double),
-                                  .mem = points });
+                    EINA_SLICE_N(cmds, ncmds),
+                    EINA_SLICE_N(points, npts));
    efl_canvas_vg_node_change(obj);
 }
 

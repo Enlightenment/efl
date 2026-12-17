@@ -1087,7 +1087,7 @@ static Eina_Bool
 _test_map(Test_Map *m, Eo *o, Efl_Gfx_Buffer_Access_Mode mode,
           const Eina_Rect *region, Efl_Gfx_Colorspace cs)
 {
-   m->run = (Eina_Rw_Slice) { .len = sizeof(m->plane), .mem = &m->plane };
+   m->run = EINA_RW_SLICE_N(&m->plane, 1);
    return efl_gfx_buffer_map(o, mode, &m->run, region, cs);
 }
 
@@ -1123,7 +1123,7 @@ EFL_START_TEST(evas_object_image_planar)
    in[1].pixels = (Eina_Slice) { .len = w * (h / 2), .mem = chroma };
    in[1].stride = w;
    in[1].size = EINA_SIZE2D(w, h / 2);
-   run = (Eina_Slice) { .len = sizeof(in), .mem = in };
+   run = EINA_SLICE_C_ARRAY(in);
 
    fail_if(!efl_gfx_buffer_managed_set(o, run, EINA_SIZE2D(w, h),
                                        EFL_GFX_COLORSPACE_YCBCR420NV12601_PL));
@@ -1186,7 +1186,7 @@ EFL_START_TEST(evas_object_image_planar_strides)
    in[2].stride = chroma_stride;
 
    o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
-   fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(in), .mem = in },
+   fail_if(!efl_gfx_buffer_managed_set(o, EINA_SLICE_C_ARRAY(in),
                                        EINA_SIZE2D(w, h),
                                        EFL_GFX_COLORSPACE_YCBCR422P601_PL));
    fail_if(efl_gfx_buffer_plane_count_get(o) != 3);
@@ -1228,7 +1228,7 @@ EFL_START_TEST(evas_object_image_packed_422_stride)
    in[0].stride = pitch;
 
    o = efl_add(EFL_CANVAS_IMAGE_CLASS, e);
-   fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(in), .mem = in },
+   fail_if(!efl_gfx_buffer_managed_set(o, EINA_SLICE_C_ARRAY(in),
                                        EINA_SIZE2D(w, h),
                                        EFL_GFX_COLORSPACE_YCBCR422601_PL));
    ck_assert_int_eq(efl_gfx_buffer_plane_count_get(o), 1);
@@ -1481,7 +1481,7 @@ EFL_START_TEST(evas_object_image_buffer_copy)
    plane.pixels = (Eina_Slice) { .len = (size_t) stride * h, .mem = src };
    plane.stride = stride;
    plane.size = EINA_SIZE2D(w, h);
-   run = (Eina_Slice) { .len = sizeof(plane), .mem = &plane };
+   run = EINA_SLICE_N(&plane, 1);
 
    fail_if(!efl_gfx_buffer_copy_set(o, run, EINA_SIZE2D(w, h),
                                     EFL_GFX_COLORSPACE_ARGB8888));
@@ -1591,7 +1591,7 @@ EFL_START_TEST(evas_object_image_buffer_managed_gl)
         plane = (Efl_Gfx_Buffer_Plane) {
            .pixels = { .len = (size_t) w * h * 4, .mem = pixels },
            .stride = w * 4, .size = EINA_SIZE2D(w, h) };
-        fail_if(!efl_gfx_buffer_managed_set(o, (Eina_Slice) { .len = sizeof(plane), .mem = &plane },
+        fail_if(!efl_gfx_buffer_managed_set(o, EINA_SLICE_N(&plane, 1),
                                             EINA_SIZE2D(w, h),
                                             EFL_GFX_COLORSPACE_ARGB8888));
 
@@ -1628,7 +1628,7 @@ EFL_START_TEST(evas_object_image_buffer_copy_gl)
         plane = (Efl_Gfx_Buffer_Plane) {
            .pixels = { .len = (size_t) stride * h, .mem = src },
            .stride = stride, .size = EINA_SIZE2D(w, h) };
-        fail_if(!efl_gfx_buffer_copy_set(o, (Eina_Slice) { .len = sizeof(plane), .mem = &plane },
+        fail_if(!efl_gfx_buffer_copy_set(o, EINA_SLICE_N(&plane, 1),
                                          EINA_SIZE2D(w, h),
                                          EFL_GFX_COLORSPACE_ARGB8888));
 

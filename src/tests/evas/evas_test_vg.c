@@ -240,7 +240,7 @@ _build_radial_focal_outside(Evas *e)
    efl_gfx_gradient_radial_center_set(grad, 128, 128);
    efl_gfx_gradient_radial_radius_set(grad, 32);
    efl_gfx_gradient_radial_focal_set(grad, 8, 8);
-   efl_gfx_gradient_stop_set(grad, (Eina_Slice){ .len = sizeof (stops), .mem = stops });
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(stops));
    efl_canvas_vg_shape_fill_set(shape, grad);
 
    efl_canvas_vg_object_root_node_set(vg, shape);
@@ -267,8 +267,7 @@ static void
 _dash_set(Eo *shape, const Efl_Gfx_Dash *dash, unsigned int count)
 {
    efl_gfx_shape_stroke_dash_set(shape,
-                                 (Eina_Slice){ .len = count * sizeof (Efl_Gfx_Dash),
-                                               .mem = dash });
+                                 EINA_SLICE_N(dash, count));
 }
 
 static void
@@ -277,7 +276,7 @@ _dash_get(Eo *shape, const Efl_Gfx_Dash **dash, unsigned int *count)
    Eina_Slice s = efl_gfx_shape_stroke_dash_get(shape);
 
    *dash = s.mem;
-   *count = s.len / sizeof (Efl_Gfx_Dash);
+   *count = EINA_SLICE_COUNT(s, Efl_Gfx_Dash);
 }
 
 // The dash array of a shape is owned by the shape that holds it: a copy, an
@@ -788,7 +787,7 @@ EFL_START_TEST(evas_vg_json_gradient_stops_are_loaded)
    ck_assert(efl_isa(grad, EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS));
 
    s = efl_gfx_gradient_stop_get(grad);
-   ck_assert_uint_eq(s.len / sizeof(Efl_Gfx_Gradient_Stop), 2);
+   ck_assert_uint_eq(EINA_SLICE_COUNT(s, Efl_Gfx_Gradient_Stop), 2);
    stops = s.mem;
    ck_assert(EINA_DBL_EQ(stops[0].offset, 0.0));
    ck_assert_int_eq(stops[0].r, 255);
@@ -823,7 +822,7 @@ EFL_START_TEST(evas_vg_json_dash_is_in_the_path)
 
    efl_gfx_path_get(shape, &op, &points);
    cmds = op.mem;
-   for (i = 0; i < op.len / sizeof(Efl_Gfx_Path_Command_Type); i++)
+   for (i = 0; i < EINA_SLICE_COUNT(op, Efl_Gfx_Path_Command_Type); i++)
      {
         if (cmds[i] == EFL_GFX_PATH_COMMAND_TYPE_MOVE_TO) moves++;
      }
