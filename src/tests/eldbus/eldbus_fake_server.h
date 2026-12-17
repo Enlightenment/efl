@@ -12,6 +12,12 @@
 #define FAKE_SERVER_SUM_METHOD_NAME "Sum"
 #define FAKE_SERVER_PING_METHOD_NAME "Ping"
 #define FAKE_SERVER_PONG_SIGNAL_NAME "Pong"
+/* Takes two integers and answers with two: the quotient, then the remainder. */
+#define FAKE_SERVER_DIV_MOD_METHOD_NAME "DivMod"
+/* Like Ping, but what it makes the server emit is the Pair signal, which
+ * carries two integers: the one it was given and the next one. */
+#define FAKE_SERVER_PING_PAIR_METHOD_NAME "PingPair"
+#define FAKE_SERVER_PAIR_SIGNAL_NAME "Pair"
 
 typedef struct _Fake_Server_Data Fake_Server_Data;
 
@@ -21,6 +27,7 @@ struct _Fake_Server_Data
    int writeonly_property;
    int readwrite_property;
    int pong_response;
+   int pair_first;
 };
 
 Eldbus_Service_Interface *fake_server_start(Fake_Server_Data *data, const char *name);

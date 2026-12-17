@@ -22,6 +22,7 @@ static Eo *fake_server_proxy = NULL;
 static Eldbus_Service_Interface *fake_server = NULL;
 static Fake_Server_Data fake_server_data = {0};
 static Eo *method = NULL;
+static Eo *div_mod_method = NULL;
 
 static void
 _setup(void)
@@ -41,6 +42,9 @@ _setup(void)
 
    method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_SUM_METHOD_NAME);
    ck_assert_ptr_ne(NULL, method);
+
+   div_mod_method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_DIV_MOD_METHOD_NAME);
+   ck_assert_ptr_ne(NULL, div_mod_method);
 }
 
 static void
@@ -179,6 +183,21 @@ EFL_START_TEST(call)
 }
 EFL_END_TEST
 
+/* Two inputs then two outputs: the outputs are arg2 and arg3, and the reply
+ * carries only the second pair of them, as its own arg0 and arg1. */
+EFL_START_TEST(call_with_two_outputs)
+{
+   check_efl_model_property_int_set(div_mod_method, "arg0", 17);
+   check_efl_model_property_int_set(div_mod_method, "arg1", 5);
+
+   eldbus_method_model_call(div_mod_method);
+
+   efl_model_wait_for_event(div_mod_method, ELDBUS_METHOD_MODEL_EVENT_SUCCESSFUL_CALL);
+   check_efl_model_property_int_eq(div_mod_method, "arg2", 3);
+   check_efl_model_property_int_eq(div_mod_method, "arg3", 2);
+}
+EFL_END_TEST
+
 void eldbus_test_eldbus_method_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
@@ -190,4 +209,5 @@ void eldbus_test_eldbus_method_model(TCase *tc)
    tcase_add_test(tc, child_add);
    tcase_add_test(tc, child_del);
    tcase_add_test(tc, call);
+   tcase_add_test(tc, call_with_two_outputs);
 }

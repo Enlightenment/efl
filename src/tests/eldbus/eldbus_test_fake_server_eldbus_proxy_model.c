@@ -146,8 +146,8 @@ EFL_END_TEST
 static void
 _test_fake_server_proxy_children_count(Eo *efl_model)
 {
-   // 'Sum' and 'Ping' methods and 'Pong' signal
-   check_efl_model_children_count_eq(efl_model, 3);
+   /* Sum, Ping, DivMod and PingPair, plus the Pong and Pair signals */
+   check_efl_model_children_count_eq(efl_model, 6);
 }
 
 EFL_START_TEST(children_count)
@@ -160,25 +160,44 @@ EFL_END_TEST
 
 EFL_START_TEST(children_slice_get)
 {
-   Eldbus_Arguments_Model *method1 = efl_model_nth_child_get(fake_server_proxy, 0);
-   Eldbus_Arguments_Model *method2 = efl_model_nth_child_get(fake_server_proxy, 1);
-   Eldbus_Arguments_Model *signal1 = efl_model_nth_child_get(fake_server_proxy, 2);
+   /* The members come back in whatever order the hash they were built from
+      hands them over, so what is checked is that every name is there once
+      rather than which one is at which index. */
+   static const char * const expected[] = {
+      FAKE_SERVER_SUM_METHOD_NAME,
+      FAKE_SERVER_PING_METHOD_NAME,
+      FAKE_SERVER_DIV_MOD_METHOD_NAME,
+      FAKE_SERVER_PING_PAIR_METHOD_NAME,
+      FAKE_SERVER_PONG_SIGNAL_NAME,
+      FAKE_SERVER_PAIR_SIGNAL_NAME,
+   };
+   unsigned int i, j, count = EINA_C_ARRAY_LENGTH(expected);
+   unsigned int seen[EINA_C_ARRAY_LENGTH(expected)] = { 0 };
 
-   const char *actual_method1_name = eldbus_arguments_model_member_name_get(method1);
-   const char *actual_method2_name = eldbus_arguments_model_member_name_get(method2);
-   const char *actual_signal1_name = eldbus_arguments_model_member_name_get(signal1);
+   for (i = 0; i < count; i++)
+     {
+        Eldbus_Arguments_Model *child = efl_model_nth_child_get(fake_server_proxy, i);
+        const char *name = eldbus_arguments_model_member_name_get(child);
+        Eina_Bool found = EINA_FALSE;
 
-   ck_assert_ptr_ne(NULL, actual_method1_name);
-   ck_assert_ptr_ne(NULL, actual_method2_name);
-   ck_assert_ptr_ne(NULL, actual_signal1_name);
+        ck_assert_ptr_ne(NULL, name);
 
-   // Eldbus doesn't have order for method names. Methods order are determined by Eina_Hash
-   if (strcmp(FAKE_SERVER_SUM_METHOD_NAME, actual_method1_name) == 0)
-     ck_assert(strcmp(FAKE_SERVER_PING_METHOD_NAME, actual_method2_name) == 0);
-   else
-     ck_assert(strcmp(FAKE_SERVER_SUM_METHOD_NAME, actual_method2_name) == 0);
+        for (j = 0; j < count; j++)
+          {
+             if (!strcmp(expected[j], name))
+               {
+                  seen[j]++;
+                  found = EINA_TRUE;
+               }
+          }
 
-   ck_assert(strcmp(FAKE_SERVER_PONG_SIGNAL_NAME, actual_signal1_name) == 0);
+        ck_assert_msg(found, "unexpected member '%s'", name);
+     }
+
+   for (j = 0; j < count; j++)
+     {
+        ck_assert_msg(seen[j] == 1, "member '%s' seen %u times", expected[j], seen[j]);
+     }
 
    _teardown();
 }

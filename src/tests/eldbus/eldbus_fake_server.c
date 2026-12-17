@@ -14,7 +14,10 @@ static Eina_Bool _fakse_server_property_get(const Eldbus_Service_Interface *, co
 static Eldbus_Message *_fake_server_property_set(const Eldbus_Service_Interface *, const char *, Eldbus_Message_Iter *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_sum(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eldbus_Message *_fake_server_ping(const Eldbus_Service_Interface *, const Eldbus_Message *);
+static Eldbus_Message *_fake_server_div_mod(const Eldbus_Service_Interface *, const Eldbus_Message *);
+static Eldbus_Message *_fake_server_ping_pair(const Eldbus_Service_Interface *, const Eldbus_Message *);
 static Eina_Bool _fake_server_send_pong_signal(void *);
+static Eina_Bool _fake_server_send_pair_signal(void *);
 
 static Eldbus_Connection *conn;
 
@@ -29,16 +32,29 @@ static const Eldbus_Method methods[] = {
      _fake_server_ping,
       0
    },
+   {
+     FAKE_SERVER_DIV_MOD_METHOD_NAME,
+     ELDBUS_ARGS({"i", NULL}, {"i", NULL}), ELDBUS_ARGS({"i", NULL}, {"i", NULL}),
+     _fake_server_div_mod,
+      0
+   },
+   {
+     FAKE_SERVER_PING_PAIR_METHOD_NAME, ELDBUS_ARGS({"i", NULL}), NULL,
+     _fake_server_ping_pair,
+      0
+   },
    { NULL, NULL, NULL, NULL, 0 }
 };
 
 enum
 {
-   FAKE_SERVER_PONG_SIGNAL = 0
+   FAKE_SERVER_PONG_SIGNAL = 0,
+   FAKE_SERVER_PAIR_SIGNAL
 };
 
 static const Eldbus_Signal signals[] = {
    [FAKE_SERVER_PONG_SIGNAL] = {FAKE_SERVER_PONG_SIGNAL_NAME, ELDBUS_ARGS({ "i", NULL }), 0},
+   [FAKE_SERVER_PAIR_SIGNAL] = {FAKE_SERVER_PAIR_SIGNAL_NAME, ELDBUS_ARGS({ "i", NULL }, { "i", NULL }), 0},
    { NULL, NULL, 0 }
 };
 
@@ -94,6 +110,18 @@ _fake_server_sum(const Eldbus_Service_Interface *iface EINA_UNUSED, const Eldbus
 }
 
 static Eldbus_Message *
+_fake_server_div_mod(const Eldbus_Service_Interface *iface EINA_UNUSED, const Eldbus_Message *msg)
+{
+   int a, b;
+   if (!eldbus_message_arguments_get(msg, "ii", &a, &b) || !b)
+     return eldbus_message_error_new(msg, "Invalid arguments", "Error getting arguments..");
+
+   Eldbus_Message *reply = eldbus_message_method_return_new(msg);
+   eldbus_message_arguments_append(reply, "ii", a / b, a % b);
+   return reply;
+}
+
+static Eldbus_Message *
 _fake_server_ping(const Eldbus_Service_Interface *iface , const Eldbus_Message *msg)
 {
    int a;
@@ -108,6 +136,35 @@ _fake_server_ping(const Eldbus_Service_Interface *iface , const Eldbus_Message *
    ck_assert_ptr_ne(NULL, timer);
 
    return NULL;
+}
+
+static Eldbus_Message *
+_fake_server_ping_pair(const Eldbus_Service_Interface *iface, const Eldbus_Message *msg)
+{
+   int a;
+   if (!eldbus_message_arguments_get(msg, "i", &a))
+     return eldbus_message_error_new(msg, "Invalid arguments", "Error getting arguments..");
+
+   Fake_Server_Data *pd = eldbus_service_object_data_get(iface, FAKE_SERVER_DATA_KEY);
+   ck_assert_ptr_ne(NULL, pd);
+
+   pd->pair_first = a;
+   Ecore_Timer *timer = ecore_timer_add(0.1, _fake_server_send_pair_signal, iface);
+   ck_assert_ptr_ne(NULL, timer);
+
+   return NULL;
+}
+
+static Eina_Bool
+_fake_server_send_pair_signal(void *data)
+{
+   Eldbus_Service_Interface *iface = (Eldbus_Service_Interface*)data;
+
+   Fake_Server_Data *pd = eldbus_service_object_data_get(iface, FAKE_SERVER_DATA_KEY);
+   ck_assert_ptr_ne(NULL, pd);
+
+   eldbus_service_signal_emit(iface, FAKE_SERVER_PAIR_SIGNAL, pd->pair_first, pd->pair_first + 1);
+   return ECORE_CALLBACK_CANCEL;
 }
 
 static Eina_Bool

@@ -20,6 +20,7 @@ static Eo *fake_server_proxy = NULL;
 static Eldbus_Service_Interface *fake_server = NULL;
 static Fake_Server_Data fake_server_data = {0};
 static Eo *pong_signal = NULL;
+static Eo *pair_signal = NULL;
 
 static void
 _setup(void)
@@ -39,6 +40,9 @@ _setup(void)
 
    pong_signal = eldbus_signal_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PONG_SIGNAL_NAME);
    ck_assert_ptr_ne(NULL, pong_signal);
+
+   pair_signal = eldbus_signal_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PAIR_SIGNAL_NAME);
+   ck_assert_ptr_ne(NULL, pair_signal);
 }
 
 static void
@@ -149,6 +153,22 @@ EFL_START_TEST(signals)
 }
 EFL_END_TEST
 
+EFL_START_TEST(signal_with_two_arguments)
+{
+   Eldbus_Method_Model *ping_pair_method = eldbus_method_model_from_proxy_get(fake_server_proxy, FAKE_SERVER_PING_PAIR_METHOD_NAME);
+   ck_assert_ptr_ne(NULL, ping_pair_method);
+
+   check_efl_model_property_int_set(ping_pair_method, ARGUMENT_A, 40);
+
+   eldbus_method_model_call(ping_pair_method);
+
+   efl_model_wait_for_event(pair_signal, EFL_MODEL_EVENT_PROPERTIES_CHANGED);
+
+   check_efl_model_property_int_eq(pair_signal, "arg0", 40);
+   check_efl_model_property_int_eq(pair_signal, "arg1", 41);
+}
+EFL_END_TEST
+
 void eldbus_test_eldbus_signal_model(TCase *tc)
 {
    tcase_add_checked_fixture(tc, _setup, _teardown);
@@ -160,4 +180,5 @@ void eldbus_test_eldbus_signal_model(TCase *tc)
    tcase_add_test(tc, child_add);
    tcase_add_test(tc, child_del);
    tcase_add_test(tc, signals);
+   tcase_add_test(tc, signal_with_two_arguments);
 }

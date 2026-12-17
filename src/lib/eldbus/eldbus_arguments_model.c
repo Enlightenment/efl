@@ -16,7 +16,7 @@ static void _eldbus_arguments_model_properties_load(Eldbus_Arguments_Model_Data 
 static void _eldbus_arguments_model_unload(Eldbus_Arguments_Model_Data *);
 static Eina_Bool _eldbus_arguments_model_is_input_argument(Eldbus_Arguments_Model_Data *, const char *);
 static Eina_Bool _eldbus_arguments_model_is_output_argument(Eldbus_Arguments_Model_Data *, const char *);
-static Eina_Bool _eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *, Eina_Value *, const char *);
+static Eina_Bool _eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *, Eina_Value *, unsigned int, const char *);
 static unsigned int _eldbus_arguments_model_argument_index_get(Eldbus_Arguments_Model_Data *, const char *);
 
 static void
@@ -215,6 +215,7 @@ eldbus_arguments_model_process_arguments(Eldbus_Arguments_Model_Data *pd,
    Eina_Value *value_struct;
    Eina_Array *changed_properties;
    unsigned int i = 0;
+   unsigned int output = 0;
    Eina_Stringshare *property;
    Eina_Bool result = EINA_FALSE;
 
@@ -248,8 +249,9 @@ eldbus_arguments_model_process_arguments(Eldbus_Arguments_Model_Data *pd,
              ret = eina_array_push(changed_properties, property);
              EINA_SAFETY_ON_FALSE_GOTO(ret, on_error);
 
-             ret = _eldbus_arguments_model_property_set(pd, value_struct, property);
+             ret = _eldbus_arguments_model_property_set(pd, value_struct, output, property);
              EINA_SAFETY_ON_FALSE_GOTO(ret, on_error);
+             ++output;
           }
 
         ++i;
@@ -275,6 +277,7 @@ on_error:
 static Eina_Bool
 _eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *pd,
                                      Eina_Value *value_struct,
+                                     unsigned int output,
                                      const char *property)
 {
    Eina_Value *prop_value;
@@ -286,7 +289,9 @@ _eldbus_arguments_model_property_set(Eldbus_Arguments_Model_Data *pd,
    prop_value = eina_hash_find(pd->properties, property);
    EINA_SAFETY_ON_NULL_RETURN_VAL(prop_value, EINA_FALSE);
 
-   ret = eina_value_struct_value_get(value_struct, "arg0", &value);
+   /* The reply names its members arg0, arg1, ... in the order of the values it
+    * carries, which are the output arguments alone. */
+   ret = eina_value_struct_value_get(value_struct, eina_slstr_printf(ARGUMENT_FORMAT, output), &value);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(ret, EINA_FALSE);
 
    eina_value_flush(prop_value);
