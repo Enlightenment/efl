@@ -95,19 +95,13 @@ static inline char *
 eina_strndup(const char *str, size_t n)
 {
    char *ret;
-   const char *p;
    size_t slen = 0;
 
    if (!str)
      return NULL;
-   for (p = str; *p; p++)
+   while ((slen < n) && str[slen])
      {
-        slen = (size_t)(p - str) + 1;
-        if (slen > n)
-          {
-             slen = n;
-             break;
-          }
+        slen++;
      }
    ret = (char *)malloc(slen + 1); /* cast for C++ code */
    if (!ret)

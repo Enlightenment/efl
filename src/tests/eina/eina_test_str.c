@@ -21,6 +21,10 @@
 #endif
 
 #include <stdio.h>
+#ifndef _WIN32
+# include <sys/mman.h>
+# include <unistd.h>
+#endif
 
 #include <Eina.h>
 
@@ -389,6 +393,45 @@ EFL_START_TEST(str_convert)
 EFL_END_TEST
 #endif
 
+#ifndef _WIN32
+// The text sits hard against an unmapped page with no terminator after it,
+// so a read past the n bytes faults instead of finding whatever comes next.
+EFL_START_TEST(str_strndup_reads_at_most_n)
+{
+   const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+   char *mem, *text, *str;
+   Eina_Slice slice;
+
+   mem = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   ck_assert_ptr_ne(mem, MAP_FAILED);
+   ck_assert_int_eq(mprotect(mem + page, page, PROT_NONE), 0);
+   text = mem + page - 6;
+   memcpy(text, "abcdef", 6);
+
+   str = eina_strndup(text, 6);
+   ck_assert_str_eq(str, "abcdef");
+   free(str);
+
+   str = eina_strndup(text, 3);
+   ck_assert_str_eq(str, "abc");
+   free(str);
+
+   str = eina_strndup(text + 6, 0);
+   ck_assert_str_eq(str, "");
+   free(str);
+
+   slice.mem = text;
+   slice.len = 6;
+   str = eina_slice_strdup(slice);
+   ck_assert_str_eq(str, "abcdef");
+   free(str);
+
+   munmap(mem, 2 * page);
+}
+EFL_END_TEST
+#endif
+
 void
 eina_test_str(TCase *tc)
 {
@@ -398,6 +441,9 @@ eina_test_str(TCase *tc)
    tcase_add_test(tc, str_join_len);
    tcase_add_test(tc, str_memdup);
    tcase_add_test(tc, str_strftime);
+#ifndef _WIN32
+   tcase_add_test(tc, str_strndup_reads_at_most_n);
+#endif
 #ifdef HAVE_ICONV
    tcase_add_test(tc, str_convert);
 #endif
