@@ -235,7 +235,9 @@ _construct_drawable_nodes(Efl_Canvas_Vg_Container *parent, const LOTLayerNode *l
                                stops[i].b = (int)(((float)node->mGradient.stopPtr[i].b) * pa);
                                stops[i].a = node->mGradient.stopPtr[i].a;
                             }
-                          efl_gfx_gradient_stop_set(grad, stops, node->mGradient.stopCount);
+                          efl_gfx_gradient_stop_set(grad,
+                                                    (Eina_Slice){ .len = node->mGradient.stopCount * sizeof (Efl_Gfx_Gradient_Stop),
+                                                                  .mem = stops });
                           free(stops);
                        }
                      if (node->mStroke.enable)

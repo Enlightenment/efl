@@ -685,6 +685,108 @@ EFL_START_TEST(evas_vg_load_after_unload_draws_again)
 }
 EFL_END_TEST
 
+#ifdef BUILD_VG_LOADER_JSON
+// One rectangle, filled with a red to blue linear gradient.
+static const char _lottie_rect[] =
+   "{\"v\":\"5.5.2\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":100,\"h\":100,\"layers\":["
+   "{\"ty\":4,\"ind\":1,\"ip\":0,\"op\":1,\"st\":0,"
+   "\"ks\":{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":0,\"k\":0},"
+   "\"p\":{\"a\":0,\"k\":[0,0,0]},\"a\":{\"a\":0,\"k\":[0,0,0]},"
+   "\"s\":{\"a\":0,\"k\":[100,100,100]}},"
+   "\"shapes\":["
+   "{\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[50,50]},\"s\":{\"a\":0,\"k\":[40,40]},"
+   "\"r\":{\"a\":0,\"k\":0}},"
+   "{\"ty\":\"gf\",\"o\":{\"a\":0,\"k\":100},\"r\":1,\"t\":1,"
+   "\"s\":{\"a\":0,\"k\":[0,0]},\"e\":{\"a\":0,\"k\":[100,0]},"
+   "\"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,1,0,0,1,0,0,1]}}}"
+   "]}]}";
+
+static Eo *
+_vg_tree_find(Eo *node, Eina_Bool (*match)(Eo *node))
+{
+   Eina_Iterator *it;
+   Eo *child, *found = NULL;
+
+   if (match(node)) return node;
+   if (!efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS)) return NULL;
+
+   it = efl_canvas_vg_container_children_get(node);
+   EINA_ITERATOR_FOREACH(it, child)
+     {
+        found = _vg_tree_find(child, match);
+        if (found) break;
+     }
+   eina_iterator_free(it);
+   return found;
+}
+
+static Eina_Bool
+_vg_shape_has_gradient_fill(Eo *node)
+{
+   return efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS) &&
+      efl_canvas_vg_shape_fill_get(node);
+}
+
+static Eo *
+_lottie_load(Ecore_Evas **ee, Eina_File **f)
+{
+   Eo *vg;
+
+   *ee = ecore_evas_new("buffer", 0, 0, WIN_W, WIN_H, NULL);
+   ck_assert_ptr_nonnull(*ee);
+   // rlottie reads the mapping as a C string: keep the terminator, as edje
+   // does when it hands a Lottie file over.
+   *f = eina_file_virtualize("vg-rect.json", _lottie_rect,
+                             sizeof(_lottie_rect), EINA_TRUE);
+   ck_assert_ptr_nonnull(*f);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(*ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(100, 100));
+   ck_assert_int_eq(efl_file_simple_mmap_load(vg, *f, NULL), EINA_TRUE);
+   ck_assert_ptr_nonnull(efl_canvas_vg_object_root_node_get(vg));
+   return vg;
+}
+
+static void
+_lottie_unload(Ecore_Evas *ee, Eina_File *f, Eo *vg)
+{
+   efl_del(vg);
+   eina_file_close(f);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_vg_json_gradient_stops_are_loaded)
+{
+   const Efl_Gfx_Gradient_Stop *stops;
+   Ecore_Evas *ee;
+   Eina_File *f;
+   Eina_Slice s;
+   Eo *vg, *shape, *grad;
+
+   vg = _lottie_load(&ee, &f);
+   shape = _vg_tree_find(efl_canvas_vg_object_root_node_get(vg),
+                         _vg_shape_has_gradient_fill);
+   ck_assert_ptr_nonnull(shape);
+   grad = efl_canvas_vg_shape_fill_get(shape);
+   ck_assert(efl_isa(grad, EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS));
+
+   s = efl_gfx_gradient_stop_get(grad);
+   ck_assert_uint_eq(s.len / sizeof(Efl_Gfx_Gradient_Stop), 2);
+   stops = s.mem;
+   ck_assert(EINA_DBL_EQ(stops[0].offset, 0.0));
+   ck_assert_int_eq(stops[0].r, 255);
+   ck_assert_int_eq(stops[0].b, 0);
+   ck_assert_int_eq(stops[0].a, 255);
+   ck_assert(EINA_DBL_EQ(stops[1].offset, 1.0));
+   ck_assert_int_eq(stops[1].r, 0);
+   ck_assert_int_eq(stops[1].b, 255);
+   ck_assert_int_eq(stops[1].a, 255);
+
+   _lottie_unload(ee, f, vg);
+}
+EFL_END_TEST
+#endif
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -703,4 +805,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_file_set_drops_content);
    tcase_add_test(tc, evas_vg_unload_releases_mapping);
    tcase_add_test(tc, evas_vg_load_after_unload_draws_again);
+#ifdef BUILD_VG_LOADER_JSON
+   tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
+#endif
 }
