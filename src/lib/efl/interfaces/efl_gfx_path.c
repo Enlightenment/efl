@@ -181,8 +181,8 @@ _efl_gfx_path_path_set(Eo *obj, Efl_Gfx_Path_Data *pd,
          return;
      }
 
-   cmds_given = op.len / sizeof (Efl_Gfx_Path_Command);
-   pts_given = points.len / sizeof (double);
+   cmds_given = EINA_SLICE_COUNT(op, Efl_Gfx_Path_Command);
+   pts_given = EINA_SLICE_COUNT(points, double);
 
    /* How many coordinates the commands actually consume: a points array too
       short for them is refused rather than read past. */
@@ -1582,12 +1582,9 @@ _efl_gfx_path_copy_from(Eo *obj, Efl_Gfx_Path_Data *pd, const Eo *dup_from)
 
    /* from->commands_count counts the terminator, which path_set adds itself. */
    _efl_gfx_path_path_set(obj, pd,
-                          (Eina_Slice){ .len = from->commands_count
-                                               ? (from->commands_count - 1) * sizeof (Efl_Gfx_Path_Command)
-                                               : 0,
-                                        .mem = from->commands },
-                          (Eina_Slice){ .len = from->points_count * sizeof (double),
-                                        .mem = from->points });
+                          EINA_SLICE_N(from->commands,
+                                       from->commands_count ? (from->commands_count - 1) : 0),
+                          EINA_SLICE_N(from->points, from->points_count));
 }
 
 #include "interfaces/efl_gfx_path.eo.c"
