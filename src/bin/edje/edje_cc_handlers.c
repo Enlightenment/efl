@@ -2684,9 +2684,9 @@ _svg_path_parse_to_arrays(const char *svg,
 
       efl_gfx_path_get(shape, &cmd_slice, &pts_slice);
       cmds = cmd_slice.mem;
-      nc = cmd_slice.len / sizeof(Efl_Gfx_Path_Command);
+      nc = EINA_SLICE_COUNT(cmd_slice, Efl_Gfx_Path_Command);
       pts = pts_slice.mem;
-      np = pts_slice.len / sizeof(double);
+      np = EINA_SLICE_COUNT(pts_slice, double);
    }
 
    if ((!cmds) || (!nc))

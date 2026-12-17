@@ -363,8 +363,7 @@ _shape_write(const Edje_Vg_Live_Node *ln, const Edje_Color *cb,
                                 dash[i].gap, pos);
           }
         efl_gfx_shape_stroke_dash_set(vg,
-                                      (Eina_Slice){ .len = pairs * sizeof (Efl_Gfx_Dash),
-                                                    .mem = pairs ? dash : NULL });
+                                      EINA_SLICE_N(pairs ? dash : NULL, pairs));
      }
 
    /* Paths of the same commands are blended, others switch with step. */
@@ -379,20 +378,18 @@ _shape_write(const Edje_Vg_Live_Node *ln, const Edje_Color *cb,
                   points[i] = _mix(a->shape.points[i], n->shape.points[i], pos);
                }
              efl_gfx_path_set(vg,
-                              (Eina_Slice){ .len = n->shape.commands_count * sizeof (Efl_Gfx_Path_Command),
-                                            .mem = n->shape.commands },
-                              (Eina_Slice){ .len = n->shape.points_count * sizeof (double),
-                                            .mem = points });
+                              EINA_SLICE_N(n->shape.commands, n->shape.commands_count),
+                              EINA_SLICE_N(points, n->shape.points_count));
           }
         else
           {
              path_src = (step->shape.commands_count && step->shape.commands) ? step : n;
              if (path_src->shape.commands_count && path_src->shape.commands)
                efl_gfx_path_set(vg,
-                                (Eina_Slice){ .len = path_src->shape.commands_count * sizeof (Efl_Gfx_Path_Command),
-                                              .mem = path_src->shape.commands },
-                                (Eina_Slice){ .len = path_src->shape.points_count * sizeof (double),
-                                              .mem = path_src->shape.points });
+                                EINA_SLICE_N(path_src->shape.commands,
+                                             path_src->shape.commands_count),
+                                EINA_SLICE_N(path_src->shape.points,
+                                             path_src->shape.points_count));
           }
      }
 
@@ -476,8 +473,7 @@ _gradient_write(Efl_VG *vg, const Edje_Vg_Node *n, const Edje_Color *cb,
           }
         if (src->gradient.stops_count || (what & EDJE_VG_WRITE_STEP))
           efl_gfx_gradient_stop_set(vg,
-                                    (Eina_Slice){ .len = src->gradient.stops_count * sizeof (Efl_Gfx_Gradient_Stop),
-                                                  .mem = stops });
+                                    EINA_SLICE_N(stops, src->gradient.stops_count));
      }
 
    if (what & (EDJE_VG_WRITE_FIXED | EDJE_VG_WRITE_STEP))

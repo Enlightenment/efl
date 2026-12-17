@@ -34,7 +34,7 @@ _test_dash_get(const Eo *obj, const Efl_Gfx_Dash **dash, unsigned int *count)
    Eina_Slice s = efl_gfx_shape_stroke_dash_get(obj);
 
    if (dash) *dash = s.mem;
-   if (count) *count = s.len / sizeof (Efl_Gfx_Dash);
+   if (count) *count = EINA_SLICE_COUNT(s, Efl_Gfx_Dash);
 }
 
 static inline void
@@ -43,7 +43,7 @@ _test_stops_get(const Eo *obj, const Efl_Gfx_Gradient_Stop **stops, unsigned int
    Eina_Slice s = efl_gfx_gradient_stop_get(obj);
 
    if (stops) *stops = s.mem;
-   if (count) *count = s.len / sizeof (Efl_Gfx_Gradient_Stop);
+   if (count) *count = EINA_SLICE_COUNT(s, Efl_Gfx_Gradient_Stop);
 }
 
 #define VG_W 200
