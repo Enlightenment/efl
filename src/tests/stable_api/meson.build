@@ -40,6 +40,9 @@ stable_api_consumers = [
   ['canvas-primitives', 'consumer_canvas.c', 'build_evas', 'evas'],
   # multi-seat input: which seat clicked, and focusing for one of them
   ['efl-seat',        'consumer_efl_seat.c',        'build_elementary', 'elementary'],
+  # the accessibility API, whose wrapper headers must not gate it behind beta
+  ['efl-access', 'consumer_efl_access.c', 'build_elementary', 'elementary'],
+  ['elementary-access', 'consumer_elementary_access.c', 'build_elementary', 'elementary'],
 ]
 
 foreach consumer : stable_api_consumers

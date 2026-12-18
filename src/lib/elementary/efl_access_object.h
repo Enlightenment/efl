@@ -1,9 +1,9 @@
 #ifndef EFL_ACCESS_H
 #define EFL_ACCESS_H
 
-#ifdef EFL_BETA_API_SUPPORT
 #include "efl_access_object.eo.h"
 
+#ifdef EFL_BETA_API_SUPPORT
 /*
  * Sets a particilar state type for given state set.
  */
@@ -18,7 +18,11 @@
  * Gets value of a particilar state type for given state set.
  */
 #define STATE_TYPE_GET(state_set, type)   (state_set & (1ULL << type))
+#endif
 
+/* Efl_Access_Attribute is beta, as are the members that hand out a list of
+   them. */
+#ifdef EFL_BETA_API_SUPPORT
 /**
  * Free Efl_Access_Attributes_List
  */
@@ -29,7 +33,10 @@ EAPI void efl_access_attributes_list_free(Eina_List *list);
  */
 EAPI void
 efl_access_attribute_free(Efl_Access_Attribute *attr);
+#endif
 
+/* Efl.Access.Object.event_emit is beta, and so is every macro built on it. */
+#ifdef EFL_BETA_API_SUPPORT
 /**
  * Emits Accessible 'StateChanged' signal.
  */
@@ -121,6 +128,6 @@ efl_access_attribute_free(Efl_Access_Attribute *attr);
  */
 #define efl_access_removed(obj) \
    efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_REMOVED, NULL);
-
 #endif
+
 #endif

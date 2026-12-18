@@ -1,9 +1,10 @@
 #ifndef EFL_ACCESS_WINDOW_H
 #define EFL_ACCESS_WINDOW_H
 
-#ifdef EFL_BETA_API_SUPPORT
 #include "efl_access_window.eo.h"
 
+/* Efl.Access.Object.event_emit is beta, and so is every macro built on it. */
+#ifdef EFL_BETA_API_SUPPORT
 /**
  * Emits 'Window:Activated' accessible signal.
  */
@@ -45,6 +46,6 @@
  */
 #define efl_access_window_restored_signal_emit(obj) \
    efl_access_object_event_emit(obj, EFL_ACCESS_WINDOW_EVENT_WINDOW_RESTORED, NULL);
-
 #endif
+
 #endif
