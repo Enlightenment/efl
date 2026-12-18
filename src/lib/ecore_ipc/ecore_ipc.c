@@ -924,7 +924,7 @@ ecore_ipc_server_send(Ecore_Ipc_Server *svr, int major, int minor, int ref, int 
 {
    Ecore_Ipc_Msg_Head msg;
    int *head, md = 0, d, s;
-   unsigned char dat[sizeof(Ecore_Ipc_Msg_Head)];
+   unsigned char dat[sizeof(int) + (6 * sizeof(int))];
 
    if (!ECORE_MAGIC_CHECK(svr, ECORE_MAGIC_IPC_SERVER))
      {
@@ -1139,7 +1139,7 @@ ecore_ipc_client_send(Ecore_Ipc_Client *cl, int major, int minor, int ref, int r
 {
    Ecore_Ipc_Msg_Head msg;
    int *head, md = 0, d, s;
-   unsigned char dat[sizeof(Ecore_Ipc_Msg_Head)];
+   unsigned char dat[sizeof(int) + (6 * sizeof(int))];
 
    if (!ECORE_MAGIC_CHECK(cl, ECORE_MAGIC_IPC_CLIENT))
      {
