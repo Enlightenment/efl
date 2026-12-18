@@ -1,0 +1,77 @@
+# Moving to the unified API
+
+Elementary's `elm_*` widgets are frozen: they keep their exact signatures and behaviour,
+and they are not going away. The unified `Efl.Ui.*` API is where the work happens now.
+This guide collects what changes on the way across, and what changed inside the unified
+API itself before it froze.
+
+## Changes inside the unified API, 1.30
+
+Only relevant if you already write `Efl.Ui` code. Nothing here is a legacy break; these
+are shapes that were finalized before they froze.
+
+**A widget can be used, and subclassed, without `EFL_BETA_API_SUPPORT`.**
+`Efl.Ui.Widget` implemented mirroring and translation (`Efl.Ui.I18n`, `Efl.Ui.L10n`),
+the clipboard and drag and drop (`Efl.Ui.Selection`, `Efl.Ui.Dnd`) and the accessibility
+interfaces (`Efl.Access.Object`, `Efl.Access.Component`, `Efl.Access.Widget.Action`), and
+all of them were beta: an application that did not opt in to the beta API got widgets it
+could not do much with, and could not name what its own widgets implemented. They are
+stable now, along with `Efl.Config`, `Efl.Config_Global`, `Efl.Ui.Theme`,
+`Efl.Ui.Item_Clickable`, `Efl.Playable` and the focus manager classes a widget composes
+(`Efl.Ui.Focus.Manager_Calc`, `Manager_Sub`, `Composition` and `Layer`). The events of
+`Efl.Access.Object`, `Efl.Access.Text` and `Efl.Access.Window` stay beta: they are only
+reported to the accessibility bridge, and cannot be listened to as Eo events yet. No
+stable member of the C API is removed. In C#, the stable classes gain the interfaces they
+always implemented.
+
+A class that extends `Efl.Ui.Widget` no longer has to implement `Efl.Ui.I18n.language` and
+`Efl.Ui.L10n.l10n_text` to build: `Efl.Ui.Widget` has no text and no language of its own,
+and says so.
+
+**Accessible actions are counted, not listed.** `Efl.Access.Action.actions` returned an
+`Eina_List` of names, which no binding implements idiomatically, so it is replaced by
+`action_count`; the names are `action_name` over `0` to `action_count - 1`, which is what
+the list held. A class that mixes in `Efl.Access.Action` can now be written from any
+binding.
+
+**Turning screen reader support on has a name.** `Efl.Config_Global.accessibility_enabled`
+is the typed spelling of `efl_config_bool_set(cfg, "atspi_mode", EINA_TRUE)`. The string
+key still works and is the same setting.
+
+**An image reports a download with Eo events.** `Efl.Ui.Image` loads an `http://`,
+`https://` or `ftp://` file and, until now, said how it went only through smart callbacks.
+It declares `download,start`, `download,progress`, `download,done` and `download,error`
+events now, so a unified-API program, and a C++, C# or TypeScript one, can tell that a
+remote image arrived or will not. `Efl.Ui.Image_Zoomable` has declared these four events
+since 1.23 and inherits them from `Efl.Ui.Image` now, because `eolian` does not let a
+subclass own a name its parent declares. Its `EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_*`
+names keep working, and a program built against the old ones keeps getting the events.
+In TypeScript the properties of `ElImageZoomable` are the same. In C++ the binding does
+not repeat the events of a parent class in its children, so the `download_*_event`
+members leave `Image_Zoomable` and are used through `efl::ui::Image`, which it converts
+to. In C# `ImageZoomable` keeps
+`DownloadStart`, `DownloadProgress`, `DownloadDone` and `DownloadError` and the
+`Elm.Photocam.Progress` and `Elm.Photocam.Error` payloads, but the event argument classes
+are `ImageDownloadProgressEventArgs` and `ImageDownloadErrorEventArgs` instead of
+`ImageZoomableDownload...EventArgs`: a handler typed with the old class has to be
+retyped. The `download,*` smart callbacks are called as before.
+
+**Some beta members left `Efl.Ui.Widget` and `Efl.Ui.Image`.** `access_info` and the
+`access,changed` event belong to the legacy `elm_access` module, not to the accessibility
+a screen reader sees (that is `Efl.Access.Object.i18n_name` and `description`), so they
+left Eo; `elm_object_access_info_set()` and the `"access,changed"` smart callback work as
+before. `Efl.Ui.Image`'s `drop` event is `Efl.Ui.Dnd`'s `drop,dropped`; the legacy
+`"drop"` smart callback keeps its name and its payload.
+
+**A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
+checks that a stable class does not implement, composite or require a beta interface,
+mixin or class, as it already refused a stable class with a beta parent. EFL's own build
+fails on it; for your `.eo` files it is a warning in this release, and will be an error in
+a later one. Mark the class `@beta` as well, or stabilize what it depends on.
+
+## Writing something the toolkit does not have
+
+*Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;
+`src/tests/stable_api/consumer_widget_subclass.c` is a widget subclass that builds
+without the beta API and shows how many protected guards that takes. It returns its own
+focus manager from `focus_manager_create` and implements `Efl.Access.Action` directly.
