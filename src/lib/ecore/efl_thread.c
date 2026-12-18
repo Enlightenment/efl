@@ -801,6 +801,7 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
              {
                 eina_array_push(thdat->argv, eina_stringshare_add(argv));
              }
+           eina_accessor_free(acc);
         }
 
    }
