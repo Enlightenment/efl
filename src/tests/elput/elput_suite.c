@@ -10,6 +10,7 @@ static const Efl_Test_Case etc[] =
 {
 #if HAVE_ELPUT
    { "Elput", elput_test_elput },
+   { "Elput Async Open", elput_test_async_open },
 #endif
    { NULL, NULL }
 };

@@ -447,40 +447,27 @@ _logind_device_release(Elput_Manager *em, uint32_t major, uint32_t minor)
 }
 
 static void
-_logind_pipe_write_fd(Elput_Manager *em, int fd)
-{
-   int ret;
-
-   while (1)
-     {
-        ret = write(em->input.pipe, &fd, sizeof(int));
-        if (ret < 0)
-          {
-             if ((errno == EAGAIN) || (errno == EINTR))
-               continue;
-             WRN("Failed to write to input pipe");
-          }
-        break;
-     }
-   close(em->input.pipe);
-   em->input.pipe = -1;
-}
-
-static void
 _logind_device_take_cb(void *data, const Eldbus_Message *msg, Eldbus_Pending *pending)
 {
    Eina_Bool p = EINA_FALSE;
    const char *errname, *errmsg;
+   uintptr_t majo, mino;
    int ret, fd = -1;
-   int fl, flags;
-   Elput_Manager *em = data;
+   int fl;
+   Elput_Async_Open *ao = data;
+   Elput_Manager *em = ao->manager;
 
-   if (em->input.current_pending == pending)
-     em->input.current_pending = NULL;
+   em->input.pending_opens = eina_list_remove(em->input.pending_opens, pending);
+   majo = (uintptr_t)eldbus_pending_data_get(pending, "major");
+   mino = (uintptr_t)eldbus_pending_data_get(pending, "minor");
 
    if (eldbus_message_error_get(msg, &errname, &errmsg))
      {
         ERR("Eldbus Message Error: %s %s", errname, errmsg);
+        /* logind can still take the device for us once we stopped waiting:
+         * libdbus then drops its reply, and the device stays taken */
+        if (!strcmp(errname, ELDBUS_ERROR_PENDING_TIMEOUT))
+          _logind_device_release(em, majo, mino);
         goto err;
      }
 
@@ -492,56 +479,50 @@ _logind_device_take_cb(void *data, const Eldbus_Message *msg, Eldbus_Pending *pe
    fl = fcntl(fd, F_GETFL);
    if (fl < 0) goto err;
 
-   flags = (intptr_t)eldbus_pending_data_get(pending, "flags");
-
-   if (flags & O_NONBLOCK)
+   if (ao->flags & O_NONBLOCK)
      fl |= O_NONBLOCK;
 
    ret = fcntl(fd, F_SETFL, fl);
    if (ret < 0) goto err;
 
-   _logind_pipe_write_fd(em, fd);
-   return;
+   if (_elput_async_open_reply(ao, fd)) return;
+   WRN("Device %u:%u was taken after its open gave up",
+       (unsigned int)majo, (unsigned int)mino);
+   ao = NULL;
 
 err:
    if (fd >= 0)
      {
-        uintptr_t majo, mino;
-
         close(fd);
-        majo = (uintptr_t)eldbus_pending_data_get(pending, "major");
-        mino = (uintptr_t)eldbus_pending_data_get(pending, "minor");
         _logind_device_release(em, majo, mino);
      }
-   fd = -1;
-   _logind_pipe_write_fd(em, fd);
+   if (ao) _elput_async_open_reply(ao, -1);
 }
 
 static void
-_logind_device_take_async(Elput_Manager *em, int flags, uint32_t major, uint32_t minor)
+_logind_device_take_async(Elput_Async_Open *ao, uint32_t major, uint32_t minor)
 {
+   Elput_Manager *em = ao->manager;
    Eldbus_Message *msg;
-   intptr_t fd = -1;
+   Eldbus_Pending *pending;
 
    msg = eldbus_proxy_method_call_new(em->dbus.session, "TakeDevice");
    if (!msg)
      {
         ERR("Could not create method call for proxy");
-        _logind_pipe_write_fd(em, fd);
+        _elput_async_open_reply(ao, -1);
         return;
      }
 
    eldbus_message_arguments_append(msg, "uu", major, minor);
 
-   em->input.current_pending =
-     eldbus_proxy_send(em->dbus.session, msg, _logind_device_take_cb, em, -1);
-   if (!em->input.current_pending) CRIT("FAIL!");
-   eldbus_pending_data_set(em->input.current_pending, "major",
-                           (uintptr_t*)(uintptr_t)major);
-   eldbus_pending_data_set(em->input.current_pending, "minor",
-                           (uintptr_t*)(uintptr_t)minor);
-   eldbus_pending_data_set(em->input.current_pending, "flags",
-                           (intptr_t*)(intptr_t)flags);
+   /* a failed send has called _logind_device_take_cb() already */
+   pending =
+     eldbus_proxy_send(em->dbus.session, msg, _logind_device_take_cb, ao, -1);
+   if (!pending) return;
+   eldbus_pending_data_set(pending, "major", (uintptr_t*)(uintptr_t)major);
+   eldbus_pending_data_set(pending, "minor", (uintptr_t*)(uintptr_t)minor);
+   em->input.pending_opens = eina_list_append(em->input.pending_opens, pending);
 }
 
 static int
@@ -697,6 +678,9 @@ session_err:
 static void
 _logind_disconnect(Elput_Manager *em)
 {
+   /* each cancel runs _logind_device_take_cb(), which unlists it */
+   while (em->input.pending_opens)
+     eldbus_pending_cancel(eina_list_data_get(em->input.pending_opens));
    _logind_control_release(em);
    eldbus_proxy_unref(em->dbus.manager);
    eldbus_proxy_unref(em->dbus.session);
@@ -711,15 +695,14 @@ _logind_disconnect(Elput_Manager *em)
 }
 
 static void
-_logind_open_async(Elput_Manager *em, const char *path, int flags)
+_logind_open_async(Elput_Async_Open *ao)
 {
    struct stat st;
-   intptr_t fd = -1;
 
-   if ((stat(path, &st) < 0) || (!S_ISCHR(st.st_mode)))
-     _logind_pipe_write_fd(em, fd);
+   if ((stat(ao->path, &st) < 0) || (!S_ISCHR(st.st_mode)))
+     _elput_async_open_reply(ao, -1);
    else
-     _logind_device_take_async(em, flags, MAJOR(st.st_rdev), MINOR(st.st_rdev));
+     _logind_device_take_async(ao, MAJOR(st.st_rdev), MINOR(st.st_rdev));
 }
 
 static int

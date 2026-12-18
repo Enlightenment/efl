@@ -106,24 +106,13 @@ err:
 }
 
 static void
-_root_open_async(Elput_Manager *em, const char *path, int flags)
+_root_open_async(Elput_Async_Open *ao)
 {
-   int fd, ret;
+   int fd;
 
-   fd = _root_open(em, path, flags);
-   while (1)
-     {
-        ret = write(em->input.pipe, &fd, sizeof(int));
-        if (ret < 0)
-          {
-             if ((errno == EAGAIN) || (errno == EINTR))
-               continue;
-             WRN("Failed to write to input pipe");
-          }
-        break;
-     }
-   close(em->input.pipe);
-   em->input.pipe = -1;
+   fd = _root_open(ao->manager, ao->path, ao->flags);
+   if ((!_elput_async_open_reply(ao, fd)) && (fd >= 0))
+     close(fd);
 }
 
 static void

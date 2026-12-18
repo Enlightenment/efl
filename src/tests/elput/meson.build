@@ -1,7 +1,9 @@
 elput_suite_src = [
   'elput_suite.c',
   'elput_suite.h',
-  'elput_test_elput.c'
+  'elput_test_elput.c',
+  'elput_test_async_open.c',
+  '../../lib/elput/elput_async_open.c'
 ]
 
 elput_suite = executable('elput_suite',

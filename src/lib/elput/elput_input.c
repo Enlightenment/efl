@@ -27,56 +27,21 @@
 #include "elput_private.h"
 #include <libudev.h>
 
+/* logind answers TakeDevice in milliseconds: past this, the device is
+ * skipped rather than holding up every other one */
+#define ELPUT_ASYNC_OPEN_TIMEOUT 5.0
+
 static int
 _cb_open_restricted(const char *path, int flags, void *data)
 {
    Elput_Manager *em = data;
-   int ret = -1;
-   Elput_Async_Open *ao;
-   int p[2];
 
    if (!em->input.thread)
      return em->interface->open(em, path, flags);
-   if (!em->interface->open_async) return ret;
-   if (ecore_thread_check(em->input.thread)) return ret;
-   ao = calloc(1, sizeof(Elput_Async_Open));
-   if (!ao) return ret;
-   if (pipe2(p, O_CLOEXEC) < 0)
-     {
-        free(ao);
-        return ret;
-     }
-   ao->manager = em;
-   ao->path = strdup(path);
-   ao->flags = flags;
-   em->input.pipe = p[1];
-   ecore_thread_feedback(em->input.thread, ao);
-   while (!ecore_thread_check(em->input.thread))
-     {
-        int avail, fd;
-        fd_set rfds, wfds, exfds;
-        struct timeval tv, *t;
-
-        FD_ZERO(&rfds);
-        FD_ZERO(&wfds);
-        FD_ZERO(&exfds);
-        FD_SET(p[0], &rfds);
-        tv.tv_sec = 0;
-        tv.tv_usec = 300;
-        t = &tv;
-        avail = select(p[0] + 1, &rfds, &wfds, &exfds, t);
-        if (avail > 0)
-          {
-             if (read(p[0], &fd, sizeof(int)) < 1)
-               ret = -1;
-             else
-               ret = fd;
-             break;
-          }
-        if (avail < 0) break;
-     }
-   close(p[0]);
-   return ret;
+   if (!em->interface->open_async) return -1;
+   if (ecore_thread_check(em->input.thread)) return -1;
+   return _elput_async_open_request(em->input.thread, em, path, flags,
+                                    ELPUT_ASYNC_OPEN_TIMEOUT);
 }
 
 static void
@@ -347,12 +312,6 @@ _elput_input_init_cancel(void *data, Ecore_Thread *eth EINA_UNUSED)
 
    manager = data;
    manager->input.thread = NULL;
-   if (manager->input.current_pending)
-     {
-        eldbus_pending_cancel(manager->input.current_pending);
-        if (manager->input.pipe >= 0)
-          close(manager->input.pipe);
-     }
    if (manager->del)
      elput_manager_disconnect(manager);
 }
@@ -395,9 +354,7 @@ _elput_input_init_notify(void *data EINA_UNUSED, Ecore_Thread *eth EINA_UNUSED, 
    Elput_Async_Open *ao;
 
    ao = msg_data;
-   ao->manager->interface->open_async(ao->manager, ao->path, ao->flags);
-   free(ao->path);
-   free(ao);
+   ao->manager->interface->open_async(ao);
 }
 
 static void

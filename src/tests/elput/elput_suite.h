@@ -4,5 +4,6 @@
 # include <check.h>
 #include "../efl_check.h"
 void elput_test_elput(TCase *tc);
+void elput_test_async_open(TCase *tc);
 
 #endif

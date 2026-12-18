@@ -10,12 +10,14 @@ elput_src = files([
   'elput_touch.c',
   'elput_evdev.c',
   'elput_input.c',
+  'elput_async_open.c',
   'elput_logind.c',
   'elput_root.c',
   'elput_manager.c',
   'elput_gestures.c',
   'elput.c',
-  'elput_private.h'
+  'elput_private.h',
+  'elput_async_open.h'
 ])
 
 elput_ext_deps += dependency('libinput', version : ['>=1.7.0'])

@@ -11,6 +11,7 @@
 # include "Eeze.h"
 # include "Eldbus.h"
 # include <Elput.h>
+# include "elput_async_open.h"
 
 # include <ctype.h>
 # include <fcntl.h>
@@ -62,7 +63,7 @@ typedef struct _Elput_Interface
    Eina_Bool (*connect)(Elput_Manager **manager, const char *seat, unsigned int tty);
    void (*disconnect)(Elput_Manager *manager);
    int (*open)(Elput_Manager *manager, const char *path, int flags);
-   void (*open_async)(Elput_Manager *manager, const char *path, int flags);
+   void (*open_async)(Elput_Async_Open *ao);
    void (*close)(Elput_Manager *manager, int fd);
    Eina_Bool (*vt_set)(Elput_Manager *manager, int vt);
 } Elput_Interface;
@@ -75,8 +76,7 @@ typedef struct _Elput_Input
 
    Eina_List *seats;
    Ecore_Thread *thread;
-   Eldbus_Pending *current_pending;
-   int pipe;
+   Eina_List *pending_opens;
    int pointer_w, pointer_h;
    int rotation;
 
@@ -293,13 +293,6 @@ struct _Elput_Manager
    Eina_Bool del : 1;
    Eina_Bool only_gesture_events : 1;
 };
-
-typedef struct _Elput_Async_Open
-{
-   Elput_Manager *manager;
-   char *path;
-   int flags;
-} Elput_Async_Open;
 
 void _elput_input_enable(Elput_Manager *manager);
 void _elput_input_disable(Elput_Manager *manager);
