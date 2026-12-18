@@ -787,6 +787,52 @@ EFL_END_TEST
 #ifndef _WIN32
 /////// fork
 
+typedef struct
+{
+   const char *path;
+   Eina_Bool created;
+} Fork_Watch;
+
+static Eina_Bool
+_fork_file_created_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   Fork_Watch *watch = data;
+   Eio_Monitor_Event *ev = event;
+
+   if (strcmp(ev->filename, watch->path)) return ECORE_CALLBACK_PASS_ON;
+   watch->created = EINA_TRUE;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+static Eina_Bool
+_fork_wait_over(void *data)
+{
+   Ecore_Timer **over = data;
+
+   *over = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Creates the file and runs the loop until its monitor tells, or a second */
+static Eina_Bool
+_fork_file_create_wait(Fork_Watch *watch, const char *path)
+{
+   Ecore_Event_Handler *handler;
+   Ecore_Timer *over;
+
+   watch->path = path;
+   watch->created = EINA_FALSE;
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _fork_file_created_cb, watch);
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, (void *)path);
+   over = ecore_timer_add(1.0, _fork_wait_over, &over);
+   ecore_main_loop_begin();
+   if (over) ecore_timer_del(over);
+   ecore_event_handler_del(handler);
+   return watch->created;
+}
+
 static int _fork_errors = 0;
 
 static void
@@ -821,6 +867,38 @@ _fork_child_ok(pid_t child, int result_fd)
    if (read(result_fd, &result, 1) != 1) return EINA_FALSE;
    return WIFEXITED(status) && (result == 0);
 }
+
+/* The child takes its watches to an inotify instance of its own: they work
+ * there, and the parent keeps the ones of the instance they shared. */
+EFL_START_TEST(eio_test_monitor_fork_reset_keeps_watches)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   char path[PATH_MAX];
+   Fork_Watch watch;
+   int result_pipe[2];
+   pid_t child;
+
+   _cancel_timeout();
+   eio_monitor_add(dirname);
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   if (child == 0)
+     {
+        ecore_fork_reset();
+        snprintf(path, sizeof(path), "%s/child", dirname);
+        _fork_child_exit(result_pipe[1], _fork_file_create_wait(&watch, path));
+     }
+   ck_assert_int_gt(child, 0);
+   close(result_pipe[1]);
+   ck_assert(_fork_child_ok(child, result_pipe[0]));
+   close(result_pipe[0]);
+
+   snprintf(path, sizeof(path), "%s/parent", dirname);
+   ck_assert(_fork_file_create_wait(&watch, path));
+
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
 
 /* eio starts again with no inotify instance to have, the descriptors being
  * all taken: a child that resets, then shuts down, has nothing of the
@@ -901,6 +979,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory_one_removed);
 #ifndef _WIN32
+   tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
 #endif
 }

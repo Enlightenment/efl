@@ -50,6 +50,7 @@ struct _Eio_Monitor_Backend
 
 static Ecore_Fd_Handler *_inotify_fdh = NULL;
 static Eina_Hash *_inotify_monitors = NULL;
+static Eina_Bool reseting;
 
 #define EIO_INOTIFY_LINE(Ino, Ef, Ed)		\
   { Ino, &EIO_MONITOR_##Ef, &EIO_MONITOR_##Ed }
@@ -73,7 +74,9 @@ _eio_inotify_del(void *data)
    Eio_Monitor_Backend *emb = data;
    int fd;
 
-   if (emb->hwnd)
+   /* the watches a fork reset drops were made on an instance that is closed
+    * by then, and the number of its descriptor may be the new one's */
+   if ((emb->hwnd) && (!reseting))
      {
         fd = ecore_main_fd_handler_fd_get(_inotify_fdh);
         inotify_rm_watch(fd, emb->hwnd);
@@ -157,7 +160,6 @@ _eio_inotify_handler(void *data EINA_UNUSED, Ecore_Fd_Handler *fdh)
 /**
  * @endcond
  */
-static Eina_Bool reseting;
 static Eina_Bool fork_reset_registered;
 static void
 _eio_monitor_reset(void *data EINA_UNUSED)
@@ -177,8 +179,8 @@ _eio_monitor_reset(void *data EINA_UNUSED)
           eio_monitor_backend_add(backend->parent);
         eina_iterator_free(it);
      }
-   reseting = 0;
    eina_hash_free(h);
+   reseting = 0;
 }
 /*============================================================================*
  *                                 Global                                     *
