@@ -22,6 +22,8 @@ typedef struct _Efl_Ui_Scroll_Manager_Data
 
    Evas_Object                  *parent;
 
+   double                        pagerel_x, pagerel_y;
+
    Efl_Ui_Scrollbar_Mode         hbar_mode, vbar_mode;
 
    Ecore_Timer                  *hbar_timer, *vbar_timer;
@@ -80,6 +82,10 @@ typedef struct _Efl_Ui_Scroll_Manager_Data
       Evas_Coord x, y;
    } step, page;
 
+   Eina_Position2D                current_page; /**< Last page reported or synced */
+   Eina_Position2D                page_wanted; /**< page_show waiting for a layout */
+   Eina_Position2D                page_heading; /**< Page the animation under way rests on */
+
    struct
    {
       struct
@@ -127,6 +133,13 @@ typedef struct _Efl_Ui_Scroll_Manager_Data
    Eina_Bool  loop_v : 1;
    Eina_Bool  scrolling : 1;
    Eina_Bool  wheel_enabled : 1;
+   Eina_Bool  page_snap_x : 1;
+   Eina_Bool  page_snap_y : 1;
+   Eina_Bool  page_wanted_set : 1;
+   Eina_Bool  page_heading_set : 1;
+   Eina_Bool  page_resize_pending : 1;
+   Eina_Bool  page_resize_viewport : 1;
+   Eina_Bool  page_job : 1;
 } Efl_Ui_Scroll_Manager_Data;
 
 #endif

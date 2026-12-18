@@ -1,6 +1,7 @@
 class @beta Efl.Ui.Scroll.Manager extends Efl.Object implements
                              Efl.Ui.I18n,
                              Efl.Ui.Scrollable,
+                             Efl.Ui.Scrollable_Paged,
                              Efl.Ui.Scrollbar
 {
    [[Efl ui scroll manager class]]
@@ -37,6 +38,12 @@ class @beta Efl.Ui.Scroll.Manager extends Efl.Object implements
       Efl.Ui.Scrollable.match_content { set; }
       Efl.Ui.Scrollable.step_size { set; get; }
       Efl.Ui.Scrollable.wheel_enabled { set; get; }
+      Efl.Ui.Scrollable_Paged.page_size { set; get; }
+      Efl.Ui.Scrollable_Paged.page_relative { set; get; }
+      Efl.Ui.Scrollable_Paged.page_snap { set; get; }
+      Efl.Ui.Scrollable_Paged.current_page { get; }
+      Efl.Ui.Scrollable_Paged.last_page { get; }
+      Efl.Ui.Scrollable_Paged.page_show;
       Efl.Ui.Scrollbar.bar_mode { get; set; }
       Efl.Ui.Scrollbar.bar_size { get; }
       Efl.Ui.Scrollbar.bar_position { get; set; }

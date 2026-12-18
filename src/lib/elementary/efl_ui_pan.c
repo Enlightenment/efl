@@ -41,10 +41,11 @@ _efl_ui_pan_efl_gfx_entity_size_set(Eo *obj, Efl_Ui_Pan_Data *psd, Eina_Size2D s
    if (_evas_object_intercept_call(obj, EVAS_OBJECT_INTERCEPT_CB_RESIZE, 0, sz.w, sz.h))
      return;
 
-   efl_gfx_entity_size_set(efl_super(obj, MY_CLASS), sz);
-
+   /* the size is in place before the size changed event says it is */
    psd->w = sz.w;
    psd->h = sz.h;
+
+   efl_gfx_entity_size_set(efl_super(obj, MY_CLASS), sz);
 
    evas_object_smart_changed(obj);
 }

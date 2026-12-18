@@ -84,10 +84,15 @@ static Eina_Bool _scroll_manager_bounce_y_animator_del(Efl_Ui_Scroll_Manager_Dat
 
 // Util
 static void _scroll_manager_scrollto(Efl_Ui_Scroll_Manager_Data *sd, Evas_Coord x, Evas_Coord y);
-static void _scroll_manager_animators_drop(Evas_Object *obj);
+static Eina_Bool _scroll_manager_animators_drop(Evas_Object *obj);
 
 // ETC
 static void _efl_ui_scroll_manager_wanted_coordinates_update(Efl_Ui_Scroll_Manager_Data *sd, Evas_Coord x,Evas_Coord y);
+static Eina_Bool _page_report(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D from);
+static Eina_Bool _page_settle(Efl_Ui_Scroll_Manager_Data *sd);
+static Eina_Bool _efl_ui_scroll_manager_rest(Efl_Ui_Scroll_Manager_Data *sd);
+static Eina_Bool _scroll_region(Efl_Ui_Scroll_Manager_Data *sd, Eina_Rect rect,
+                                Eina_Bool animation);
 // --- Prototypes //
 
 static inline double
@@ -161,11 +166,597 @@ _efl_ui_scroll_manager_scroll_start(Efl_Ui_Scroll_Manager_Data *sd)
    efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_STARTED, NULL);
 }
 
-static void
+/* The scroll came to rest: that is where a resize that had to wait for it is
+ * applied, and the page it is on is reported. A handler may delete the
+ * scroller, and the manager and its data go with it: EINA_FALSE says so, and
+ * nothing of them may be touched after that.
+ */
+static Eina_Bool
 _efl_ui_scroll_manager_scroll_stop(Efl_Ui_Scroll_Manager_Data *sd)
 {
+   Eo *manager = sd->obj;
+   Eina_Bool alive;
+
    sd->scrolling = EINA_FALSE;
+   efl_weak_ref(&manager);
    efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_FINISHED, NULL);
+   alive = manager && _page_settle(sd);
+   efl_weak_unref(&manager);
+
+   return alive;
+}
+
+/* One axis of the paging arithmetic, measured once. Pages are counted from the
+ * first one in reading direction, so on a mirrored horizontal axis page 0 is
+ * the one at the right end of the content.
+ */
+typedef struct _Page_Axis Page_Axis;
+
+struct _Page_Axis
+{
+   int       size;    /* pixels in a page, zero where the axis does not page */
+   int       min;     /* pan position of the start of the content */
+   int       max;     /* furthest the content goes from min */
+   int       content; /* size of the content, which a loop repeats */
+   Eina_Bool mirrored : 1;
+   Eina_Bool loop : 1;
+};
+
+/* A page's size in pixels. page_relative wins where it is set, because "one
+ * viewport" has to keep meaning that when the viewport resizes.
+ */
+static int
+_page_axis_size_eval(int viewport, int absolute, double relative)
+{
+   double size;
+
+   if (relative <= 0.0) return (absolute > 0) ? absolute : 0;
+
+   size = viewport * relative;
+   return (size < INT_MAX) ? (int) size : INT_MAX;
+}
+
+static Page_Axis
+_page_axis_get(Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool horiz)
+{
+   Eina_Rect vp = efl_ui_scrollable_viewport_geometry_get(sd->obj);
+   Eina_Position2D min = efl_ui_pan_position_min_get(sd->pan_obj);
+   Eina_Position2D max = efl_ui_pan_position_max_get(sd->pan_obj);
+   Eina_Size2D content = efl_ui_pan_content_size_get(sd->pan_obj);
+   Page_Axis axis;
+
+   axis.size = horiz ? _page_axis_size_eval(vp.w, sd->page.x, sd->pagerel_x)
+                     : _page_axis_size_eval(vp.h, sd->page.y, sd->pagerel_y);
+   axis.min = horiz ? min.x : min.y;
+   axis.max = horiz ? max.x : max.y;
+   axis.content = horiz ? content.w : content.h;
+   axis.mirrored = horiz && sd->is_mirrored;
+   axis.loop = horiz ? sd->loop_h : sd->loop_v;
+
+   if (axis.max < 0) axis.max = 0;
+
+   return axis;
+}
+
+/* A loop has no edge for a scroll to come to rest against. */
+static Eina_Bool
+_page_axis_snaps(Efl_Ui_Scroll_Manager_Data *sd, const Page_Axis *axis, Eina_Bool horiz)
+{
+   return (horiz ? sd->page_snap_x : sd->page_snap_y) && (axis->size > 0) && !axis->loop;
+}
+
+/* The distance of a position from the start of the first page. */
+static int
+_page_axis_rel(const Page_Axis *axis, int pos)
+{
+   int rel = pos - axis->min;
+
+   return axis->mirrored ? axis->max - rel : rel;
+}
+
+static int
+_page_axis_pos(const Page_Axis *axis, int rel)
+{
+   return axis->min + (axis->mirrored ? axis->max - rel : rel);
+}
+
+/* Where a page starts. The content ends before a partial last page could, so
+ * that page starts where the content's end lets it. */
+static int
+_page_axis_rel_origin(const Page_Axis *axis, int index)
+{
+   int64_t rel = (int64_t) index * axis->size;
+
+   if (!axis->loop && (rel > axis->max)) rel = axis->max;
+
+   return (int) rel;
+}
+
+/* The last page is the first one that starts at the end of the content. */
+static int
+_page_axis_last(const Page_Axis *axis)
+{
+   if (axis->size <= 0) return 0;
+
+   if (axis->loop)
+     return (axis->content > 0) ? ((axis->content - 1) / axis->size) : 0;
+
+   return (axis->max > 0) ? (((axis->max - 1) / axis->size) + 1) : 0;
+}
+
+static int
+_page_axis_origin(const Page_Axis *axis, int index)
+{
+   int last = _page_axis_last(axis);
+
+   if (index > last) index = last;
+   if (index < 0) index = 0;
+
+   return _page_axis_pos(axis, _page_axis_rel_origin(axis, index));
+}
+
+/* The page a position sits on: the nearest one, so a position a hair past a
+ * boundary does not read as the previous page.
+ */
+static int
+_page_axis_at(const Page_Axis *axis, int pos)
+{
+   int rel = _page_axis_rel(axis, pos);
+   int last = _page_axis_last(axis);
+   int index, before, after;
+
+   if ((axis->size <= 0) || (rel <= 0)) return 0;
+
+   index = rel / axis->size;
+   if (index >= last) return last;
+
+   before = _page_axis_rel_origin(axis, index);
+   after = _page_axis_rel_origin(axis, index + 1);
+
+   return ((rel - before) < (after - rel)) ? index : index + 1;
+}
+
+/* The next page start from a position in a direction, in pan coordinates: the
+ * one ahead when the position is between two, the neighbour when on one.
+ */
+static int
+_page_axis_step(const Page_Axis *axis, int pos, int dir)
+{
+   Eina_Bool forward = axis->mirrored ? (dir < 0) : (dir > 0);
+   int rel = _page_axis_rel(axis, pos);
+   int last = _page_axis_last(axis);
+   int index;
+
+   if (rel < 0) rel = 0;
+   if (forward) index = (rel / axis->size) + 1;
+   else index = (rel > 0) ? ((rel - 1) / axis->size) : 0;
+   if (index > last) index = last;
+
+   return _page_axis_pos(axis, _page_axis_rel_origin(axis, index));
+}
+
+/* Where a flick let go at pos, which would have coasted to dest, comes to
+ * rest: on the page nearest to dest, and at least on the next page in the
+ * direction of the flick, so that a flick too short to cross half a page still
+ * turns it. dir is in pan coordinates and zero when the flick does not move
+ * along this axis, which then settles where it is.
+ */
+static int
+_page_axis_flick(const Page_Axis *axis, int pos, int dest, int dir)
+{
+   int target, next;
+
+   if (!dir) return _page_axis_origin(axis, _page_axis_at(axis, pos));
+
+   target = _page_axis_origin(axis, _page_axis_at(axis, dest));
+   next = _page_axis_step(axis, pos, dir);
+   if (((dir > 0) && (target < next)) || ((dir < 0) && (target > next)))
+     target = next;
+
+   return target;
+}
+
+static Eina_Bool
+_page_enabled(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   return (sd->page.x > 0) || (sd->page.y > 0) ||
+          (sd->pagerel_x > 0.0) || (sd->pagerel_y > 0.0);
+}
+
+static Eina_Position2D
+_page_at(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D pos)
+{
+   Page_Axis x = _page_axis_get(sd, EINA_TRUE);
+   Page_Axis y = _page_axis_get(sd, EINA_FALSE);
+
+   return EINA_POSITION2D(_page_axis_at(&x, pos.x), _page_axis_at(&y, pos.y));
+}
+
+static Eina_Position2D
+_last_page_get(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   Page_Axis x, y;
+
+   if (!sd->pan_obj) return EINA_POSITION2D(0, 0);
+
+   x = _page_axis_get(sd, EINA_TRUE);
+   y = _page_axis_get(sd, EINA_FALSE);
+
+   return EINA_POSITION2D(_page_axis_last(&x), _page_axis_last(&y));
+}
+
+/* Where a page starts, clamped to pages that exist. An axis that does not page
+ * stays where it is. */
+static Eina_Position2D
+_page_origin(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D page_idx)
+{
+   Eina_Position2D pos = efl_ui_pan_position_get(sd->pan_obj);
+   Page_Axis x = _page_axis_get(sd, EINA_TRUE);
+   Page_Axis y = _page_axis_get(sd, EINA_FALSE);
+
+   if (x.size > 0) pos.x = _page_axis_origin(&x, page_idx.x);
+   if (y.size > 0) pos.y = _page_axis_origin(&y, page_idx.y);
+
+   return pos;
+}
+
+/* Where a scroll that would end at pos comes to rest: on the nearest page on
+ * each axis that snaps, where it is on the others.
+ */
+static Eina_Position2D
+_page_snap(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D pos)
+{
+   Page_Axis x, y;
+
+   if (!sd->pan_obj) return pos;
+
+   x = _page_axis_get(sd, EINA_TRUE);
+   y = _page_axis_get(sd, EINA_FALSE);
+
+   if (_page_axis_snaps(sd, &x, EINA_TRUE))
+     pos.x = _page_axis_origin(&x, _page_axis_at(&x, pos.x));
+   if (_page_axis_snaps(sd, &y, EINA_FALSE))
+     pos.y = _page_axis_origin(&y, _page_axis_at(&y, pos.y));
+
+   return pos;
+}
+
+/* Where a wheel notch of d takes a scroll that is at pos on one axis: a step,
+ * or to the next page start where that axis snaps. A step smaller than half a
+ * page would only be undone by the snap, leaving the wheel dead. On an axis
+ * that snaps a notch is one page, however fast the wheel is turned: d says
+ * which way, and the acceleration that makes a step longer does not apply.
+ */
+static Evas_Coord
+_wheel_advance(Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool horiz, Evas_Coord pos, int d)
+{
+   Evas_Coord step = d * (horiz ? sd->step.x : sd->step.y);
+   Page_Axis axis;
+
+   if (!(horiz ? sd->page_snap_x : sd->page_snap_y)) return pos + step;
+
+   axis = _page_axis_get(sd, horiz);
+   if (!_page_axis_snaps(sd, &axis, horiz)) return pos + step;
+   if (!d) return pos;
+
+   return _page_axis_step(&axis, pos, d);
+}
+
+/* What the position says the page is, kept without telling anyone: placing the
+ * content directly is not a scroll coming to rest. A resize that has yet to be
+ * applied is about to move the content to the page that is kept, which the
+ * position does not say any more.
+ */
+static void
+_page_sync(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   if (!sd->pan_obj || sd->page_resize_pending) return;
+
+   sd->page_heading_set = EINA_FALSE;
+   sd->current_page = _page_enabled(sd) ?
+     _page_at(sd, efl_ui_pan_position_get(sd->pan_obj)) : EINA_POSITION2D(0, 0);
+}
+
+/* The page the content is on, reported if it is not the one it was on at from.
+ * Only for a scroll that has come to rest. EINA_FALSE says that a handler
+ * deleted the scroller, and nothing of the manager may be touched after that.
+ */
+static Eina_Bool
+_page_report(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D from)
+{
+   Eo *manager = sd->obj;
+   Eina_Position2D at;
+   Eina_Bool alive;
+
+   if (!sd->pan_obj || !_page_enabled(sd)) return EINA_TRUE;
+
+   at = _page_at(sd, efl_ui_pan_position_get(sd->pan_obj));
+   sd->current_page = at;
+   if ((at.x == from.x) && (at.y == from.y)) return EINA_TRUE;
+
+   efl_weak_ref(&manager);
+   efl_event_callback_call(sd->parent, EFL_UI_SCROLLABLE_EVENT_PAGE_CHANGED, &at);
+   alive = !!manager;
+   efl_weak_unref(&manager);
+
+   return alive;
+}
+
+/* Pages are measured against the viewport and the content, which a scroller
+ * does not have before its first layout. */
+static Eina_Bool
+_page_layout_known(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   Eina_Rect vp = efl_ui_scrollable_viewport_geometry_get(sd->obj);
+   Eina_Size2D content = efl_ui_pan_content_size_get(sd->pan_obj);
+
+   return (vp.w > 0) && (vp.h > 0) && (content.w > 0) && (content.h > 0);
+}
+
+/* Shows a page. Without animation it is wanted from then on, until a scroll of
+ * another kind says otherwise, as the region of scroll() is: content that is
+ * still being laid out does not have the page yet, and one that is resized has
+ * to keep showing it. EINA_FALSE says that a handler of what the scroll reports
+ * deleted the scroller, and nothing of the manager may be touched after that.
+ */
+static Eina_Bool
+_page_show(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D page_idx, Eina_Bool animation)
+{
+   Eina_Position2D target;
+   Eina_Rect vp;
+
+   if (!sd->pan_obj) return EINA_TRUE;
+
+   if (!_page_layout_known(sd))
+     {
+        sd->page_wanted = page_idx;
+        sd->page_wanted_set = EINA_TRUE;
+        return EINA_TRUE;
+     }
+
+   target = _page_origin(sd, page_idx);
+   vp = efl_ui_scrollable_viewport_geometry_get(sd->obj);
+
+   if (!_scroll_region(sd, EINA_RECT(target.x, target.y, vp.w, vp.h), animation))
+     return EINA_FALSE;
+
+   if (!animation)
+     {
+        sd->page_wanted = page_idx;
+        sd->page_wanted_set = EINA_TRUE;
+     }
+
+   return EINA_TRUE;
+}
+
+/* Whether a resize moves this axis to keep its page: where it snaps, and, when
+ * it is the viewport that changed, where a page is a share of the viewport. */
+static Eina_Bool
+_page_axis_keeps(Efl_Ui_Scroll_Manager_Data *sd, const Page_Axis *axis,
+                 Eina_Bool horiz, Eina_Bool viewport)
+{
+   if ((axis->size <= 0) || axis->loop) return EINA_FALSE;
+   if (horiz ? sd->page_snap_x : sd->page_snap_y) return EINA_TRUE;
+
+   return viewport && (horiz ? (sd->pagerel_x > 0.0) : (sd->pagerel_y > 0.0));
+}
+
+/* Moves the axes that keep their page to the start of page, or of the last
+ * one when that is gone, which is then reported. EINA_FALSE says that a
+ * handler of what that reports deleted the scroller, and nothing of the
+ * manager may be touched after that.
+ */
+static Eina_Bool
+_page_keep(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D page, Eina_Bool viewport)
+{
+   Eina_Position2D cur, target;
+   Page_Axis x, y;
+   Eina_Bool keep_x, keep_y;
+   Eina_Rect vp;
+
+   x = _page_axis_get(sd, EINA_TRUE);
+   y = _page_axis_get(sd, EINA_FALSE);
+   keep_x = _page_axis_keeps(sd, &x, EINA_TRUE, viewport);
+   keep_y = _page_axis_keeps(sd, &y, EINA_FALSE, viewport);
+   if (!keep_x && !keep_y) return EINA_TRUE;
+
+   cur = target = efl_ui_pan_position_get(sd->pan_obj);
+   if (keep_x) target.x = _page_axis_origin(&x, page.x);
+   if (keep_y) target.y = _page_axis_origin(&y, page.y);
+   if ((target.x == cur.x) && (target.y == cur.y))
+     return _page_report(sd, sd->current_page);
+
+   vp = efl_ui_scrollable_viewport_geometry_get(sd->obj);
+   return _scroll_region(sd, EINA_RECT(target.x, target.y, vp.w, vp.h), EINA_FALSE);
+}
+
+/* A resize of the viewport or of the content keeps the page, not the pixels:
+ * where the scroller pages by the viewport or snaps, it moves to the start of
+ * the page it was on, or to the last page when that one is gone, which is then
+ * reported. A page that was shown without animation is the one that is kept,
+ * wherever the content has been put since. A resize that comes while a scroll
+ * is under way or a finger is down waits for the end of it, and keeps the page
+ * that scroll was heading for. EINA_FALSE says that a handler deleted the
+ * scroller, and nothing of the manager may be touched after that.
+ */
+static Eina_Bool
+_page_resize_apply(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   Eina_Position2D kept, cur, target;
+   Eina_Bool viewport = sd->page_resize_viewport;
+
+   if (!sd->pan_obj || !_page_layout_known(sd))
+     {
+        sd->page_resize_pending = EINA_FALSE;
+        sd->page_resize_viewport = EINA_FALSE;
+        return EINA_TRUE;
+     }
+
+   if (sd->page_wanted_set)
+     {
+        sd->page_resize_pending = EINA_FALSE;
+        sd->page_resize_viewport = EINA_FALSE;
+        cur = efl_ui_pan_position_get(sd->pan_obj);
+        target = _page_origin(sd, sd->page_wanted);
+        if ((target.x == cur.x) && (target.y == cur.y)) return EINA_TRUE;
+
+        return _page_show(sd, sd->page_wanted, EINA_FALSE);
+     }
+
+   if (sd->scrolling || sd->down.now) return EINA_TRUE;
+
+   kept = sd->page_heading_set ? sd->page_heading : sd->current_page;
+   sd->page_resize_pending = EINA_FALSE;
+   sd->page_resize_viewport = EINA_FALSE;
+   sd->page_heading_set = EINA_FALSE;
+
+   return _page_keep(sd, kept, viewport);
+}
+
+/* The end of a scroll, or of a press: a resize that waited for it is applied,
+ * and the page the content is on is reported, whichever way it got there.
+ * EINA_FALSE says that a handler deleted the scroller, and nothing of the
+ * manager may be touched after that.
+ */
+static Eina_Bool
+_page_settle(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   if (sd->page_resize_pending) return _page_resize_apply(sd);
+
+   sd->page_heading_set = EINA_FALSE;
+   return _page_report(sd, sd->current_page);
+}
+
+static Eina_Value
+_page_resize_job(Eo *obj EINA_UNUSED, void *data, const Eina_Value v)
+{
+   Efl_Ui_Scroll_Manager_Data *sd = data;
+
+   sd->page_job = EINA_FALSE;
+   if (sd->page_resize_pending) _page_resize_apply(sd);
+
+   return v;
+}
+
+/* The callbacks of the pan only note that the viewport or the content changed
+ * size: they run from inside the layout of the widgets, and the handlers of
+ * the events that moving the content causes, which may delete the scroller, do
+ * not belong there. The page is kept from the main loop.
+ */
+static void
+_page_resize_request(Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool viewport)
+{
+   if (!sd->pan_obj || !_page_enabled(sd)) return;
+
+   sd->page_resize_pending = EINA_TRUE;
+   if (viewport) sd->page_resize_viewport = EINA_TRUE;
+   if (sd->page_job) return;
+
+   sd->page_job = EINA_TRUE;
+   efl_future_then(sd->obj, efl_loop_job(efl_main_loop_get()),
+                   .success = _page_resize_job, .data = sd);
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_size_set(Eo *obj EINA_UNUSED,
+                                                             Efl_Ui_Scroll_Manager_Data *sd,
+                                                             Eina_Size2D size)
+{
+   sd->page.x = (size.w > 0) ? size.w : 0;
+   sd->page.y = (size.h > 0) ? size.h : 0;
+   _page_sync(sd);
+}
+
+EOLIAN static Eina_Size2D
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_size_get(const Eo *obj EINA_UNUSED,
+                                                             Efl_Ui_Scroll_Manager_Data *sd)
+{
+   return EINA_SIZE2D(sd->page.x, sd->page.y);
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_relative_set(Eo *obj EINA_UNUSED,
+                                                                 Efl_Ui_Scroll_Manager_Data *sd,
+                                                                 double x, double y)
+{
+   sd->pagerel_x = (x > 0.0) ? x : 0.0;
+   sd->pagerel_y = (y > 0.0) ? y : 0.0;
+   _page_sync(sd);
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_relative_get(const Eo *obj EINA_UNUSED,
+                                                                 Efl_Ui_Scroll_Manager_Data *sd,
+                                                                 double *x, double *y)
+{
+   if (x) *x = sd->pagerel_x;
+   if (y) *y = sd->pagerel_y;
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_snap_set(Eo *obj EINA_UNUSED,
+                                                             Efl_Ui_Scroll_Manager_Data *sd,
+                                                             Eina_Bool horiz, Eina_Bool vert)
+{
+   sd->page_snap_x = !!horiz;
+   sd->page_snap_y = !!vert;
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_snap_get(const Eo *obj EINA_UNUSED,
+                                                             Efl_Ui_Scroll_Manager_Data *sd,
+                                                             Eina_Bool *horiz, Eina_Bool *vert)
+{
+   if (horiz) *horiz = sd->page_snap_x;
+   if (vert) *vert = sd->page_snap_y;
+}
+
+EOLIAN static Eina_Position2D
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_current_page_get(const Eo *obj EINA_UNUSED,
+                                                                Efl_Ui_Scroll_Manager_Data *sd)
+{
+   if (!sd->pan_obj) return EINA_POSITION2D(0, 0);
+   /* the pixels are measured against pages that a resize has just replaced:
+    * until it is applied, the page is the one it will keep */
+   if (sd->page_resize_pending && !sd->page_wanted_set &&
+       (sd->page_heading_set || !sd->scrolling))
+     return sd->page_heading_set ? sd->page_heading : sd->current_page;
+
+   return _page_at(sd, efl_ui_pan_position_get(sd->pan_obj));
+}
+
+EOLIAN static Eina_Position2D
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_last_page_get(const Eo *obj EINA_UNUSED,
+                                                             Efl_Ui_Scroll_Manager_Data *sd)
+{
+   return _last_page_get(sd);
+}
+
+/* Turns pages from the one the animation under way rests on, or from the one
+ * shown when there is none, so that a key that repeats goes on a page at a
+ * time instead of asking again for the page the first press already did.
+ */
+void
+_efl_ui_scroll_manager_page_turn(Eo *obj, int dx, int dy)
+{
+   Eina_Position2D page;
+
+   EFL_UI_SCROLL_MANAGER_DATA_GET_OR_RETURN(obj, sd);
+
+   if (!sd->pan_obj) return;
+
+   page = sd->page_heading_set ? sd->page_heading
+                               : _page_at(sd, efl_ui_pan_position_get(sd->pan_obj));
+   _page_show(sd, EINA_POSITION2D(page.x + dx, page.y + dy), EINA_TRUE);
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_paged_page_show(Eo *obj EINA_UNUSED,
+                                                         Efl_Ui_Scroll_Manager_Data *sd,
+                                                         Eina_Position2D page_idx,
+                                                         Eina_Bool animation)
+{
+   _page_show(sd, page_idx, animation);
 }
 
 static void
@@ -176,10 +767,19 @@ _efl_ui_scroll_manager_drag_start(Efl_Ui_Scroll_Manager_Data *sd)
      _efl_ui_scroll_manager_scroll_start(sd);
 }
 
-static void
+/* EINA_FALSE says that a handler deleted the scroller. */
+static Eina_Bool
 _efl_ui_scroll_manager_drag_stop(Efl_Ui_Scroll_Manager_Data *sd)
 {
+   Eo *manager = sd->obj;
+   Eina_Bool alive;
+
+   efl_weak_ref(&manager);
    efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_DRAG_FINISHED, NULL);
+   alive = !!manager;
+   efl_weak_unref(&manager);
+
+   return alive;
 }
 
 static void
@@ -191,18 +791,29 @@ _efl_ui_scroll_manager_anim_start(Efl_Ui_Scroll_Manager_Data *sd)
 }
 
 /* A handler of scroll,anim,finished may delete the scroller, and the manager
- * and its data go with it: nothing of them may be touched once that happened.
+ * and its data go with it: EINA_FALSE says so, and nothing of them may be
+ * touched after that.
  */
+static Eina_Bool
+_efl_ui_scroll_manager_anim_finished(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   Eo *manager = sd->obj;
+   Eina_Bool alive;
+
+   efl_weak_ref(&manager);
+   efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_ANIM_FINISHED, NULL);
+   alive = !!manager;
+   efl_weak_unref(&manager);
+
+   return alive;
+}
+
+/* An animation that ran its course: the scroll is over with it. */
 static void
 _efl_ui_scroll_manager_anim_stop(Efl_Ui_Scroll_Manager_Data *sd)
 {
-   Eo *parent = sd->parent;
-
-   efl_weak_ref(&parent);
-   efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_ANIM_FINISHED, NULL);
-   if (parent && sd->scrolling)
+   if (_efl_ui_scroll_manager_anim_finished(sd) && sd->scrolling)
      _efl_ui_scroll_manager_scroll_stop(sd);
-   efl_weak_unref(&parent);
 }
 
 static void
@@ -336,6 +947,7 @@ _efl_ui_scroll_manager_wanted_coordinates_update(Efl_Ui_Scroll_Manager_Data *sd,
 {
    Eina_Position2D min = {0, 0}, max = {0, 0};
 
+   sd->page_wanted_set = EINA_FALSE;
    if (!sd->pan_obj) return;
 
    min = efl_ui_pan_position_min_get(sd->pan_obj);
@@ -437,8 +1049,10 @@ _efl_ui_scroll_manager_efl_ui_scrollable_content_pos_get(const Eo *obj EINA_UNUS
    return efl_ui_pan_position_get(sd->pan_obj);
 }
 
-EOLIAN static void
-_efl_ui_scroll_manager_efl_ui_scrollable_content_pos_set(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D pos)
+/* Places the content, which is what the paging code itself does to follow a
+ * page: it must not drop the resize it is about to apply. */
+static void
+_content_pos_apply(Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D pos)
 {
    Evas_Coord x = pos.x, y = pos.y;
    Eina_Position2D min = {0, 0}, max = {0, 0}, cur = {0, 0};
@@ -484,6 +1098,7 @@ _efl_ui_scroll_manager_efl_ui_scrollable_content_pos_set(Eo *obj EINA_UNUSED, Ef
      }
 
    efl_ui_pan_position_set(sd->pan_obj, EINA_POSITION2D(x, y));
+   if (!sd->scrolling) _page_sync(sd);
 
    if (!sd->loop_h && !sd->bounce.x.animator)
      {
@@ -552,6 +1167,22 @@ _efl_ui_scroll_manager_efl_ui_scrollable_content_pos_set(Eo *obj EINA_UNUSED, Ef
      }
 }
 
+/* The content put where the caller wants it, and the page it is on from then
+ * on: a resize that waited for the job of the main loop has nothing left to
+ * keep. While a scroll runs or a finger is down, it is the end of that which
+ * decides.
+ */
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_content_pos_set(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Position2D pos)
+{
+   if (!sd->scrolling && !sd->down.now)
+     {
+        sd->page_resize_pending = EINA_FALSE;
+        sd->page_resize_viewport = EINA_FALSE;
+     }
+   _content_pos_apply(sd, pos);
+}
+
 EOLIAN static void
 _efl_ui_scroll_manager_efl_ui_i18n_mirrored_set(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool mirrored)
 {
@@ -569,13 +1200,21 @@ _efl_ui_scroll_manager_efl_ui_i18n_mirrored_set(Eo *obj EINA_UNUSED, Efl_Ui_Scro
    else
      wx = sd->wx;
 
-   efl_ui_scrollable_content_pos_set(sd->obj, EINA_POSITION2D(wx, sd->wy));
+   /* the same place, seen the other way round: it is not a position that
+    * the caller chose, and a resize that waited is still to be applied */
+   _content_pos_apply(sd, EINA_POSITION2D(wx, sd->wy));
 }
 
-static void
+/* Stops what moves the content by itself. That is not the end of the scroll:
+ * whoever interrupts goes on to move the content somewhere else, or lets it
+ * rest where it is, and only then is the scroll over and its page reported.
+ * EINA_FALSE says that a handler deleted the scroller, and nothing of the
+ * manager may be touched after that.
+ */
+static Eina_Bool
 _scroll_manager_animators_drop(Evas_Object *obj)
 {
-   EFL_UI_SCROLL_MANAGER_DATA_GET_OR_RETURN(obj, sd);
+   EFL_UI_SCROLL_MANAGER_DATA_GET_OR_RETURN_VAL(obj, sd, EINA_FALSE);
    if ((sd->bounce.x.animator) || (sd->bounce.y.animator) ||
        (sd->scrollto.x.animator) || (sd->scrollto.y.animator))
      {
@@ -597,14 +1236,15 @@ _scroll_manager_animators_drop(Evas_Object *obj)
             if (sd->content_info.resized)
               _efl_ui_scroll_manager_wanted_region_set(sd->obj);
          }
-        _efl_ui_scroll_manager_anim_stop(sd);
+        if (!_efl_ui_scroll_manager_anim_finished(sd)) return EINA_FALSE;
     }
   if (_scroll_manager_hold_animator_del(sd))
     {
-        _efl_ui_scroll_manager_drag_stop(sd);
+        if (!_efl_ui_scroll_manager_drag_stop(sd)) return EINA_FALSE;
         if (sd->content_info.resized)
           _efl_ui_scroll_manager_wanted_region_set(sd->obj);
     }
+  return EINA_TRUE;
 }
 
 EOLIAN static void
@@ -696,10 +1336,10 @@ _efl_ui_scroll_manager_content_region_set(Eo *obj, Evas_Coord x, Evas_Coord y, E
 {
    EFL_UI_SCROLL_MANAGER_DATA_GET_OR_RETURN(obj, sd);
 
-   _scroll_manager_animators_drop(obj);
+   if (!_scroll_manager_animators_drop(obj)) return;
    if (_efl_ui_scroll_manager_content_region_show_internal(obj, &x, &y, w, h))
      {
-        efl_ui_scrollable_content_pos_set(obj, EINA_POSITION2D(x, y));
+        _content_pos_apply(sd, EINA_POSITION2D(x, y));
         sd->down.sx = x;
         sd->down.sy = y;
         sd->down.x = sd->down.history[0].x;
@@ -754,18 +1394,30 @@ _scroll_wheel_post_event_job(void *data, const Eina_Value v,
                              const Eina_Future *ev EINA_UNUSED)
 {
    Efl_Ui_Scroll_Manager_Data *sd = data;
+   Eina_Position2D before = sd->current_page;
 
    // Animations are disabled if we are here
    efl_ui_scrollable_content_pos_set(sd->obj, EINA_POSITION2D(sd->wx, sd->wy));
+   _page_report(sd, before);
 
    return v;
 }
 
-static inline void
+/* EINA_FALSE says that a handler of the end of the scroll the notch
+ * interrupted deleted the scroller, and nothing of the manager may be touched
+ * after that.
+ */
+static inline Eina_Bool
 _scroll_wheel_post_event_go(Efl_Ui_Scroll_Manager_Data *sd, int x, int y)
 {
    Eina_Position2D cur;
-   if (sd->hold || sd->freeze) return;
+
+   if (sd->hold || sd->freeze)
+     {
+        /* nothing takes over from the animation the notch interrupted */
+        if (sd->scrolling && !sd->down.now) return _efl_ui_scroll_manager_rest(sd);
+        return EINA_TRUE;
+     }
    _efl_ui_scroll_manager_wanted_coordinates_update(sd, x, y);
    if (_elm_config->scroll_animation_disable)
      {
@@ -782,6 +1434,8 @@ _scroll_wheel_post_event_go(Efl_Ui_Scroll_Manager_Data *sd, int x, int y)
           _elm_config->bring_in_scroll_friction,
           _elm_config->bring_in_scroll_friction, INTERP_DECEL);
      }
+
+   return EINA_TRUE;
 }
 
 static Eina_Bool
@@ -832,7 +1486,7 @@ _scroll_wheel_post_event_cb(void *data, Evas *e EINA_UNUSED)
 
    t = ecore_loop_time_get();
 
-   _scroll_manager_animators_drop(sd->obj);
+   if (!_scroll_manager_animators_drop(sd->obj)) return EINA_TRUE;
 
    Eina_Rect r = efl_ui_scrollable_viewport_geometry_get(sd->obj);
    vw = r.w;
@@ -859,24 +1513,24 @@ _scroll_wheel_post_event_cb(void *data, Evas *e EINA_UNUSED)
    if (!direction)
      {
         if ((content.h > vh) || (content.w <= vw))
-          y += d * sd->step.y;
+          y = _wheel_advance(sd, EINA_FALSE, y, d);
         else
           {
-             x += d * sd->step.x;
+             x = _wheel_advance(sd, EINA_TRUE, x, d);
              direction = 1;
           }
      }
    else
      {
         if ((content.w > vw) || (content.h <= vh))
-          x += d * sd->step.x;
+          x = _wheel_advance(sd, EINA_TRUE, x, d);
         else
           {
-             y += d * sd->step.y;
+             y = _wheel_advance(sd, EINA_FALSE, y, d);
              direction = 0;
           }
      }
-   _scroll_wheel_post_event_go(sd, x, y);
+   if (!_scroll_wheel_post_event_go(sd, x, y)) return EINA_TRUE;
 
    if (direction)
      {
@@ -1055,6 +1709,42 @@ _efl_ui_scroll_manager_mouse_up_event_smooth(Efl_Ui_Scroll_Manager_Data *sd, dou
    if (ot) *ot = t - at;
 }
 
+/* What takes over from a scroll that input stopped, a drag let go that is not
+ * a flick, a tap, a notch of the wheel: it comes to rest where it is, or on
+ * the nearest page where it snaps, in one animation. A bounce is already on
+ * its way to an edge, which is where a page starts. While the scroller is held
+ * or frozen no input settles it, as on the legacy scrollers: it ends where it
+ * is. This runs from the release, never from an animator, so that animation is
+ * not started from under the one that is ending. EINA_FALSE says that a
+ * handler of the end of the scroll deleted the scroller, and nothing of the
+ * manager may be touched after that.
+ */
+static Eina_Bool
+_efl_ui_scroll_manager_rest(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   Eina_Position2D cur, target;
+
+   if (sd->bouncemex || sd->bouncemey) return EINA_TRUE;
+
+   if (!sd->hold && !sd->freeze)
+     {
+        cur = efl_ui_pan_position_get(sd->pan_obj);
+        target = _page_snap(sd, cur);
+        if (_page_enabled(sd))
+          {
+             sd->page_heading = _page_at(sd, target);
+             sd->page_heading_set = EINA_TRUE;
+          }
+        if ((target.x != cur.x) || (target.y != cur.y))
+          {
+             _scroll_manager_scrollto(sd, target.x, target.y);
+             if (_scroll_manager_animating_get(sd)) return EINA_TRUE;
+          }
+     }
+
+   return _efl_ui_scroll_manager_scroll_stop(sd);
+}
+
 static void
 _efl_ui_scroll_manager_mouse_up_event_momentum_eval(Efl_Ui_Scroll_Manager_Data *sd, Evas_Event_Mouse_Up *ev)
 {
@@ -1087,12 +1777,11 @@ _efl_ui_scroll_manager_mouse_up_event_momentum_eval(Efl_Ui_Scroll_Manager_Data *
             (vel > _elm_config->thumbscroll_momentum_threshold))
           {
              _scroll_manager_momentum_animator_add(sd, -sdx*dx/at, -sdy*dy/at);
-          }
-        else if (!sd->bouncemex && !sd->bouncemey)
-          {
-             _efl_ui_scroll_manager_scroll_stop(sd);
+             return;
           }
      }
+
+   _efl_ui_scroll_manager_rest(sd);
 }
 
 static void
@@ -1111,16 +1800,33 @@ _efl_ui_scroll_manager_mouse_up_event_cb(void *data,
 
    if (ev->button == 1)
      {
+        /* the scroller may be deleted by a handler of what the release reports */
+        Eo *parent = sd->parent;
+
+        efl_weak_ref(&parent);
         _scroll_manager_on_hold_animator_del(sd);
 
         if (sd->down.dragged)
           {
              _efl_ui_scroll_manager_drag_stop(sd);
-             if ((!sd->hold) && (!sd->freeze))
+             if (parent && (!sd->hold) && (!sd->freeze))
                {
                   _efl_ui_scroll_manager_mouse_up_event_momentum_eval(sd, ev);
                }
+             else if (parent)
+               {
+                  /* nothing settles a drag let go while held: it is over */
+                  sd->scrolling = EINA_FALSE;
+               }
+             if (!parent) return;
              evas_event_feed_hold(e, 0, ev->timestamp, ev->data);
+          }
+        else if (sd->scrolling && !_scroll_manager_animating_get(sd))
+          {
+             /* a tap that stopped a scroll in motion is its end, and on a
+              * page where it snaps: the finger found it between two */
+             _efl_ui_scroll_manager_rest(sd);
+             if (!parent) return;
           }
 
         _scroll_manager_hold_animator_del(sd);
@@ -1142,12 +1848,20 @@ _efl_ui_scroll_manager_mouse_up_event_cb(void *data,
         sd->down.dragged = EINA_FALSE;
         sd->down.now = EINA_FALSE;
 
+        if (!sd->scrolling && sd->page_resize_pending)
+          {
+             /* a resize that the finger kept from keeping the page */
+             _page_settle(sd);
+             if (!parent) return;
+          }
+
         Eina_Position2D cur = efl_ui_scrollable_content_pos_get(sd->obj);
         efl_ui_scrollable_content_pos_set(sd->obj, cur);
         _efl_ui_scroll_manager_wanted_coordinates_update(sd, cur.x, cur.y);
 
         if (sd->content_info.resized)
           _efl_ui_scroll_manager_wanted_region_set(sd->obj);
+        efl_weak_unref(&parent);
      }
 }
 
@@ -1167,6 +1881,7 @@ _efl_ui_scroll_manager_mouse_down_event_cb(void *data,
    if (!_scroll_manager_thumb_scrollable_get(sd)) return;
 
    sd->down.hold = EINA_FALSE;
+   sd->page_heading_set = EINA_FALSE;
    if (_scroll_manager_animating_get(sd))
      {
         ev->event_flags |= EVAS_EVENT_FLAG_ON_SCROLL |
@@ -1174,7 +1889,7 @@ _efl_ui_scroll_manager_mouse_down_event_cb(void *data,
         sd->down.scroll = EINA_TRUE;
         sd->down.hold = EINA_TRUE;
 
-        _scroll_manager_animators_drop(sd->obj);
+        if (!_scroll_manager_animators_drop(sd->obj)) return;
      }
 
    if (ev->button == 1)
@@ -1331,7 +2046,7 @@ _scroll_manager_momentum_animator_add(Efl_Ui_Scroll_Manager_Data *sd, double vx,
 #define FRICTION 5000
 #define INVERSE_MASS 1
 #define ACCEL (FRICTION * INVERSE_MASS)
-   double dur = 0.0;
+   double dur = 0.0, durx = 0.0, dury = 0.0;
    signed char sdx = 0, sdy = 0;
    Evas_Coord dstx = 0, dsty = 0;
 
@@ -1351,9 +2066,30 @@ _scroll_manager_momentum_animator_add(Efl_Ui_Scroll_Manager_Data *sd, double vx,
    dsty = cur.y + ((sdy * vy * vy) / (double)(2 * ACCEL));
 
    dur = sqrt((vx * vx) + (vy * vy)) / (double)ACCEL;
+   durx = dur;
+   dury = dur;
+
+   if (_page_enabled(sd))
+     {
+        Page_Axis x = _page_axis_get(sd, EINA_TRUE);
+        Page_Axis y = _page_axis_get(sd, EINA_FALSE);
+
+        /* a flick lands on a page in the one animation, at the speed of any
+         * other scroll to a place */
+        if (_page_axis_snaps(sd, &x, EINA_TRUE))
+          {
+             dstx = _page_axis_flick(&x, cur.x, dstx, sdx);
+             durx = _scroll_manager_animation_duration_get(dstx - cur.x, 0);
+          }
+        if (_page_axis_snaps(sd, &y, EINA_FALSE))
+          {
+             dsty = _page_axis_flick(&y, cur.y, dsty, sdy);
+             dury = _scroll_manager_animation_duration_get(0, dsty - cur.y);
+          }
+     }
 
    _scroll_manager_scrollto_animator_add(sd, cur.x, cur.y, dstx, dsty,
-                                         dur, dur, INTERP_DECEL);
+                                         durx, dury, INTERP_DECEL);
 }
 
 static void
@@ -1597,6 +2333,11 @@ _scroll_manager_scrollto_animator_add(Efl_Ui_Scroll_Manager_Data *sd, Evas_Coord
      {
         _scroll_manager_scrollto_animator_del(sd);
         return;
+     }
+   if (_page_enabled(sd))
+     {
+        sd->page_heading = _page_at(sd, EINA_POSITION2D(x, y));
+        sd->page_heading_set = EINA_TRUE;
      }
    _scroll_manager_scrollto_x_animator_add(sd, sx, x, tx, interp);
    _scroll_manager_scrollto_y_animator_add(sd, sy, y, ty, interp);
@@ -1953,7 +2694,7 @@ _efl_ui_scroll_manager_mouse_move_event_cb(void *data,
      {
         if (_scroll_manager_animating_get(sd))
           {
-            _scroll_manager_animators_drop(sd->obj);
+            if (!_scroll_manager_animators_drop(sd->obj)) return;
             cur = efl_ui_pan_position_get(sd->pan_obj);
             sd->down.sx = cur.x;
             sd->down.sy = cur.y;
@@ -1998,6 +2739,12 @@ _scroll_event_object_attach(Evas_Object *obj)
      _efl_ui_scroll_manager_mouse_move_event_cb, sd);
 }
 
+static void _efl_ui_scroll_manager_pan_content_changed_cb(void *data, const Efl_Event *event);
+static void _efl_ui_scroll_manager_pan_viewport_changed_cb(void *data, const Efl_Event *event);
+static void _efl_ui_scroll_manager_pan_geometry_moved_cb(void *data, const Efl_Event *event);
+static void _efl_ui_scroll_manager_pan_position_changed_cb(void *data, const Efl_Event *event);
+static void _efl_ui_scroll_manager_pan_content_size_changed_cb(void *data, const Efl_Event *event);
+
 static void
 _efl_ui_scroll_manager_content_resized(Efl_Ui_Scroll_Manager_Data *sd, Eina_Size2D content)
 {
@@ -2008,7 +2755,9 @@ _efl_ui_scroll_manager_content_resized(Efl_Ui_Scroll_Manager_Data *sd, Eina_Size
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_SIZE_CHANGED, NULL);
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
    efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   _page_resize_request(sd, EINA_FALSE);
    _efl_ui_scroll_manager_wanted_region_set(sd->obj);
+   if (!sd->scrolling) _page_sync(sd);
 }
 
 static void
@@ -2036,15 +2785,36 @@ _efl_ui_scroll_manager_pan_content_changed_cb(void *data, const Efl_Event *event
 }
 
 static void
+_efl_ui_scroll_manager_pan_viewport_update(Efl_Ui_Scroll_Manager_Data *sd)
+{
+   efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_SIZE_CHANGED, NULL);
+   efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
+   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+}
+
+static void
 _efl_ui_scroll_manager_pan_viewport_changed_cb(void *data, const Efl_Event *event EINA_UNUSED)
 {
    Efl_Ui_Scroll_Manager_Data *sd = data;
 
    if (!sd->pan_obj) return;
 
-   efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_SIZE_CHANGED, NULL);
-   efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
-   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   _efl_ui_scroll_manager_pan_viewport_update(sd);
+   _page_resize_request(sd, EINA_TRUE);
+   _efl_ui_scroll_manager_wanted_region_set(sd->obj);
+   if (!sd->scrolling) _page_sync(sd);
+}
+
+/* Moving the viewport on the screen changes none of the sizes the pages are
+ * measured against. */
+static void
+_efl_ui_scroll_manager_pan_geometry_moved_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Efl_Ui_Scroll_Manager_Data *sd = data;
+
+   if (!sd->pan_obj) return;
+
+   _efl_ui_scroll_manager_pan_viewport_update(sd);
    _efl_ui_scroll_manager_wanted_region_set(sd->obj);
 }
 
@@ -2240,7 +3010,8 @@ _efl_ui_scroll_manager_efl_ui_scrollbar_bar_position_set(Eo *obj EINA_UNUSED, Ef
    min = efl_ui_pan_position_min_get(sd->pan_obj);
    x = _round(posx * (double)max.x + min.x, 1);
    y = _round(posy * (double)max.y + min.y, 1);
-   efl_ui_scrollable_content_pos_set(sd->obj, EINA_POSITION2D(x, y));
+   /* the theme echoes its drag back from the layout, whatever moved it */
+   _content_pos_apply(sd, EINA_POSITION2D(x, y));
    _efl_ui_scroll_manager_wanted_coordinates_update(sd, x, y);
 }
 
@@ -2314,7 +3085,7 @@ _efl_ui_scroll_manager_pan_set(Eo *obj, Efl_Ui_Scroll_Manager_Data *sd, Eo *pan)
         efl_event_callback_del
            (sd->pan_obj, EFL_GFX_ENTITY_EVENT_SIZE_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
         efl_event_callback_del
-           (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
+           (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_geometry_moved_cb, sd);
         efl_event_callback_del
            (sd->pan_obj, EFL_UI_PAN_EVENT_PAN_CONTENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_position_changed_cb, sd);
         efl_event_callback_del
@@ -2331,7 +3102,7 @@ _efl_ui_scroll_manager_pan_set(Eo *obj, Efl_Ui_Scroll_Manager_Data *sd, Eo *pan)
    efl_event_callback_add
      (sd->pan_obj, EFL_GFX_ENTITY_EVENT_SIZE_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
    efl_event_callback_add
-     (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
+     (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_geometry_moved_cb, sd);
    efl_event_callback_add
      (sd->pan_obj, EFL_UI_PAN_EVENT_PAN_CONTENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_position_changed_cb, sd);
    efl_event_callback_add
@@ -2386,32 +3157,82 @@ _efl_ui_scroll_manager_efl_ui_scrollable_bounce_enabled_get(const Eo *obj EINA_U
    if (vert) *vert = sd->bounce_vert;
 }
 
-EOLIAN static void
-_efl_ui_scroll_manager_efl_ui_scrollable_scroll(Eo *obj, Efl_Ui_Scroll_Manager_Data *sd, Eina_Rect rect, Eina_Bool animation)
+/* Scrolls to a region, to the nearest page where an axis snaps. The scroll that
+ * an interrupted animation was is over where this leaves the content, and
+ * reports the page it comes to rest on. EINA_FALSE says that a handler of
+ * what that reports deleted the scroller, and nothing of the manager may be
+ * touched after that.
+ */
+static Eina_Bool
+_scroll_region(Efl_Ui_Scroll_Manager_Data *sd, Eina_Rect rect, Eina_Bool animation)
 {
-   _scroll_manager_animators_drop(obj);
+   Eina_Position2D before = sd->current_page;
+   Eina_Position2D cur = sd->pan_obj ? efl_ui_pan_position_get(sd->pan_obj)
+                                     : EINA_POSITION2D(0, 0);
+   Eina_Position2D reach = cur, pos;
+   Evas_Coord x = rect.x, y = rect.y;
+
+   sd->page_wanted_set = EINA_FALSE;
+   if (!_scroll_manager_animators_drop(sd->obj)) return EINA_FALSE;
+
+   if (_efl_ui_scroll_manager_content_region_show_internal(sd->obj, &x, &y, rect.w, rect.h))
+     reach = EINA_POSITION2D(x, y);
+   pos = _page_snap(sd, reach);
+
+   if (sd->scrolling && _page_enabled(sd))
+     {
+        /* a resize that waited for the slide just dropped keeps this page */
+        sd->page_heading = _page_at(sd, pos);
+        sd->page_heading_set = EINA_TRUE;
+     }
+
    if (animation)
      {
-        if (_efl_ui_scroll_manager_content_region_show_internal(obj, &(rect.x), &(rect.y), rect.w, rect.h))
-          {
-             _scroll_manager_scrollto(sd, rect.x, rect.y);
-          }
+        /* it heads for the page it will rest on, in one animation */
+        if ((pos.x != cur.x) || (pos.y != cur.y))
+          _scroll_manager_scrollto(sd, pos.x, pos.y);
+        if (sd->scrolling && !sd->down.now && !_scroll_manager_animating_get(sd))
+          return _efl_ui_scroll_manager_scroll_stop(sd);
+
+        return EINA_TRUE;
      }
-   else
+
+   if ((pos.x != reach.x) || (pos.y != reach.y))
      {
-        sd->wx = (sd->is_mirrored ? _efl_ui_scroll_manager_x_mirrored_get(sd->obj, rect.x) : rect.x);
-        sd->wy = rect.y;
-        sd->ww = rect.w;
-        sd->wh = rect.h;
-        if (_efl_ui_scroll_manager_content_region_show_internal(obj, &(rect.x), &(rect.y), rect.w, rect.h))
-          {
-             efl_ui_scrollable_content_pos_set(obj, EINA_POSITION2D(rect.x, rect.y));
-             sd->down.sx = rect.x;
-             sd->down.sy = rect.y;
-             sd->down.x = sd->down.history[0].x;
-             sd->down.y = sd->down.history[0].y;
-          }
+        /* the page it settles on is what is wanted, not what was asked for */
+        rect.x = pos.x;
+        rect.y = pos.y;
      }
+   sd->wx = (sd->is_mirrored ? _efl_ui_scroll_manager_x_mirrored_get(sd->obj, rect.x) : rect.x);
+   sd->wy = rect.y;
+   sd->ww = rect.w;
+   sd->wh = rect.h;
+   /* the jump is where the content is from now on: it uses up a resize that
+    * waited, unless a finger is down, whose end is what decides */
+   if (!sd->down.now)
+     {
+        sd->page_resize_pending = EINA_FALSE;
+        sd->page_resize_viewport = EINA_FALSE;
+     }
+   if ((pos.x != cur.x) || (pos.y != cur.y))
+     {
+        _content_pos_apply(sd, pos);
+        sd->down.sx = pos.x;
+        sd->down.sy = pos.y;
+        sd->down.x = sd->down.history[0].x;
+        sd->down.y = sd->down.history[0].y;
+     }
+
+   if (sd->scrolling && !sd->down.now)
+     return _efl_ui_scroll_manager_scroll_stop(sd);
+
+   return _page_report(sd, before);
+}
+
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_scroll(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Rect rect, Eina_Bool animation)
+{
+   _scroll_region(sd, rect, animation);
 }
 
 EOLIAN static void
@@ -2472,8 +3293,8 @@ _efl_ui_scroll_manager_efl_object_constructor(Eo *obj, Efl_Ui_Scroll_Manager_Dat
 
    sd->step.x = 32 * elm_config_scale_get();
    sd->step.y = 32 * elm_config_scale_get();
-   sd->page.x = -50;
-   sd->page.y = -50;
+   sd->page.x = 0;
+   sd->page.y = 0;
    sd->loop_h = EINA_FALSE;
    sd->loop_v = EINA_FALSE;
    sd->wheel_enabled = EINA_TRUE;
@@ -2529,7 +3350,7 @@ _efl_ui_scroll_manager_efl_object_destructor(Eo *obj, Efl_Ui_Scroll_Manager_Data
         efl_event_callback_del
            (sd->pan_obj, EFL_GFX_ENTITY_EVENT_SIZE_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
         efl_event_callback_del
-           (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_viewport_changed_cb, sd);
+           (sd->pan_obj, EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_geometry_moved_cb, sd);
         efl_event_callback_del
            (sd->pan_obj, EFL_UI_PAN_EVENT_PAN_CONTENT_POSITION_CHANGED, _efl_ui_scroll_manager_pan_position_changed_cb, sd);
         efl_event_callback_del

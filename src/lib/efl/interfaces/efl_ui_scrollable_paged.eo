@@ -1,0 +1,173 @@
+interface Efl.Ui.Scrollable_Paged extends Efl.Ui.Scrollable
+{
+   [[A scrollable whose content is divided into pages.
+
+     Where @Efl.Ui.Scrollable moves content freely, this snaps it to whole
+     pages: a carousel, a slide deck, a set of tabs a flick apart. Pages are
+     described either in pixels with @.page_size or as a fraction of the
+     viewport with @.page_relative, and the object reports which page it is on
+     through @.current_page.
+
+     Paging is off until a page size is given. An object may page on one axis
+     and scroll freely on the other.
+
+     Pages are numbered from the first one in reading direction: the left one,
+     or the right one where the object is mirrored. They start every page size
+     from there, except the last, which is the page that starts where the
+     content ends: with 1050 of content in a viewport of 200 the pages start at
+     0, 200 ... 800 and 850, and the last one overlaps the one before. Whatever
+     the content, the last page is therefore one that can be reached.
+
+     An axis that loops has no first or last page to settle against: its pages
+     are counted over one period of the content, and a release does not snap.
+
+     A resize keeps the page, not the pixels. Where an axis snaps, or where its
+     pages are a share of the viewport (@.page_relative) and the viewport is
+     what changed, a resize of the viewport or of the content moves the
+     object to the start of the page it was on. If that page no longer exists
+     the object moves to the last one, and the page,changed event reports it. A page
+     shown with @.page_show without animation is the page kept, wherever the
+     content was placed since. A resize that comes while a scroll is under way
+     or a finger is down waits for the end of it, and keeps the page that
+     scroll was heading for. The content is moved, and the page reported, from
+     the main loop and not from inside the resize. Until then @.current_page
+     answers with the page that will be kept, and, when no scroll is under way,
+     a position set directly with @Efl.Ui.Scrollable.content_pos is the page
+     kept instead. While a scroll runs or a finger is down, the end of it
+     decides and a position set directly is not the page kept; during a plain
+     drag @.current_page answers from the pixels.
+
+     @since 1.30
+   ]]
+   c_prefix: efl_ui_scrollable;
+   methods {
+      @property page_size {
+         [[Size of one page, in pixels.
+
+           Zero on an axis means that axis does not page. Ignored on an axis
+           where @.page_relative is set, since that is the same statement made
+           relative to the viewport.
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            size: Eina.Size2D; [[Page size in pixels, zero for no paging.]]
+         }
+      }
+      @property page_relative {
+         [[Size of one page, as a fraction of the viewport.
+
+           1.0 makes a page exactly the viewport, which is the usual carousel;
+           0.5 puts two pages on screen at once. Zero on an axis hands that axis
+           back to @.page_size.
+
+           Expressed this way the pages follow the viewport when it is resized,
+           which a pixel size cannot do.
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            x: double(0.0); [[Horizontal page size relative to the viewport.]]
+            y: double(0.0); [[Vertical page size relative to the viewport.]]
+         }
+      }
+      @property page_snap {
+         [[Whether a released scroll settles on a page boundary.
+
+           A drag let go between two pages slides to the nearer one. A flick
+           goes on to the page its momentum would have reached, and at least to
+           the next one in its direction, so a short flick turns the page
+           instead of snapping back. A turn of the mouse wheel goes to the next
+           page start, one page whatever the speed it is turned at, and a
+           scroll to a region ends on the page that is nearest to it. A tap
+           that stops a scroll in motion settles it on a page too. The keyboard
+           turns pages the same way. All of them are one animation, but for
+           @Efl.Ui.Scrollable.scroll without animation, which jumps to the page.
+           Setting the position directly with @Efl.Ui.Scrollable.content_pos
+           is direct positioning and does not snap.
+
+           While the object is held or frozen
+           (@Efl.Ui.Scrollable.scroll_hold, @Efl.Ui.Scrollable.scroll_freeze)
+           no input settles it, as on the legacy scrollers: a tap or a turn of
+           the wheel that stops a scroll in motion ends it where it is, and
+           emits scroll,finished. A drag let go ends where it was let go, and
+           emits no scroll,finished. Release the hold, and scroll to a page, to
+           bring it back to one. @Efl.Ui.Scrollable.scroll and @.page_show are
+           not input and still go to a page, animated while the object is
+           held; a frozen object does not run the animation, and does not move
+           at all.
+
+           Where the user disabled scroll animations, a turn of the wheel
+           moves the content at once, and emits page,changed when that is
+           another page, but no scroll,started and scroll,finished.
+
+           With this off, pages describe where the content is without
+           constraining where it may come to rest, so @.current_page still
+           answers but a drag can stop between pages.
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            horiz: bool(false); [[Snap horizontally.]]
+            vert: bool(false); [[Snap vertically.]]
+         }
+      }
+      @property current_page {
+         [[The page currently shown, per axis.
+
+           Zero-based, and zero on an axis that does not page.
+         ]]
+         get {
+         }
+         values {
+            page: Eina.Position2D; [[Current page index per axis.]]
+         }
+      }
+      @property last_page {
+         [[The highest page index, per axis.
+
+           Zero on an axis that does not page, or whose content fits in the
+           viewport.
+         ]]
+         get {
+         }
+         values {
+            page: Eina.Position2D; [[Last page index per axis.]]
+         }
+      }
+      page_show {
+         [[Show a given page.
+
+           Out-of-range indices are clamped to what exists. On an axis that does
+           not page the index is ignored and that axis does not move.
+
+           Pages can only be measured once the object has a viewport and
+           content. Asked before that, the page is shown as soon as they are
+           there, unless a scroll has been requested in the meantime.
+         ]]
+         params {
+            @in page: Eina.Position2D; [[Page index per axis.]]
+            @in animation: bool; [[Whether to slide there or jump.]]
+         }
+      }
+   }
+   events {
+      page,changed: Eina.Position2D; [[Emitted when a scroll comes to rest on a different
+                                      page than the one it was on before, with the page it
+                                      is on now. A flick or an animation is not at rest
+                                      until it ends, and one that another scroll
+                                      interrupts has not come to rest: the page is
+                                      reported when that one does. A scroll without
+                                      animation is at rest as soon as it is done.
+                                      Placing the content directly with
+                                      @Efl.Ui.Scrollable.content_pos does not emit it, and
+                                      what it places is the page later scrolls are
+                                      compared with.]]
+   }
+}

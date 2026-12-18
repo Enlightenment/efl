@@ -77,6 +77,27 @@ keep_the_wheel(Eo *scrollable)
    (void) efl_ui_scrollable_wheel_enabled_get(scrollable);
 }
 
+static void
+page_changed_cb(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   Eina_Position2D *page = ev->info;
+
+   (void) page->x;
+}
+
+/* something carousel-shaped: one page per viewport, snapping horizontally */
+static void
+page_a_scrollable(Eo *scrollable)
+{
+   efl_ui_scrollable_page_relative_set(scrollable, 1.0, 0.0);
+   efl_ui_scrollable_page_snap_set(scrollable, EINA_TRUE, EINA_FALSE);
+   efl_event_callback_add(scrollable, EFL_UI_SCROLLABLE_EVENT_PAGE_CHANGED,
+                          page_changed_cb, NULL);
+   efl_ui_scrollable_page_show(scrollable, EINA_POSITION2D(1, 0), EINA_TRUE);
+   (void) efl_ui_scrollable_current_page_get(scrollable);
+   (void) efl_ui_scrollable_last_page_get(scrollable);
+}
+
 int
 main(void)
 {
@@ -91,6 +112,7 @@ main(void)
       (const void *) turn_a_window,
       (const void *) efl_ui_label_class_get,
       (const void *) keep_the_wheel,
+      (const void *) page_a_scrollable,
    };
 
    (void) syms;

@@ -8,6 +8,7 @@ pub_legacy_eo_files = [
   'efl_gfx_frame_controller.eo',
   'efl_ui_draggable.eo',
   'efl_ui_scrollable.eo',
+  'efl_ui_scrollable_paged.eo',
   'efl_ui_scrollbar.eo',
   'efl_ui_zoom.eo',
 ]

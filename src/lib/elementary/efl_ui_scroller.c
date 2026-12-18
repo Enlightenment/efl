@@ -36,6 +36,29 @@ static const Elm_Action key_actions[] = {
    {NULL, NULL}
 };
 
+/* An axis that snaps is moved a page at a time: a step would only be undone by
+ * the snap. The page after the current one is further left when mirrored. */
+static void
+_key_page_turn(Eo *obj, int dx, int dy)
+{
+   EFL_UI_SCROLLER_DATA_GET_OR_RETURN(obj, sd);
+
+   if (efl_ui_mirrored_get(obj)) dx = -dx;
+   _efl_ui_scroll_manager_page_turn(sd->smanager, dx, dy);
+}
+
+static void
+_key_snap_get(Eo *obj, Eina_Bool *snap_x, Eina_Bool *snap_y)
+{
+   Eina_Size2D size = efl_ui_scrollable_page_size_get(obj);
+   double rel_x, rel_y;
+
+   efl_ui_scrollable_page_snap_get(obj, snap_x, snap_y);
+   efl_ui_scrollable_page_relative_get(obj, &rel_x, &rel_y);
+   *snap_x = *snap_x && ((size.w > 0) || (rel_x > 0.0));
+   *snap_y = *snap_y && ((size.h > 0) || (rel_y > 0.0));
+}
+
 static Eina_Bool
 _key_action_move(Eo *obj, const char *params)
 {
@@ -47,8 +70,10 @@ _key_action_move(Eo *obj, const char *params)
    Eina_Rect focused_geom, viewport;
    Eina_Position2D pos;
    Eina_Size2D max;
+   Eina_Bool snap_x, snap_y;
    Eina_Bool scroller_adjustment = EINA_FALSE;
 
+   _key_snap_get(obj, &snap_x, &snap_y);
    pos = efl_ui_scrollable_content_pos_get(obj);
    viewport = efl_ui_scrollable_viewport_geometry_get(obj);
    max = efl_gfx_entity_size_get(sd->content);
@@ -115,21 +140,41 @@ _key_action_move(Eo *obj, const char *params)
    if (!strcmp(dir, "left"))
      {
         if (pos.x <= 0) return EINA_FALSE;
+        if (snap_x)
+          {
+             _key_page_turn(obj, -1, 0);
+             return EINA_TRUE;
+          }
         pos.x -= step.x;
      }
    else if (!strcmp(dir, "right"))
      {
         if (pos.x >= (max.w - viewport.w)) return EINA_FALSE;
+        if (snap_x)
+          {
+             _key_page_turn(obj, 1, 0);
+             return EINA_TRUE;
+          }
         pos.x += step.x;
      }
    else if (!strcmp(dir, "up"))
      {
         if (pos.y <= 0) return EINA_FALSE;
+        if (snap_y)
+          {
+             _key_page_turn(obj, 0, -1);
+             return EINA_TRUE;
+          }
         pos.y -= step.y;
      }
    else if (!strcmp(dir, "down"))
      {
         if (pos.y >= (max.h - viewport.h)) return EINA_FALSE;
+        if (snap_y)
+          {
+             _key_page_turn(obj, 0, 1);
+             return EINA_TRUE;
+          }
         pos.y += step.y;
      }
    else if (!strcmp(dir, "first"))

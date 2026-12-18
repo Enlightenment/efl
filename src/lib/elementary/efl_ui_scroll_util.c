@@ -157,6 +157,10 @@ _scroll_connector_edje_drag_start_cb(void *data,
    Scroll_Connector_Context *ctx = data;
 
    _scroll_connector_bar_read_and_update(ctx);
+   /* the user moves the content from here: a resize that waited for its
+    * job does not take it back to a page afterwards */
+   efl_ui_scrollable_content_pos_set(ctx->smanager,
+                                     efl_ui_scrollable_content_pos_get(ctx->smanager));
 
    ctx->freeze_want = efl_ui_scrollable_scroll_freeze_get(ctx->smanager);
    efl_ui_scrollable_scroll_freeze_set(ctx->smanager, EINA_TRUE);

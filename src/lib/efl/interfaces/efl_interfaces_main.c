@@ -72,6 +72,7 @@
 
 #include "interfaces/efl_ui_draggable.eo.c"
 #include "interfaces/efl_ui_scrollable.eo.c"
+#include "interfaces/efl_ui_scrollable_paged.eo.c"
 #include "interfaces/efl_ui_scrollbar.eo.c"
 #include "interfaces/efl_ui_container_selectable.eo.c"
 
