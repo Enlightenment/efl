@@ -415,6 +415,22 @@ _timer_tick_finished(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
      }
 }
 
+/* A forked process has no tick thread, but it has the descriptors of the
+ * one of its parent: shutting down would tell that thread to quit. */
+static void
+_timer_tick_fork_reset(void *data EINA_UNUSED)
+{
+   if (timer_fd_read < 0) return;
+   pipe_close(timer_fd_read);
+   pipe_close(timer_fd_write);
+   timer_fd_read = -1;
+   timer_fd_write = -1;
+   timer_thread = NULL;
+   timer_event_is_busy = 0;
+   tick_queue_count = 0;
+   eina_spinlock_free(&tick_queue_lock);
+}
+
 static void
 _timer_tick_begin(void)
 {
@@ -1014,6 +1030,7 @@ _ecore_animator_shutdown(void)
 
    _timer_tick_quit();
    _end_tick();
+   ecore_fork_reset_callback_del(_timer_tick_fork_reset, NULL);
 
    EINA_INLIST_FREE(animators, animator)
      {
@@ -1103,6 +1120,7 @@ _ecore_animator_init(void)
      {
         EINA_LOG_ERR("Ecore was unable to create a log domain.");
      }
+   ecore_fork_reset_callback_add(_timer_tick_fork_reset, NULL);
 }
 
 void
