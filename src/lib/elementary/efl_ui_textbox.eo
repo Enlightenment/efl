@@ -186,6 +186,19 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
       selection,copy: void; [[Called when selection is copied.]]
       selection,cut: void; [[Called when selection is cut.]]
       changed: void; [[Called when entry changes]]
+      activated: string;
+         [[The user committed the text by pressing Enter in a single-line,
+           editable textbox: the moment a search field searches or a form
+           field moves on. Carries the text. A multi-line textbox takes
+           Enter as a new line instead and never emits this, and neither does
+           Enter that an input method used to finish composing a character.
+           With nothing listening to this event, Enter is not used up: it goes
+           on to the parents of the textbox and the window like any other key.
+           The "activated" smart callback of the legacy API is called too, and
+           is a listener like any other.
+
+           @since 1.30
+         ]]
       context,open: void; [[A context menu was requested, by a long press, a right click or the
                             menu key.
 

@@ -12,6 +12,7 @@
 #include <Elementary.h>
 #include <Elementary_Cursor.h>
 #include "elm_priv.h"
+#include "eo_internal.h"
 
 #include "elm_entry_common.h"
 #include "elm_widget_entry.h"
@@ -3589,7 +3590,44 @@ _part_is_efl_ui_textbox_part(const Eo *obj EINA_UNUSED, const char *part)
 
 /* Standard widget overrides */
 
-ELM_WIDGET_KEY_DOWN_DEFAULT_IMPLEMENT(efl_ui_textbox, Efl_Ui_Textbox_Data)
+/* The key bindings, and Enter in a single-line field, which commits it when
+ * somebody listens for that, with an event handler or with the "activated"
+ * smart callback of the legacy API. The text object has already had the key by
+ * now: an input method that used it to finish composing has marked it
+ * processed, and so has the text object when Enter inserted a new line. */
+EOLIAN static Eina_Bool
+_efl_ui_textbox_efl_ui_widget_widget_input_event_handler(Eo *obj, Efl_Ui_Textbox_Data *sd EINA_UNUSED, const Efl_Event *eo_event, Evas_Object *src EINA_UNUSED)
+{
+   const Efl_Event_Description *legacy_activated;
+   Evas_Event_Key_Down *ev;
+   const char *txt;
+
+   if (eo_event->desc != EFL_EVENT_KEY_DOWN) return EINA_FALSE;
+   if (efl_input_processed_get(eo_event->info)) return EINA_FALSE;
+   if (elm_widget_disabled_get(obj)) return EINA_FALSE;
+   ev = efl_input_legacy_info_get(eo_event->info);
+   if (_elm_config_key_binding_call(obj, MY_CLASS_NAME, ev, key_actions))
+     {
+        efl_input_processed_set(eo_event->info, EINA_TRUE);
+        return EINA_TRUE;
+     }
+   if (!ev->key || efl_text_multiline_get(obj) ||
+       !efl_text_interactive_editable_get(obj) ||
+       !(eina_streq(ev->key, "Return") || eina_streq(ev->key, "KP_Enter")))
+     return EINA_FALSE;
+
+   legacy_activated = efl_object_legacy_only_event_description_get("activated");
+   if (!efl_event_callback_count(obj, EFL_UI_TEXTBOX_EVENT_ACTIVATED) &&
+       !efl_event_callback_count(obj, legacy_activated))
+     return EINA_FALSE;
+
+   txt = efl_text_get(obj);
+   efl_event_callback_call(obj, EFL_UI_TEXTBOX_EVENT_ACTIVATED,
+                           (void *) (txt ? txt : ""));
+   efl_event_callback_call(obj, legacy_activated, NULL);
+   efl_input_processed_set(eo_event->info, EINA_TRUE);
+   return EINA_TRUE;
+}
 
 ELM_PART_OVERRIDE_PARTIAL(efl_ui_textbox, EFL_UI_TEXTBOX, Efl_Ui_Textbox_Data, _part_is_efl_ui_textbox_part)
 ELM_PART_OVERRIDE_TEXT_SET(efl_ui_textbox, EFL_UI_TEXTBOX, Efl_Ui_Textbox_Data)

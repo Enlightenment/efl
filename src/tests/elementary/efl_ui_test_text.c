@@ -784,6 +784,7 @@ EFL_END_TEST
 static Ecore_IMF_Context *_test_imf_context;
 static int _test_imf_deleted;
 static const char *_test_imf_preedit = "";
+static Eina_Bool _test_imf_takes_keys;
 
 static void
 _test_imf_preedit_get(Ecore_IMF_Context *ctx EINA_UNUSED, char **str, Eina_List **attrs, int *cursor_pos)
@@ -799,9 +800,16 @@ _test_imf_del(Ecore_IMF_Context *ctx EINA_UNUSED)
    _test_imf_deleted++;
 }
 
+static Eina_Bool
+_test_imf_filter_event(Ecore_IMF_Context *ctx EINA_UNUSED, Ecore_IMF_Event_Type type EINA_UNUSED, Ecore_IMF_Event *event EINA_UNUSED)
+{
+   return _test_imf_takes_keys;
+}
+
 static const Ecore_IMF_Context_Class _test_imf_class =
 {
-   NULL, _test_imf_del, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+   NULL, _test_imf_del, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+   _test_imf_filter_event,
    _test_imf_preedit_get,
 };
 
@@ -828,6 +836,7 @@ _imf_textbox(Eo **win_out, Evas **e_out)
    _test_imf_context = NULL;
    _test_imf_deleted = 0;
    _test_imf_preedit = "";
+   _test_imf_takes_keys = EINA_FALSE;
    txt = _typing_textbox(win_out, e_out);
    ck_assert_ptr_ne(_test_imf_context, NULL);
 
@@ -1095,6 +1104,155 @@ EFL_START_TEST(text_input_filter_callback)
    free(seen);
 }
 EFL_END_TEST
+
+static void
+_activated_cb(void *data, const Efl_Event *ev)
+{
+   char **got = data;
+
+   free(*got);
+   *got = strdup(ev->info ? ev->info : "(null)");
+}
+
+EFL_START_TEST(text_activated)
+{
+   char *got = NULL;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_event_callback_add(txt, EFL_UI_TEXTBOX_EVENT_ACTIVATED, _activated_cb, &got);
+
+   /* single-line: Enter commits what was typed, and inserts nothing */
+   efl_text_multiline_set(txt, EINA_FALSE);
+   _type(e, "a", "a");
+   _type(e, "b", "b");
+   _type(e, "Return", "\r");
+   ck_assert_ptr_ne(got, NULL);
+   ck_assert_str_eq(got, "ab");
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+
+   /* the keypad's Enter too */
+   free(got);
+   got = NULL;
+   _type(e, "KP_Enter", "\r");
+   ck_assert_ptr_ne(got, NULL);
+   ck_assert_str_eq(got, "ab");
+
+   /* a text that cannot be edited has nothing to commit */
+   free(got);
+   got = NULL;
+   efl_text_interactive_editable_set(txt, EINA_FALSE);
+   _type(e, "Return", "\r");
+   ck_assert_ptr_eq(got, NULL);
+   efl_text_interactive_editable_set(txt, EINA_TRUE);
+
+   /* multi-line: Enter is a new line, not a commit */
+   efl_text_multiline_set(txt, EINA_TRUE);
+   _type(e, "Return", "\r");
+   ck_assert_ptr_eq(got, NULL);
+   ck_assert_str_ne(efl_text_get(txt), "ab");
+}
+EFL_END_TEST
+
+static void
+_key_down_processed(void *data, const Efl_Event *ev)
+{
+   Eina_Bool *processed = data;
+
+   *processed = efl_input_processed_get(ev->info);
+}
+
+/* Enter that nobody asked to be told about is not used up: it is still the
+ * key of whatever is after the textbox, a default button of the window for
+ * one. This listens after the widget has had its say. */
+EFL_START_TEST(text_activated_leaves_enter_to_the_parents)
+{
+   Eina_Bool processed = EINA_TRUE;
+   char *got = NULL;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_multiline_set(txt, EINA_FALSE);
+   efl_event_callback_priority_add(txt, EFL_EVENT_KEY_DOWN, EFL_CALLBACK_PRIORITY_AFTER,
+                                   _key_down_processed, &processed);
+
+   _type(e, "Return", "\r");
+   ck_assert(!processed);
+
+   /* with a listener it is used up, and the listener is told */
+   efl_event_callback_add(txt, EFL_UI_TEXTBOX_EVENT_ACTIVATED, _activated_cb, &got);
+   _type(e, "Return", "\r");
+   ck_assert_ptr_ne(got, NULL);
+   ck_assert(processed);
+   free(got);
+}
+EFL_END_TEST
+
+static void
+_smart_activated(void *data, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+/* An application written against the legacy API listens for "activated" with
+ * a smart callback, and is as entitled to be told, and to use Enter up, as one
+ * that listens for the event. */
+EFL_START_TEST(text_activated_reaches_smart_callbacks)
+{
+   Eina_Bool processed = EINA_FALSE;
+   int count = 0;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_multiline_set(txt, EINA_FALSE);
+   efl_event_callback_priority_add(txt, EFL_EVENT_KEY_DOWN, EFL_CALLBACK_PRIORITY_AFTER,
+                                   _key_down_processed, &processed);
+
+   _type(e, "Return", "\r");
+   ck_assert_int_eq(count, 0);
+   ck_assert(!processed);
+
+   evas_object_smart_callback_add(txt, "activated", _smart_activated, &count);
+   _type(e, "Return", "\r");
+   ck_assert_int_eq(count, 1);
+   ck_assert(processed);
+
+   evas_object_smart_callback_del(txt, "activated", _smart_activated);
+   _type(e, "Return", "\r");
+   ck_assert_int_eq(count, 1);
+   ck_assert(!processed);
+}
+EFL_END_TEST
+
+#ifdef HAVE_ECORE_IMF
+/* Enter that an input method used to finish composing a character is not the
+ * user committing the field. */
+EFL_START_TEST(text_activated_ignores_enter_taken_by_input_method)
+{
+   char *got = NULL;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_multiline_set(txt, EINA_FALSE);
+   efl_event_callback_add(txt, EFL_UI_TEXTBOX_EVENT_ACTIVATED, _activated_cb, &got);
+
+   _test_imf_takes_keys = EINA_TRUE;
+   _type(e, "Return", "\r");
+   ck_assert_ptr_eq(got, NULL);
+
+   _test_imf_takes_keys = EINA_FALSE;
+   _type(e, "Return", "\r");
+   ck_assert_ptr_ne(got, NULL);
+   free(got);
+}
+EFL_END_TEST
+#endif
 
 EFL_START_TEST(text_input_length_limit)
 {
@@ -1888,14 +2046,6 @@ EFL_START_TEST(text_drop_filter_outlives_its_deletion_of_the_textbox)
 }
 EFL_END_TEST
 
-static void
-_key_down_processed(void *data, const Efl_Event *ev)
-{
-   Eina_Bool *processed = data;
-
-   *processed = efl_input_processed_get(ev->info);
-}
-
 /* A key that inserts nothing, because the allowed characters or a filter
  * refused it, goes on to the window: it is not used up. This listens after
  * the widget has had its say. */
@@ -1985,6 +2135,12 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_markup_util);
    tcase_add_test(tc, text_prediction_hints);
    tcase_add_test(tc, text_input_filter_callback);
+   tcase_add_test(tc, text_activated);
+   tcase_add_test(tc, text_activated_leaves_enter_to_the_parents);
+   tcase_add_test(tc, text_activated_reaches_smart_callbacks);
+#ifdef HAVE_ECORE_IMF
+   tcase_add_test(tc, text_activated_ignores_enter_taken_by_input_method);
+#endif
    tcase_add_test(tc, text_input_length_limit);
    tcase_add_test(tc, text_input_length_limit_replaces_selection);
    tcase_add_test(tc, text_input_allowed_characters);
