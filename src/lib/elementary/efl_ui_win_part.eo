@@ -1,4 +1,4 @@
-class @beta Efl.Ui.Win_Part extends Efl.Ui.Widget_Part_Bg implements Efl.Content
+class Efl.Ui.Win_Part extends Efl.Ui.Widget_Part_Bg implements Efl.Content
 {
    [[The parts of an @Efl.Ui.Win: "content", the window's content, and
      "background", what is drawn behind it.
@@ -8,6 +8,8 @@ class @beta Efl.Ui.Win_Part extends Efl.Ui.Widget_Part_Bg implements Efl.Content
      shows that image across the window, and its content can be replaced by
      any object with @Efl.Content.content. While the background is an
      image, the @Efl.Gfx.Image calls of the part reach it.
+
+     @since 1.30
    ]]
    data: null;
    implements {
