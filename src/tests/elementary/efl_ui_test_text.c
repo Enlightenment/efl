@@ -877,6 +877,64 @@ EFL_START_TEST(text_input_method_context_is_released)
 EFL_END_TEST
 #endif
 
+static void
+_stop_context_open(void *data, const Efl_Event *ev)
+{
+   int *count = data;
+
+   (*count)++;
+   efl_event_callback_stop(ev->object);
+}
+
+static void
+_count_context_open(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+static Eo *
+_popup_get(Eo *txt)
+{
+   Eina_Iterator *it = efl_children_iterator_new(txt);
+   Eo *child, *popup = NULL;
+
+   EINA_ITERATOR_FOREACH(it, child)
+     {
+        if (efl_isa(child, EFL_UI_POPUP_CLASS)) popup = child;
+     }
+   eina_iterator_free(it);
+
+   return popup;
+}
+
+/* A long press asks for the context menu. */
+EFL_START_TEST(text_context_menu_handler_can_stop_it)
+{
+   int stopped = 0, seen = 0;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   /* a handler that lets it through is run, and the menu is shown */
+   efl_event_callback_add(txt, EFL_UI_TEXTBOX_EVENT_CONTEXT_OPEN, _count_context_open, &seen);
+   efl_event_callback_call(txt, EFL_INPUT_EVENT_LONGPRESSED, NULL);
+   ck_assert_int_eq(seen, 1);
+   ck_assert_ptr_ne(_popup_get(txt), NULL);
+   efl_event_callback_call(_popup_get(txt), EFL_UI_POPUP_EVENT_BACKWALL_CLICKED, NULL);
+
+   /* one that stops it owns the request: no built-in menu */
+   txt = _typing_textbox(&win, &e);
+   efl_event_callback_priority_add(txt, EFL_UI_TEXTBOX_EVENT_CONTEXT_OPEN,
+                                   EFL_CALLBACK_PRIORITY_BEFORE, _stop_context_open, &stopped);
+   efl_event_callback_call(txt, EFL_INPUT_EVENT_LONGPRESSED, NULL);
+   ck_assert_int_eq(stopped, 1);
+   ck_assert_ptr_eq(_popup_get(txt), NULL);
+}
+EFL_END_TEST
+
 void efl_ui_test_text(TCase *tc)
 {
    tcase_add_test(tc, text_scrollable_cursor_stack);
@@ -902,6 +960,7 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_input_method_password_commit);
    tcase_add_test(tc, text_input_method_context_is_released);
 #endif
+   tcase_add_test(tc, text_context_menu_handler_can_stop_it);
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);

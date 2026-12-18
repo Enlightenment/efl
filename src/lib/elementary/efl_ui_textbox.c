@@ -923,7 +923,8 @@ _menu_call(Evas_Object *obj)
 
    if (sd->anchor_hover.hover) return;
 
-   efl_event_callback_call(obj, EFL_UI_TEXTBOX_EVENT_CONTEXT_OPEN, NULL);
+   /* a handler that stops the event owns the menu */
+   if (!efl_event_callback_call(obj, EFL_UI_TEXTBOX_EVENT_CONTEXT_OPEN, NULL)) return;
 
    if ((sd->api) && (sd->api->obj_longpress))
      {

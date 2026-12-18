@@ -157,6 +157,16 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
       selection,copy: void; [[Called when selection is copied.]]
       selection,cut: void; [[Called when selection is cut.]]
       changed: void; [[Called when entry changes]]
-      context,open: void; [[Called when context menu was opened]]
+      context,open: void; [[A context menu was requested, by a long press, a right click or the
+                            menu key.
+
+                            Stop the event with $efl_event_callback_stop and the built-in
+                            menu is not shown, leaving the field to whatever the handler put
+                            up instead, most likely an @Efl.Ui.Popup of its own. A handler
+                            that lets the event through runs before the built-in menu is
+                            shown, and the menu is shown after it. To turn the built-in menu
+                            off for every request rather than case by case, use
+                            @.context_menu_enabled.
+                           ]]
    }
 }
