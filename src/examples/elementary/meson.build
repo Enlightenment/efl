@@ -126,6 +126,22 @@ examples = [
 foreach example : examples
   executable(example, example + '.c', dependencies: [elementary, ecore, eio, m])
 endforeach
+
+# Examples that claim to use the stable API only are built the way an
+# application that does not opt into the beta API sees it, which the project
+# arguments would otherwise hide.
+stable_examples = [
+  'efl_ui_scroller_paged_example',
+]
+
+stable_args = ['-UEFL_BETA_API_SUPPORT']
+stable_args += cc.get_supported_arguments(['-Werror=implicit-function-declaration'])
+
+foreach example : stable_examples
+  executable(example, example + '.c', dependencies: [elementary, ecore, eio, m],
+             c_args : stable_args)
+endforeach
+
 if get_option('bindings').contains('cxx')
   cxx_examples = [
     'bg_cxx_example_01',
