@@ -1736,7 +1736,7 @@ _evdev_device_destroy(Elput_Device *edev)
 
    if (edev->caps & ELPUT_DEVICE_CAPS_POINTER)
      _pointer_release(edev->seat);
-   if (edev->caps & ELPUT_DEVICE_CAPS_KEYBOARD)
+   if (edev->caps & (ELPUT_DEVICE_CAPS_SWITCH | ELPUT_DEVICE_CAPS_KEYBOARD))
      _keyboard_release(edev->seat);
    if (edev->caps & ELPUT_DEVICE_CAPS_TOUCH)
      _touch_release(edev->seat);
