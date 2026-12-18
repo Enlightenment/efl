@@ -45,6 +45,9 @@ struct _Mock_Surface
    struct wl_resource *xdg_toplevel;
    uint32_t time;
    int nframes;
+   /* The last min and max sizes of the toplevel, and how many came */
+   int min_w, min_h, max_w, max_h;
+   unsigned int min_sizes, max_sizes;
    Eina_Bool time_set : 1;
    Eina_Bool configured : 1;
 };
@@ -374,7 +377,6 @@ MOCK_NOOP(_mock_noop_str, const char *a EINA_UNUSED)
 MOCK_NOOP(_mock_noop_res_u, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_UNUSED)
 MOCK_NOOP(_mock_noop_res_u_u, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_UNUSED, uint32_t c EINA_UNUSED)
 MOCK_NOOP(_mock_noop_res_u_i_i, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_UNUSED, int32_t c EINA_UNUSED, int32_t d EINA_UNUSED)
-MOCK_NOOP(_mock_noop_i_i, int32_t a EINA_UNUSED, int32_t b EINA_UNUSED)
 MOCK_NOOP(_mock_noop_u, uint32_t a EINA_UNUSED)
 MOCK_NOOP(_mock_noop_i_i_i_i, int32_t a EINA_UNUSED, int32_t b EINA_UNUSED, int32_t c EINA_UNUSED, int32_t d EINA_UNUSED)
 
@@ -385,6 +387,26 @@ _mock_noop(struct wl_client *client EINA_UNUSED, struct wl_resource *res EINA_UN
 
 /* xdg_shell: a window is configured once, at its first commit */
 
+static void
+_mock_xdg_toplevel_max_size(struct wl_client *client EINA_UNUSED, struct wl_resource *res, int32_t w, int32_t h)
+{
+   Mock_Surface *s = wl_resource_get_user_data(res);
+
+   s->max_w = w;
+   s->max_h = h;
+   s->max_sizes++;
+}
+
+static void
+_mock_xdg_toplevel_min_size(struct wl_client *client EINA_UNUSED, struct wl_resource *res, int32_t w, int32_t h)
+{
+   Mock_Surface *s = wl_resource_get_user_data(res);
+
+   s->min_w = w;
+   s->min_h = h;
+   s->min_sizes++;
+}
+
 static const struct xdg_toplevel_interface _mock_xdg_toplevel_impl =
 {
    _mock_destroy_request,
@@ -394,8 +416,8 @@ static const struct xdg_toplevel_interface _mock_xdg_toplevel_impl =
    _mock_noop_res_u_i_i,
    _mock_noop_res_u,
    _mock_noop_res_u_u,
-   _mock_noop_i_i,
-   _mock_noop_i_i,
+   _mock_xdg_toplevel_max_size,
+   _mock_xdg_toplevel_min_size,
    _mock_noop,
    _mock_noop,
    _mock_noop_res,
@@ -569,9 +591,9 @@ _mock_seat_bind(struct wl_client *client, void *data EINA_UNUSED, uint32_t versi
 
 /* Start and stop. A test calls mock_start() before it connects a client. */
 
-static void mock_remove_dir(void);
+static inline void mock_remove_dir(void);
 
-static void
+static inline void
 mock_start(Eina_Bool with_ack)
 {
    static Eina_Bool atexit_set = EINA_FALSE;
@@ -612,7 +634,7 @@ mock_start(Eina_Bool with_ack)
 }
 
 /* A test that fails ends its process: the directory goes away all the same */
-static void
+static inline void
 mock_remove_dir(void)
 {
    char path[512];
@@ -631,7 +653,7 @@ mock_remove_dir(void)
 }
 
 /* The compositor tells the clients of a global that comes after them */
-static void
+static inline void
 mock_ack_global_add(void)
 {
    mock.with_ack = EINA_TRUE;
@@ -639,7 +661,7 @@ mock_ack_global_add(void)
                     NULL, _mock_ack_manager_bind);
 }
 
-static void
+static inline void
 mock_stop(void)
 {
    if (mock.ewd) ecore_wl2_display_destroy(mock.ewd);
@@ -654,13 +676,13 @@ mock_stop(void)
 
 /* The input the test makes the compositor send */
 
-static void
+static inline void
 mock_flush(void)
 {
    wl_display_flush_clients(mock.display);
 }
 
-static Mock_Surface *
+static inline Mock_Surface *
 mock_surface_of(Ecore_Wl2_Window *win)
 {
    struct wl_surface *surface = ecore_wl2_window_surface_get(win);
@@ -674,7 +696,7 @@ mock_surface_of(Ecore_Wl2_Window *win)
 }
 
 /* Several motions in one write: the client gets them in one dispatch */
-static void
+static inline void
 mock_pointer_motions(const uint32_t *times, unsigned int count)
 {
    unsigned int i;
@@ -685,7 +707,7 @@ mock_pointer_motions(const uint32_t *times, unsigned int count)
    mock_flush();
 }
 
-static void
+static inline void
 mock_pointer_enter(Mock_Surface *s)
 {
    wl_pointer_send_enter(mock.pointer, wl_display_next_serial(mock.display),
@@ -693,7 +715,7 @@ mock_pointer_enter(Mock_Surface *s)
    mock_flush();
 }
 
-static void
+static inline void
 mock_pointer_motion(uint32_t time, int x, int y)
 {
    wl_pointer_send_motion(mock.pointer, time, wl_fixed_from_int(x),
@@ -701,7 +723,7 @@ mock_pointer_motion(uint32_t time, int x, int y)
    mock_flush();
 }
 
-static void
+static inline void
 mock_pointer_button(uint32_t time, uint32_t button, uint32_t state)
 {
    wl_pointer_send_button(mock.pointer, wl_display_next_serial(mock.display),
@@ -709,7 +731,7 @@ mock_pointer_button(uint32_t time, uint32_t button, uint32_t state)
    mock_flush();
 }
 
-static void
+static inline void
 mock_pointer_axis(uint32_t time, int value)
 {
    wl_pointer_send_axis(mock.pointer, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
@@ -717,7 +739,7 @@ mock_pointer_axis(uint32_t time, int value)
    mock_flush();
 }
 
-static void
+static inline void
 mock_keyboard_enter(Mock_Surface *s)
 {
    struct wl_array keys;
@@ -729,7 +751,7 @@ mock_keyboard_enter(Mock_Surface *s)
    mock_flush();
 }
 
-static void
+static inline void
 mock_keyboard_key(uint32_t time, uint32_t key, uint32_t state)
 {
    wl_keyboard_send_key(mock.keyboard, wl_display_next_serial(mock.display),
@@ -737,7 +759,7 @@ mock_keyboard_key(uint32_t time, uint32_t key, uint32_t state)
    mock_flush();
 }
 
-static void
+static inline void
 mock_touch_down(Mock_Surface *s, uint32_t time, int id)
 {
    wl_touch_send_down(mock.touch, wl_display_next_serial(mock.display), time,
@@ -745,7 +767,7 @@ mock_touch_down(Mock_Surface *s, uint32_t time, int id)
    mock_flush();
 }
 
-static void
+static inline void
 mock_touch_motion(uint32_t time, int id)
 {
    wl_touch_send_motion(mock.touch, time, id, wl_fixed_from_int(30),
@@ -753,7 +775,7 @@ mock_touch_motion(uint32_t time, int id)
    mock_flush();
 }
 
-static void
+static inline void
 mock_touch_up(uint32_t time, int id)
 {
    wl_touch_send_up(mock.touch, wl_display_next_serial(mock.display), time, id);

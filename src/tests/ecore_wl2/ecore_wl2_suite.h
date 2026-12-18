@@ -18,5 +18,6 @@ void ecore_wl2_test_window(TCase *tc);
 void ecore_wl2_test_input(TCase *tc);
 void ecore_wl2_test_output(TCase *tc);
 void ecore_wl2_test_input_ack(TCase *tc);
+void ecore_wl2_test_window_frame(TCase *tc);
 
 #endif

@@ -1,0 +1,206 @@
+#include "ecore_wl2_suite.h"
+#include <Ecore_Evas.h>
+#include <Evas.h>
+#include "ecore_wl2_internal.h"
+#include "ecore_wl2_test_mock_compositor.h"
+
+/* What the window of an Ecore_Evas on the wayland_shm engine tells the
+ * compositor about its size, when its canvas holds a frame around the
+ * content: the frame that client side decorations set with
+ * evas_output_framespace_set(), which includes a shadow drawn outside the
+ * window, set with ecore_evas_shadow_geometry_set().
+ *
+ * xdg-shell takes the min and max sizes in window geometry coordinates,
+ * where a size of 0 sets no limit. */
+
+typedef struct _Run
+{
+   Eina_Bool (*done)(void *data);
+   void *data;
+   Eina_Bool timed_out;
+} Run;
+
+static Eina_Bool
+_run_check_cb(void *data)
+{
+   Run *run = data;
+
+   if (run->done(run->data)) ecore_main_loop_quit();
+   return ECORE_CALLBACK_RENEW;
+}
+
+static Eina_Bool
+_run_timeout_cb(void *data)
+{
+   Run *run = data;
+
+   run->timed_out = EINA_TRUE;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Run the main loop, idlers included, until done. The timer is only there
+ * to end a test that would hang. */
+static void
+_run_until(Eina_Bool (*done)(void *data), void *data)
+{
+   Run run = { done, data, EINA_FALSE };
+   Ecore_Idle_Enterer *check;
+   Ecore_Timer *timeout;
+
+   if (done(data)) return;
+   check = ecore_idle_enterer_add(_run_check_cb, &run);
+   timeout = ecore_timer_add(20.0, _run_timeout_cb, &run);
+   ecore_main_loop_begin();
+   ecore_idle_enterer_del(check);
+   if (!run.timed_out) ecore_timer_del(timeout);
+   ck_assert_msg(!run.timed_out, "the compositor never got what was waited for");
+}
+
+static Eina_Bool
+_display_ready(void *data)
+{
+   return ecore_wl2_display_sync_is_done(data);
+}
+
+static Eina_Bool
+_buffer_committed(void *data EINA_UNUSED)
+{
+   unsigned int i;
+
+   for (i = 0; i < mock.ncommits; i++)
+     if (mock.commits[i].has_buffer) return EINA_TRUE;
+   return EINA_FALSE;
+}
+
+static Ecore_Wl2_Display *
+_connect(void)
+{
+   Ecore_Wl2_Display *disp;
+
+   mock_start(EINA_FALSE);
+   disp = ecore_wl2_display_connect(mock.name);
+   ck_assert(disp != NULL);
+   mock_remove_dir();
+   _run_until(_display_ready, disp);
+   ecore_evas_init();
+   return disp;
+}
+
+static void
+_disconnect(Ecore_Wl2_Display *disp)
+{
+   ecore_evas_shutdown();
+   ecore_wl2_display_disconnect(disp);
+   mock_stop();
+}
+
+/* A 100x100 canvas in a frame of fw x fh, not shown yet */
+static Ecore_Evas *
+_window_new(int fw, int fh)
+{
+   Ecore_Evas *ee;
+
+   ee = ecore_evas_new("wayland_shm", 0, 0, 100, 100, NULL);
+   ck_assert(ee != NULL);
+   evas_output_framespace_set(ecore_evas_get(ee), 0, 0, fw, fh);
+   return ee;
+}
+
+/* Everything the window said before its first buffer has then arrived */
+static Mock_Surface *
+_window_show(Ecore_Evas *ee)
+{
+   ecore_evas_show(ee);
+   _run_until(_buffer_committed, NULL);
+   ck_assert_int_eq(eina_list_count(mock.surfaces), 1);
+   return eina_list_data_get(mock.surfaces);
+}
+
+typedef struct _Count
+{
+   const unsigned int *count;
+   unsigned int want;
+} Count;
+
+static Eina_Bool
+_count_reached(void *data)
+{
+   Count *c = data;
+
+   return *c->count >= c->want;
+}
+
+/* Run until the compositor got want requests of those counted in count */
+static void
+_run_until_count(const unsigned int *count, unsigned int want)
+{
+   Count c = { count, want };
+
+   _run_until(_count_reached, &c);
+}
+
+static void
+_assert_max(const Mock_Surface *s, int w, int h)
+{
+   ck_assert_uint_gt(s->max_sizes, 0);
+   ck_assert_int_eq(s->max_w, w);
+   ck_assert_int_eq(s->max_h, h);
+}
+
+/* Set the max size of a shown window, and wait for the compositor to get it */
+static void
+_max_set(Ecore_Evas *ee, const Mock_Surface *s, int w, int h)
+{
+   unsigned int max_sizes = s->max_sizes;
+
+   ecore_evas_size_max_set(ee, w, h);
+   _run_until_count(&s->max_sizes, max_sizes + 1);
+}
+
+/* What elm_win asks for a window without a maximum size hint */
+EFL_START_TEST(wl2_frame_no_max_is_unlimited)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   Mock_Surface *s = _window_show(ee);
+
+   _max_set(ee, s, 0, 0);
+   _assert_max(s, 0, 0);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
+EFL_START_TEST(wl2_frame_max_includes_frame)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   Mock_Surface *s = _window_show(ee);
+
+   _max_set(ee, s, 300, 200);
+   _assert_max(s, 342, 270);
+
+   /* Each axis has its own limit, or none */
+   _max_set(ee, s, 300, 0);
+   _assert_max(s, 342, 0);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
+static void
+_teardown(void)
+{
+   mock_remove_dir();
+}
+
+void
+ecore_wl2_test_window_frame(TCase *tc)
+{
+   tcase_add_checked_fixture(tc, NULL, _teardown);
+   tcase_add_test(tc, wl2_frame_no_max_is_unlimited);
+   tcase_add_test(tc, wl2_frame_max_includes_frame);
+}

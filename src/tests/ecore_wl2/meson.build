@@ -8,6 +8,7 @@ ecore_wl2_suite_src = [
   'ecore_wl2_test_input.c',
   'ecore_wl2_test_output.c',
   'ecore_wl2_test_input_ack.c',
+  'ecore_wl2_test_window_frame.c',
   'ecore_wl2_test_mock_compositor.h'
 ]
 
