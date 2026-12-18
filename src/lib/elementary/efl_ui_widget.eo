@@ -291,19 +291,58 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
                                        theme or default theme was used.]]
       }
 
-      /* FIXME: Scroll API. Not sure how those APIs should be exposed with
-       * the new scrollable API. */
-      scroll_hold_push @beta {
-         [[Push scroll hold]]
+      scroll_hold_push {
+         [[Ask the scrollables around this widget to stop scrolling.
+
+           Where @Efl.Ui.Scrollable.scroll_hold is a flag on one scrollable,
+           this is a count kept by this widget and by each of its ancestors, so
+           that a widget deep in a nest of scrollers holds them without knowing
+           they are there, which is what a drag or a gesture needs.
+
+           When the count of a widget goes from zero to one, that widget is
+           held if it is a scrollable, and otherwise the scrollables packed
+           directly in it are: so this holds the scrollable it is called on, or
+           the ones inside it, and then the scrollables sitting directly in each
+           of its ancestors, the ones beside it included.
+
+           Holds nest. Every push needs its @.scroll_hold_pop, and what was held
+           is released when the last pop of its widget comes, whatever else set
+           @Efl.Ui.Scrollable.scroll_hold on it in between. A widget deleted
+           while holding pops what it pushed on its ancestors.
+
+           Moving a widget to another parent while it holds is not supported:
+           the ancestors it pushed are not popped and the new ones are not
+           pushed, so a later pop reaches the wrong ones. Pop before moving.
+
+           @since 1.30
+         ]]
       }
-      scroll_hold_pop @beta {
-         [[Pop scroller hold]]
+      scroll_hold_pop {
+         [[Release one hold taken with @.scroll_hold_push.
+
+           A pop with no push to match is refused and logged.
+
+           @since 1.30
+         ]]
       }
-      scroll_freeze_push @beta {
-         [[Push scroller freeze]]
+      scroll_freeze_push {
+         [[Ask the scrollables around this widget to freeze.
+
+           Freezing stops scrolling outright where holding only suspends
+           dragging. Otherwise this works as @.scroll_hold_push: the same
+           count, the same widgets held and released, the same ancestors, and
+           the same limit on moving the widget while it freezes.
+
+           @since 1.30
+         ]]
       }
-      scroll_freeze_pop @beta {
-         [[Pop scroller freeze]]
+      scroll_freeze_pop {
+         [[Release one freeze taken with @.scroll_freeze_push.
+
+           A pop with no push to match is refused and logged.
+
+           @since 1.30
+         ]]
       }
 
       /* Region of interest */

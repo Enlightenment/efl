@@ -98,6 +98,19 @@ page_a_scrollable(Eo *scrollable)
    (void) efl_ui_scrollable_last_page_get(scrollable);
 }
 
+/* A gesture or a drag needs every scroller above it to stop, without knowing
+ * what or where they are: a count up the widget tree, not a flag on one object.
+ */
+static void
+hold_the_scrollers(Eo *widget)
+{
+   efl_ui_widget_scroll_hold_push(widget);
+   efl_ui_widget_scroll_hold_pop(widget);
+
+   efl_ui_widget_scroll_freeze_push(widget);
+   efl_ui_widget_scroll_freeze_pop(widget);
+}
+
 int
 main(void)
 {
@@ -113,6 +126,7 @@ main(void)
       (const void *) efl_ui_label_class_get,
       (const void *) keep_the_wheel,
       (const void *) page_a_scrollable,
+      (const void *) hold_the_scrollers,
    };
 
    (void) syms;
