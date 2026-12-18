@@ -252,6 +252,7 @@ src/bin/elementary/test_ui_datepicker.c
 src/bin/elementary/test_ui_frame.c
 src/bin/elementary/test_ui_image.c
 src/bin/elementary/test_ui_items.c
+src/bin/elementary/test_ui_label.c
 src/bin/elementary/test_ui_pager.c
 src/bin/elementary/test_ui_pager_scroll.c
 src/bin/elementary/test_ui_panel.c
