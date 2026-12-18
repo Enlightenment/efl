@@ -1297,6 +1297,7 @@ struct constructor_def
     std::string name;
     klass_name klass;
     function_def function;
+    std::string since;
     bool is_optional;
 
     friend inline bool operator==(constructor_def const& lhs, constructor_def const& rhs)
@@ -1304,6 +1305,7 @@ struct constructor_def
       return lhs.name == rhs.name
         && lhs.klass == rhs.klass
         && lhs.function == rhs.function
+        && lhs.since == rhs.since
         && lhs.is_optional == rhs.is_optional;
     }
 
@@ -1317,6 +1319,10 @@ struct constructor_def
         , klass(::eolian_constructor_class_get(constructor), {})
         , is_optional(::eolian_constructor_is_optional(constructor))
     {
+         const char* ctor_since = ::eolian_constructor_since_get(constructor);
+         if (ctor_since)
+           since = ctor_since;
+
          Eolian_Function const* eo_function = ::eolian_constructor_function_get(constructor);
          Eolian_Function_Type eo_func_type = ::eolian_function_type_get(eo_function);
          if (eo_func_type == ::EOLIAN_PROPERTY)

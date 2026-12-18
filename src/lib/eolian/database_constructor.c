@@ -11,5 +11,6 @@ database_constructor_del(Eolian_Constructor *ctor)
    if (!ctor) return;
    eina_stringshare_del(ctor->base.file);
    eina_stringshare_del(ctor->base.name);
+   eina_stringshare_del(ctor->since);
    free(ctor);
 }

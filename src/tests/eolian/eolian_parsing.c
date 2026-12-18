@@ -4,6 +4,8 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
+#include <locale.h>
 
 #ifdef _WIN32
 # include <evil_private.h> /* setenv unsetenv */
@@ -1693,6 +1695,134 @@ EFL_START_TEST(eolian_construct_only_invalid)
 }
 EFL_END_TEST
 
+/* @since(MAJOR.MINOR) is a constructor qualifier, in any order next to
+   @optional and @construct_only, kept as written: 1.100 is not 1.10. */
+EFL_START_TEST(eolian_constructor_since)
+{
+   static const char *expected[] = { NULL, "1.30", "1.100" };
+   const Eolian_Unit *unit;
+   const Eolian_Class *cls;
+   const Eolian_Constructor *ctor;
+   Eina_Iterator *iter;
+   unsigned int i = 0;
+
+   Eolian_State *eos = eolian_state_new();
+
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "constructor_since.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Constructor_Since")));
+   fail_if(!(iter = eolian_class_constructors_get(cls)));
+   EINA_ITERATOR_FOREACH(iter, ctor)
+     {
+        ck_assert_int_lt(i, EINA_C_ARRAY_LENGTH(expected));
+        if (expected[i])
+          ck_assert_str_eq(eolian_constructor_since_get(ctor), expected[i]);
+        else
+          fail_if(eolian_constructor_since_get(ctor));
+        ck_assert_int_eq(eolian_constructor_is_optional(ctor), EINA_TRUE);
+        ck_assert_int_eq(eolian_constructor_is_construct_only(ctor), (i == 2));
+        i++;
+     }
+   eina_iterator_free(iter);
+   ck_assert_int_eq(i, EINA_C_ARRAY_LENGTH(expected));
+
+   fail_if(eolian_constructor_since_get(NULL));
+
+   eolian_state_free(eos);
+}
+EFL_END_TEST
+
+#ifndef _WIN32
+/* The lexer rewrites the digits of a float to the decimal point of the
+   locale, so under a comma locale 1.30 reaches the parser as 1,30. The locale
+   is compiled with localedef when the system has none installed. */
+EFL_START_TEST(eolian_constructor_since_comma_locale)
+{
+   static const char *expected[] = { NULL, "1.30", "1.100" };
+   const Eolian_Unit *unit;
+   const Eolian_Class *cls;
+   const Eolian_Constructor *ctor;
+   Eina_Iterator *iter;
+   Eolian_State *eos;
+   char locpath[PATH_MAX], cmd[PATH_MAX + 128];
+   Eina_Bool built = EINA_FALSE;
+   unsigned int i = 0;
+
+   if (!setlocale(LC_NUMERIC, "de_DE.UTF-8"))
+     {
+        snprintf(locpath, sizeof(locpath), "%s/eolian_locale_XXXXXX", eina_environment_tmp_get());
+        fail_if(!mkdtemp(locpath));
+        built = EINA_TRUE;
+        snprintf(cmd, sizeof(cmd), "localedef -i de_DE -f UTF-8 '%s/de_DE.UTF-8' >/dev/null 2>&1", locpath);
+        setenv("LOCPATH", locpath, 1);
+        if (system(cmd) || !setlocale(LC_NUMERIC, "de_DE.UTF-8"))
+          {
+             fprintf(stderr, "no comma locale available, skipping\n");
+             goto cleanup;
+          }
+     }
+   ck_assert_int_eq(localeconv()->decimal_point[0], ',');
+
+   eos = eolian_state_new();
+   fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+   fail_if(!(unit = eolian_state_file_parse(eos, "constructor_since.eo")));
+   fail_if(!(cls = eolian_unit_class_by_name_get(unit, "Constructor_Since")));
+   fail_if(!(iter = eolian_class_constructors_get(cls)));
+   EINA_ITERATOR_FOREACH(iter, ctor)
+     {
+        ck_assert_int_lt(i, EINA_C_ARRAY_LENGTH(expected));
+        if (expected[i])
+          ck_assert_str_eq(eolian_constructor_since_get(ctor), expected[i]);
+        else
+          fail_if(eolian_constructor_since_get(ctor));
+        i++;
+     }
+   eina_iterator_free(iter);
+   ck_assert_int_eq(i, EINA_C_ARRAY_LENGTH(expected));
+   eolian_state_free(eos);
+
+cleanup:
+   setlocale(LC_NUMERIC, "C");
+   if (built)
+     {
+        unsetenv("LOCPATH");
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s'", locpath);
+        fail_if(system(cmd));
+     }
+}
+EFL_END_TEST
+#endif
+
+EFL_START_TEST(eolian_constructor_since_invalid)
+{
+   static const struct { const char *file, *msg; } bad[] = {
+      { "constructor_since_double.eo", "double since qualifier" },
+      { "constructor_since_major_only.eo", "expected MAJOR.MINOR" },
+      { "constructor_since_float.eo", "expected MAJOR.MINOR" },
+      { "constructor_since_patch.eo", "malformed number" },
+      { "constructor_since_word.eo", "<number>' expected" },
+      { "constructor_since_open.eo", "'(' expected" },
+   };
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(bad); i++)
+     {
+        Eina_Strbuf *sb = eina_strbuf_new();
+        Eolian_State *eos = eolian_state_new();
+
+        eolian_state_error_cb_set(eos, _construct_only_error_cb);
+        eolian_state_error_data_set(eos, sb);
+        fail_if(!eolian_state_directory_add(eos, TESTS_SRC_DIR"/data"));
+        fail_if(eolian_state_file_parse(eos, bad[i].file));
+        ck_assert_msg(!!strstr(eina_strbuf_string_get(sb), bad[i].msg),
+                      "%s: unexpected error '%s'", bad[i].file, eina_strbuf_string_get(sb));
+
+        eolian_state_free(eos);
+        eina_strbuf_free(sb);
+     }
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_event_notify)
 {
    static const struct
@@ -2074,6 +2204,11 @@ void eolian_parsing_test(TCase *tc)
    tcase_add_test(tc, eolian_deprecated);
    tcase_add_test(tc, eolian_construct_only);
    tcase_add_test(tc, eolian_construct_only_invalid);
+   tcase_add_test(tc, eolian_constructor_since);
+#ifndef _WIN32
+   tcase_add_test(tc, eolian_constructor_since_comma_locale);
+#endif
+   tcase_add_test(tc, eolian_constructor_since_invalid);
    tcase_add_test(tc, eolian_mixins_require);
    tcase_add_test(tc, eolian_class_requires_classes);
    tcase_add_test(tc, eolian_class_unimpl);

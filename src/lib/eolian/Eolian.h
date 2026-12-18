@@ -2252,6 +2252,25 @@ EOLIAN_API Eina_Bool eolian_constructor_is_optional(const Eolian_Constructor *ct
 EOLIAN_API Eina_Bool eolian_constructor_is_construct_only(const Eolian_Constructor *ctor);
 
 /*
+ * @brief Get the release in which a constructor entry first reaches the
+ * stable signature of a released class, as written by @since.
+ *
+ * Bindings that turn the constructors into positional parameters use it to
+ * put the newer ones after the older ones, so that adding a constructor to
+ * a class never moves a parameter of a release already shipped.
+ *
+ * @param[in] ctor the handle of the constructor
+ * @return the version ("1.30") the constructor carries, NULL if it has none
+ * (or if input is NULL). The string is a stringshare owned by Eolian: do not
+ * free it, it stays valid as long as the state the constructor comes from.
+ *
+ * @since 1.30
+ *
+ * @ingroup Eolian
+ */
+EOLIAN_API const char *eolian_constructor_since_get(const Eolian_Constructor *ctor);
+
+/*
  * @brief Get an iterator to the constructing functions defined in a class.
  *
  * @param[in] klass the class.

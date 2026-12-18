@@ -35,7 +35,7 @@ enum Tokens
     KWAT(deferred), KWAT(deprecated), KWAT(empty), KWAT(extern), KWAT(free), KWAT(hot), KWAT(in), KWAT(inout), \
     KWAT(move), KWAT(no_unused), KWAT(notify), KWAT(nullable), KWAT(optional), KWAT(out), \
     KWAT(private), KWAT(property), KWAT(protected), KWAT(restart), \
-    KWAT(pure_virtual), KWAT(static), \
+    KWAT(pure_virtual), KWAT(since), KWAT(static), \
     \
     KWH(version), \
     \

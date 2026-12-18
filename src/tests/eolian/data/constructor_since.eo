@@ -1,0 +1,37 @@
+class @beta Constructor_Since {
+   [[A class whose constructor entries say when they were added. @since 1.66]]
+   methods {
+      @property old_one {
+         set {
+         }
+         get {
+         }
+         values {
+            old_one: int; [[The oldest constructor.]]
+         }
+      }
+      @property new_one {
+         set {
+         }
+         get {
+         }
+         values {
+            new_one: int; [[A newer constructor.]]
+         }
+      }
+      @property newer_one {
+         set {
+         }
+         get {
+         }
+         values {
+            newer_one: int; [[A constructor added in a later minor release.]]
+         }
+      }
+   }
+   constructors {
+      .old_one @optional;
+      .new_one @since(1.30) @optional;
+      .newer_one @optional @construct_only @since(1.100);
+   }
+}

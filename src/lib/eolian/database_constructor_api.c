@@ -36,3 +36,10 @@ eolian_constructor_is_construct_only(const Eolian_Constructor *ctor)
    EINA_SAFETY_ON_NULL_RETURN_VAL(ctor, EINA_FALSE);
    return ctor->is_construct_only;
 }
+
+EOLIAN_API const char *
+eolian_constructor_since_get(const Eolian_Constructor *ctor)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(ctor, NULL);
+   return ctor->since;
+}

@@ -277,6 +277,20 @@ call construct-only functions. The restriction applies to a property's setter (t
 is always callable) or a method, and only to a function the class declares itself.
 Each qualifier may be given once.
 
+`@since(1.30)` records the release in which the entry first reached the
+constructors of a released class, as `MAJOR.MINOR` and nothing else (`1`,
+`1.30f` and `1.30.1` are errors). It changes nothing in the generated C. A
+binding that turns the constructors into positional parameters, as the C# one
+does, can use it to keep the parameters of earlier releases where they were.
+
+```eo
+constructors {
+   .win_name @construct_only;
+   .win_type @optional @construct_only;
+   .accel @optional @construct_only @since(1.30);
+}
+```
+
 A refused call returns the default declared in the `.eo` file (`return: bool (false)`),
 exactly as a call that cannot be resolved does, so give a construct-only function a
 default that reads as failure. A function returning `Eina.Error` (or an alias of it)

@@ -223,6 +223,45 @@ parse_c_name(Eo_Lexer *ls)
    return cname;
 }
 
+/* @since(MAJOR.MINOR): the release a constructor entry was added in. The
+ * number is kept as written, the lexer would turn 1.30 into the float 1.3.
+ * Under a locale whose decimal point is a comma the lexer rewrites the digits
+ * it read to that point (see write_val_with_decpoint), the stored version
+ * always uses a dot. */
+static Eina_Stringshare *
+parse_since(Eo_Lexer *ls)
+{
+   Eina_Stringshare *since;
+   const char *text;
+   size_t major_len, minor_len;
+   int pline, pcol;
+
+   eo_lexer_get(ls);
+   pline = ls->line_number;
+   pcol = ls->column;
+   check_next(ls, '(');
+   check(ls, TOK_NUMBER);
+   if (ls->t.kw != NUM_DOUBLE)
+     eo_lexer_syntax_error(ls, "invalid @since version, expected MAJOR.MINOR");
+   text = eina_strbuf_string_get(ls->buff);
+   major_len = strspn(text, "0123456789");
+   if (!major_len || (text[major_len] != ls->decpoint))
+     eo_lexer_syntax_error(ls, "invalid @since version, expected MAJOR.MINOR");
+   minor_len = strspn(text + major_len + 1, "0123456789");
+   if (!minor_len || text[major_len + 1 + minor_len])
+     eo_lexer_syntax_error(ls, "invalid @since version, expected MAJOR.MINOR");
+   since = eina_stringshare_printf("%.*s.%s", (int)major_len, text, text + major_len + 1);
+   eo_lexer_get(ls);
+   if (ls->t.token != ')')
+     {
+        eina_stringshare_del(since);
+        check_match(ls, ')', '(', pline, pcol);
+        return NULL; /* unreachable */
+     }
+   eo_lexer_get(ls);
+   return since;
+}
+
 static Eolian_Binary_Operator
 get_binop_id(int tok)
 {
@@ -1838,6 +1877,7 @@ static void
 parse_constructor_qualifiers(Eo_Lexer *ls, Eolian_Constructor *ctor)
 {
    Eina_Bool has_optional = EINA_FALSE, has_construct_only = EINA_FALSE;
+   Eina_Bool has_since = EINA_FALSE;
    for (;;)
      {
         if (ls->t.kw == KW_at_optional)
@@ -1849,6 +1889,12 @@ parse_constructor_qualifiers(Eo_Lexer *ls, Eolian_Constructor *ctor)
           {
              CASE_LOCK(ls, construct_only, "construct_only qualifier");
              ctor->is_construct_only = EINA_TRUE;
+          }
+        else if (ls->t.kw == KW_at_since)
+          {
+             CASE_LOCK(ls, since, "since qualifier");
+             ctor->since = parse_since(ls);
+             continue;
           }
         else
           break;

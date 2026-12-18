@@ -1,0 +1,17 @@
+class @beta Constructor_Since_major_only {
+   [[A constructor entry the parser refuses. @since 1.66]]
+   methods {
+      @property old_one {
+         set {
+         }
+         get {
+         }
+         values {
+            old_one: int; [[The constructor.]]
+         }
+      }
+   }
+   constructors {
+      .old_one @since(1);
+   }
+}

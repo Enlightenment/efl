@@ -337,6 +337,7 @@ struct _Eolian_Constructor
 {
    Eolian_Object base;
    const Eolian_Class *klass;
+   Eina_Stringshare *since;
    Eina_Bool is_optional: 1;
    Eina_Bool is_construct_only: 1;
 };
