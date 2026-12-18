@@ -80,6 +80,7 @@ eolian_include_stamp = custom_target('eolian_mono_include_stamp',
 
 mono_generator_target = []
 mono_files = []
+mono_class_eo_files = []
 foreach lib : mono_sublibs
   package_name = lib[0].to_lower()
   eo_file_subdirs = get_variable(package_name + '_eo_subdirs')
@@ -103,6 +104,9 @@ foreach lib : mono_sublibs
         partial = []
         if manual_inheritance_files.contains(mono_gen_file)
           partial = '-p'
+        endif
+        if mono_gen_file.endswith('.eo')
+          mono_class_eo_files += join_paths(meson.current_source_dir(), subdir_file_location, mono_gen_file)
         endif
         mono_generator_target += custom_target('eolian_mono_gen_'+mono_gen_file.underscorify()+'',
           input : [join_paths(subdir_file_location, mono_gen_file), eolian_include_stamp],

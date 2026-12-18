@@ -224,3 +224,26 @@ test('eolian-mono-ctor-order',
 test('eolian-mono-ctor-signature-reader',
   python3,
   args : [files('test_constructor_signature.py')])
+
+# The signatures of the stable classes, as the last release shipped them: a new
+# constructor option has to come after them, see doc/eolian/grammar.md. The
+# generator runs without -b, the beta options are not part of them, once for
+# each class.
+mono_ctor_signatures_command = [files('check_constructor_signatures.py'),
+  files('constructor_signatures.txt'), mono_class_eo_files, '--',
+  eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+  '--dllimport', 'efl_mono_native_test']
+
+test('eolian-mono-ctor-signatures',
+  python3,
+  args : mono_ctor_signatures_command,
+  timeout : 900,
+  priority : 10)
+
+# Rewrites the list from the current signatures, for the release.
+run_target('update-mono-ctor-signatures',
+  command : [python3, files('check_constructor_signatures.py'), '--update',
+             join_paths(meson.current_source_dir(), 'constructor_signatures.txt'),
+             mono_class_eo_files, '--',
+             eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+             '--dllimport', 'efl_mono_native_test'])

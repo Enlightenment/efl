@@ -315,6 +315,12 @@ An entry without `@since` counts as the oldest: on a released class it takes the
 the shipped entries, and the parameters after it move. The entries of a class that is itself
 new in the release, and that no released class inherits from, need none.
 
+The `eolian-mono-ctor-signatures` test catches an entry that should have carried one: it
+keeps the constructor parameters of the stable classes as the last release shipped them
+(`src/tests/efl_mono/constructor_signatures.txt`), and fails when a class does not start
+with the recorded ones any more. The list is rewritten for a release with
+`ninja -C build update-mono-ctor-signatures`.
+
 A refused call returns the default declared in the `.eo` file (`return: bool (false)`),
 exactly as a call that cannot be resolved does, so give a construct-only function a
 default that reads as failure. A function returning `Eina.Error` (or an alias of it)
