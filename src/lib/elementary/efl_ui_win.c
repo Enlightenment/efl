@@ -6199,6 +6199,18 @@ elm_win_autodel_get(const Eo *obj)
 }
 
 EOLIAN static void
+_efl_ui_win_autodel_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Eina_Bool autodel)
+{
+   sd->autodel = autodel;
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_win_autodel_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
+{
+   return sd->autodel;
+}
+
+EOLIAN static void
 _efl_ui_win_autohide_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Eina_Bool autohide)
 {
    sd->autohide = autohide;
@@ -10045,16 +10057,4 @@ efl_ui_win_shared_data_get(Efl_Ui_Win *obj)
    EINA_SAFETY_ON_NULL_RETURN_VAL(pd, NULL);
 
    return &pd->spd;
-}
-
-EAPI void
-efl_ui_win_autodel_set(Efl_Ui_Win *obj, Eina_Bool autodel)
-{
-   elm_win_autodel_set(obj, autodel);
-}
-
-EAPI Eina_Bool
-efl_ui_win_autodel_get(const Efl_Ui_Win *obj)
-{
-   return elm_win_autodel_get(obj);
 }

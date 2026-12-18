@@ -242,6 +242,25 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
             skip: bool; [[The skip flag state ($true if it is to be skipped).]]
          }
       }
+      @property autodel {
+         [[Whether the window is destroyed when it is closed from outside the
+           program.
+
+           Closing a window from outside the program -- the titlebar's X button,
+           or a command from the window manager -- emits
+           @[Efl.Ui.Win.delete,request], and what happens next is the program's
+           choice. With $autodel set the window destroys itself once that event
+           has been emitted; otherwise it stays and destroying it is up to the
+           program.
+
+           See @.autohide for hiding the window instead of destroying it.
+
+           @since 1.30
+         ]]
+         values {
+            autodel: bool(false); [[$true to destroy the window when it is closed.]]
+         }
+      }
       @property autohide @beta {
          [[Window's autohide state.
 
