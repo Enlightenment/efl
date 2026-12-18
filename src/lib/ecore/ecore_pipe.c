@@ -372,8 +372,9 @@ _ecore_pipe_del(Ecore_Pipe *p)
         return NULL;
      }
 #if defined(HAVE_SYS_EPOLL_H) && defined(HAVE_SYS_TIMERFD_H)
-   epoll_ctl(p->pollfd, EPOLL_CTL_DEL, p->fd_read, NULL);
-   epoll_ctl(p->pollfd, EPOLL_CTL_DEL, p->timerfd, NULL);
+   /* Closing the epoll set drops what it watches. Taking them out of it
+    * first reaches the set of the parent too when this is a forked child,
+    * which then never wakes up from ecore_pipe_wait(). */
    if (p->timerfd >= 0) close(p->timerfd);
    if (p->pollfd >= 0) close(p->pollfd);
    p->timerfd = PIPE_FD_INVALID;
