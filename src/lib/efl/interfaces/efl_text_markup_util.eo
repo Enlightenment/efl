@@ -1,5 +1,12 @@
-abstract @beta Efl.Text_Markup_Util {
-   [[Utility class for markup, such as conversions
+abstract Efl.Text_Markup_Util {
+   [[Converting between markup and plain text.
+
+     Markup is the string form EFL's text objects use -- $[<b>bold</b>], entities,
+     $[<br>] for line breaks. These two calls convert in each direction, so that
+     text arriving from somewhere that does not speak markup can be shown safely,
+     and text taken out of a widget can be stored as plain characters.
+
+     @since 1.30
    ]]
    data: null;
    methods {

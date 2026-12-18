@@ -935,6 +935,68 @@ EFL_START_TEST(text_context_menu_handler_can_stop_it)
 }
 EFL_END_TEST
 
+/* Puts text on the clipboard of the application and pastes it into txt. */
+static void
+_paste_text(Eo *txt, const char *text)
+{
+   Eo *source = efl_add(EFL_UI_TEXTBOX_CLASS, efl_parent_get(txt));
+
+   efl_text_set(source, text);
+   efl_text_interactive_all_select(source);
+   efl_ui_textbox_selection_copy(source);
+
+   efl_ui_textbox_selection_paste(txt);
+   ecore_main_loop_iterate();
+   efl_del(source);
+}
+
+EFL_START_TEST(text_cnp_dnd_mode)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   /* what can be pasted is text and markup, unless the application says
+    * otherwise */
+   ck_assert_int_eq(efl_ui_textbox_cnp_dnd_mode_get(txt), EFL_UI_TEXTBOX_CNP_CONTENT_MARKUP);
+   _paste_text(txt, "abc");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+
+   efl_ui_textbox_cnp_dnd_mode_set(txt, EFL_UI_TEXTBOX_CNP_CONTENT_TEXT);
+   ck_assert_int_eq(efl_ui_textbox_cnp_dnd_mode_get(txt), EFL_UI_TEXTBOX_CNP_CONTENT_TEXT);
+
+   efl_ui_textbox_cnp_dnd_mode_set(txt, EFL_UI_TEXTBOX_CNP_CONTENT_NOTHING);
+   ck_assert_int_eq(efl_ui_textbox_cnp_dnd_mode_get(txt), EFL_UI_TEXTBOX_CNP_CONTENT_NOTHING);
+   _paste_text(txt, "def");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_markup_util)
+{
+   char *out;
+
+   out = efl_text_markup_util_text_to_markup("a < b & c\nd");
+   ck_assert_str_eq(out, "a &lt; b &amp; c<br/>d");
+   free(out);
+
+   out = efl_text_markup_util_markup_to_text("<b>bold</b> &lt;x&gt;<br/>y");
+   ck_assert_str_eq(out, "bold <x>\ny");
+   free(out);
+
+   /* what goes through markup comes back as it was */
+   out = efl_text_markup_util_text_to_markup("1 < 2 && <tag>");
+   {
+      char *back = efl_text_markup_util_markup_to_text(out);
+
+      ck_assert_str_eq(back, "1 < 2 && <tag>");
+      free(back);
+   }
+   free(out);
+}
+EFL_END_TEST
+
 static const char *_drop_text;
 static const char *_drop_type;
 
@@ -1036,6 +1098,8 @@ void efl_ui_test_text(TCase *tc)
 #endif
    tcase_add_test(tc, text_context_menu_handler_can_stop_it);
    tcase_add_test(tc, text_drop_accepts_the_types_it_asked_for);
+   tcase_add_test(tc, text_cnp_dnd_mode);
+   tcase_add_test(tc, text_markup_util);
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);

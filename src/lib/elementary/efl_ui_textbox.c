@@ -72,11 +72,6 @@ struct _Efl_Ui_Textbox_Data
    Elm_Sel_Format                        drop_format;
 
    struct {
-        char                             *text;
-        Eina_Bool                        enabled;
-   } async;
-
-   struct {
         Eina_Size2D                      scroll;
         Eina_Size2D                      layout;
    } last;
@@ -3551,22 +3546,3 @@ ELM_PART_OVERRIDE_TEXT_GET(efl_ui_textbox, EFL_UI_TEXTBOX, Efl_Ui_Textbox_Data)
 //EFL_UI_LAYOUT_CONTENT_ALIASES_IMPLEMENT(MY_CLASS_PFX)
 
 #include "efl_ui_textbox.eo.c"
-
-EOLIAN static Eo *
-_efl_ui_textbox_async_efl_object_constructor(Eo *obj, void *_pd EINA_UNUSED)
-{
-   EFL_UI_TEXT_DATA_GET(obj, sd);
-
-   sd->async.enabled = EINA_TRUE;
-
-   // FIXME: should we have to keep this efl_ui_text_xxx classes?
-   // Then, going to make new theme for these classes? ex) efl/text_async?
-   if (!elm_widget_theme_klass_get(obj))
-     elm_widget_theme_klass_set(obj, "text");
-   obj = efl_constructor(efl_super(obj, EFL_UI_TEXTBOX_ASYNC_CLASS));
-
-   _update_text_theme(obj, sd);
-   return obj;
-}
-
-#include "efl_ui_textbox_async.eo.c"

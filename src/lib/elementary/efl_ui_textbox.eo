@@ -1,7 +1,9 @@
-enum @beta Efl.Ui.Textbox_Cnp_Content {
+enum Efl.Ui.Textbox_Cnp_Content {
    [[What kind of content can be pasted into this widget using Copy & Paste or Drag & Drop functionality.
 
      Multiple options can be OR-ed together.
+
+     @since 1.30
    ]]
    Nothing = 0, [[Nothing can be pasted or dropped into this widget.]]
    Text = 1,    [[Plain text can be pasted or dropped into this widget.]]
@@ -48,10 +50,12 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
             enabled: bool; [[$true to enable the contextual menu.]]
          }
       }
-      @property cnp_dnd_mode @beta {
+      @property cnp_dnd_mode {
          [[Controls the type of content which can be pasted into the widget.
 
-           By default, both text and images are allowed..
+           By default, plain text and markup are allowed, and images are not.
+
+           @since 1.30
          ]]
          set {
          }
