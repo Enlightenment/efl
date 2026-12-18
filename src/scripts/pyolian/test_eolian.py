@@ -540,6 +540,15 @@ class TestEolianConstructor(object):
         assert ctor.class_.name == 'Efl.Ui.Win'
         assert isinstance(ctor.function, eolian.Function)
         assert ctor.function.name == 'win_name'
+        assert ctor.since is None
+
+    def test_constructor_since(self):
+        data = os.path.join(root_path, 'src', 'tests', 'eolian', 'data')
+        db = eolian.Eolian_State()
+        assert db.directory_add(data)
+        assert db.file_parse('constructor_since.eo')
+        cls = db.class_by_name_get('Constructor_Since')
+        assert [c.since for c in cls.constructors] == [None, '1.30', '1.100']
 
 
 class TestEolianDocumentation(object):

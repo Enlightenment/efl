@@ -504,6 +504,10 @@ lib.eolian_constructor_is_optional.restype = c_bool
 lib.eolian_constructor_is_construct_only.argtypes = (c_void_p,)
 lib.eolian_constructor_is_construct_only.restype = c_bool
 
+# EAPI const char *eolian_constructor_since_get(const Eolian_Constructor *ctor);
+lib.eolian_constructor_since_get.argtypes = (c_void_p,)
+lib.eolian_constructor_since_get.restype = c_char_p
+
 
 #  Eolian_Event  ##############################################################
 

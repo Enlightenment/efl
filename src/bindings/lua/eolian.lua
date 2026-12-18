@@ -391,6 +391,7 @@ ffi.cdef [[
     const Eolian_Function *eolian_constructor_function_get(const Eolian_Constructor *ctor);
     Eina_Bool eolian_constructor_is_optional(const Eolian_Constructor *ctor);
     Eina_Bool eolian_constructor_is_construct_only(const Eolian_Constructor *ctor);
+    const char *eolian_constructor_since_get(const Eolian_Constructor *ctor);
     Eina_Iterator *eolian_class_constructors_get(const Eolian_Class *klass);
     Eina_Iterator *eolian_class_events_get(const Eolian_Class *klass);
     const Eolian_Type *eolian_event_type_get(const Eolian_Event *event);
@@ -1373,6 +1374,12 @@ ffi.metatype("Eolian_Constructor", {
 
         is_construct_only = function(self)
             return eolian.eolian_constructor_is_construct_only(self) ~= 0
+        end,
+
+        since_get = function(self)
+            local v = eolian.eolian_constructor_since_get(self)
+            if v == ffi.nullptr then return nil end
+            return ffi.string(v)
         end
     }
 })

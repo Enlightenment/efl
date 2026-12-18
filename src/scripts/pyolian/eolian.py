@@ -885,6 +885,10 @@ class Constructor(Object):
         return bool(lib.eolian_constructor_is_construct_only(self))
 
     @cached_property
+    def since(self):
+        return _str_to_py(lib.eolian_constructor_since_get(self))
+
+    @cached_property
     def class_(self):
         return Class(lib.eolian_constructor_class_get(self))
 
