@@ -91,6 +91,7 @@ static Eina_Bool animator_ran = EINA_FALSE;
 static volatile int timer_fd_read = -1;
 static volatile int timer_fd_write = -1;
 static Ecore_Thread *timer_thread = NULL;
+static pid_t timer_thread_pid = 0; /* of the process the thread is in */
 static volatile int timer_event_is_busy = 0;
 static Eina_Spinlock tick_queue_lock;
 static int           tick_queue_count = 0;
@@ -446,6 +447,7 @@ _timer_tick_begin(void)
         if (getenv("ECORE_ANIMATOR_SKIP")) tick_skip = EINA_TRUE;
         tick_queue_count = 0;
         eina_spinlock_new(&tick_queue_lock);
+        timer_thread_pid = getpid();
         timer_thread = ecore_thread_feedback_run(_timer_tick_core,
                                                  _timer_tick_notify,
                                                  _timer_tick_finished,
@@ -468,9 +470,20 @@ static void
 _timer_tick_quit(void)
 {
    if (timer_fd_read < 0) return;
+   /* a child that did not run its fork reset: the thread is its parent's */
+   if (timer_thread_pid != getpid())
+     {
+        _timer_tick_fork_reset(NULL);
+        return;
+     }
    ecore_thread_cancel(timer_thread);
    _tick_send(-1);
-   if (timer_thread) ecore_thread_wait(timer_thread, 0.5);
+   /* The thread waits for nothing but its control pipe, which has the -1:
+    * it ends as soon as it runs. One that outlived ecore would close the
+    * control pipe the next ecore_init() makes. */
+   while (timer_thread && !ecore_thread_wait(timer_thread, 0.5))
+     {
+     }
 }
 
 static Eina_Bool
