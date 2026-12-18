@@ -9,6 +9,45 @@
 #endif
 
 #include <Efl_Ui.h>
+#include <string.h>
+
+/* A form field that validates what it accepts, answers Enter, and leaves the
+ * context menu to the application: a textbox that takes digits only, at most
+ * four of them. Every symbol here has to be visible without
+ * EFL_BETA_API_SUPPORT, which is the whole point of the file.
+ */
+static void
+on_committed(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   (void) strlen(ev->info);
+}
+
+static void
+on_context_menu(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   efl_event_callback_stop(ev->object);
+}
+
+static Eo *
+build_a_form(Eo *parent)
+{
+   Eo *box, *entry;
+
+   box = efl_add(EFL_UI_BOX_CLASS, parent);
+
+   entry = efl_add(EFL_UI_TEXTBOX_CLASS, box,
+                   efl_text_interactive_editable_set(efl_added, EINA_TRUE),
+                   efl_text_interactive_input_allowed_characters_set(efl_added, "0123456789", NULL),
+                   efl_text_interactive_input_length_limit_set(efl_added, 4),
+                   efl_event_callback_add(efl_added, EFL_UI_TEXTBOX_EVENT_CONTEXT_OPEN,
+                                          on_context_menu, NULL),
+                   efl_event_callback_add(efl_added, EFL_UI_TEXTBOX_EVENT_ACTIVATED,
+                                          on_committed, NULL),
+                   efl_pack_end(box, efl_added));
+   efl_input_text_input_content_type_set(entry, EFL_INPUT_TEXT_CONTENT_TYPE_SENSITIVE_DATA);
+
+   return box;
+}
 
 int
 main(void)
@@ -24,6 +63,11 @@ main(void)
    };
 
    (void) syms;
+   const void * volatile sym = (const void *) efl_ui_button_class_get;
+   const void * volatile form = (const void *) build_a_form;
+
+   (void) sym;
+   (void) form;
 
    return 0;
 }
