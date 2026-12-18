@@ -7,6 +7,9 @@
 #include "efl_ui_suite.h"
 #include "Evas_Legacy.h"
 #include "efl_ui_internal_text_interactive.eo.h"
+#ifdef HAVE_ECORE_IMF
+# include <Ecore_IMF.h>
+#endif
 
 static void
 increment_int_changed(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
@@ -774,6 +777,84 @@ EFL_START_TEST(text_interactive_mmap_load)
 }
 EFL_END_TEST
 
+#ifdef HAVE_ECORE_IMF
+/* An input method of our own, so that what it commits can be driven from the
+ * test. */
+static Ecore_IMF_Context *_test_imf_context;
+
+static const Ecore_IMF_Context_Class _test_imf_class =
+{
+   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+   NULL,
+};
+
+static Ecore_IMF_Context *
+_test_imf_create(void)
+{
+   _test_imf_context = ecore_imf_context_new(&_test_imf_class);
+
+   return _test_imf_context;
+}
+
+static const Ecore_IMF_Context_Info _test_imf_info =
+{
+   "efl_ui_test_imf", "a test input method", "", "evas", 0
+};
+
+static Eo *
+_imf_textbox(Eo **win_out, Evas **e_out)
+{
+   Eo *txt;
+
+   ecore_imf_module_register(&_test_imf_info, _test_imf_create, NULL);
+   setenv("ECORE_IMF_MODULE", "efl_ui_test_imf", 1);
+   _test_imf_context = NULL;
+   txt = _typing_textbox(win_out, e_out);
+   ck_assert_ptr_ne(_test_imf_context, NULL);
+
+   return txt;
+}
+
+static void
+_imf_commit(const char *text)
+{
+   ecore_imf_context_event_callback_call(_test_imf_context, ECORE_IMF_CALLBACK_COMMIT, (void *) text);
+}
+
+/* What an input method commits is text: a "<" is a "<", not the start of a
+ * tag, and it must not turn up as the markup that stands for it. */
+EFL_START_TEST(text_input_method_commit_is_text)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+
+   _imf_commit("<");
+   ck_assert_str_eq(efl_text_get(txt), "<");
+
+   _imf_commit("b&c");
+   ck_assert_str_eq(efl_text_get(txt), "<b&c");
+}
+EFL_END_TEST
+
+/* A password field wraps what it inserts in format tags of its own. They are
+ * formatting, not characters of the field. */
+EFL_START_TEST(text_input_method_password_commit)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_password_set(txt, EINA_TRUE);
+
+   _imf_commit("ab");
+   _imf_commit("c");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+}
+EFL_END_TEST
+#endif
+
 void efl_ui_test_text(TCase *tc)
 {
    tcase_add_test(tc, text_scrollable_cursor_stack);
@@ -794,6 +875,10 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_multiline_singleline_cursor_pos);
    tcase_add_test(tc, text_on_startup);
    tcase_add_test(tc, text_input_content_type);
+#ifdef HAVE_ECORE_IMF
+   tcase_add_test(tc, text_input_method_commit_is_text);
+   tcase_add_test(tc, text_input_method_password_commit);
+#endif
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);

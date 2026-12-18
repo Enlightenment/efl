@@ -314,7 +314,7 @@ _text_filter_markup_prepend_internal(Efl_Canvas_Textblock *obj, Efl_Ui_Internal_
           }
         if (fmtpre) _text_filter_format_prepend(obj, en, efl_text_interactive_main_cursor_get(obj), fmtpre);
         //evas_object_textblock_text_markup_prepend(c, text);
-        efl_text_cursor_object_text_insert(c, text);
+        efl_text_cursor_object_markup_insert(c, text);
         free(text);
         if (fmtpost) _text_filter_format_prepend(obj, en, efl_text_interactive_main_cursor_get(obj), fmtpost);
         return info;
