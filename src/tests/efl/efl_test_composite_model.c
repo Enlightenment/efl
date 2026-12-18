@@ -1501,6 +1501,159 @@ EFL_START_TEST(efl_test_composite_model_same_source_again)
 }
 EFL_END_TEST
 
+typedef struct _Counted_Index_Iterator Counted_Index_Iterator;
+struct _Counted_Index_Iterator
+{
+   Eina_Iterator iterator;
+   const unsigned int *indexes;
+   unsigned int *freed;
+   unsigned int count;
+   unsigned int next;
+};
+
+static Eina_Bool
+_counted_index_next(Eina_Iterator *it, void **data)
+{
+   Counted_Index_Iterator *ci = (Counted_Index_Iterator *)it;
+
+   if (ci->next >= ci->count) return EINA_FALSE;
+   memcpy(data, &ci->indexes[ci->next++], sizeof (unsigned int));
+   return EINA_TRUE;
+}
+
+static void *
+_counted_index_container(Eina_Iterator *it EINA_UNUSED)
+{
+   return NULL;
+}
+
+static void
+_counted_index_free(Eina_Iterator *it)
+{
+   Counted_Index_Iterator *ci = (Counted_Index_Iterator *)it;
+
+   (*ci->freed)++;
+   free(ci);
+}
+
+static Eina_Iterator *
+_counted_index_iterator_new(const unsigned int *indexes, unsigned int count,
+                            unsigned int *freed)
+{
+   Counted_Index_Iterator *ci = calloc(1, sizeof (Counted_Index_Iterator));
+
+   ck_assert_ptr_ne(ci, NULL);
+   EINA_MAGIC_SET(&ci->iterator, EINA_MAGIC_ITERATOR);
+   ci->iterator.version = EINA_ITERATOR_VERSION;
+   ci->iterator.next = _counted_index_next;
+   ci->iterator.get_container = _counted_index_container;
+   ci->iterator.free = _counted_index_free;
+   ci->indexes = indexes;
+   ci->count = count;
+   ci->freed = freed;
+   return &ci->iterator;
+}
+
+static Eo *index_rows[4];
+static Eina_Error index_error;
+static unsigned int index_picked;
+
+static Eina_Value
+_children_index_picked(Eo *model EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
+{
+   static const unsigned int picks[] = { 3, 1, 2 };
+   unsigned int i;
+
+   ck_assert_uint_eq(eina_value_array_count(&v), EINA_C_ARRAY_LENGTH(picks));
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(picks); i++)
+     {
+        Eo *child = NULL;
+
+        eina_value_array_get(&v, i, &child);
+        ck_assert_ptr_eq(child, index_rows[picks[i]]);
+        index_picked++;
+     }
+   return v;
+}
+
+static Eina_Value
+_children_index_failed(Eo *model EINA_UNUSED, void *data EINA_UNUSED, Eina_Error error)
+{
+   index_error = error;
+   return eina_value_error_init(error);
+}
+
+static Eo *
+_children_index_base_new(void)
+{
+   Eo *base;
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   ck_assert_ptr_ne(base, NULL);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(index_rows); i++)
+     {
+        index_rows[i] = efl_model_child_add(base);
+        ck_assert_ptr_ne(index_rows[i], NULL);
+     }
+   return base;
+}
+
+// The model owns the iterator of indices it is given: it must be freed,
+// once, by the time the call returns.
+EFL_START_TEST(efl_test_loop_model_children_index_get)
+{
+   static const unsigned int picks[] = { 3, 1, 2 };
+   Eina_Future *future;
+   unsigned int freed = 0;
+   Eo *base;
+
+   base = _children_index_base_new();
+   index_picked = 0;
+
+   future = efl_model_children_index_get(base, _counted_index_iterator_new(picks, 3, &freed));
+   ck_assert_ptr_ne(future, NULL);
+   ck_assert_uint_eq(freed, 1);
+
+   efl_future_then(base, future,
+                   .success = _children_index_picked,
+                   .success_type = EINA_VALUE_TYPE_ARRAY,
+                   .error = _assert_on_error,
+                   .free = _cleanup);
+   ecore_main_loop_begin();
+
+   ck_assert_uint_eq(index_picked, 3);
+   ck_assert_uint_eq(freed, 1);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// An index that has no child makes the whole request fail, and still
+// leaves nothing behind.
+EFL_START_TEST(efl_test_loop_model_children_index_missing_child)
+{
+   static const unsigned int picks[] = { 1, 40 };
+   Eina_Future *future;
+   unsigned int freed = 0;
+   Eo *base;
+
+   base = _children_index_base_new();
+   index_error = 0;
+
+   future = efl_model_children_index_get(base, _counted_index_iterator_new(picks, 2, &freed));
+   ck_assert_ptr_ne(future, NULL);
+   ck_assert_uint_eq(freed, 1);
+
+   efl_future_then(base, future,
+                   .error = _children_index_failed,
+                   .free = _cleanup);
+   ecore_main_loop_begin();
+
+   ck_assert_uint_ne(index_error, 0);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -1521,4 +1674,6 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
    tcase_add_test(tc, efl_test_filter_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
+   tcase_add_test(tc, efl_test_loop_model_children_index_get);
+   tcase_add_test(tc, efl_test_loop_model_children_index_missing_child);
 }

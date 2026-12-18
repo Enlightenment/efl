@@ -1493,6 +1493,81 @@ EFL_START_TEST(efl_test_promise_future_all_iterator)
 }
 EFL_END_TEST
 
+typedef struct _Counted_Future_Iterator Counted_Future_Iterator;
+struct _Counted_Future_Iterator
+{
+   Eina_Iterator iterator;
+   Eina_Future **futures;
+   unsigned int *freed;
+   unsigned int count;
+   unsigned int next;
+};
+
+static Eina_Bool
+_counted_future_next(Eina_Iterator *it, void **data)
+{
+   Counted_Future_Iterator *cf = (Counted_Future_Iterator *)it;
+
+   if (cf->next >= cf->count) return EINA_FALSE;
+   *data = cf->futures[cf->next++];
+   return EINA_TRUE;
+}
+
+static void *
+_counted_future_container(Eina_Iterator *it EINA_UNUSED)
+{
+   return NULL;
+}
+
+static void
+_counted_future_free(Eina_Iterator *it)
+{
+   Counted_Future_Iterator *cf = (Counted_Future_Iterator *)it;
+
+   (*cf->freed)++;
+   free(cf);
+}
+
+static Eina_Iterator *
+_counted_future_iterator_new(Eina_Future **futures, unsigned int count, unsigned int *freed)
+{
+   Counted_Future_Iterator *cf = calloc(1, sizeof (Counted_Future_Iterator));
+
+   fail_if(!cf);
+   EINA_MAGIC_SET(&cf->iterator, EINA_MAGIC_ITERATOR);
+   cf->iterator.version = EINA_ITERATOR_VERSION;
+   cf->iterator.next = _counted_future_next;
+   cf->iterator.get_container = _counted_future_container;
+   cf->iterator.free = _counted_future_free;
+   cf->futures = futures;
+   cf->count = count;
+   cf->freed = freed;
+   return &cf->iterator;
+}
+
+// The iterator is the promise's to free, whether it was used or not.
+EFL_START_TEST(efl_test_promise_future_all_iterator_frees_iterator)
+{
+   Eina_Future *futures[3];
+   unsigned int i, freed = 0, len = EINA_C_ARRAY_LENGTH(futures);
+
+   fail_if(!ecore_init());
+   for (i = 0; i < len; i++)
+     {
+        futures[i] = (i % 2 == 0) ? _str_future_get() : _int_future_get();
+        fail_if(!futures[i]);
+     }
+
+   fail_if(!eina_future_then(eina_future_all_iterator(_counted_future_iterator_new(futures, len, &freed)),
+                             _all_cb, &len));
+   fail_if(freed != 1);
+
+   ecore_main_loop_begin();
+   ecore_shutdown();
+   fail_if(freed != 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_test_promise_future_race)
 {
    Race_Ctx ctx = { 0 };
@@ -2164,6 +2239,7 @@ void efl_app_test_promise(TCase *tc)
    tcase_add_test(tc, efl_test_promise_future_easy);
    tcase_add_test(tc, efl_test_promise_future_all);
    tcase_add_test(tc, efl_test_promise_future_all_iterator);
+   tcase_add_test(tc, efl_test_promise_future_all_iterator_frees_iterator);
    tcase_add_test(tc, efl_test_promise_future_race);
    tcase_add_test(tc, efl_test_promise_future_ignore_error);
    tcase_add_test(tc, efl_test_promise_future_success);

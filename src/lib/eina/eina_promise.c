@@ -1717,6 +1717,7 @@ eina_promise_all_iterator(Eina_Iterator *it)
         eina_value_flush(&v);
         EINA_SAFETY_ON_FALSE_GOTO(r, err_futures);
      }
+   eina_iterator_free(it);
    return ctx->base.promise;
 
  err_futures:
