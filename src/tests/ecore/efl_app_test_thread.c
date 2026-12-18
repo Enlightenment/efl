@@ -21,6 +21,7 @@ typedef struct
    int line_count;
    int exit_code;
    int ticks;
+   char data[16];
    Eina_Bool args_match;
    Eina_Bool off_main_loop;
    Eina_Bool exited;
@@ -146,7 +147,7 @@ EFL_START_TEST(efl_app_test_thread_output_lines)
    thread = _thread_start(&run, "writer", _output_lines_main);
    efl_event_callback_del(thread, EFL_TASK_EVENT_EXIT, _thread_exited, &run);
    efl_event_callback_add(thread, EFL_TASK_EVENT_EXIT, _output_exited, &run);
-   efl_task_flags_set(thread, EFL_TASK_FLAGS_USE_STDIN);
+   efl_task_flags_set(thread, EFL_TASK_FLAGS_USE_STDOUT);
    /* without a destination the copier reports what it read as one line */
    buffer = efl_add(EFL_IO_BUFFER_CLASS, efl_main_loop_get());
    fail_if(!buffer);
@@ -171,6 +172,44 @@ EFL_START_TEST(efl_app_test_thread_output_lines)
    for (i = 0; i < run.line_count; i++) eina_stringshare_del(run.lines[i]);
    efl_del(copier);
    efl_del(buffer);
+}
+EFL_END_TEST
+
+static void
+_input_read(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+   char buf[16] = { 0 };
+   Eina_Rw_Slice slice = { sizeof(buf) - 1, { buf } };
+
+   if (!efl_io_reader_can_read_get(ev->object)) return;
+   if (efl_io_reader_read(ev->object, &slice) != 0) return;
+   eina_strlcpy(run->data, buf, sizeof(run->data));
+   efl_loop_quit(ev->object, eina_value_int_init(0));
+}
+
+static void
+_input_main(void *data, const Efl_Event *ev)
+{
+   efl_event_callback_add(ev->object, EFL_IO_READER_EVENT_CAN_READ_CHANGED,
+                          _input_read, data);
+}
+
+/* USE_STDIN is the thread's input, as for Efl.Exe: the parent writes it. */
+EFL_START_TEST(efl_app_test_thread_input_from_parent)
+{
+   Thread_Run run = { 0 };
+   Eina_Slice slice = EINA_SLICE_STR("ping");
+   Eo *thread;
+
+   thread = _thread_start(&run, "reader", _input_main);
+   efl_task_flags_set(thread, EFL_TASK_FLAGS_USE_STDIN);
+   fail_if(!efl_task_run(thread));
+   fail_if(efl_io_writer_write(thread, &slice, NULL) != 0);
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert_str_eq(run.data, "ping");
 }
 EFL_END_TEST
 
@@ -261,6 +300,7 @@ efl_app_test_efl_thread(TCase *tc)
 {
    tcase_add_test(tc, efl_app_test_thread_args_exit);
    tcase_add_test(tc, efl_app_test_thread_output_lines);
+   tcase_add_test(tc, efl_app_test_thread_input_from_parent);
    tcase_add_test(tc, efl_app_test_thread_timer);
    tcase_add_test(tc, efl_app_test_thread_restart);
    tcase_add_test(tc, efl_app_test_thread_priority);

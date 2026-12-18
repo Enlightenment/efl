@@ -668,7 +668,7 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
    thdat->outdata = efl_threadio_outdata_get(obj);
 
    // input/output pipes
-   if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
+   if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
      {
         if (pipe(pipe_from_thread) != 0)
           {
@@ -677,12 +677,12 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
              return EINA_FALSE;
           }
      }
-   if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
+   if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
      {
         if (pipe(pipe_to_thread) != 0)
           {
              ERR("Can't create from_thread pipe");
-             if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
+             if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
                {
                   close(pipe_from_thread[0]);
                   close(pipe_from_thread[1]);
@@ -691,7 +691,7 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
              return EINA_FALSE;
           }
      }
-   if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
+   if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
      {
         thdat->fd.in  = pipe_from_thread[1]; // write - input to parent
         pd->fd.out    = pipe_from_thread[0]; // read - output from child
@@ -709,7 +709,7 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
         if (pd->read_listeners > 0)
           efl_loop_handler_active_set(pd->fd.out_handler, EFL_LOOP_HANDLER_FLAGS_READ);
      }
-   if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
+   if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
      {
         pd->fd.in     = pipe_to_thread  [1]; // write - input to child
         thdat->fd.out = pipe_to_thread  [0]; // read - output from parent
