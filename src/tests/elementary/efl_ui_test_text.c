@@ -781,10 +781,17 @@ EFL_END_TEST
 /* An input method of our own, so that what it commits can be driven from the
  * test. */
 static Ecore_IMF_Context *_test_imf_context;
+static int _test_imf_deleted;
+
+static void
+_test_imf_del(Ecore_IMF_Context *ctx EINA_UNUSED)
+{
+   _test_imf_deleted++;
+}
 
 static const Ecore_IMF_Context_Class _test_imf_class =
 {
-   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+   NULL, _test_imf_del, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
    NULL,
 };
 
@@ -809,6 +816,7 @@ _imf_textbox(Eo **win_out, Evas **e_out)
    ecore_imf_module_register(&_test_imf_info, _test_imf_create, NULL);
    setenv("ECORE_IMF_MODULE", "efl_ui_test_imf", 1);
    _test_imf_context = NULL;
+   _test_imf_deleted = 0;
    txt = _typing_textbox(win_out, e_out);
    ck_assert_ptr_ne(_test_imf_context, NULL);
 
@@ -853,6 +861,20 @@ EFL_START_TEST(text_input_method_password_commit)
    ck_assert_str_eq(efl_text_get(txt), "abc");
 }
 EFL_END_TEST
+
+/* The input method context is the text object's own: it goes with it. */
+EFL_START_TEST(text_input_method_context_is_released)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   ck_assert_int_eq(_test_imf_deleted, 0);
+
+   efl_del(txt);
+   ck_assert_int_eq(_test_imf_deleted, 1);
+}
+EFL_END_TEST
 #endif
 
 void efl_ui_test_text(TCase *tc)
@@ -878,6 +900,7 @@ void efl_ui_test_text(TCase *tc)
 #ifdef HAVE_ECORE_IMF
    tcase_add_test(tc, text_input_method_commit_is_text);
    tcase_add_test(tc, text_input_method_password_commit);
+   tcase_add_test(tc, text_input_method_context_is_released);
 #endif
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
