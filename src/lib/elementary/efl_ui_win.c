@@ -25,6 +25,7 @@
 #endif
 
 #include "../evas/canvas/evas_box_eo.h"
+#include "../evas/canvas/evas_table_eo.h"
 
 #include "elm_part_helper.h"
 #include "efl_ui_win_part.eo.h"
@@ -7795,6 +7796,56 @@ _win_content_detach(Efl_Ui_Win_Data *sd, Eo *obj)
    return prev;
 }
 
+// Replaces the content with nothing, as Efl.Ui.Layout does for a part: the slot
+// is forgotten first (the weak reference would otherwise clear it when the
+// content dies), then, if the content is still alive, it leaves the box and the
+// window, and is deleted (evas_object_del, which waits for the references an
+// Evas callback holds on it).
+static void
+_win_content_drop(Efl_Ui_Win_Data *sd, Eo *obj)
+{
+   Eo *prev = sd->content;
+
+   if (!prev) return;
+   efl_wref_del(prev, &sd->content);
+   sd->content = NULL;
+   if (!efl_alive_get(prev)) return;
+   evas_object_box_remove(sd->legacy.box, prev);
+   elm_widget_sub_object_del(obj, prev);
+   if (efl_parent_get(prev) == obj)
+     efl_parent_set(prev, evas_object_evas_get(obj));
+   evas_object_del(prev);
+}
+
+// A legacy box or table keeps what is packed in it as a member of its canvas
+// group, and deletes it with the group: take the new content out of it.
+static void
+_win_content_unpack(Eo *content)
+{
+   Eo *smart = evas_object_smart_parent_get(content);
+
+   if (!smart) return;
+   if (efl_isa(smart, EVAS_BOX_CLASS)) evas_object_box_remove(smart, content);
+   else if (efl_isa(smart, EVAS_TABLE_CLASS)) evas_object_table_unpack(smart, content);
+   else if (evas_object_smart_type_check(smart, "Evas_Object_Grid"))
+     evas_object_grid_unpack(smart, content);
+}
+
+// A content inside the previous one leaves it as a widget when the window
+// takes it, but is still owned by it as an object: it would die with it.
+static void
+_win_content_rescue(Eo *obj, Eo *content, Eo *prev)
+{
+   Eo *parent;
+
+   for (parent = efl_parent_get(content); parent; parent = efl_parent_get(parent))
+     {
+        if (parent != prev) continue;
+        efl_parent_set(content, obj);
+        return;
+     }
+}
+
 // Takes the background out of the window, and gives it back: still alive, no
 // longer the window's, as the content is.
 static Eo *
@@ -7814,24 +7865,34 @@ _win_bg_detach(Efl_Ui_Win_Data *sd, Eo *obj)
 static Eina_Bool
 _efl_ui_win_content_set(Eo *obj, Efl_Ui_Win_Data *sd, const char *part, Eo *content)
 {
-   Eo *prev;
-
    sd->legacy.forbidden = EINA_TRUE;
    if (eina_streq(part, "content"))
      {
         if (sd->content == content) return EINA_TRUE;
-        // The previous content goes first, as @Efl.Content.content says: out of the
-        // box, hidden, and no longer held by the weak reference, which would
-        // clear the slot of the content that replaced it when it is deleted. It
-        // stays a child of the window, which ends it (callers that mean to keep
-        // it unset it first, and one that wants it gone deletes it).
-        // (a content that cannot become the window's is refused before anything
-        // moves: the slot keeps the content it has)
+        // The new content is taken first: a content that is a child of the
+        // current one leaves it, and so survives it. Then the previous content
+        // goes and is deleted, as @Efl.Content.content says and as Efl.Ui.Layout
+        // does; callers that mean to keep it unset it first. A content that is
+        // refused, or none, leaves the window empty, as the contract says.
         if (content && !elm_widget_sub_object_add(obj, content))
-          goto err;
-        prev = _win_content_detach(sd, obj);
-        if (prev && (prev != content)) evas_object_hide(prev);
+          {
+             _win_content_drop(sd, obj);
+             goto err;
+          }
+        if (content && sd->content)
+          {
+             _win_content_unpack(content);
+             _win_content_rescue(obj, content, sd->content);
+          }
+        _win_content_drop(sd, obj);
+        // (a callback of the deleted content may have set another one, or this
+        // one: whatever it set goes too, so that one content is held at the end)
+        if (sd->content == content) return EINA_TRUE;
+        while (sd->content) _win_content_drop(sd, obj);
+        // (setting nothing is a replace by nothing: the window stays empty)
         if (!content) return EINA_TRUE;
+        // (a callback of the deleted content may also have deleted this one)
+        if (efl_invalidated_get(content)) goto err;
         /* FIXME: Switch to swallow inside the frame
         if (!edje_object_part_swallow(sd->frame_obj, "elm.swallow.client", content))
           goto err;

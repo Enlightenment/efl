@@ -117,6 +117,12 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
 {
    [[Efl UI window class.
 
+     The window holds one content, set with @Efl.Content.content, like
+     every container. Setting a content removes the previous one first and
+     deletes it, as @Efl.Ui.Layout does; call @Efl.Content.content_unset
+     first to keep it. Setting nothing deletes the content too. The
+     background has its own slot, reached with the "background" part.
+
      @since 1.22
    ]]
    methods {

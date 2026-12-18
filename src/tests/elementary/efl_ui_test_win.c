@@ -708,7 +708,8 @@ EFL_START_TEST(efl_ui_win_test_content_replaced)
    efl_content_set(win, b);
    ck_assert_ptr_eq(efl_content_get(win), b);
 
-   efl_del(a);
+   // the replaced content is deleted, as Efl.Ui.Layout does
+   ck_assert(!efl_alive_get(a));
    ck_assert_ptr_eq(efl_content_get(win), b);
 
    efl_content_set(win, NULL);
@@ -891,10 +892,9 @@ EFL_START_TEST(efl_ui_win_test_event_forward_no_leak)
 EFL_END_TEST
 
 // As Efl.Content says: a content that replaces another one removes it first
-// (it is hidden, the slot is the new one's, and deleting it later leaves the
-// slot alone), and the content that is unset is given back alive and alone,
-// holding nothing of the window's (as a layout does), so that deleting it
-// frees it.
+// and deletes it (as a layout does; the slot is the new one's), and the
+// content that is unset is given back alive and alone, holding nothing of the
+// window's, so that deleting it frees it.
 EFL_START_TEST(efl_ui_win_test_content_replace_and_unset)
 {
    Efl_Ui_Win *win;
@@ -911,9 +911,7 @@ EFL_START_TEST(efl_ui_win_test_content_replace_and_unset)
    ck_assert_ptr_eq(efl_content_get(win), a);
    ck_assert(efl_content_set(win, b));
    ck_assert_ptr_eq(efl_content_get(win), b);
-   ck_assert_ptr_ne(gone, NULL);
-   ck_assert(!efl_gfx_entity_visible_get(a));
-   efl_del(a);
+   // the replaced content is deleted, as Efl.Ui.Layout does
    ck_assert_ptr_eq(gone, NULL);
    ck_assert_ptr_eq(efl_content_get(win), b);
 
@@ -930,6 +928,267 @@ EFL_START_TEST(efl_ui_win_test_content_replace_and_unset)
 
    // and a window that has none gives none
    ck_assert_ptr_eq(efl_content_unset(win), NULL);
+
+   // setting nothing is a replace by nothing: the content is deleted
+   gone = NULL;
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_wref_add(a, &gone);
+   ck_assert(efl_content_set(win, a));
+   ck_assert(efl_content_set(win, NULL));
+   ck_assert_ptr_eq(efl_content_get(win), NULL);
+   ck_assert_ptr_eq(gone, NULL);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+static Eo *_reenter_win, *_reenter_other;
+
+static void
+_reenter_del_cb(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+   // a callback of the content that goes sets another one
+   efl_content_set(_reenter_win, _reenter_other);
+}
+
+// Setting the same content twice does nothing, and an old content parented to
+// another widget is deleted with no harm to that widget.
+EFL_START_TEST(efl_ui_win_test_content_same_and_foreign_parent)
+{
+   Efl_Ui_Win *win;
+   Eo *a, *b, *holder, *gone = NULL, *hold = NULL;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_wref_add(a, &gone);
+   ck_assert(efl_content_set(win, a));
+   ck_assert(efl_content_set(win, a));
+   ck_assert_ptr_eq(efl_content_get(win), a);
+   ck_assert_ptr_ne(gone, NULL);
+   ck_assert(efl_alive_get(a));
+
+   holder = efl_add(EFL_UI_BOX_CLASS, win);
+   efl_wref_add(holder, &hold);
+   b = efl_add(EFL_UI_BUTTON_CLASS, holder);
+   ck_assert(efl_content_set(win, b));
+   ck_assert_ptr_eq(gone, NULL);
+   gone = NULL;
+   efl_wref_add(b, &gone);
+   ck_assert(efl_content_set(win, a = efl_add(EFL_UI_BUTTON_CLASS, win)));
+   ck_assert_ptr_eq(gone, NULL);
+   ck_assert_ptr_ne(hold, NULL);
+   ck_assert_ptr_eq(efl_content_get(win), a);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+// A content that is a child of the current one (packed in it) is taken out of
+// it before the old content goes: it survives as the new content, and only
+// what remains of the old one is deleted.
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_child)
+{
+   Efl_Ui_Win *win;
+   Eo *box, *inner, *x, *y, *box_gone = NULL, *x_alive = NULL, *y_gone = NULL;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   box = efl_add(EFL_UI_BOX_CLASS, win);
+   x = efl_add(EFL_UI_BUTTON_CLASS, box);
+   y = efl_add(EFL_UI_BUTTON_CLASS, box);
+   efl_wref_add(box, &box_gone);
+   efl_wref_add(x, &x_alive);
+   efl_wref_add(y, &y_gone);
+   efl_pack_end(box, x);
+   efl_pack_end(box, y);
+   ck_assert(efl_content_set(win, box));
+
+   ck_assert(efl_content_set(win, x));
+   ck_assert_ptr_eq(efl_content_get(win), x);
+   ck_assert(efl_alive_get(x));
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert_ptr_eq(box_gone, NULL);
+   ck_assert_ptr_eq(y_gone, NULL);
+   ck_assert_ptr_eq(efl_ui_widget_parent_get(x), win);
+
+   ck_assert_ptr_eq(efl_content_unset(win), x);
+   ck_assert(efl_alive_get(x));
+   efl_del(x);
+
+   // the same from deeper in the old content
+   box = efl_add(EFL_UI_BOX_CLASS, win);
+   inner = efl_add(EFL_UI_BOX_CLASS, box);
+   x = efl_add(EFL_UI_BUTTON_CLASS, inner);
+   efl_pack_end(box, inner);
+   efl_pack_end(inner, x);
+   ck_assert(efl_content_set(win, box));
+   ck_assert(efl_content_set(win, x));
+   ck_assert_ptr_eq(efl_content_get(win), x);
+   ck_assert(efl_alive_get(x));
+   efl_unref(win);
+}
+EFL_END_TEST
+
+// The legacy box and table keep what is packed in them as members of their
+// own canvas group, which deletes its members with the box: a content packed
+// there must be taken out of it too, whoever its Eo parent is.
+static void
+_content_replaced_by_its_legacy_child(Eina_Bool use_table, Eina_Bool parent_is_win)
+{
+   Efl_Ui_Win *win;
+   Eo *old, *x, *old_gone = NULL, *x_alive = NULL;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   old = use_table ? elm_table_add(win) : elm_box_add(win);
+   x = elm_button_add(parent_is_win ? win : old);
+   efl_wref_add(old, &old_gone);
+   efl_wref_add(x, &x_alive);
+   if (use_table) elm_table_pack(old, x, 0, 0, 1, 1);
+   else elm_box_pack_end(old, x);
+   ck_assert(efl_content_set(win, old));
+
+   ck_assert(efl_content_set(win, x));
+   ck_assert_ptr_eq(efl_content_get(win), x);
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert(efl_alive_get(x));
+   ck_assert_ptr_eq(old_gone, NULL);
+   ck_assert_ptr_eq(efl_ui_widget_parent_get(x), win);
+   efl_unref(win);
+}
+
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_box)
+{
+   _content_replaced_by_its_legacy_child(EINA_FALSE, EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_box_win_parent)
+{
+   _content_replaced_by_its_legacy_child(EINA_FALSE, EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_table)
+{
+   _content_replaced_by_its_legacy_child(EINA_TRUE, EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_table_win_parent)
+{
+   _content_replaced_by_its_legacy_child(EINA_TRUE, EINA_TRUE);
+}
+EFL_END_TEST
+
+static void
+_count_errors(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+              const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+              int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+              void *data, va_list args EINA_UNUSED)
+{
+   int *errors = data;
+
+   if (level <= EINA_LOG_LEVEL_ERR) (*errors)++;
+}
+
+// The legacy grid keeps its children in its canvas group as well: taking one
+// out of it as window content must not leave the dying grid holding it.
+EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_grid)
+{
+   Efl_Ui_Win *win;
+   Eo *old, *x, *old_gone = NULL, *x_alive = NULL;
+   int errors = 0;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   old = elm_grid_add(win);
+   x = elm_button_add(old);
+   efl_wref_add(old, &old_gone);
+   efl_wref_add(x, &x_alive);
+   elm_grid_pack(old, x, 0, 0, 10, 10);
+   ck_assert(efl_content_set(win, old));
+
+   eina_log_print_cb_set(_count_errors, &errors);
+   ck_assert(efl_content_set(win, x));
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(errors, 0);
+   ck_assert_ptr_eq(efl_content_get(win), x);
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert_ptr_eq(old_gone, NULL);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+// A callback holding an Evas reference on the content keeps it alive while the
+// window replaces it, and it goes when the reference is dropped.
+EFL_START_TEST(efl_ui_win_test_content_replace_keeps_evas_ref)
+{
+   Efl_Ui_Win *win;
+   Eo *a, *b, *gone = NULL;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_wref_add(a, &gone);
+   ck_assert(efl_content_set(win, a));
+   evas_object_ref(a);
+   ck_assert(efl_content_set(win, b));
+   ck_assert_ptr_eq(efl_content_get(win), b);
+   ck_assert_ptr_ne(gone, NULL);
+   ck_assert(!efl_invalidated_get(a));
+   evas_object_unref(a);
+   ck_assert_ptr_eq(gone, NULL);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+// A callback of the content that goes may set another content: the window
+// ends with one content, the last one set, held once.
+EFL_START_TEST(efl_ui_win_test_content_replace_reentrant)
+{
+   Efl_Ui_Win *win;
+   Eo *a, *b, *c, *gone = NULL;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   c = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_wref_add(b, &gone);
+   ck_assert(efl_content_set(win, a));
+   _reenter_win = win;
+   _reenter_other = b;
+   efl_event_callback_add(a, EFL_EVENT_DEL, _reenter_del_cb, NULL);
+   efl_event_callback_add(a, EFL_EVENT_INVALIDATE, _reenter_del_cb, NULL);
+   ck_assert(efl_content_set(win, c));
+   ck_assert_ptr_eq(efl_content_get(win), c);
+   // what the callback set went, and left nothing behind
+   ck_assert_ptr_eq(gone, NULL);
+   ck_assert_ptr_eq(efl_content_unset(win), c);
+   ck_assert_ptr_eq(efl_content_get(win), NULL);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+static void
+_del_other_cb(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   efl_del(data);
+}
+
+// A callback of the content that goes may delete the content that replaces
+// it: the call fails, and the window is left empty rather than holding a dead
+// object.
+EFL_START_TEST(efl_ui_win_test_content_replace_by_a_deleted_one)
+{
+   Efl_Ui_Win *win;
+   Eo *a, *b;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   ck_assert(efl_content_set(win, a));
+   efl_event_callback_add(a, EFL_EVENT_INVALIDATE, _del_other_cb, b);
+
+   EXPECT_ERROR_START;
+   ck_assert(!efl_content_set(win, b));
+   EXPECT_ERROR_END;
+   ck_assert_ptr_eq(efl_content_get(win), NULL);
    efl_unref(win);
 }
 EFL_END_TEST
@@ -964,24 +1223,25 @@ EFL_START_TEST(efl_ui_win_test_background_unset)
 }
 EFL_END_TEST
 
-// A content the window cannot take (itself) is refused before anything moves: the
-// content it has stays in its slot, shown.
+// A content the window cannot take (itself) is refused: the window is left empty,
+// the previous content having been replaced first.
 EFL_START_TEST(efl_ui_win_test_content_replace_refused)
 {
    Efl_Ui_Win *win;
-   Eo *a;
+   Eo *a, *gone = NULL;
 
    win = efl_new(EFL_UI_WIN_CLASS);
    a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_wref_add(a, &gone);
    ck_assert(efl_content_set(win, a));
-   efl_gfx_entity_visible_set(a, EINA_TRUE);
 
+   // a content that is refused leaves the window empty, as the contract says
+   // and as Efl.Ui.Layout does: the one it had is gone
    EXPECT_ERROR_START;
    ck_assert(!efl_content_set(win, win));
    EXPECT_ERROR_END;
-   ck_assert_ptr_eq(efl_content_get(win), a);
-   ck_assert(efl_gfx_entity_visible_get(a));
-   ck_assert_ptr_eq(efl_parent_get(a), win);
+   ck_assert_ptr_eq(efl_content_get(win), NULL);
+   ck_assert_ptr_eq(gone, NULL);
    efl_unref(win);
 }
 EFL_END_TEST
@@ -1077,6 +1337,16 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_part_proxy_unused);
    tcase_add_test(tc, efl_ui_win_test_background_replace);
    tcase_add_test(tc, efl_ui_win_test_content_replace_and_unset);
+   tcase_add_test(tc, efl_ui_win_test_content_same_and_foreign_parent);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_child);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_legacy_box);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_legacy_box_win_parent);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_legacy_table);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_legacy_table_win_parent);
+   tcase_add_test(tc, efl_ui_win_test_content_replaced_by_its_legacy_grid);
+   tcase_add_test(tc, efl_ui_win_test_content_replace_keeps_evas_ref);
+   tcase_add_test(tc, efl_ui_win_test_content_replace_reentrant);
+   tcase_add_test(tc, efl_ui_win_test_content_replace_by_a_deleted_one);
    tcase_add_test(tc, efl_ui_win_test_background_unset);
    tcase_add_test(tc, efl_ui_win_test_content_replace_refused);
    tcase_add_test(tc, efl_ui_win_test_background_part);

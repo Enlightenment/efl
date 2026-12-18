@@ -479,6 +479,8 @@ object_setup(void)
         // that is gone: each case gets its own.
         Efl_Ui_Collection *collection = is_forked() ? collection_grid : NULL;
         if (!collection) collection = efl_add(EFL_UI_GRID_CLASS, win);
+        // replacing the content deletes it: take the widget back first
+        efl_content_unset(win);
         efl_content_set(win, collection);
         efl_pack_end(collection, widget);
      }
