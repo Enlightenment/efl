@@ -71,17 +71,21 @@ abstract Efl.Ui.Layout_Base extends Efl.Ui.Widget implements Efl.Container,
             style: string("default"); [[The style to use, eg "default".]]
          }
       }
-      @property automatic_theme_rotation @beta {
-        [[This flag tells if this object will automatically mirror the rotation changes of the window to this object.
+      @property automatic_theme_rotation {
+        [[Whether this layout tells its theme when the window rotates.
+
+          When enabled, each change of @Efl.Ui.Win.win_rotation sends the
+          signal "efl,state,orient,<degrees>" (an angle from 0 to 359) to the
+          layout's theme, and the current rotation is sent when it is
+          enabled. Every layout is also told the rotation once, when it is
+          created. A theme that has looks for
+          different orientations reacts to those signals; the default theme
+          has none, so this is for custom themes. Disabled by default.
+
+          @since 1.30
         ]]
         values {
-           automatic : bool; [[$true to mirror orientation changes to the theme $false otherwise]]
-        }
-      }
-      theme_rotation_apply  @beta {
-        [[Apply a new rotation value to this object.]]
-        params {
-          orientation : int; [[The new rotation angle, in degrees.]]
+           automatic : bool; [[$true to send rotation changes to the theme, $false otherwise.]]
         }
       }
       @property theme_version {

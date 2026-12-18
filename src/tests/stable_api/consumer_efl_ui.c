@@ -63,6 +63,7 @@ turn_a_window(Eo *win)
    (void) efl_ui_win_rotation_get(win);
    efl_event_callback_add(win, EFL_UI_WIN_EVENT_WITHDRAWN, on_withdrawn, NULL);
    efl_ui_win_focus_skip_set(win, EINA_TRUE);
+   efl_ui_layout_automatic_theme_rotation_set(efl_content_get(win), EINA_TRUE);
    (void) efl_ui_win_focus_skip_get(win);
 }
 

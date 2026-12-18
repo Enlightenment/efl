@@ -3117,7 +3117,7 @@ _efl_ui_layout_base_efl_object_finalize(Eo *obj, Efl_Ui_Layout_Data *pd)
 
    win = elm_widget_top_get(obj);
    if (efl_isa(win, EFL_UI_WIN_CLASS))
-     efl_ui_layout_theme_rotation_apply(obj, efl_ui_win_rotation_get(win));
+     _efl_ui_layout_theme_rotation_apply(obj, efl_ui_win_rotation_get(win));
 
    if (efl_file_get(wd->resize_obj) || efl_file_mmap_get(wd->resize_obj))
      efl_file_load(wd->resize_obj);
@@ -3356,7 +3356,7 @@ _efl_ui_layout_base_automatic_theme_rotation_set(Eo *obj, Efl_Ui_Layout_Data *pd
    pd->automatic_orientation_apply = automatic;
 
    if (automatic)
-     efl_ui_layout_theme_rotation_apply(obj, efl_ui_win_rotation_get(elm_widget_top_get(obj)));
+     _efl_ui_layout_theme_rotation_apply(obj, efl_ui_win_rotation_get(elm_widget_top_get(obj)));
 }
 
 EOLIAN static Eina_Bool
@@ -3365,8 +3365,10 @@ _efl_ui_layout_base_automatic_theme_rotation_get(const Eo *obj EINA_UNUSED, Efl_
    return pd->automatic_orientation_apply;
 }
 
-EOLIAN static void
-_efl_ui_layout_base_theme_rotation_apply(Eo *obj, Efl_Ui_Layout_Data *pd EINA_UNUSED, int orientation)
+/* Tells the theme the window's rotation, as "efl,state,orient,<degrees>"
+ * ("elm,..." for legacy widgets). */
+void
+_efl_ui_layout_theme_rotation_apply(Eo *obj, int orientation)
 {
    char prefix[4], buf[128];
 
