@@ -49,6 +49,21 @@ build_a_form(Eo *parent)
    return box;
 }
 
+/* A window turned on its side by the application, and told when the window
+ * manager takes it away. */
+static void
+on_withdrawn(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+}
+
+static void
+turn_a_window(Eo *win)
+{
+   efl_ui_win_rotation_set(win, 90);
+   (void) efl_ui_win_rotation_get(win);
+   efl_event_callback_add(win, EFL_UI_WIN_EVENT_WITHDRAWN, on_withdrawn, NULL);
+}
+
 int
 main(void)
 {
@@ -60,6 +75,7 @@ main(void)
    const void * volatile syms[] = {
       (const void *) efl_ui_button_class_get,
       (const void *) efl_ui_border_class_get,
+      (const void *) turn_a_window,
    };
 
    (void) syms;

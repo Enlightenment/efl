@@ -736,18 +736,23 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          return: iterator<const(Efl.Input.Pointer)> @move @nullable; [[Iterator to pointer positions. Can be $null, in particular when the seat has no touch point.]]
       }
-      @property win_rotation @beta {
-         [[The rotation of this window
+      @property win_rotation {
+         [[The rotation of this window's content, in degrees counter-clockwise.
 
-           The value will automatically change when the Window Manager of this window changes its rotation.
-           This rotation is automatically applied to all @Efl.Ui.Layout objects.
+           Setting it rotates the canvas, on every backend that can rotate
+           one (X11, Wayland and DRM can). Any angle is accepted and kept as
+           the same angle between 0 and 359. When the window manager rotates
+           the window, the value follows, and
+           @[Efl.Ui.Win.win_rotation,changed] is emitted either way.
+
+           @since 1.30
          ]]
          set {
          }
          get {
          }
          values {
-           rotation : int; [[The rotation of the window]]
+           rotation : int; [[The rotation, in degrees, between 0 and 359.]]
          }
       }
       @property focus_highlight_enabled {
@@ -862,7 +867,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
    }
    events {
       delete,request: void; [[Called when the window receives a delete request]]
-      withdrawn @beta: void; [[Called when window is withdrawn]]
+      withdrawn: void; [[Called when the window manager withdraws the window: it is
+                         unmapped without being minimized. @since 1.30]]
       minimized @notify(minimized) @deferred: void; [[Called when window is minimized]]
       normal @notify(minimized) @deferred: void; [[Called when window is set to normal state]]
       stick @beta: void; [[Called when window is set as sticky]]
