@@ -567,6 +567,69 @@ EFL_START_TEST(elm_win_test_frame_space)
 }
 EFL_END_TEST
 
+static void
+_count_smart_cb(void *data, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+/* The indicator event left Efl.Ui.Win for the legacy window, and must still
+ * reach a smart callback by name. */
+EFL_START_TEST(elm_win_legacy_indicator_event)
+{
+   Evas_Object *win;
+   int changed = 0;
+
+   win = win_add(NULL, "win", ELM_WIN_BASIC);
+   evas_object_smart_callback_add(win, "indicator,prop,changed",
+                                  _count_smart_cb, &changed);
+   elm_win_indicator_mode_set(win, ELM_WIN_INDICATOR_SHOW);
+   ck_assert_int_eq(changed, 1);
+   elm_win_indicator_opacity_set(win, ELM_WIN_INDICATOR_TRANSPARENT);
+   ck_assert_int_eq(changed, 2);
+}
+EFL_END_TEST
+
+/* The legacy accessors of the window-manager protocols read the window data
+ * themselves: on an object that is not a window they log an error, as the
+ * Eo calls they replaced did, and answer a neutral value. NULL is quiet. */
+EFL_START_TEST(elm_win_legacy_not_a_window)
+{
+   Evas_Object *win, *button;
+   int *rotations = NULL;
+   unsigned int count = 0;
+
+   win = win_add(NULL, "win", ELM_WIN_BASIC);
+   button = elm_button_add(win);
+
+   EXPECT_ERROR_START;
+   ck_assert_ptr_eq(elm_win_role_get(button), NULL);
+   EXPECT_ERROR_END;
+   EXPECT_ERROR_START;
+   elm_win_role_set(button, "role");
+   EXPECT_ERROR_END;
+   EXPECT_ERROR_START;
+   ck_assert_int_eq(elm_win_keyboard_mode_get(button), ELM_WIN_KEYBOARD_UNKNOWN);
+   EXPECT_ERROR_END;
+   EXPECT_ERROR_START;
+   elm_win_keyboard_mode_set(button, ELM_WIN_KEYBOARD_ON);
+   EXPECT_ERROR_END;
+   EXPECT_ERROR_START;
+   elm_win_wm_rotation_available_rotations_set(button, NULL, 0);
+   EXPECT_ERROR_END;
+   EXPECT_ERROR_START;
+   ck_assert(!elm_win_wm_rotation_available_rotations_get(button, &rotations, &count));
+   EXPECT_ERROR_END;
+   ck_assert_ptr_eq(rotations, NULL);
+   ck_assert_uint_eq(count, 0);
+
+   ck_assert_ptr_eq(elm_win_role_get(NULL), NULL);
+   ck_assert_int_eq(elm_win_keyboard_mode_get(NULL), ELM_WIN_KEYBOARD_UNKNOWN);
+}
+EFL_END_TEST
+
 void elm_test_win(TCase *tc)
 {
    tcase_add_test(tc, elm_win_legacy_type_check);
@@ -580,6 +643,8 @@ void elm_test_win(TCase *tc)
    tcase_add_test(tc, elm_win_test_rotation);
    tcase_add_test(tc, elm_win_test_default_type);
    tcase_add_test(tc, elm_win_test_frame_space);
+   tcase_add_test(tc, elm_win_legacy_indicator_event);
+   tcase_add_test(tc, elm_win_legacy_not_a_window);
 #ifdef HAVE_ELEMENTARY_X
    tcase_add_test(tc, elm_win_autohide);
    tcase_add_test(tc, elm_win_autohide_and_policy_quit_last_window_hidden);

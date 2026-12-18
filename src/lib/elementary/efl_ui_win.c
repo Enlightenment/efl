@@ -125,7 +125,7 @@ struct _Efl_Ui_Win_Data
 #endif
 
    unsigned /* Efl_Ui_Win_Type */    type;
-   Efl_Ui_Win_Keyboard_Mode          kbdmode;
+   Elm_Win_Keyboard_Mode             kbdmode;
    Efl_Ui_Win_Indicator_Mode         indimode;
    struct
    {
@@ -336,6 +336,17 @@ static const char SIG_INDICATOR_PROP_CHANGED[] = "indicator,prop,changed";
 static const char SIG_ROTATION_CHANGED[] = "rotation,changed";
 static const char SIG_PROFILE_CHANGED[] = "profile,changed";
 static const char SIG_WM_ROTATION_CHANGED[] = "wm,rotation,changed";
+
+/* Events the legacy window sends that are not part of Efl.Ui.Win: they
+ * belong to window-manager protocols (Illume indicators, E profiles and
+ * rotation) the unified API does not describe. They keep their names, so
+ * smart callbacks registered by name still see them. */
+const Efl_Event_Description _ELM_WIN_EVENT_INDICATOR_PROP_CHANGED =
+   EFL_EVENT_DESCRIPTION(SIG_INDICATOR_PROP_CHANGED);
+static const Efl_Event_Description _ELM_WIN_EVENT_PROFILE_CHANGED =
+   EFL_EVENT_DESCRIPTION(SIG_PROFILE_CHANGED);
+static const Efl_Event_Description _ELM_WIN_EVENT_WM_ROTATION_CHANGED =
+   EFL_EVENT_DESCRIPTION(SIG_WM_ROTATION_CHANGED);
 
 static const Evas_Smart_Cb_Description _smart_callbacks[] = {
    {SIG_DELETE_REQUEST, ""},
@@ -1637,7 +1648,7 @@ _elm_win_profile_update(Efl_Ui_Win_Data *sd)
    EINA_LIST_FOREACH(sub, l, ee2)
      ecore_evas_window_profile_set(ee2, sd->profile.name);
 
-   efl_event_callback_legacy_call(sd->obj, EFL_UI_WIN_EVENT_PROFILE_CHANGED, NULL);
+   efl_event_callback_legacy_call(sd->obj, &_ELM_WIN_EVENT_PROFILE_CHANGED, NULL);
 }
 
 /* Edje only sends this when something other than the size of the frame
@@ -1987,7 +1998,7 @@ _elm_win_state_change(Ecore_Evas *ee)
         efl_ui_win_rotation_set(obj, ecore_evas_rotation_get(sd->ee));
 
         efl_event_callback_legacy_call
-          (obj, EFL_UI_WIN_EVENT_WM_ROTATION_CHANGED, NULL);
+          (obj, &_ELM_WIN_EVENT_WM_ROTATION_CHANGED, NULL);
      }
 }
 
@@ -4030,7 +4041,7 @@ _elm_win_property_change(void *data,
           {
              sd->legacy.indmode = (Elm_Win_Indicator_Mode)ecore_x_e_illume_indicator_state_get(e->win);
              efl_event_callback_legacy_call
-               (sd->obj, EFL_UI_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
+               (sd->obj, ELM_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
           }
      }
    return ECORE_CALLBACK_PASS_ON;
@@ -5616,7 +5627,7 @@ _elm_win_finalize_internal(Eo *obj, Efl_Ui_Win_Data *sd, const char *name, Efl_U
    else if ((engine) && (!strncmp(engine, "shot:", 5)))
      _shot_init(sd);
 
-   sd->kbdmode = EFL_UI_WIN_KEYBOARD_MODE_UNKNOWN;
+   sd->kbdmode = ELM_WIN_KEYBOARD_UNKNOWN;
    sd->legacy.indmode = ELM_WIN_INDICATOR_UNKNOWN;
    sd->indimode = EFL_UI_WIN_INDICATOR_MODE_OFF;
 
@@ -6107,8 +6118,8 @@ _efl_ui_win_accel_preference_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
    return pd->accel_pref;
 }
 
-EOLIAN static void
-_efl_ui_win_win_role_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, const char *role)
+static void
+_win_role_set(Efl_Ui_Win_Data *sd, const char *role)
 {
    if (!role) return;
    eina_stringshare_replace(&(sd->role), role);
@@ -6117,8 +6128,8 @@ _efl_ui_win_win_role_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, const char *r
 #endif
 }
 
-EOLIAN static const char*
-_efl_ui_win_win_role_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
+static const char*
+_win_role_get(const Efl_Ui_Win_Data *sd)
 {
    return sd->role;
 }
@@ -6600,8 +6611,8 @@ _efl_ui_win_minimized_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
    return sd->minimized;
 }
 
-EOLIAN static void
-_efl_ui_win_wm_available_profiles_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, const Eina_Array *profiles)
+static void
+_win_available_profiles_set(Efl_Ui_Win_Data *sd, const Eina_Array *profiles)
 {
    Eina_Bool found = EINA_FALSE;
 
@@ -6647,8 +6658,8 @@ _efl_ui_win_wm_available_profiles_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, 
      }
 }
 
-EOLIAN static const Eina_Array *
-_efl_ui_win_wm_available_profiles_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
+static const Eina_Array *
+_win_available_profiles_get(Efl_Ui_Win_Data *sd)
 {
    if (ecore_evas_window_profile_supported_get(sd->ee))
      {
@@ -6859,10 +6870,10 @@ elm_win_render(Evas_Object *obj)
    ecore_evas_manual_render(sd->ee);
 }
 
-EOLIAN static void
-_efl_ui_win_wm_available_rotations_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd,
-                                       Eina_Bool allow_0, Eina_Bool allow_90,
-                                       Eina_Bool allow_180, Eina_Bool allow_270)
+static void
+_win_available_rotations_set(Efl_Ui_Win_Data *sd,
+                             Eina_Bool allow_0, Eina_Bool allow_90,
+                             Eina_Bool allow_180, Eina_Bool allow_270)
 {
    unsigned cnt = 0;
    int rots[4];
@@ -6889,10 +6900,10 @@ _efl_ui_win_wm_available_rotations_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd,
                                                   sd->wm_rot.count);
 }
 
-EOLIAN static Eina_Bool
-_efl_ui_win_wm_available_rotations_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd,
-                                       Eina_Bool *allow_0, Eina_Bool *allow_90,
-                                       Eina_Bool *allow_180, Eina_Bool *allow_270)
+static Eina_Bool
+_win_available_rotations_get(const Efl_Ui_Win_Data *sd,
+                             Eina_Bool *allow_0, Eina_Bool *allow_90,
+                             Eina_Bool *allow_180, Eina_Bool *allow_270)
 {
    if (!sd->wm_rot.use) goto end;
 
@@ -6917,6 +6928,20 @@ end:
    return !!sd->wm_rot.use;
 }
 
+/* The legacy accessors of window-manager protocols read the window data
+ * themselves. As the Eo call they replaced did, they say so when given an
+ * object that is not a window, and say nothing for NULL. */
+static Efl_Ui_Win_Data *
+_win_legacy_data_get(const Eo *obj)
+{
+   Efl_Ui_Win_Data *sd;
+
+   if (!obj) return NULL;
+   sd = efl_data_scope_safe_get(obj, MY_CLASS);
+   if (!sd) ERR("Not a window: %p (%s)", obj, efl_class_name_get(obj));
+   return sd;
+}
+
 EAPI void
 elm_win_wm_rotation_available_rotations_set(Elm_Win *obj, const int *rotations, unsigned int count)
 {
@@ -6935,7 +6960,11 @@ elm_win_wm_rotation_available_rotations_set(Elm_Win *obj, const int *rotations, 
      }
 
 end:
-   efl_ui_win_wm_available_rotations_set(obj, allow[0], allow[1], allow[2], allow[3]);
+   {
+      Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+      if (!sd) return;
+      _win_available_rotations_set(sd, allow[0], allow[1], allow[2], allow[3]);
+   }
 }
 
 EAPI Eina_Bool
@@ -6945,7 +6974,8 @@ elm_win_wm_rotation_available_rotations_get(const Elm_Win *obj, int **rotations,
    Eina_Bool allow[4] = { 0, };
    unsigned cnt = 0;
 
-   if (!efl_ui_win_wm_available_rotations_get(obj, &allow[0], &allow[1], &allow[2], &allow[3]))
+   Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+   if (!sd || !_win_available_rotations_get(sd, &allow[0], &allow[1], &allow[2], &allow[3]))
      goto none;
 
    for (int k = 0; k < 4; k++)
@@ -6985,8 +7015,8 @@ _efl_ui_win_sticky_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
    return sd->sticky;
 }
 
-EOLIAN static void
-_efl_ui_win_keyboard_mode_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Efl_Ui_Win_Keyboard_Mode mode)
+static void
+_win_keyboard_mode_set(Efl_Ui_Win_Data *sd, Elm_Win_Keyboard_Mode mode)
 {
    if (mode == sd->kbdmode) return;
 #ifdef HAVE_ELEMENTARY_X
@@ -7003,8 +7033,8 @@ _efl_ui_win_keyboard_mode_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Efl_Ui_W
 #endif
 }
 
-EOLIAN static Efl_Ui_Win_Keyboard_Mode
-_efl_ui_win_keyboard_mode_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
+static Elm_Win_Keyboard_Mode
+_win_keyboard_mode_get(const Efl_Ui_Win_Data *sd)
 {
    return sd->kbdmode;
 }
@@ -8420,7 +8450,7 @@ elm_win_indicator_mode_set(Evas_Object *obj, Elm_Win_Indicator_Mode mode)
      }
 #endif
    efl_event_callback_legacy_call
-     (obj, EFL_UI_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
+     (obj, ELM_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
 }
 
 EAPI Elm_Win_Indicator_Mode
@@ -8469,7 +8499,7 @@ elm_win_indicator_opacity_set(Evas_Object *obj, Elm_Win_Indicator_Opacity_Mode m
      }
 #endif
    efl_event_callback_legacy_call
-     (obj, EFL_UI_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
+     (obj, ELM_WIN_EVENT_INDICATOR_PROP_CHANGED, NULL);
 }
 
 EAPI Elm_Win_Indicator_Opacity_Mode
@@ -9337,7 +9367,7 @@ elm_win_available_profiles_get(const Elm_Win *obj, char ***profiles, unsigned in
    const Eina_Array *ar;
 
    if (!efl_isa(obj, MY_CLASS)) return EINA_FALSE;
-   ar = efl_ui_win_wm_available_profiles_get(obj);
+   ar = _win_available_profiles_get(efl_data_scope_get(obj, MY_CLASS));
    if (!ar)
      {
         if (profiles) *profiles = NULL;
@@ -9364,11 +9394,11 @@ elm_win_available_profiles_set(Elm_Win *obj, const char **profiles, unsigned int
           {
              for (i = 0; i < count; i++)
                eina_array_push(ar, profiles[i]);
-             efl_ui_win_wm_available_profiles_set(obj, ar);
+             _win_available_profiles_set(efl_data_scope_get(obj, MY_CLASS), ar);
              eina_array_free(ar);
           }
      }
-   else efl_ui_win_wm_available_profiles_set(obj, NULL);
+   else _win_available_profiles_set(efl_data_scope_get(obj, MY_CLASS), NULL);
 }
 
 // deprecated
@@ -9809,13 +9839,17 @@ elm_win_util_dialog_add(Evas_Object *parent, const char *name, const char *title
 EAPI void
 elm_win_keyboard_mode_set(Evas_Object *obj, Elm_Win_Keyboard_Mode mode)
 {
-   efl_ui_win_keyboard_mode_set(obj, (Efl_Ui_Win_Keyboard_Mode)mode);
+   Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+   if (!sd) return;
+   _win_keyboard_mode_set(sd, mode);
 }
 
 EAPI Elm_Win_Keyboard_Mode
 elm_win_keyboard_mode_get(const Evas_Object *obj)
 {
-   return (Elm_Win_Keyboard_Mode)efl_ui_win_keyboard_mode_get(obj);
+   Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+   if (!sd) return ELM_WIN_KEYBOARD_UNKNOWN;
+   return _win_keyboard_mode_get(sd);
 }
 
 EAPI void
@@ -9954,13 +9988,17 @@ elm_win_borderless_get(const Evas_Object *obj)
 EAPI void
 elm_win_role_set(Evas_Object *obj, const char *role)
 {
-   efl_ui_win_role_set(obj, role);
+   Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+   if (!sd) return;
+   _win_role_set(sd, role);
 }
 
 EAPI const char *
 elm_win_role_get(const Evas_Object *obj)
 {
-   return efl_ui_win_role_get(obj);
+   Efl_Ui_Win_Data *sd = _win_legacy_data_get(obj);
+   if (!sd) return NULL;
+   return _win_role_get(sd);
 }
 
 EAPI const char *

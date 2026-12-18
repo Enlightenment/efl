@@ -697,6 +697,10 @@ void                 _elm_win_translate(void);
 void                 _elm_win_focus_reconfigure(void);
 void                 _elm_win_standard_init(Eo *win);
 
+/* sent by a legacy window when an indicator property changes; not in Eo */
+extern const Efl_Event_Description _ELM_WIN_EVENT_INDICATOR_PROP_CHANGED;
+#define ELM_WIN_EVENT_INDICATOR_PROP_CHANGED (&(_ELM_WIN_EVENT_INDICATOR_PROP_CHANGED))
+
 Ecore_X_Window       _elm_ee_xwin_get(const Ecore_Evas *ee);
 
 Eina_Error      _elm_theme_object_set(Evas_Object *parent,

@@ -45,32 +45,6 @@ enum @beta Efl.Ui.Win_Type
                         ]]
 }
 
-enum @beta Efl.Ui.Win_Keyboard_Mode
-{
-   [[The different layouts that can be requested for the virtual keyboard.
-
-     When the application window is being managed by Illume it may request
-     any of the following layouts for the virtual keyboard.
-   ]]
-
-   unknown, [[Unknown keyboard state]]
-   off, [[Request to deactivate the keyboard]]
-   on, [[Enable keyboard with default layout]]
-   alpha, [[Alpha (a-z) keyboard layout]]
-   numeric, [[Numeric keyboard layout]]
-   pin, [[PIN keyboard layout]]
-   phone_number, [[Phone keyboard layout]]
-   hex, [[Hexadecimal numeric keyboard layout]]
-   terminal, [[Full (QWERTY) keyboard layout]]
-   password, [[Password keyboard layout]]
-   ip, [[IP keyboard layout]]
-   host, [[Host keyboard layout]]
-   file, [[File keyboard layout]]
-   url, [[URL keyboard layout]]
-   keypad, [[Keypad layout]]
-   j2me [[J2ME keyboard layout]]
-}
-
 enum Efl.Ui.Win_Indicator_Mode
 {
    [[Defines the type indicator that can be shown.
@@ -162,45 +136,6 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          values {
             type: Efl.Ui.Win_Indicator_Mode; [[The type, one of @Efl.Ui.Win_Indicator_Mode.]]
-         }
-      }
-      @property keyboard_mode @beta {
-         [[The keyboard mode of the window.]]
-         set {
-         }
-         get {
-         }
-         values {
-            mode: Efl.Ui.Win_Keyboard_Mode; [[The mode, one of @Efl.Ui.Win_Keyboard_Mode.]]
-         }
-      }
-      @property wm_available_rotations @beta {
-         [[Defines which rotations this window supports.
-
-           The window manager will refer to these hints and rotate the window
-           accordingly, depending on the device orientation, for instance.
-         ]]
-         values {
-            allow_0: bool; [[Normal orientation.]]
-            allow_90: bool; [[Rotated 90 degrees CCW.]]
-            allow_180: bool; [[Rotated 180 degrees.]]
-            allow_270: bool; [[Rotated 270 degrees CCW (i.e. 90 CW).]]
-         }
-         set {
-         }
-         get {
-            return: bool; [[Returns $false if available rotations were
-                            not specified.]]
-         }
-      }
-      @property wm_available_profiles @beta {
-         [[Available profiles on a window.]]
-         set {
-         }
-         get {
-         }
-         values {
-            profiles: const(array<string>) @nullable; [[A list of profiles. Can be $null.]]
          }
       }
       @property screen_constrain @beta {
@@ -406,25 +341,6 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          values {
             borderless: bool; [[If $true, the window is borderless.]]
-         }
-      }
-      @property win_role @beta {
-         /* FIXME: Do we actually need this? There is only support in X. */
-         [[The role of the window.
-
-           It is a hint of how the Window Manager should handle it. Unlike
-           @.win_type and @.win_name this can be changed at runtime.
-
-           The returned string is an internal one and should not be
-           freed or modified. It will also be invalid if a new role
-           is set or if the window is destroyed.
-         ]]
-         set {
-         }
-         get {
-         }
-         values {
-            role: string @nullable; [[The role to set. Can be $null.]]
          }
       }
       @property win_name {
@@ -875,12 +791,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
       unstick @beta: void; [[Called when window is no  longer set as sticky]]
       fullscreen,changed @notify(fullscreen) @deferred: bool; [[Called when window is set to or from fullscreen]]
       maximized,changed @notify(maximized) @deferred: bool; [[Called when window is set to or from maximized]]
-      indicator,prop,changed @beta: void; [[Called when indicator is property changed]]
       win_rotation,changed: int; [[Called when window rotation is changed, sends current rotation in degrees]]
-      profile,changed @beta: void; [[Called when profile is changed]]
-      wm,rotation,changed @beta: void; [[Called when window manager rotation is changed]]
       theme,changed: void; [[Called when theme is changed]]
-      elm,action,block_menu @beta: void; [[Called when elementary block menu action occurs]]
       pause: void; [[Called when the window is not going be displayed for some time]]
       resume: void; [[Called before a window is rendered after a pause event]]
    }
