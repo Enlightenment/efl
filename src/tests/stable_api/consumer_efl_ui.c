@@ -69,6 +69,14 @@ turn_a_window(Eo *win)
    (void) efl_ui_win_focus_skip_get(win);
 }
 
+/* an embedded scrollable that wants the wheel for its own purpose */
+static void
+keep_the_wheel(Eo *scrollable)
+{
+   efl_ui_scrollable_wheel_enabled_set(scrollable, EINA_FALSE);
+   (void) efl_ui_scrollable_wheel_enabled_get(scrollable);
+}
+
 int
 main(void)
 {
@@ -82,6 +90,7 @@ main(void)
       (const void *) efl_ui_border_class_get,
       (const void *) turn_a_window,
       (const void *) efl_ui_label_class_get,
+      (const void *) keep_the_wheel,
    };
 
    (void) syms;

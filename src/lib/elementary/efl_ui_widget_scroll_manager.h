@@ -126,6 +126,7 @@ typedef struct _Efl_Ui_Scroll_Manager_Data
    Eina_Bool  loop_h : 1;
    Eina_Bool  loop_v : 1;
    Eina_Bool  scrolling : 1;
+   Eina_Bool  wheel_enabled : 1;
 } Efl_Ui_Scroll_Manager_Data;
 
 #endif

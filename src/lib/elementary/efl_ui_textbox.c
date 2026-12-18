@@ -3423,6 +3423,20 @@ _efl_ui_textbox_efl_ui_scrollable_step_size_get(const Eo *obj EINA_UNUSED, Efl_U
    return efl_ui_scrollable_step_size_get(sd->scroller);
 }
 
+EOLIAN static void
+_efl_ui_textbox_efl_ui_scrollable_wheel_enabled_set(Eo *obj EINA_UNUSED, Efl_Ui_Textbox_Data *sd, Eina_Bool wheel)
+{
+   EINA_SAFETY_ON_NULL_RETURN(sd->scroller);
+   efl_ui_scrollable_wheel_enabled_set(sd->scroller, wheel);
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_textbox_efl_ui_scrollable_wheel_enabled_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textbox_Data *sd)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(sd->scroller, EINA_TRUE);
+   return efl_ui_scrollable_wheel_enabled_get(sd->scroller);
+}
+
 EOLIAN static Eina_Position2D
 _efl_ui_textbox_efl_ui_scrollable_content_pos_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textbox_Data *sd)
 {

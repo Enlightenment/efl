@@ -47,7 +47,9 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
            not fit the widget size.
 
            Direct control of the scroll through the @Efl.Ui.Scrollable interface
-           is only possible when this property is enabled.
+           is only possible when this property is enabled, and what is set
+           through it while it is not, @Efl.Ui.Scrollable.wheel_enabled
+           included, is lost: set it after enabling scrolling.
          ]]
          set {}
          get {}
@@ -179,6 +181,7 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
       Efl.Ui.Scrollable.gravity { get; set; }
       Efl.Ui.Scrollable.match_content { set; }
       Efl.Ui.Scrollable.step_size { set; get; }
+      Efl.Ui.Scrollable.wheel_enabled { set; get; }
       Efl.Ui.Scrollable.scroll;
    }
    events {

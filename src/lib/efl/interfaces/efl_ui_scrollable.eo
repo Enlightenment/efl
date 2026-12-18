@@ -156,6 +156,24 @@ interface Efl.Ui.Scrollable
             step: Eina.Position2D; [[The step size in pixels.]]
          }
       }
+      @property wheel_enabled {
+         [[Whether the mouse wheel scrolls this object.
+
+           A widget that embeds a scrollable and wants the wheel for itself --
+           zooming a picture, stepping a value -- turns this off and handles the
+           wheel on its own. Scrolling by drag, by key and by @.scroll is
+           unaffected.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            wheel: bool(true); [[$true if the wheel scrolls this object.]]
+         }
+      }
       scroll {
          [[Show a specific virtual region within the scroller content object.
 

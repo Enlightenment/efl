@@ -294,6 +294,21 @@ _efl_ui_scroll_manager_efl_ui_scrollable_step_size_get(const Eo *obj EINA_UNUSED
    return EINA_POSITION2D(sd->step.x, sd->step.y);
 }
 
+EOLIAN static void
+_efl_ui_scroll_manager_efl_ui_scrollable_wheel_enabled_set(Eo *obj EINA_UNUSED,
+                                                          Efl_Ui_Scroll_Manager_Data *sd,
+                                                          Eina_Bool wheel)
+{
+   sd->wheel_enabled = !!wheel;
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_scroll_manager_efl_ui_scrollable_wheel_enabled_get(const Eo *obj EINA_UNUSED,
+                                                          Efl_Ui_Scroll_Manager_Data *sd)
+{
+   return sd->wheel_enabled;
+}
+
 static Evas_Coord
 _efl_ui_scroll_manager_x_mirrored_get(const Evas_Object *obj,
                            Evas_Coord x)
@@ -906,6 +921,8 @@ _efl_ui_scroll_manager_wheel_event_cb(void *data,
    ev = event_info;
    sd->event_info = event_info;
    direction = ev->direction;
+
+   if (!sd->wheel_enabled) return;
 
    if (ev->event_flags & EVAS_EVENT_FLAG_ON_HOLD) return;
    if ((evas_key_modifier_is_set(ev->modifiers, "Control")) ||
@@ -2459,6 +2476,7 @@ _efl_ui_scroll_manager_efl_object_constructor(Eo *obj, Efl_Ui_Scroll_Manager_Dat
    sd->page.y = -50;
    sd->loop_h = EINA_FALSE;
    sd->loop_v = EINA_FALSE;
+   sd->wheel_enabled = EINA_TRUE;
 
    sd->hbar_mode = EFL_UI_SCROLLBAR_MODE_AUTO;
    sd->vbar_mode = EFL_UI_SCROLLBAR_MODE_AUTO;
