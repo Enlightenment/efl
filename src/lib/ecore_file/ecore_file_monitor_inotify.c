@@ -43,6 +43,7 @@ static Eina_Bool           _ecore_file_monitor_inotify_handler(void *data, Ecore
 static Eina_List *_ecore_file_monitor_inotify_monitor_find(int wd);
 static void                _ecore_file_monitor_inotify_events(Ecore_File_Monitor *em, char *file, int mask);
 static int                 _ecore_file_monitor_inotify_monitor(Ecore_File_Monitor *em, const char *path);
+static Eina_Bool           _ecore_file_monitor_inotify_watch(Ecore_File_Monitor *em, const char *path);
 #if 0
 static void                _ecore_file_monitor_inotify_print(char *file, int mask);
 #endif
@@ -50,22 +51,41 @@ static void                _ecore_file_monitor_inotify_print(char *file, int mas
 static Eina_Bool reseting;
 static Eina_Hash *monitor_hash;
 
+/* The inotify instance is shared with the parent: removing a watch from it
+ * removes it for the parent too. The child leaves the instance alone and
+ * watches the paths of the monitors its user holds on one of its own. */
 static void
 _ecore_file_monitor_inotify_reset(void *data EINA_UNUSED)
 {
-   Eina_Iterator *it;
    Ecore_File_Monitor *em;
-   Eina_Hash *h = monitor_hash;
+   Eina_Bool ready;
+   int fd;
+
+   if (_fdh)
+     {
+        fd = ecore_main_fd_handler_fd_get(_fdh);
+        ecore_main_fd_handler_del(_fdh);
+        if (fd > -1)
+          close(fd);
+        _fdh = NULL;
+     }
+   eina_hash_free(monitor_hash);
    monitor_hash = NULL;
+   _inotify_fd_pid = -1;
+
    reseting = 1;
-   ecore_file_monitor_backend_shutdown();
-   ecore_file_monitor_backend_init();
-   it = eina_hash_iterator_data_new(h);
-   EINA_ITERATOR_FOREACH(it, em)
-     _ecore_file_monitor_inotify_monitor(em, em->path);
-   eina_iterator_free(it);
-   eina_hash_free(h);
+   ready = ecore_file_monitor_backend_init();
    reseting = 0;
+   if (!ready)
+     INF("inotify_init failed, the monitors of the child watch nothing");
+
+   EINA_INLIST_FOREACH(_monitors, em)
+     {
+        if (!ready)
+          ECORE_FILE_MONITOR_INOTIFY(em)->wd = -1;
+        else if (!_ecore_file_monitor_inotify_watch(em, em->path))
+          INF("the child could not watch %s", em->path);
+     }
 }
 
 int
@@ -90,7 +110,7 @@ ecore_file_monitor_backend_init(void)
    if (!reseting)
      ecore_fork_reset_callback_add(_ecore_file_monitor_inotify_reset, NULL);
    _inotify_fd_pid = getpid();
-   monitor_hash = eina_hash_int32_new(NULL);
+   monitor_hash = eina_hash_int32_new(EINA_FREE_CB(eina_list_free));
    return 1;
 }
 
@@ -288,8 +308,8 @@ _ecore_file_monitor_inotify_events(Ecore_File_Monitor *em, char *file, int mask)
      _ecore_file_monitor_inotify_monitor(em, em->path);
 }
 
-static int
-_ecore_file_monitor_inotify_monitor(Ecore_File_Monitor *em, const char *path)
+static Eina_Bool
+_ecore_file_monitor_inotify_watch(Ecore_File_Monitor *em, const char *path)
 {
    int mask = IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO |
      IN_DELETE | IN_CREATE | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF |
@@ -300,11 +320,18 @@ _ecore_file_monitor_inotify_monitor(Ecore_File_Monitor *em, const char *path)
    if (ECORE_FILE_MONITOR_INOTIFY(em)->wd < 0)
      {
         INF("inotify_add_watch failed, %s", strerror(errno));
-        ecore_file_monitor_backend_del(em);
-        return 0;
+        return EINA_FALSE;
      }
    eina_hash_list_append(monitor_hash, &ECORE_FILE_MONITOR_INOTIFY(em)->wd, em);
-   return 1;
+   return EINA_TRUE;
+}
+
+static int
+_ecore_file_monitor_inotify_monitor(Ecore_File_Monitor *em, const char *path)
+{
+   if (_ecore_file_monitor_inotify_watch(em, path)) return 1;
+   ecore_file_monitor_backend_del(em);
+   return 0;
 }
 
 #if 0

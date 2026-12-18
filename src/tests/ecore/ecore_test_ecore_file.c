@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <libgen.h>
+#ifndef _WIN32
+# include <sys/resource.h>
+# include <sys/wait.h>
+#endif
 
 #ifdef _WIN32
 # include <evil_private.h> /* setenv */
@@ -499,6 +503,176 @@ EFL_START_TEST(ecore_test_ecore_file_monitor)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+typedef struct
+{
+   const char *path;
+   Eina_Bool created;
+} Fork_Monitor_Watch;
+
+static void
+_fork_monitor_cb(void *data, Ecore_File_Monitor *em EINA_UNUSED,
+                 Ecore_File_Event event, const char *path)
+{
+   Fork_Monitor_Watch *watch = data;
+
+   if ((event != ECORE_FILE_EVENT_CREATED_FILE) || strcmp(path, watch->path))
+     return;
+   watch->created = EINA_TRUE;
+   ecore_main_loop_quit();
+}
+
+static Eina_Bool
+_fork_monitor_wait_over(void *data)
+{
+   Ecore_Timer **over = data;
+
+   *over = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Creates the file and runs the loop until its monitor tells, or a second */
+static Eina_Bool
+_fork_monitor_file_create_wait(Fork_Monitor_Watch *watch, const char *path)
+{
+   Ecore_Timer *over;
+
+   watch->path = path;
+   watch->created = EINA_FALSE;
+   _writeToFile(path, "fork");
+   over = ecore_timer_add(1.0, _fork_monitor_wait_over, &over);
+   ecore_main_loop_begin();
+   if (over) ecore_timer_del(over);
+   return watch->created;
+}
+
+static void
+_fork_child_exit(int result_fd, char result)
+{
+   if (write(result_fd, &result, 1) != 1) _exit(1);
+   _exit(0);
+}
+
+/* Waits for child: what it told on result_fd once it exited, or -1. The
+ * child does not tell it through its exit code, as under valgrind
+ * --leak-check=full that code also counts the memory of the parent's
+ * threads, which the child does not have. */
+static int
+_fork_child_result(pid_t child, int result_fd)
+{
+   int status = -1;
+   char result;
+
+   if (waitpid(child, &status, 0) != child) return -1;
+   if (!WIFEXITED(status)) return -1;
+   if (read(result_fd, &result, 1) != 1) return -1;
+   return result;
+}
+
+/* The child takes its monitors to an inotify instance of its own: they work
+ * there, and the parent keeps the watches of the instance they shared. */
+EFL_START_TEST(ecore_test_ecore_file_monitor_fork_reset)
+{
+   Fork_Monitor_Watch watch;
+   Ecore_File_Monitor *mon;
+   char path[PATH_MAX];
+   char *dir;
+   int result_pipe[2];
+   pid_t child;
+   int result;
+
+   ck_assert_int_eq(ecore_file_init(), 1);
+   dir = get_tmp_dir();
+   fail_if(!dir);
+   mon = ecore_file_monitor_add(dir, _fork_monitor_cb, &watch);
+   fail_if(!mon);
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   if (child == 0)
+     {
+        ecore_fork_reset();
+        snprintf(path, sizeof(path), "%s/child", dir);
+        if (!_fork_monitor_file_create_wait(&watch, path))
+          _fork_child_exit(result_pipe[1], 1);
+        ecore_file_monitor_del(mon);
+        _fork_child_exit(result_pipe[1], ecore_file_shutdown());
+     }
+   ck_assert_int_gt(child, 0);
+   close(result_pipe[1]);
+   result = _fork_child_result(child, result_pipe[0]);
+   close(result_pipe[0]);
+   ck_assert_msg(result == 0, "child failed (result %d)", result);
+
+   snprintf(path, sizeof(path), "%s/parent", dir);
+   ck_assert(_fork_monitor_file_create_wait(&watch, path));
+
+   ecore_file_monitor_del(mon);
+   ck_assert(ecore_file_recursive_rm(dir));
+   ck_assert_int_eq(ecore_file_shutdown(), 0);
+   free(dir);
+}
+EFL_END_TEST
+
+static struct rlimit _fork_files;
+
+/* Called before the reset of ecore_file: the child cannot have a descriptor
+ * more, an inotify instance or any other. */
+static void
+_fork_files_none(void *data EINA_UNUSED)
+{
+   struct rlimit none = { 0, _fork_files.rlim_max };
+
+   setrlimit(RLIMIT_NOFILE, &none);
+}
+
+/* A child that gets no inotify instance (a user has 128) has monitors that
+ * watch nothing, and is not told off for it: a program that aborts on a
+ * warning, as the tests of elementary do, goes on. */
+EFL_START_TEST(ecore_test_ecore_file_monitor_fork_reset_no_inotify)
+{
+   Fork_Monitor_Watch watch;
+   Ecore_File_Monitor *mon;
+   char *dir;
+   int result_pipe[2];
+   pid_t child;
+   int result;
+
+   ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &_fork_files), 0);
+   ck_assert(ecore_fork_reset_callback_add(_fork_files_none, NULL));
+   ck_assert_int_eq(ecore_file_init(), 1);
+   dir = get_tmp_dir();
+   fail_if(!dir);
+   mon = ecore_file_monitor_add(dir, _fork_monitor_cb, &watch);
+   fail_if(!mon);
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   if (child == 0)
+     {
+        eina_log_abort_on_critical_level_set(EINA_LOG_LEVEL_WARN);
+        eina_log_abort_on_critical_set(EINA_TRUE);
+        ecore_fork_reset();
+        /* its monitor, left watching nothing, goes as any other */
+        ecore_file_monitor_del(mon);
+        _fork_child_exit(result_pipe[1], 0);
+     }
+   ck_assert_int_gt(child, 0);
+   close(result_pipe[1]);
+   result = _fork_child_result(child, result_pipe[0]);
+   close(result_pipe[0]);
+   ck_assert_msg(result == 0, "child failed (result %d)", result);
+
+   ecore_fork_reset_callback_del(_fork_files_none, NULL);
+   ecore_file_monitor_del(mon);
+   ck_assert(ecore_file_recursive_rm(dir));
+   ck_assert_int_eq(ecore_file_shutdown(), 0);
+   free(dir);
+}
+EFL_END_TEST
+#endif
+
 EFL_START_TEST(ecore_test_ecore_file_download)
 {
    const char *download_dir;
@@ -563,6 +737,10 @@ void ecore_test_ecore_file(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_file_init);
    tcase_add_test(tc, ecore_test_ecore_file_operations);
    tcase_add_test(tc, ecore_test_ecore_file_monitor);
+#ifndef _WIN32
+   tcase_add_test(tc, ecore_test_ecore_file_monitor_fork_reset);
+   tcase_add_test(tc, ecore_test_ecore_file_monitor_fork_reset_no_inotify);
+#endif
    tcase_add_test(tc, ecore_test_ecore_file_download);
    tcase_add_test(tc, ecore_test_ecore_file_path);
 }
