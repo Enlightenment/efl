@@ -1452,6 +1452,305 @@ EFL_START_TEST(efl_test_select_model_pick_follows_added_row)
 }
 EFL_END_TEST
 
+#define SORTED_ROWS 8
+
+static Eina_Value
+_sorted_rows_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Eo **rows = data;
+   unsigned int i, len;
+   Eo *c;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, c)
+     {
+        if (i < SORTED_ROWS) rows[i] = efl_ref(c);
+     }
+   return v;
+}
+
+static void
+_sorted_rows_fetch(Efl_Model *model, unsigned int count, Eo **rows)
+{
+   unsigned int i;
+
+   for (i = 0; i < SORTED_ROWS; i++)
+     {
+        efl_unref(rows[i]);
+        rows[i] = NULL;
+     }
+   eina_future_then(efl_model_children_slice_get(model, 0, count), _sorted_rows_then, rows, NULL);
+   for (i = 0; (i < 16) && !rows[count - 1]; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert(!!rows[count - 1]);
+}
+
+static void
+_sorted_settle(void)
+{
+   unsigned int i;
+
+   for (i = 0; i < 16; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+}
+
+static Eo *
+_sorted_row_new(Efl_Model *base, int k)
+{
+   Eina_Value v = eina_value_int_init(k);
+   Eo *row = efl_model_child_add(base);
+
+   ck_assert(!!row);
+   efl_model_property_set(row, "k", &v);
+   eina_value_flush(&v);
+   return row;
+}
+
+static int
+_sorted_row_k(Eo *row)
+{
+   Eina_Value *v = efl_model_property_get(row, "k");
+   int k = -1;
+
+   ck_assert(eina_value_get(v, &k));
+   eina_value_free(v);
+   return k;
+}
+
+// The select model on a sorted one on a generic one with the rows 20, 30, 40, 50 and 60.
+static Efl_Model *
+_sorted_select_new(Efl_Model **base, Efl_Model **sorted, Eo **base_rows)
+{
+   Efl_Model *model;
+   unsigned int i;
+
+   *base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 5; i++)
+     {
+        base_rows[i] = _sorted_row_new(*base, 20 + (int) (i * 10));
+     }
+   *sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                         efl_ui_view_model_set(efl_added, *base),
+                         efl_sortable_model_sort_key_append(efl_added, "k",
+                                                            EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(*sorted);
+   model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, *sorted));
+   efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
+   return model;
+}
+
+// The row that was picked is the only one selected, at the index where the model now has
+// it, and it is the object that was handed out for it: the selection did not stay on the
+// slot while another row came to it.
+static void
+_sorted_pick_check(Efl_Model *model, Eo *picked, unsigned int count, unsigned int at,
+                   Eo **rows)
+{
+   Eina_Value *selected;
+   Eina_Bool value = EINA_FALSE;
+   unsigned int first = 99;
+
+   _sorted_rows_fetch(model, count, rows);
+   ck_assert_int_eq(_selected_count(model, &first), 1);
+   ck_assert_int_eq(first, at);
+   ck_assert_ptr_eq(rows[at], picked);
+   ck_assert_int_eq(efl_composite_model_index_get(picked), at);
+   selected = efl_model_property_get(picked, "selected");
+   ck_assert(eina_value_bool_get(selected, &value));
+   ck_assert(value);
+   eina_value_free(selected);
+}
+
+static void
+_sorted_rows_free(Eo **rows, Efl_Model *model, Efl_Model *sorted, Efl_Model *base)
+{
+   unsigned int i;
+
+   for (i = 0; i < SORTED_ROWS; i++)
+     {
+        efl_unref(rows[i]);
+     }
+   efl_unref(model);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+
+// A row that sorts in front of the picked one, one that sorts behind it and one that
+// leaves from in front of it each move the picked row, and the pick goes with the row:
+// a sorted model announces each at the index its row is shown at, which is the index the
+// selection shifts its slots by.
+EFL_START_TEST(efl_test_select_model_follows_row_in_sorted_model)
+{
+   Efl_Model *base, *sorted, *model;
+   Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
+
+   model = _sorted_select_new(&base, &sorted, base_rows);
+
+   // 20, 30, 40, 50 and 60, and 40 is picked
+   _sorted_rows_fetch(model, 5, rows);
+   picked = efl_ref(rows[2]);
+   ck_assert_int_eq(_sorted_row_k(picked), 40);
+   _row_select(picked);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 5, 2, rows);
+
+   // 35 comes in front of it: 20, 30, 35, 40, 50 and 60
+   _sorted_row_new(base, 35);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 6, 3, rows);
+
+   // 55 comes behind it: 20, 30, 35, 40, 50, 55 and 60
+   _sorted_row_new(base, 55);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 7, 3, rows);
+
+   // 20 leaves: 30, 35, 40, 50, 55 and 60
+   efl_model_child_del(base, base_rows[0]);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 6, 2, rows);
+
+   efl_unref(picked);
+   _sorted_rows_free(rows, model, sorted, base);
+}
+EFL_END_TEST
+
+// The same changes in one turn of the main loop, which is what a model fed by a network
+// or a file system does: nothing is fetched between them, and the second change has to
+// be announced against the rows as the first left them.
+EFL_START_TEST(efl_test_select_model_follows_row_in_sorted_model_burst)
+{
+   Efl_Model *base, *sorted, *model;
+   Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
+
+   model = _sorted_select_new(&base, &sorted, base_rows);
+
+   _sorted_rows_fetch(model, 5, rows);
+   picked = efl_ref(rows[2]);
+   _row_select(picked);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 5, 2, rows);
+
+   // 35 and 25 in front of it, 55 behind it, and 20 and 30 gone from in front of it:
+   // 25, 35, 40, 50, 55 and 60
+   _sorted_row_new(base, 35);
+   _sorted_row_new(base, 25);
+   _sorted_row_new(base, 55);
+   efl_model_child_del(base, base_rows[0]);
+   efl_model_child_del(base, base_rows[1]);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 6, 2, rows);
+
+   efl_unref(picked);
+   _sorted_rows_free(rows, model, sorted, base);
+}
+EFL_END_TEST
+
+// A key that changed is not looked at before sort_update says so: the row that comes goes
+// where the order the model told of puts it, and the pick stays on its row at the index
+// that row was shown at.
+EFL_START_TEST(efl_test_select_model_sorted_key_changed_until_update)
+{
+   Efl_Model *base, *sorted, *model;
+   Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
+   Eina_Value v = eina_value_int_init(10);
+
+   model = _sorted_select_new(&base, &sorted, base_rows);
+
+   _sorted_rows_fetch(model, 5, rows);
+   picked = efl_ref(rows[2]);
+   ck_assert_int_eq(_sorted_row_k(picked), 40);
+   _row_select(picked);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 5, 2, rows);
+
+   // 40 becomes 10 without anyone saying so, and 100 comes: 20, 30, 40, 50, 60 and 100
+   efl_model_property_set(base_rows[2], "k", &v);
+   eina_value_flush(&v);
+   _sorted_row_new(base, 100);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 6, 2, rows);
+
+   efl_unref(picked);
+   _sorted_rows_free(rows, model, sorted, base);
+}
+EFL_END_TEST
+
+typedef struct _Sorted_Listener Sorted_Listener;
+struct _Sorted_Listener
+{
+   Efl_Model   *base;
+   unsigned int heard;
+};
+
+static void
+_sorted_listener_adds(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Sorted_Listener *listener = data;
+
+   if (listener->heard++) return;
+   _sorted_row_new(listener->base, 45);
+}
+
+// A listener that adds a row from the event of another is told of it in its turn, and the
+// pick stays on its row for both.
+EFL_START_TEST(efl_test_select_model_follows_row_added_from_child_added)
+{
+   Efl_Model *base, *sorted, *model;
+   Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
+   Sorted_Listener listener = { NULL, 0 };
+
+   model = _sorted_select_new(&base, &sorted, base_rows);
+
+   _sorted_rows_fetch(model, 5, rows);
+   picked = efl_ref(rows[2]);
+   _row_select(picked);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 5, 2, rows);
+
+   // 35 comes, and from its event 45: 20, 30, 35, 40, 45, 50 and 60
+   listener.base = base;
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_listener_adds, &listener);
+   _sorted_row_new(base, 35);
+   _sorted_settle();
+   ck_assert_uint_eq(listener.heard, 2);
+   _sorted_pick_check(model, picked, 7, 3, rows);
+   efl_event_callback_del(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_listener_adds, &listener);
+
+   efl_unref(picked);
+   _sorted_rows_free(rows, model, sorted, base);
+}
+EFL_END_TEST
+
+// A row that comes in the turn the order is applied again is not lost: the pick stays on its
+// row, as if the turn had been waited for.
+EFL_START_TEST(efl_test_select_model_follows_row_added_then_updated)
+{
+   Efl_Model *base, *sorted, *model;
+   Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
+
+   model = _sorted_select_new(&base, &sorted, base_rows);
+
+   _sorted_rows_fetch(model, 5, rows);
+   picked = efl_ref(rows[2]);
+   _row_select(picked);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 5, 2, rows);
+
+   // 35 comes, and the same order is asked for again before anything is fetched
+   _sorted_row_new(base, 35);
+   efl_sortable_model_sort_update(sorted);
+   _sorted_settle();
+   _sorted_pick_check(model, picked, 6, 3, rows);
+
+   efl_unref(picked);
+   _sorted_rows_free(rows, model, sorted, base);
+}
+EFL_END_TEST
+
 // The picked row itself leaves: its pick goes with it, and is not the pick of the row that
 // comes to its index. That row was selected before the clear and is not protected.
 EFL_START_TEST(efl_test_select_model_pick_of_removed_row)
@@ -2054,6 +2353,11 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_single_later_direct_select_wins);
    tcase_add_test(tc, efl_test_select_model_noop_select_keeps_index_select);
    tcase_add_test(tc, efl_test_select_model_pick_follows_added_row);
+   tcase_add_test(tc, efl_test_select_model_follows_row_in_sorted_model);
+   tcase_add_test(tc, efl_test_select_model_follows_row_in_sorted_model_burst);
+   tcase_add_test(tc, efl_test_select_model_sorted_key_changed_until_update);
+   tcase_add_test(tc, efl_test_select_model_follows_row_added_from_child_added);
+   tcase_add_test(tc, efl_test_select_model_follows_row_added_then_updated);
    tcase_add_test(tc, efl_test_select_model_pick_of_removed_row);
    tcase_add_test(tc, efl_test_select_model_none_drops_the_picks);
    tcase_add_test(tc, efl_test_state_model_defaults);
