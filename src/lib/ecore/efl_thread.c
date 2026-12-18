@@ -592,7 +592,7 @@ _efl_thread_efl_object_finalize(Eo *obj, Efl_Thread_Data *pd EINA_UNUSED)
 EOLIAN static void
 _efl_thread_efl_object_destructor(Eo *obj, Efl_Thread_Data *pd)
 {
-   if (pd->exit_called)
+   if ((pd->thdat) && (!pd->exit_called))
      ERR("Thread being destroyed while real worker has  not exited yet.");
    if (pd->thdat)
      {

@@ -68,12 +68,17 @@ _args_exit_main(void *data, const Efl_Event *ev)
 EFL_START_TEST(efl_app_test_thread_args_exit)
 {
    Thread_Run run = { 0 };
+   Eina_Bool logged_error = EINA_FALSE;
    Eo *thread;
 
+   /* the helper of efl_check.h flags the first error logged */
+   eina_log_print_cb_set(_efl_test_expect_error, &logged_error);
    thread = _thread_start(&run, "builder -x", _args_exit_main);
    fail_if(!efl_task_run(thread));
    efl_loop_begin(efl_main_loop_get());
+   eina_log_print_cb_set(NULL, NULL);
 
+   ck_assert(!logged_error);
    ck_assert(run.exited);
    ck_assert(run.args_match);
    ck_assert(run.off_main_loop);
