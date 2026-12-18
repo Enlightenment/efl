@@ -2126,11 +2126,10 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
         int fw, fh;
 
         evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
-        _ecore_evas_wl_common_size_hints_send(ee, wdata);
-
         _ecore_evas_wayland_window_update(ee, wdata, ee->alpha);
 
         ecore_wl2_window_show(wdata->win);
+        _ecore_evas_wl_common_size_hints_send(ee, wdata);
         einfo = (Evas_Engine_Info_Wayland *)evas_engine_info_get(ee->evas);
         if (einfo)
           {

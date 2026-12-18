@@ -141,6 +141,14 @@ _run_until_count(const unsigned int *count, unsigned int want)
 }
 
 static void
+_assert_min(const Mock_Surface *s, int w, int h)
+{
+   ck_assert_uint_gt(s->min_sizes, 0);
+   ck_assert_int_eq(s->min_w, w);
+   ck_assert_int_eq(s->min_h, h);
+}
+
+static void
 _assert_max(const Mock_Surface *s, int w, int h)
 {
    ck_assert_uint_gt(s->max_sizes, 0);
@@ -191,6 +199,25 @@ EFL_START_TEST(wl2_frame_max_includes_frame)
 }
 EFL_END_TEST
 
+/* The window has no toplevel until it is shown: the sizes it was given
+ * before are sent then, not at its first resize, which may never come */
+EFL_START_TEST(wl2_frame_size_hints_before_show)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   Mock_Surface *s;
+
+   ecore_evas_size_min_set(ee, 50, 40);
+   ecore_evas_size_max_set(ee, 300, 200);
+   s = _window_show(ee);
+   _assert_min(s, 92, 110);
+   _assert_max(s, 342, 270);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -203,4 +230,5 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_checked_fixture(tc, NULL, _teardown);
    tcase_add_test(tc, wl2_frame_no_max_is_unlimited);
    tcase_add_test(tc, wl2_frame_max_includes_frame);
+   tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }
