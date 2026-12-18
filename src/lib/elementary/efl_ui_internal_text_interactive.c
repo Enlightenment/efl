@@ -38,6 +38,8 @@ typedef struct _Efl_Ui_Internal_Text_Interactive_Data
    Efl_Input_Text_Panel_Return_Key_Type   input_panel_return_key_type;
    Efl_Input_Text_Content_Type            input_hints;
    Efl_Input_Text_Panel_Return_Key_State  input_panel_return_key_state;
+   const char                            *prediction_hint;
+   Eina_Hash                             *prediction_hints; /* key -> stringshare value */
 
 #ifdef HAVE_ECORE_IMF
    Eina_Bool              have_preedit : 1;
@@ -181,6 +183,13 @@ _return_key_update(Evas_Object *obj)
 
 #ifdef HAVE_ECORE_IMF
 static void _input_hints_apply(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *en);
+
+static Eina_Bool
+_prediction_hint_replay(const Eina_Hash *hash EINA_UNUSED, const void *key, void *value, void *ctx)
+{
+   ecore_imf_context_prediction_hint_hash_set(ctx, key, value);
+   return EINA_TRUE;
+}
 #endif
 
 static void
@@ -1825,6 +1834,9 @@ _efl_ui_internal_text_interactive_efl_object_destructor(Eo *obj, Efl_Ui_Internal
    if (sd->imf_context) ecore_imf_context_del(sd->imf_context);
    sd->imf_context = NULL;
 #endif
+   eina_stringshare_replace(&sd->prediction_hint, NULL);
+   if (sd->prediction_hints) eina_hash_free(sd->prediction_hints);
+   sd->prediction_hints = NULL;
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 
@@ -1907,6 +1919,10 @@ _efl_ui_internal_text_interactive_efl_object_finalize(Eo *obj, Efl_Ui_Internal_T
 
         /* what was asked for before there was an input method to tell */
         _input_hints_apply(obj, en);
+        if (en->prediction_hint)
+          ecore_imf_context_prediction_hint_set(en->imf_context, en->prediction_hint);
+        if (en->prediction_hints)
+          eina_hash_foreach(en->prediction_hints, _prediction_hint_replay, en->imf_context);
      }
 #endif
 
@@ -2133,6 +2149,64 @@ EOLIAN static Efl_Input_Text_Panel_Return_Key_State
 _efl_ui_internal_text_interactive_efl_input_text_entity_input_panel_return_key_state_get(const Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en)
 {
    return en->input_panel_return_key_state;
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_input_text_entity_prediction_hint_set(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, const char *hint)
+{
+   eina_stringshare_replace(&en->prediction_hint, hint);
+
+#ifdef HAVE_ECORE_IMF
+   if (en->imf_context)
+     ecore_imf_context_prediction_hint_set(en->imf_context, hint);
+#endif
+}
+
+EOLIAN static const char *
+_efl_ui_internal_text_interactive_efl_input_text_entity_prediction_hint_get(const Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en)
+{
+   return en->prediction_hint;
+}
+
+/* The hints are kept by the field, like every other hint, so they read back
+ * and survive until there is an input method to hand them to. */
+EOLIAN static Eina_Bool
+_efl_ui_internal_text_interactive_efl_input_text_entity_prediction_hint_hash_set(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, const char *key, const char *value)
+{
+   if (!key) return EINA_FALSE;
+
+   /* removing a hint and setting one are the same call, distinguished by the
+    * value being NULL */
+   if (!value)
+     {
+        if (en->prediction_hints) eina_hash_del_by_key(en->prediction_hints, key);
+     }
+   else
+     {
+        if (!en->prediction_hints)
+          en->prediction_hints = eina_hash_string_superfast_new(EINA_FREE_CB(eina_stringshare_del));
+        if (!en->prediction_hints) return EINA_FALSE;
+        eina_stringshare_del(eina_hash_set(en->prediction_hints, key,
+                                           eina_stringshare_add(value)));
+     }
+
+#ifdef HAVE_ECORE_IMF
+   if (en->imf_context)
+     {
+        if (!value)
+          ecore_imf_context_prediction_hint_hash_del(en->imf_context, key);
+        else
+          ecore_imf_context_prediction_hint_hash_set(en->imf_context, key, value);
+     }
+#endif
+   return EINA_TRUE;
+}
+
+EOLIAN static const char *
+_efl_ui_internal_text_interactive_efl_input_text_entity_prediction_hint_hash_get(const Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, const char *key)
+{
+   if ((!en->prediction_hints) || (!key)) return NULL;
+   return eina_hash_find(en->prediction_hints, key);
 }
 
 

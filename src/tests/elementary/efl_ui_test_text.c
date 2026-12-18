@@ -997,6 +997,30 @@ EFL_START_TEST(text_markup_util)
 }
 EFL_END_TEST
 
+/* Prediction hints are kept by the field: they read back without an input
+ * method, and a NULL value removes one. */
+EFL_START_TEST(text_prediction_hints)
+{
+   Eo *txt, *win;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   txt = efl_add(EFL_UI_TEXTBOX_CLASS, win);
+
+   efl_input_text_prediction_hint_set(txt, "city names");
+   ck_assert_str_eq(efl_input_text_prediction_hint_get(txt), "city names");
+
+   ck_assert(efl_input_text_prediction_hint_hash_set(txt, "context", "travel"));
+   ck_assert_str_eq(efl_input_text_prediction_hint_hash_get(txt, "context"), "travel");
+   ck_assert(efl_input_text_prediction_hint_hash_set(txt, "context", "work"));
+   ck_assert_str_eq(efl_input_text_prediction_hint_hash_get(txt, "context"), "work");
+   ck_assert(efl_input_text_prediction_hint_hash_set(txt, "context", NULL));
+   ck_assert_ptr_eq(efl_input_text_prediction_hint_hash_get(txt, "context"), NULL);
+
+   efl_del(txt);
+   efl_del(win);
+}
+EFL_END_TEST
+
 static const char *_drop_text;
 static const char *_drop_type;
 
@@ -1100,6 +1124,7 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_drop_accepts_the_types_it_asked_for);
    tcase_add_test(tc, text_cnp_dnd_mode);
    tcase_add_test(tc, text_markup_util);
+   tcase_add_test(tc, text_prediction_hints);
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);

@@ -21,6 +21,23 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
      the user (as a text entry). It provides all sorts of editing facilities
      like automatic scrollbars, virtual keyboard, clipboard, configurable
      context menus or auto-capitalization, for example.
+
+     Coming from $elm_entry, four of its features are deliberately not here and
+     will not be added:
+
+     - Anchor hover ($elm_entry_anchor_hover_style and friends) baked an
+       @Efl.Ui.Popup-shaped thing into the widget. Open a popup of your own
+       where you need one.
+     - Context-menu items ($elm_entry_context_menu_item_add) let the widget own a
+       menu. Stop the @[.context,open] event to show your own menu in place of
+       the built-in one.
+     - File loading and autosave ($elm_entry_file_set) put file I/O inside a
+       widget. Load the file yourself and set @Efl.Text.text or
+       @Efl.Text_Markup.markup.
+     - The raw input-method context ($elm_entry_imf_context_get) hands out a
+       pointer to another library's object. The portable parts of it are
+       properties of @Efl.Input_Text.Entity, which this widget composites.
+
      @since 1.24]]
    methods {
       @property scrollable {
@@ -80,6 +97,9 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
       @property item_factory @beta {
          [[The factory that provides item in the text e.g.
            "emoticon/happy" or "href=file://image.jpg" etc.
+
+           Stays beta: objects inside text are unfinished, and no item
+           provider in the tree drives this yet.
          ]]
          values {
             item_factory: Efl.Canvas.Textblock_Factory @nullable; [[Factory to create items. Can be $null.]]

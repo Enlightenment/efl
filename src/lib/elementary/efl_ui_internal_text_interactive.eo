@@ -22,6 +22,8 @@ class @beta Efl.Ui.Internal.Text.Interactive extends Efl.Canvas.Textblock implem
       Efl.Input_Text.Entity.input_panel_layout_variation { get; set; }
       Efl.Input_Text.Entity.autocapitalization { get; set; }
       Efl.Input_Text.Entity.input_panel_return_key_state { get; set; }
+      Efl.Input_Text.Entity.prediction_hint { get; set; }
+      Efl.Input_Text.Entity.prediction_hint_hash { get; set; }
       Efl.Input_Text.Entity.predictable { get; set; }
       Efl.Input_Text.Entity.input_content_type { get; set; }
       Efl.Input_Text.Entity.input_panel_layout { get; set; }

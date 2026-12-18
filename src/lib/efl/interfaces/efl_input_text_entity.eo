@@ -184,8 +184,16 @@ interface Efl.Input_Text.Entity {
          }
       }
 
-      @property input_content_type @beta {
-         [[The input hint which allows input methods to fine-tune their behavior.]]
+      @property input_content_type {
+         [[The input hint which allows input methods to fine-tune their behavior.
+
+           The value belongs to the field and reads back as it was set, with
+           or without an input method. How much an input method makes of it
+           varies: the Wayland text-input protocol carries auto-completion
+           and sensitive data, and X11 input methods ignore it.
+
+           @since 1.30
+         ]]
          set {
          }
          get {
@@ -237,6 +245,46 @@ interface Efl.Input_Text.Entity {
          }
          values {
             state: Efl.Input_Text.Panel_Return_Key_State; [[Enable state for return key, see @Efl.Input_Text.Panel_Return_Key_State.]]
+         }
+      }
+
+      /* Stays beta, with prediction_hint_hash below: no input method module
+       * in the tree uses either (ibus, xim, scim and the Wayland one leave the
+       * hooks empty), so there is no behaviour to promise yet; the only
+       * consumer is Tizen's out-of-tree ISF. */
+      @property prediction_hint @beta {
+         [[A hint for the input panel's word prediction.
+
+           Tells the prediction engine what is being typed about, so its
+           suggestions are drawn from the right vocabulary. What a given input
+           panel does with it, or whether it does anything at all, is up to that
+           panel.
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            hint: string @nullable; [[The hint text, or $NULL for none.]]
+         }
+      }
+
+      @property prediction_hint_hash @beta {
+         [[Prediction hints given as key and value.
+
+           The richer form of @.prediction_hint, for panels that accept named
+           hints. Setting a key to $NULL removes it.
+         ]]
+         set {
+            return: bool; [[$true if the hint was stored.]]
+         }
+         get {
+         }
+         keys {
+            key: string; [[The hint's name.]]
+         }
+         values {
+            value: string @nullable; [[The hint's value, or $NULL to remove it.]]
          }
       }
 
