@@ -101,6 +101,7 @@ efl_app_suite_src = [
   'efl_app_test_cml.c',
   'efl_app_test_io.c',
   'efl_app_test_exe.c',
+  'efl_app_test_thread.c',
   'efl_app_test_thread_stdio.c',
 ]
 

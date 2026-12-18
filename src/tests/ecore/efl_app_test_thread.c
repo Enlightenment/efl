@@ -1,0 +1,258 @@
+#ifdef HAVE_CONFIG_H
+# include <config.h>
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+#define EFL_NOLEGACY_API_SUPPORT
+#include <Efl_Core.h>
+#include "efl_thread.eo.h"
+#include "efl_appthread.eo.h"
+#include "efl_app_suite.h"
+#include "../efl_check.h"
+
+/* What the thread records is read by the test after the exit event: the
+ * thread wrote it before it quit, and the exit event comes through a pipe
+ * written after that, so no further synchronization is needed. */
+typedef struct
+{
+   const char *lines[4];
+   int line_count;
+   int exit_code;
+   int ticks;
+   Eina_Bool args_match;
+   Eina_Bool off_main_loop;
+   Eina_Bool exited;
+   Eina_Bool copied;
+} Thread_Run;
+
+static void
+_thread_exited(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+
+   run->exit_code = efl_task_exit_code_get(ev->object);
+   run->exited = EINA_TRUE;
+   efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+}
+
+static Eo *
+_thread_start(Thread_Run *run, const char *command, Efl_Event_Cb thread_main)
+{
+   Eo *thread;
+
+   thread = efl_add(EFL_THREAD_CLASS, efl_main_loop_get(),
+                    efl_core_command_line_command_string_set(efl_added, command),
+                    efl_event_callback_add(efl_added, EFL_LOOP_EVENT_ARGUMENTS,
+                                           thread_main, run),
+                    efl_event_callback_add(efl_added, EFL_TASK_EVENT_EXIT,
+                                           _thread_exited, run));
+   fail_if(!thread);
+   return thread;
+}
+
+static void
+_args_exit_main(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+   Efl_Loop_Arguments *arge = ev->info;
+
+   run->args_match = (arge->argv) && (eina_array_count(arge->argv) == 2) &&
+     eina_streq(eina_array_data_get(arge->argv, 0), "builder") &&
+     eina_streq(eina_array_data_get(arge->argv, 1), "-x");
+   run->off_main_loop = !eina_main_loop_is();
+   efl_loop_quit(ev->object, eina_value_int_init(7));
+}
+
+EFL_START_TEST(efl_app_test_thread_args_exit)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+
+   thread = _thread_start(&run, "builder -x", _args_exit_main);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert(run.args_match);
+   ck_assert(run.off_main_loop);
+   ck_assert_int_eq(run.exit_code, 7);
+}
+EFL_END_TEST
+
+static void
+_output_lines_main(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   Eina_Slice slice = EINA_SLICE_STR("a\nb\n");
+
+   fail_if(efl_io_writer_write(ev->object, &slice, NULL) != 0);
+   ck_assert_int_eq(slice.len, 4);
+   efl_loop_quit(ev->object, eina_value_int_init(0));
+}
+
+/* The exit event comes when the thread's output was read to its end, which is
+ * not when the copier has dispatched what it read: the test waits for both. */
+static void
+_output_quit_when_done(Thread_Run *run)
+{
+   if (run->exited && run->copied)
+     efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+}
+
+static void
+_output_exited(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+
+   run->exit_code = efl_task_exit_code_get(ev->object);
+   run->exited = EINA_TRUE;
+   _output_quit_when_done(run);
+}
+
+static void
+_output_done(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Thread_Run *run = data;
+
+   run->copied = EINA_TRUE;
+   _output_quit_when_done(run);
+}
+
+static void
+_output_line(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+   Eina_Slice *line = ev->info;
+
+   ck_assert_int_lt(run->line_count, 4);
+   run->lines[run->line_count++] = eina_stringshare_add_length(line->mem, line->len);
+}
+
+EFL_START_TEST(efl_app_test_thread_output_lines)
+{
+   Thread_Run run = { 0 };
+   Eina_Slice delimiter = EINA_SLICE_STR("\n");
+   Eo *thread, *buffer, *copier;
+   int i;
+
+   thread = _thread_start(&run, "writer", _output_lines_main);
+   efl_event_callback_del(thread, EFL_TASK_EVENT_EXIT, _thread_exited, &run);
+   efl_event_callback_add(thread, EFL_TASK_EVENT_EXIT, _output_exited, &run);
+   efl_task_flags_set(thread, EFL_TASK_FLAGS_USE_STDIN);
+   /* without a destination the copier reports what it read as one line */
+   buffer = efl_add(EFL_IO_BUFFER_CLASS, efl_main_loop_get());
+   fail_if(!buffer);
+   copier = efl_add(EFL_IO_COPIER_CLASS, efl_main_loop_get(),
+                    efl_io_copier_source_set(efl_added, thread),
+                    efl_io_copier_destination_set(efl_added, buffer),
+                    efl_io_copier_line_delimiter_set(efl_added, delimiter),
+                    efl_event_callback_add(efl_added, EFL_IO_COPIER_EVENT_LINE,
+                                           _output_line, &run),
+                    efl_event_callback_add(efl_added, EFL_IO_COPIER_EVENT_DONE,
+                                           _output_done, &run));
+   fail_if(!copier);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert_int_eq(run.line_count, 2);
+   ck_assert_str_eq(run.lines[0], "a\n");
+   ck_assert_str_eq(run.lines[1], "b\n");
+   for (i = 0; i < run.line_count; i++) eina_stringshare_del(run.lines[i]);
+   efl_del(copier);
+   efl_del(buffer);
+}
+EFL_END_TEST
+
+static void
+_timer_tick(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+
+   if (++run->ticks < 3) return;
+   efl_loop_quit(efl_parent_get(ev->object), eina_value_int_init(0));
+}
+
+static void
+_timer_main(void *data, const Efl_Event *ev)
+{
+   efl_add(EFL_LOOP_TIMER_CLASS, ev->object,
+           efl_loop_timer_interval_set(efl_added, 0.01),
+           efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                  _timer_tick, data));
+}
+
+EFL_START_TEST(efl_app_test_thread_timer)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+
+   thread = _thread_start(&run, "timer", _timer_main);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert_int_eq(run.ticks, 3);
+   ck_assert_int_eq(run.exit_code, 0);
+}
+EFL_END_TEST
+
+static void
+_idle_main(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+}
+
+EFL_START_TEST(efl_app_test_thread_restart)
+{
+   Thread_Run first = { 0 }, second = { 0 };
+   Eo *thread;
+
+   thread = _thread_start(&first, "first", _idle_main);
+   fail_if(!efl_task_run(thread));
+   efl_task_end(thread);
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(first.exited);
+
+   thread = _thread_start(&second, "second", _args_exit_main);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(second.exited);
+   ck_assert_int_eq(second.exit_code, 7);
+}
+EFL_END_TEST
+
+static void
+_priority_main(void *data, const Efl_Event *ev)
+{
+   Thread_Run *run = data;
+
+   run->off_main_loop = !eina_main_loop_is();
+   efl_loop_quit(ev->object, eina_value_int_init(3));
+}
+
+EFL_START_TEST(efl_app_test_thread_priority)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+
+   thread = _thread_start(&run, "background", _priority_main);
+   efl_task_priority_set(thread, EFL_TASK_PRIORITY_BACKGROUND);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(run.exited);
+   ck_assert(run.off_main_loop);
+   ck_assert_int_eq(run.exit_code, 3);
+}
+EFL_END_TEST
+
+void
+efl_app_test_efl_thread(TCase *tc)
+{
+   tcase_add_test(tc, efl_app_test_thread_args_exit);
+   tcase_add_test(tc, efl_app_test_thread_output_lines);
+   tcase_add_test(tc, efl_app_test_thread_timer);
+   tcase_add_test(tc, efl_app_test_thread_restart);
+   tcase_add_test(tc, efl_app_test_thread_priority);
+}
