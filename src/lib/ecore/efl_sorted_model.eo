@@ -24,6 +24,16 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
      @Efl.Sortable_Model.sort_update, so that the order keeps meaning what the
      listeners were told.
 
+     What that costs: the child that came is the only one asked for its keys,
+     and none of the others is fetched (a source whose @[Efl.Model.child,added]
+     does not say which child came is asked for that one, once for each). The
+     rest is a pass over the rows, which are plain numbers, and one notification
+     for each child that was handed out and is shown elsewhere because of it:
+     linear in the number of children for each one that comes or goes, with a
+     small constant, and not a fetch of every child. The order is made from
+     scratch, fetching every child, for the first request and for the first one
+     after each @Efl.Sortable_Model.sort_update.
+
      The children are not handed out before every value the keys ask for is
      known. One that a child answers with error:EAGAIN, as a file system does
      for what it still has to read, is waited for with
@@ -49,11 +59,12 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
      @Efl.Composite_Model.index and the "child.index" property alike, and the
      one that comes with @[Efl.Model.child,added] and @[Efl.Model.child,removed].
      A child that was handed out is told to be elsewhere, by
-     @[Efl.Model.properties,changed] on "child.index", when a later request for
-     the children finds the order has put it somewhere else, or finds the keys
-     gone and it back where the source has it, which it had not been told of
-     either when it was handed out before the first order; until then it
-     still reports where it was last shown.
+     @[Efl.Model.properties,changed] on "child.index", when a child that came
+     is placed in front of it, when a later request for the children finds
+     that a child went in front of it or that the order has put it somewhere
+     else, or finds the keys gone and it back where the source has it, which
+     it had not been told of either when it was handed out before the first
+     order. Asked, it says where it is shown now, told or not.
 
      What is raised for a child that comes or goes is told at the index the
      children of this model have, so that a listener which keeps one entry per
@@ -125,6 +136,7 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;
+      Efl.Object.invalidate;
       Efl.Sortable_Model.sort_key_append;
       Efl.Sortable_Model.sort_keys_clear;
       Efl.Sortable_Model.sort_update;

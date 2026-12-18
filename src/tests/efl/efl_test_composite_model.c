@@ -3616,13 +3616,17 @@ EFL_START_TEST(efl_test_sorted_model_waits_for_keys)
 EFL_END_TEST
 
 /* A source asked for its children that is asked twice before it answers
- * is asked once: the second request waits for the order the first makes. */
+ * is asked once: the second request waits for the order the first makes.
+ * _counted_slices is how many slices of more than one child it was asked
+ * for, _counted_singles how many of one. */
 static unsigned int _counted_slices;
+static unsigned int _counted_singles;
 
 static Eina_Future *
 _counting_root_slice_get(Eo *obj, void *pd EINA_UNUSED, unsigned int start, unsigned int count)
 {
    if (count > 1) _counted_slices++;
+   else _counted_singles++;
    return efl_model_children_slice_get(efl_super(obj, efl_class_get(obj)), start, count);
 }
 
@@ -3632,6 +3636,16 @@ _counting_root_initializer(Efl_Class *klass)
    EFL_OPS_DEFINE(ops, EFL_OBJECT_OP_FUNC(efl_model_children_slice_get, _counting_root_slice_get));
 
    return efl_class_functions_set(klass, &ops, NULL);
+}
+
+/* The classes do not outlive the test that runs them when the tests do not
+ * run in a process of their own, so this one is made again for each. */
+static const Efl_Class *_counting_root_klass;
+
+static void
+_counting_root_class_forget(void)
+{
+   _counting_root_klass = NULL;
 }
 
 static const Efl_Class *
@@ -3646,11 +3660,10 @@ _counting_root_class_get(void)
       NULL,
       NULL
    };
-   static const Efl_Class *klass = NULL;
 
-   if (!klass)
-     klass = efl_class_new(&desc, EFL_GENERIC_MODEL_CLASS, NULL);
-   return klass;
+   if (!_counting_root_klass)
+     _counting_root_klass = efl_class_new(&desc, EFL_GENERIC_MODEL_CLASS, NULL);
+   return _counting_root_klass;
 }
 
 EFL_START_TEST(efl_test_sorted_model_requests_share_a_build)
@@ -3692,6 +3705,303 @@ EFL_START_TEST(efl_test_sorted_model_requests_share_a_build)
    ck_assert_int_eq(second.values[0], 3);
    ck_assert_int_eq(second.values[2], 1);
    ck_assert_uint_eq(_counted_slices, 1);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_sorted_row_k_set(Eo *row, int k)
+{
+   Eina_Value v = eina_value_int_init(k);
+
+   efl_model_property_set(row, "k", &v);
+   eina_value_flush(&v);
+}
+
+/* A row that comes or goes after the order was worked out is put in it, or
+ * taken out, with what is already known: the source is not asked for the
+ * other children again. Only the request that makes the order fetches them
+ * all, which the source sees as a request for more than one child. */
+EFL_START_TEST(efl_test_sorted_model_row_comes_and_goes_without_fetching)
+{
+   Sorted_Rows rows;
+   Eo *base, *sorted, *kids[5];
+   unsigned int i;
+
+   base = efl_add_ref(_counting_root_class_get(), efl_main_loop_get());
+   for (i = 0; i < 5; i++)
+     {
+        Eina_Value v = eina_value_int_init((int) (50 - (i * 10)));
+
+        kids[i] = _sorted_row_add(base, "k", &v, i);
+        eina_value_flush(&v);
+     }
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _counted_slices = 0;
+
+   _sorted_rows_get(sorted, 5, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 5);
+   ck_assert_uint_eq(_counted_slices, 1);
+
+   _sorted_add_k(base, 25, 5);
+   _sorted_turns();
+   _sorted_rows_get(sorted, 6, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 6);
+   ck_assert_int_eq(rows.values[0], 4);
+   ck_assert_int_eq(rows.values[1], 3);
+   ck_assert_int_eq(rows.values[2], 5);
+   ck_assert_int_eq(rows.values[3], 2);
+   ck_assert_int_eq(rows.values[5], 0);
+   ck_assert_uint_eq(_counted_slices, 1);
+
+   efl_model_child_del(base, kids[3]);
+   _sorted_rows_get(sorted, 5, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 5);
+   ck_assert_int_eq(rows.values[0], 4);
+   ck_assert_int_eq(rows.values[1], 5);
+   ck_assert_int_eq(rows.values[2], 2);
+   ck_assert_uint_eq(_counted_slices, 1);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_sorted_told_index(void *data, const Efl_Event *ev)
+{
+   unsigned int *told = data;
+   Efl_Model_Property_Event *pe = ev->info;
+   const char *property;
+   Eina_Array_Iterator it;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(pe->changed_properties, i, property, it)
+     {
+        if (eina_streq(property, "child.index")) (*told)++;
+     }
+}
+
+/* The children that were handed out follow the rows that come and go in
+ * front of them without being asked for again: where each says it is, and
+ * what it is told, is where the order has it. */
+EFL_START_TEST(efl_test_sorted_model_held_rows_follow_rows_that_come_and_go)
+{
+   Sorted_Held held = { 0 };
+   Sorted_Rows rows;
+   unsigned int told[4] = { 0 }, before[4];
+   Eo *base, *sorted, *source[4];
+   unsigned int i;
+
+   /* 50, 40, 30 and 20 at the source: 20 is shown first. */
+   base = _sorted_ints_base_rows(4, source);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+
+   _sorted_held_get(sorted, 4, &held);
+   ck_assert_uint_eq(held.len, 4);
+   for (i = 0; i < 4; i++)
+     {
+        efl_event_callback_add(held.kids[i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                               _sorted_told_index, &told[i]);
+        ck_assert_uint_eq(efl_composite_model_index_get(held.kids[i]), i);
+     }
+
+   /* In front of all of them: each is one further, and was told. */
+   _sorted_add_k(base, 15, 4);
+   _sorted_turns();
+   for (i = 0; i < 4; i++)
+     {
+        Eina_Value *p = efl_model_property_get(held.kids[i], "child.index");
+        unsigned int shown = 0xFFFFFFFF;
+
+        ck_assert_uint_eq(efl_composite_model_index_get(held.kids[i]), i + 1);
+        ck_assert(eina_value_uint_convert(p, &shown));
+        ck_assert_uint_eq(shown, i + 1);
+        eina_value_free(p);
+        ck_assert_uint_gt(told[i], 0);
+        before[i] = told[i];
+     }
+
+   /* The 30 goes. The 40 and the 50 are in front of it at the source, which
+      does not tell them, and are one closer in the order: they are told
+      once the children are asked for. */
+   efl_model_child_del(base, source[2]);
+   ck_assert_uint_eq(efl_composite_model_index_get(held.kids[1]), 0xFFFFFFFF);
+   ck_assert_uint_eq(efl_composite_model_index_get(held.kids[0]), 1);
+   ck_assert_uint_eq(efl_composite_model_index_get(held.kids[2]), 2);
+   ck_assert_uint_eq(efl_composite_model_index_get(held.kids[3]), 3);
+   _sorted_rows_get(sorted, 4, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 4);
+   ck_assert_uint_gt(told[2], before[2]);
+   ck_assert_uint_gt(told[3], before[3]);
+
+   _sorted_held_release(&held);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* What comes and goes in a long run, put where the keys say each time: the
+ * order is the one a sort of what is there gives, and the index every row
+ * says it is shown at is the place it has in it. */
+EFL_START_TEST(efl_test_sorted_model_many_rows_come_and_go)
+{
+   Sorted_Rows rows;
+   Eo *base, *sorted, *source[32] = { NULL };
+   int k[32] = { 0 };
+   int expected[32];
+   unsigned int alive, next = 0, seed = 12345, i, j, step;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+
+   for (i = 0; i < 8; i++)
+     {
+        Eina_Value v = eina_value_int_init((int) ((i * 37) % 101));
+
+        k[next] = (int) ((i * 37) % 101);
+        source[next] = _sorted_row_add(base, "k", &v, (int) next);
+        eina_value_flush(&v);
+        next++;
+     }
+   _sorted_rows_get(sorted, 8, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 8);
+
+   for (step = 0; step < 24; step++)
+     {
+        seed = (seed * 1103515245U) + 12345U;
+        if ((next < 32) && ((seed >> 16) & 1))
+          {
+             Eina_Value v;
+
+             /* The values differ from every other: 1 to 100 are taken. */
+             k[next] = 200 + (int) ((seed >> 8) % 700);
+             for (i = 0; i < next; i++)
+               {
+                  if (source[i] && (k[i] == k[next])) k[next]++;
+               }
+             v = eina_value_int_init(k[next]);
+             source[next] = _sorted_row_add(base, "k", &v, (int) next);
+             eina_value_flush(&v);
+             next++;
+          }
+        else
+          {
+             unsigned int pick = (seed >> 12) % next;
+
+             for (i = 0; (i < next) && !source[pick]; i++)
+               {
+                  pick = (pick + 1) % next;
+               }
+             if (!source[pick]) continue;
+             efl_model_child_del(base, source[pick]);
+             source[pick] = NULL;
+          }
+        _sorted_turns();
+
+        alive = 0;
+        for (i = 0; i < next; i++)
+          {
+             if (source[i]) alive++;
+          }
+        if (!alive) break;
+
+        /* What a sort of what is there says: by key, and the position of
+           the row is the one it was given when it was added. */
+        j = 0;
+        for (i = 0; i < next; i++)
+          {
+             if (source[i]) expected[j++] = (int) i;
+          }
+        for (i = 0; i < alive; i++)
+          {
+             for (j = i + 1; j < alive; j++)
+               {
+                  if (k[expected[j]] < k[expected[i]])
+                    {
+                       int t = expected[i];
+
+                       expected[i] = expected[j];
+                       expected[j] = t;
+                    }
+               }
+          }
+
+        _sorted_rows_get(sorted, alive, "pos", &rows);
+        ck_assert(!rows.failed);
+        ck_assert_uint_eq(rows.len, alive);
+        for (i = 0; i < alive; i++)
+          {
+             ck_assert_int_eq(rows.values[i], expected[i]);
+          }
+     }
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+typedef struct _Sorted_Announced Sorted_Announced;
+struct _Sorted_Announced
+{
+   unsigned int heard;
+   unsigned int index;
+};
+
+static void
+_sorted_announced_cb(void *data, const Efl_Event *ev)
+{
+   Sorted_Announced *announced = data;
+   Efl_Model_Children_Event *ce = ev->info;
+
+   announced->heard++;
+   announced->index = ce->index;
+}
+
+/* A row that comes with a value that is not known yet is told of when the
+ * value is, at the index it has then, and not before. The other children are
+ * not fetched for it either way. */
+EFL_START_TEST(efl_test_sorted_model_added_row_waits_for_its_key)
+{
+   Sorted_Announced announced = { 0, 0 };
+   Sorted_Rows rows;
+   Eo *base, *sorted, *added;
+   Eina_Value v = eina_value_error_init(EAGAIN);
+
+   base = efl_add_ref(_counting_root_class_get(), efl_main_loop_get());
+   _sorted_add_k(base, 30, 0);
+   _sorted_add_k(base, 10, 1);
+   _sorted_add_k(base, 20, 2);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_announced_cb, &announced);
+
+   _sorted_rows_get(sorted, 3, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 3);
+   _counted_slices = 0;
+
+   added = _sorted_row_add(base, "k", &v, 3);
+   eina_value_flush(&v);
+   _sorted_turns();
+   ck_assert_uint_eq(announced.heard, 0);
+
+   _sorted_row_k_set(added, 25);
+   _sorted_turns();
+   ck_assert_uint_eq(announced.heard, 1);
+   ck_assert_uint_eq(announced.index, 2);
+   ck_assert_uint_eq(_counted_slices, 0);
+
+   _sorted_rows_get(sorted, 4, "pos", &rows);
+   ck_assert_uint_eq(rows.len, 4);
+   ck_assert_int_eq(rows.values[0], 1);
+   ck_assert_int_eq(rows.values[1], 2);
+   ck_assert_int_eq(rows.values[2], 3);
+   ck_assert_int_eq(rows.values[3], 0);
 
    efl_unref(sorted);
    efl_unref(base);
@@ -3763,15 +4073,6 @@ _sorted_pending_base(Eo **rows)
      }
 
    return base;
-}
-
-static void
-_sorted_row_k_set(Eo *row, int k)
-{
-   Eina_Value v = eina_value_int_init(k);
-
-   efl_model_property_set(row, "k", &v);
-   eina_value_flush(&v);
 }
 
 /* The model going away takes the wait with it: the request is told it is
@@ -3998,9 +4299,139 @@ EFL_START_TEST(efl_test_sorted_model_waiting_request_cancelled)
 }
 EFL_END_TEST
 
+static void
+_sorted_event_child_drop(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   Efl_Model_Children_Event *ev = event->info;
+
+   ev->child = NULL;
+}
+
+/* The child of child,added is optional, and Efl.Io.Model leaves it out: the
+ * row is still put where its key says, announced there, and the source is
+ * asked for that one child, once for each row added that did not name it:
+ * what a row that named its child costs is what the others cost less one. */
+EFL_START_TEST(efl_test_sorted_model_child_added_without_child)
+{
+   Sorted_Events heard = { 0 };
+   Sorted_Rows rows;
+   Eo *base, *sorted;
+   unsigned int i, named;
+
+   base = efl_add_ref(_counting_root_class_get(), efl_main_loop_get());
+   for (i = 0; i < 4; i++)
+     {
+        Eina_Value v = eina_value_int_init((int) (50 - (i * 10)));
+
+        _sorted_row_add(base, "k", &v, i);
+        eina_value_flush(&v);
+     }
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _sorted_rows_get(sorted, 4, "k", &rows);
+   ck_assert(!rows.failed);
+   ck_assert_int_eq(rows.values[0], 20);
+   _counted_slices = 0;
+   _counted_singles = 0;
+
+   /* A row that names its child: the request that drives the placement
+      asks for a row of its own, and that is all there is. */
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   _sorted_add_k(base, 45, 4);
+   _sorted_turns();
+   ck_assert_uint_eq(heard.added_heard, 1);
+   ck_assert_uint_eq(heard.added_index, 3);
+   named = _counted_singles;
+   ck_assert_uint_eq(named, 1);
+
+   efl_event_callback_priority_add(base, EFL_MODEL_EVENT_CHILD_ADDED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _sorted_event_child_drop, NULL);
+   _sorted_add_k(base, 0, 5);
+   _sorted_turns();
+   ck_assert_uint_eq(heard.added_heard, 2);
+   ck_assert_uint_eq(heard.added_index, 0);
+   ck_assert_uint_eq(_counted_singles, (2 * named) + 1);
+
+   _sorted_add_k(base, 35, 6);
+   _sorted_turns();
+   ck_assert_uint_eq(heard.added_heard, 3);
+   ck_assert_uint_eq(heard.added_index, 3);
+   ck_assert_uint_eq(_counted_singles, (3 * named) + 2);
+   ck_assert_uint_eq(_counted_slices, 0);
+
+   _sorted_rows_get(sorted, 7, "k", &rows);
+   ck_assert(!rows.failed);
+   ck_assert_uint_eq(rows.len, 7);
+   ck_assert_int_eq(rows.values[0], 0);
+   ck_assert_int_eq(rows.values[1], 20);
+   ck_assert_int_eq(rows.values[2], 30);
+   ck_assert_int_eq(rows.values[3], 35);
+   ck_assert_int_eq(rows.values[4], 40);
+   ck_assert_int_eq(rows.values[5], 45);
+   ck_assert_int_eq(rows.values[6], 50);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static Eo *_victim_base;
+static Eo *_victim_row;
+
+static void
+_victim_remove(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   Eo *row = _victim_row;
+
+   _victim_row = NULL;
+   if (row) efl_model_child_del(_victim_base, row);
+}
+
+/* A model above one that orders its rows hears child,added of the inner
+ * model while the new row is not placed yet, and the source indices then
+ * reach past the number of rows it has. A row that leaves in that moment is
+ * still announced where it is shown. */
+EFL_START_TEST(efl_test_sorted_model_row_removed_before_new_one_is_placed)
+{
+   Sorted_Events heard = { 0 };
+   Sorted_Rows rows;
+   Eo *base, *inner, *outer, *kids[4];
+
+   base = _sorted_ints_base_rows(4, kids);
+   inner = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(inner);
+   outer = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, inner),
+                       efl_sortable_model_sort_key_append(efl_added, "pos",
+                                                          EINA_TRUE, EINA_FALSE));
+   efl_sortable_model_sort_update(outer);
+   _sorted_rows_get(outer, 4, "pos", &rows);
+   ck_assert(!rows.failed);
+   ck_assert_int_eq(rows.values[0], 3);
+   ck_assert_int_eq(rows.values[3], 0);
+
+   efl_event_callback_add(outer, EFL_MODEL_EVENT_CHILD_REMOVED, _sorted_event_removed, &heard);
+   _victim_base = base;
+   _victim_row = kids[0];
+   efl_event_callback_priority_add(inner, EFL_MODEL_EVENT_CHILD_ADDED,
+                                   EFL_CALLBACK_PRIORITY_AFTER, _victim_remove, NULL);
+   _sorted_add_k(base, 10, 4);
+   _sorted_turns();
+
+   ck_assert_uint_eq(heard.removed_heard, 1);
+   ck_assert_uint_eq(heard.removed_index, 3);
+
+   efl_unref(outer);
+   efl_unref(inner);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
+   tcase_add_checked_fixture(tc, _counting_root_class_forget, NULL);
    tcase_add_checked_fixture(tc, _eagain_classes_forget, NULL);
    tcase_add_test(tc, efl_test_boolean_model);
    tcase_add_test(tc, efl_test_boolean_model_insert);
@@ -4053,10 +4484,16 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_nan_last);
    tcase_add_test(tc, efl_test_sorted_model_waits_for_keys);
    tcase_add_test(tc, efl_test_sorted_model_requests_share_a_build);
+   tcase_add_test(tc, efl_test_sorted_model_row_comes_and_goes_without_fetching);
+   tcase_add_test(tc, efl_test_sorted_model_held_rows_follow_rows_that_come_and_go);
+   tcase_add_test(tc, efl_test_sorted_model_many_rows_come_and_go);
+   tcase_add_test(tc, efl_test_sorted_model_added_row_waits_for_its_key);
    tcase_add_test(tc, efl_test_sorted_model_deleted_while_waiting_for_keys);
    tcase_add_test(tc, efl_test_sorted_model_waiting_row_removed);
    tcase_add_test(tc, efl_test_sorted_model_waiting_row_added);
    tcase_add_test(tc, efl_test_sorted_model_waiting_keys_replaced);
    tcase_add_test(tc, efl_test_sorted_model_wrapper_released_while_waiting);
    tcase_add_test(tc, efl_test_sorted_model_waiting_request_cancelled);
+   tcase_add_test(tc, efl_test_sorted_model_child_added_without_child);
+   tcase_add_test(tc, efl_test_sorted_model_row_removed_before_new_one_is_placed);
 }
