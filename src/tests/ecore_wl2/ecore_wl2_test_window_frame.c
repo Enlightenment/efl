@@ -251,6 +251,24 @@ EFL_START_TEST(wl2_frame_geometry_without_shadow)
 }
 EFL_END_TEST
 
+/* The size limits are those of the window geometry */
+EFL_START_TEST(wl2_frame_size_hints_without_shadow)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _shadowed_window_new();
+   Mock_Surface *s;
+
+   ecore_evas_size_min_set(ee, 50, 40);
+   ecore_evas_size_max_set(ee, 300, 200);
+   s = _window_show(ee);
+   _assert_min(s, 50, 70);
+   _assert_max(s, 300, 230);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -264,5 +282,6 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_test(tc, wl2_frame_no_max_is_unlimited);
    tcase_add_test(tc, wl2_frame_max_includes_frame);
    tcase_add_test(tc, wl2_frame_geometry_without_shadow);
+   tcase_add_test(tc, wl2_frame_size_hints_without_shadow);
    tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }

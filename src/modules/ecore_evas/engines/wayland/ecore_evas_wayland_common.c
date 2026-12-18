@@ -248,7 +248,9 @@ ee_needs_alpha(Ecore_Evas *ee)
           ee->alpha;
 }
 
-/* Send the min and max sizes the compositor was not told yet */
+/* Send the min and max sizes the compositor was not told yet. xdg-shell
+ * takes them in window geometry coordinates: with the frame, but without
+ * the shadow drawn outside the window. */
 static void
 _ecore_evas_wl_common_size_hints_send(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data *wdata)
 {
@@ -256,6 +258,8 @@ _ecore_evas_wl_common_size_hints_send(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data 
    int fw, fh, w, h;
 
    evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
+   fw -= ee->shadow.l + ee->shadow.r;
+   fh -= ee->shadow.t + ee->shadow.b;
    if (win->pending.min)
      {
         w = ee->prop.min.w + fw;
