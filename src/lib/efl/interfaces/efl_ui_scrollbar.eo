@@ -72,13 +72,6 @@ interface Efl.Ui.Scrollbar
             vbar: bool; [[Whether the vertical scrollbar is currently visible.]]
          }
       }
-      bar_visibility_update @protected @beta{
-         [[Update bar visibility.
-
-           The object will call this function whenever the bar
-           needs to be shown or hidden.
-         ]]
-      }
    }
    events {
       bar,pressed: Efl.Ui.Layout_Orientation; [[Emitted when thumb is pressed.]]

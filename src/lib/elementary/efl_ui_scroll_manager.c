@@ -1184,7 +1184,7 @@ _efl_ui_scroll_manager_efl_ui_scrollable_content_pos_set(Eo *obj EINA_UNUSED, Ef
 }
 
 EOLIAN static void
-_efl_ui_scroll_manager_efl_ui_i18n_mirrored_set(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool mirrored)
+_efl_ui_scroll_manager_mirrored_set(Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd, Eina_Bool mirrored)
 {
    Evas_Coord wx;
 
@@ -1203,6 +1203,12 @@ _efl_ui_scroll_manager_efl_ui_i18n_mirrored_set(Eo *obj EINA_UNUSED, Efl_Ui_Scro
    /* the same place, seen the other way round: it is not a position that
     * the caller chose, and a resize that waited is still to be applied */
    _content_pos_apply(sd, EINA_POSITION2D(wx, sd->wy));
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_scroll_manager_mirrored_get(const Eo *obj EINA_UNUSED, Efl_Ui_Scroll_Manager_Data *sd)
+{
+   return sd->is_mirrored;
 }
 
 /* Stops what moves the content by itself. That is not the end of the scroll:
@@ -1263,7 +1269,7 @@ _efl_ui_scroll_manager_efl_ui_scrollbar_bar_mode_set(Eo *obj EINA_UNUSED,
        vmode == EFL_UI_SCROLLBAR_MODE_ON)
      ELM_SAFE_FREE(sd->vbar_timer, ecore_timer_del);
 
-   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   efl_ui_scroll_manager_bar_visibility_update(sd->obj);
 }
 
 EOLIAN static void
@@ -2754,7 +2760,7 @@ _efl_ui_scroll_manager_content_resized(Efl_Ui_Scroll_Manager_Data *sd, Eina_Size
    sd->content_info.resized = EINA_TRUE;
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_SIZE_CHANGED, NULL);
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
-   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   efl_ui_scroll_manager_bar_visibility_update(sd->obj);
    _page_resize_request(sd, EINA_FALSE);
    _efl_ui_scroll_manager_wanted_region_set(sd->obj);
    if (!sd->scrolling) _page_sync(sd);
@@ -2789,7 +2795,7 @@ _efl_ui_scroll_manager_pan_viewport_update(Efl_Ui_Scroll_Manager_Data *sd)
 {
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_SIZE_CHANGED, NULL);
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
-   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   efl_ui_scroll_manager_bar_visibility_update(sd->obj);
 }
 
 static void
@@ -2826,7 +2832,7 @@ _efl_ui_scroll_manager_pan_position_changed_cb(void *data, const Efl_Event *even
    if (!sd->pan_obj) return;
 
    efl_event_callback_call(sd->parent, EFL_UI_SCROLLBAR_EVENT_BAR_POS_CHANGED, NULL);
-   efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   efl_ui_scroll_manager_bar_visibility_update(sd->obj);
 }
 
 static void
@@ -2992,7 +2998,7 @@ _efl_ui_scroll_manager_efl_ui_scrollbar_bar_visibility_get(const Eo *obj EINA_UN
 }
 
 EOLIAN static void
-_efl_ui_scroll_manager_efl_ui_scrollbar_bar_visibility_update(Eo *obj, Efl_Ui_Scroll_Manager_Data *sd EINA_UNUSED)
+_efl_ui_scroll_manager_bar_visibility_update(Eo *obj, Efl_Ui_Scroll_Manager_Data *sd EINA_UNUSED)
 {
    _efl_ui_scrollbar_h_visibility_adjust(obj);
    _efl_ui_scrollbar_v_visibility_adjust(obj);
@@ -3323,7 +3329,7 @@ _efl_ui_scroll_manager_efl_object_constructor(Eo *obj, Efl_Ui_Scroll_Manager_Dat
 
    //FIXME : mostly bar-related callback is added after scroll manager creation,
    // so when constructor of manager is called, callback is not registered.
-   //efl_ui_scrollbar_bar_visibility_update(sd->obj);
+   //efl_ui_scroll_manager_bar_visibility_update(sd->obj);
 
    return obj;
 }

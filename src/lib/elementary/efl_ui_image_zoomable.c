@@ -938,7 +938,7 @@ _efl_ui_image_zoomable_efl_ui_widget_theme_apply(Eo *obj, Efl_Ui_Image_Zoomable_
    int_ret = efl_ui_widget_theme_apply(efl_super(obj, MY_CLASS));
    if (int_ret == EFL_UI_THEME_APPLY_ERROR_GENERIC) return int_ret;
 
-   efl_ui_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
 
    _sizing_eval(obj);
 
@@ -1396,7 +1396,7 @@ _efl_ui_image_zoomable_reload_cb(void *data,
 {
    EFL_UI_IMAGE_ZOOMABLE_DATA_GET(data, sd);
 
-   efl_ui_scrollbar_bar_visibility_update(sd->smanager);
+   efl_ui_scroll_manager_bar_visibility_update(sd->smanager);
 }
 
 static void
@@ -1836,7 +1836,7 @@ _efl_ui_image_zoomable_efl_canvas_group_group_add(Eo *obj, Efl_Ui_Image_Zoomable
    priv->smanager = efl_add(EFL_UI_SCROLL_MANAGER_CLASS, obj);
    efl_composite_attach(obj, priv->smanager);
 
-   efl_ui_mirrored_set(priv->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(priv->smanager, efl_ui_mirrored_get(obj));
    efl_ui_scrollable_bounce_enabled_set(priv->smanager, bounce, bounce);
 
    priv->pan_obj = efl_add(MY_PAN_CLASS, obj);

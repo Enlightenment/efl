@@ -384,7 +384,7 @@ _efl_ui_collection_efl_object_constructor(Eo *obj, Efl_Ui_Collection_Data *pd EI
 
    pd->smanager = efl_add(EFL_UI_SCROLL_MANAGER_CLASS, obj);
    efl_composite_attach(obj, pd->smanager);
-   efl_ui_mirrored_set(pd->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(pd->smanager, efl_ui_mirrored_get(obj));
    efl_ui_scroll_manager_pan_set(pd->smanager, pd->pan);
 
    efl_ui_scroll_connector_bind(obj, pd->smanager);
@@ -411,7 +411,7 @@ _efl_ui_collection_efl_ui_widget_theme_apply(Eo *obj, Efl_Ui_Collection_Data *pd
    ELM_WIDGET_DATA_GET_OR_RETURN(obj, wd, EFL_UI_THEME_APPLY_ERROR_GENERIC);
    res = efl_ui_widget_theme_apply(efl_super(obj, MY_CLASS));
    if (res == EFL_UI_THEME_APPLY_ERROR_GENERIC) return res;
-   efl_ui_mirrored_set(pd->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(pd->smanager, efl_ui_mirrored_get(obj));
    efl_content_set(efl_part(wd->resize_obj, "efl.content"), pd->pan);
 
    return res;

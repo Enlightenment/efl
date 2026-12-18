@@ -1,13 +1,47 @@
 class @beta Efl.Ui.Scroll.Manager extends Efl.Object implements
-                             Efl.Ui.I18n,
                              Efl.Ui.Scrollable,
                              Efl.Ui.Scrollable_Paged,
                              Efl.Ui.Scrollbar
 {
-   [[Efl ui scroll manager class]]
+   [[The scrolling machinery a scrollable widget is built on.
+
+     A widget that wants to scroll owns one of these and an @Efl.Ui.Pan, hands
+     the pan over through @.pan, and forwards @Efl.Ui.Scrollable and
+     @Efl.Ui.Scrollbar to it -- which is what @Efl.Ui.Scroller does. Everything
+     that makes scrolling feel right lives here: dragging, flicking, momentum,
+     bouncing at the edges, the wheel, the keyboard, the scrollbars and paging.
+
+     It is not a widget and draws nothing itself. It reports on its parent:
+     the events of @Efl.Ui.Scrollable, @Efl.Ui.Scrollable_Paged and
+     @Efl.Ui.Scrollbar are emitted there, so it has to be created with the
+     widget that owns it as its parent.
+   ]]
    event_c_prefix: efl_ui;
    c_prefix: efl_ui_scroll_manager;
    methods {
+      @property mirrored @protected @beta {
+         [[Whether to lay out right-to-left.
+
+           The manager has no locale of its own: the widget that owns it knows
+           whether it is mirrored and tells it, so that dragging, bouncing and
+           the scrollbars all run the other way round.
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            mirrored: bool(false); [[$true to lay out right-to-left.]]
+         }
+      }
+      bar_visibility_update @protected @beta {
+         [[Recompute whether each scrollbar should be showing.
+
+           A widget owning a scroll manager calls this when something it knows
+           about and the manager does not -- a theme change, its own resize --
+           may have changed whether the bars are needed.
+         ]]
+      }
       @property pan @protected {
          [[This is the internal pan object managed by scroll manager.
 
@@ -25,7 +59,6 @@ class @beta Efl.Ui.Scroll.Manager extends Efl.Object implements
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;
-      Efl.Ui.I18n.mirrored { set; }
       Efl.Ui.Scrollable.content_pos { set; get; }
       Efl.Ui.Scrollable.content_size{ get; }
       Efl.Ui.Scrollable.viewport_geometry{ get; }
@@ -48,7 +81,6 @@ class @beta Efl.Ui.Scroll.Manager extends Efl.Object implements
       Efl.Ui.Scrollbar.bar_size { get; }
       Efl.Ui.Scrollbar.bar_position { get; set; }
       Efl.Ui.Scrollbar.bar_visibility { get; }
-      Efl.Ui.Scrollbar.bar_visibility_update;
       Efl.Ui.Scrollable.scroll;
    }
 }

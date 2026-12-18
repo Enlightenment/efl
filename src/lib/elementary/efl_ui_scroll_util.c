@@ -117,7 +117,7 @@ _scroll_connector_reload_cb(void *data,
    else
      efl_layout_signal_emit(wd->resize_obj, "efl,vertical_bar,visible,off", "efl");
 
-   efl_ui_scrollbar_bar_visibility_update(ctx->smanager);
+   efl_ui_scroll_manager_bar_visibility_update(ctx->smanager);
    _scroll_connector_bar_direction_show_update(ctx);
 }
 

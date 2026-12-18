@@ -252,7 +252,7 @@ _efl_ui_scroller_efl_content_content_unset(Eo *obj EINA_UNUSED, Efl_Ui_Scroller_
    efl_event_callback_call(obj, EFL_CONTENT_EVENT_CONTENT_CHANGED, NULL);
    if (pd->smanager)
      {
-        efl_ui_scrollbar_bar_visibility_update(pd->smanager);
+        efl_ui_scroll_manager_bar_visibility_update(pd->smanager);
      }
 
    return old_content;
@@ -296,7 +296,7 @@ _efl_ui_scroller_efl_object_constructor(Eo *obj,
    efl_access_object_role_set(obj, EFL_ACCESS_ROLE_SCROLL_PANE);
 
    sd->smanager = efl_add(EFL_UI_SCROLL_MANAGER_CLASS, obj);
-   efl_ui_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
    efl_composite_attach(obj, sd->smanager);
 
    efl_ui_scroll_connector_bind(obj, sd->smanager);
@@ -411,7 +411,7 @@ _efl_ui_scroller_efl_ui_widget_theme_apply(Eo *obj, Efl_Ui_Scroller_Data *sd)
    int_ret = efl_ui_widget_theme_apply(efl_super(obj, MY_CLASS));
    if (int_ret == EFL_UI_THEME_APPLY_ERROR_GENERIC) return int_ret;
 
-   efl_ui_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
+   efl_ui_scroll_manager_mirrored_set(sd->smanager, efl_ui_mirrored_get(obj));
 
    return int_ret;
 }
