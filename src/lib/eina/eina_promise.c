@@ -1683,10 +1683,10 @@ eina_promise_all_iterator(Eina_Iterator *it)
    r = eina_value_array_setup(&ctx->values, EINA_VALUE_TYPE_VALUE, 0);
    EINA_SAFETY_ON_FALSE_GOTO(r, err_array);
    r = eina_iterator_next(it, (void**) &f);
-   EINA_SAFETY_ON_FALSE_GOTO(r, err_array);
+   EINA_SAFETY_ON_FALSE_GOTO(r, err_values);
 
    ctx->base.promise = eina_promise_new(_scheduler_get(f), _all_promise_cancel, ctx);
-   EINA_SAFETY_ON_NULL_GOTO(ctx->base.promise, err_array);
+   EINA_SAFETY_ON_NULL_GOTO(ctx->base.promise, err_values);
 
    ctx->base.futures_len = 1;
    ctx->base.futures = calloc(1, sizeof (Eina_Future *));
@@ -1726,6 +1726,7 @@ eina_promise_all_iterator(Eina_Iterator *it)
    ctx->base.futures = NULL;
 
    _eina_promise_free(ctx->base.promise);
+ err_values:
    eina_value_flush(&ctx->values);
  err_array:
    free(ctx);

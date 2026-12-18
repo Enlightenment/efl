@@ -1568,6 +1568,17 @@ EFL_START_TEST(efl_test_promise_future_all_iterator_frees_iterator)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_test_promise_future_all_iterator_empty)
+{
+   unsigned int freed = 0;
+
+   fail_if(!ecore_init());
+   fail_if(eina_future_all_iterator(_counted_future_iterator_new(NULL, 0, &freed)));
+   fail_if(freed != 1);
+   ecore_shutdown();
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_test_promise_future_race)
 {
    Race_Ctx ctx = { 0 };
@@ -2240,6 +2251,7 @@ void efl_app_test_promise(TCase *tc)
    tcase_add_test(tc, efl_test_promise_future_all);
    tcase_add_test(tc, efl_test_promise_future_all_iterator);
    tcase_add_test(tc, efl_test_promise_future_all_iterator_frees_iterator);
+   tcase_add_test(tc, efl_test_promise_future_all_iterator_empty);
    tcase_add_test(tc, efl_test_promise_future_race);
    tcase_add_test(tc, efl_test_promise_future_ignore_error);
    tcase_add_test(tc, efl_test_promise_future_success);
