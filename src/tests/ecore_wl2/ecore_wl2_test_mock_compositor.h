@@ -48,6 +48,8 @@ struct _Mock_Surface
    /* The last min and max sizes of the toplevel, and how many came */
    int min_w, min_h, max_w, max_h;
    unsigned int min_sizes, max_sizes;
+   /* The last window geometry of the xdg_surface */
+   int geom_x, geom_y, geom_w, geom_h;
    Eina_Bool time_set : 1;
    Eina_Bool configured : 1;
 };
@@ -378,7 +380,6 @@ MOCK_NOOP(_mock_noop_res_u, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_U
 MOCK_NOOP(_mock_noop_res_u_u, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_UNUSED, uint32_t c EINA_UNUSED)
 MOCK_NOOP(_mock_noop_res_u_i_i, struct wl_resource *a EINA_UNUSED, uint32_t b EINA_UNUSED, int32_t c EINA_UNUSED, int32_t d EINA_UNUSED)
 MOCK_NOOP(_mock_noop_u, uint32_t a EINA_UNUSED)
-MOCK_NOOP(_mock_noop_i_i_i_i, int32_t a EINA_UNUSED, int32_t b EINA_UNUSED, int32_t c EINA_UNUSED, int32_t d EINA_UNUSED)
 
 static void
 _mock_noop(struct wl_client *client EINA_UNUSED, struct wl_resource *res EINA_UNUSED)
@@ -442,12 +443,23 @@ _mock_xdg_surface_get_popup(struct wl_client *client EINA_UNUSED, struct wl_reso
    wl_resource_post_error(res, XDG_WM_BASE_ERROR_ROLE, "no popups in the mock");
 }
 
+static void
+_mock_xdg_surface_window_geometry(struct wl_client *client EINA_UNUSED, struct wl_resource *res, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+   Mock_Surface *s = wl_resource_get_user_data(res);
+
+   s->geom_x = x;
+   s->geom_y = y;
+   s->geom_w = w;
+   s->geom_h = h;
+}
+
 static const struct xdg_surface_interface _mock_xdg_surface_impl =
 {
    _mock_destroy_request,
    _mock_xdg_surface_get_toplevel,
    _mock_xdg_surface_get_popup,
-   _mock_noop_i_i_i_i,
+   _mock_xdg_surface_window_geometry,
    _mock_noop_u,
 };
 

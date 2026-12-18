@@ -322,8 +322,8 @@ _ecore_evas_wayland_window_update(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data *wda
 
    if (has_shadow)
      {
-        shh = ee->shadow.r + ee->shadow.l;
-        shw = ee->shadow.t + ee->shadow.b;
+        shw = ee->shadow.l + ee->shadow.r;
+        shh = ee->shadow.t + ee->shadow.b;
      }
 
    fullw = w + fw - shw;

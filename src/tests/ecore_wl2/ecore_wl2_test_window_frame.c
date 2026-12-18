@@ -107,6 +107,17 @@ _window_new(int fw, int fh)
    return ee;
 }
 
+/* A 100x100 canvas in a frame with a 30 pixel title bar, and a shadow of 4
+ * pixels on the left and right, 2 above and 20 below */
+static Ecore_Evas *
+_shadowed_window_new(void)
+{
+   Ecore_Evas *ee = _window_new(4 + 4, 2 + 30 + 20);
+
+   ecore_evas_shadow_geometry_set(ee, 4, 4, 2, 20);
+   return ee;
+}
+
 /* Everything the window said before its first buffer has then arrived */
 static Mock_Surface *
 _window_show(Ecore_Evas *ee)
@@ -166,6 +177,15 @@ _max_set(Ecore_Evas *ee, const Mock_Surface *s, int w, int h)
    _run_until_count(&s->max_sizes, max_sizes + 1);
 }
 
+static void
+_assert_geometry(const Mock_Surface *s, int x, int y, int w, int h)
+{
+   ck_assert_int_eq(s->geom_x, x);
+   ck_assert_int_eq(s->geom_y, y);
+   ck_assert_int_eq(s->geom_w, w);
+   ck_assert_int_eq(s->geom_h, h);
+}
+
 /* What elm_win asks for a window without a maximum size hint */
 EFL_START_TEST(wl2_frame_no_max_is_unlimited)
 {
@@ -218,6 +238,19 @@ EFL_START_TEST(wl2_frame_size_hints_before_show)
 }
 EFL_END_TEST
 
+/* The window is the content and its title bar, without the shadow */
+EFL_START_TEST(wl2_frame_geometry_without_shadow)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _shadowed_window_new();
+
+   _assert_geometry(_window_show(ee), 4, 2, 100, 130);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -230,5 +263,6 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_checked_fixture(tc, NULL, _teardown);
    tcase_add_test(tc, wl2_frame_no_max_is_unlimited);
    tcase_add_test(tc, wl2_frame_max_includes_frame);
+   tcase_add_test(tc, wl2_frame_geometry_without_shadow);
    tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }
