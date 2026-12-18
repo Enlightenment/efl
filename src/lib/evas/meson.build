@@ -279,6 +279,11 @@ if cpu_avx2 == true
   foreach dep : [eina, eo, ector, emile] + evas_deps + evas_ext_none_static_deps
     evas_opt_avx2_partial_deps += dep.partial_dependency(compile_args: true, includes: true)
   endforeach
+  # The generated headers have to exist before these files are compiled. Not
+  # the sources of draw, which are C files that must not get -mavx2.
+  foreach dep : [eo, eet, eina, efl, emile, ector, ecore]
+    evas_opt_avx2_partial_deps += dep.partial_dependency(sources: true)
+  endforeach
   evas_opt_avx2 = static_library('evas_opt_avx2',
     sources: [evas_src_opt_avx2, pub_eo_file_target, priv_eo_file_target],
     include_directories:
