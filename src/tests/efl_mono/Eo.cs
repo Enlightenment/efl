@@ -595,6 +595,17 @@ class TestConstructors
         obj.Dispose();
     }
 #endif
+
+    public static void test_alias_constructor_property()
+    {
+#if EFL_BETA
+        var obj = new Dummy.Child(null, "LFE", 3.14, obligatoryBetaCtor : 1, aliasValue : 1900);
+#else
+        var obj = new Dummy.Child(null, "LFE", 3.14, aliasValue : 1900);
+#endif
+        Test.AssertEquals(1900, obj.AliasValueFint);
+        obj.Dispose();
+    }
 }
 
 class TestInterfaceConcrete

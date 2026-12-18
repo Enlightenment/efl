@@ -63,6 +63,22 @@ class Dummy.Child extends Dummy.Test_Object {
         }
       }
 
+      @property alias_value {
+        [[A set-only constructor property of an alias type. @since 1.66]]
+        set {}
+        values {
+          value: Dummy.MyInt;
+        }
+      }
+
+      @property alias_value_fint {
+        [[What alias_value was set to. @since 1.66]]
+        get {}
+        values {
+          value: int;
+        }
+      }
+
       @property interface_value {
         [[What the interface constructor property was set to. @since 1.66]]
         get {}
@@ -86,6 +102,7 @@ class Dummy.Child extends Dummy.Test_Object {
       .optional_beta_ctor @optional;
       .interface @optional;
       .simple_struct @optional;
+      .alias_value @optional;
    }
    implements {
       Dummy.Test_Iface.iface_prop { get; set; }

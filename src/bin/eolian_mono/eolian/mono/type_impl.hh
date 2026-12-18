@@ -252,7 +252,8 @@ struct visitor_generate
         {
            return *b;
         }
-        else if (is_optional && (regular.is_struct() || regular.is_enum() || regular.is_struct_opaque()))
+        else if (is_optional && (regular.is_struct() || regular.is_enum() || regular.is_struct_opaque()
+                                 || regular.is_alias()))
         {
           attributes::regular_type_def r = regular;
           r.base_type.push_back('?');

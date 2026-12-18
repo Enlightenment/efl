@@ -22,6 +22,7 @@ typedef struct Dummy_Child_Data
   double b;
   int interface_value;
   int simple_struct_fint;
+  int alias_value;
   Eina_Bool iface_was_set;
   Eina_Bool obligatory_beta_ctor_was_called;
   Eina_Bool optional_beta_ctor_was_called;
@@ -95,6 +96,16 @@ void _dummy_child_interface_set(EINA_UNUSED Eo *obj, Dummy_Child_Data *pd, int v
 void _dummy_child_simple_struct_set(EINA_UNUSED Eo *obj, Dummy_Child_Data *pd, Dummy_StructSimple *value)
 {
     pd->simple_struct_fint = value->fint;
+}
+
+void _dummy_child_alias_value_set(EINA_UNUSED Eo *obj, Dummy_Child_Data *pd, Dummy_MyInt value)
+{
+    pd->alias_value = value;
+}
+
+int _dummy_child_alias_value_fint_get(EINA_UNUSED const Eo *obj, Dummy_Child_Data *pd)
+{
+    return pd->alias_value;
 }
 
 int _dummy_child_interface_value_get(EINA_UNUSED const Eo *obj, Dummy_Child_Data *pd)
