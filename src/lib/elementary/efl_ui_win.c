@@ -1825,6 +1825,7 @@ _efl_ui_win_win_rotation_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, int rotat
         if (efl_ui_layout_automatic_theme_rotation_get(widget))
           efl_ui_layout_theme_rotation_apply(widget, rot);
      }
+   eina_iterator_free(it);
 }
 
 EOLIAN static int
