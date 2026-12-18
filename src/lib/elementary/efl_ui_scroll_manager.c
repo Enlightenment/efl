@@ -190,12 +190,19 @@ _efl_ui_scroll_manager_anim_start(Efl_Ui_Scroll_Manager_Data *sd)
      _efl_ui_scroll_manager_scroll_start(sd);
 }
 
+/* A handler of scroll,anim,finished may delete the scroller, and the manager
+ * and its data go with it: nothing of them may be touched once that happened.
+ */
 static void
 _efl_ui_scroll_manager_anim_stop(Efl_Ui_Scroll_Manager_Data *sd)
 {
+   Eo *parent = sd->parent;
+
+   efl_weak_ref(&parent);
    efl_event_callback_call(sd->parent, EFL_UI_EVENT_SCROLL_ANIM_FINISHED, NULL);
-   if (sd->scrolling)
+   if (parent && sd->scrolling)
      _efl_ui_scroll_manager_scroll_stop(sd);
+   efl_weak_unref(&parent);
 }
 
 static void
@@ -955,10 +962,10 @@ _efl_ui_scroll_manager_scroll_to_x_animator(void *data, const Efl_Event *event E
      }
    if (dt >= sd->scrollto.x.dur || no_bounce_x_end)
    {
+      ELM_ANIMATOR_DISCONNECT(sd->event_rect, sd->scrollto.x.animator, _efl_ui_scroll_manager_scroll_to_x_animator, sd);
       if ((!sd->scrollto.y.animator) &&
           (!sd->bounce.y.animator))
         _efl_ui_scroll_manager_anim_stop(sd);
-      ELM_ANIMATOR_DISCONNECT(sd->event_rect, sd->scrollto.x.animator, _efl_ui_scroll_manager_scroll_to_x_animator, sd);
    }
 }
 
@@ -998,10 +1005,10 @@ _efl_ui_scroll_manager_scroll_to_y_animator(void *data, const Efl_Event *event E
      }
    if (dt >= sd->scrollto.y.dur || no_bounce_y_end)
    {
+      ELM_ANIMATOR_DISCONNECT(sd->event_rect, sd->scrollto.y.animator, _efl_ui_scroll_manager_scroll_to_y_animator, sd);
       if ((!sd->scrollto.x.animator) &&
           (!sd->bounce.x.animator))
           _efl_ui_scroll_manager_anim_stop(sd);
-      ELM_ANIMATOR_DISCONNECT(sd->event_rect, sd->scrollto.y.animator, _efl_ui_scroll_manager_scroll_to_y_animator, sd);
    }
 }
 
@@ -1365,10 +1372,10 @@ _efl_ui_scroll_manager_bounce_y_animator(void *data, const Efl_Event *event EINA
      {
         cur = efl_ui_scrollable_content_pos_get(sd->obj);
         efl_ui_scrollable_content_pos_set(sd->obj, EINA_POSITION2D(cur.x, sd->bounce.y.p2));
+        _scroll_manager_bounce_y_animator_del(sd);
         if ((!sd->scrollto.x.animator) &&
             (!sd->bounce.x.animator))
           _efl_ui_scroll_manager_anim_stop(sd);
-        _scroll_manager_bounce_y_animator_del(sd);
      }
 }
 
@@ -1406,10 +1413,10 @@ _efl_ui_scroll_manager_bounce_x_animator(void *data, const Efl_Event *event EINA
      {
         cur = efl_ui_scrollable_content_pos_get(sd->obj);
         efl_ui_scrollable_content_pos_set(sd->obj, EINA_POSITION2D(sd->bounce.x.p2, cur.y));
+        _scroll_manager_bounce_x_animator_del(sd);
         if ((!sd->scrollto.y.animator) &&
             (!sd->bounce.y.animator))
           _efl_ui_scroll_manager_anim_stop(sd);
-        _scroll_manager_bounce_x_animator_del(sd);
      }
 }
 

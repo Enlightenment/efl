@@ -234,10 +234,54 @@ EFL_START_TEST(efl_ui_test_internal_text_scroller_keeps_constructed_content)
 }
 EFL_END_TEST
 
+/* The scroller is gone by the time its handler returns: what the manager was
+ * about to do next has to notice, which valgrind sees and nothing else does. */
+static void
+_delete_cb(void *data, const Efl_Event *ev)
+{
+   int *called = data;
+
+   (*called)++;
+   efl_del(ev->object);
+}
+
+EFL_START_TEST(efl_ui_test_scroller_deleted_from_anim_finished)
+{
+   Eo *win, *sc, *bx, *alive = NULL;
+   int i, called = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(200, 200));
+
+   sc = efl_add(EFL_UI_SCROLLER_CLASS, win,
+                efl_gfx_entity_size_set(efl_added, EINA_SIZE2D(200, 200)));
+   efl_content_set(win, sc);
+   efl_wref_add(sc, &alive);
+
+   bx = efl_add(EFL_UI_BOX_CLASS, sc,
+                efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL),
+                efl_content_set(sc, efl_added));
+   for (i = 0; i < 10; i++)
+     efl_add(EFL_UI_BUTTON_CLASS, bx,
+             efl_text_set(efl_added, "item"),
+             efl_gfx_hint_size_min_set(efl_added, EINA_SIZE2D(100, 100)),
+             efl_pack(bx, efl_added));
+   get_me_to_those_events(sc);
+
+   efl_event_callback_add(sc, EFL_UI_EVENT_SCROLL_ANIM_FINISHED, _delete_cb, &called);
+   efl_ui_scrollable_scroll(sc, EINA_RECT(0, 300, 200, 200), EINA_TRUE);
+   wait_timer(1.0);
+
+   ck_assert_int_eq(called, 1);
+   ck_assert_ptr_eq(alive, NULL);
+}
+EFL_END_TEST
+
 void efl_ui_test_scroller(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_internal_text_scroller_keeps_constructed_content);
    tcase_add_test(tc, efl_ui_test_scroller_events);
    tcase_add_test(tc, efl_ui_test_scroller_scrollbar);
    tcase_add_test(tc, efl_ui_test_scroller_connector_unbind);
+   tcase_add_test(tc, efl_ui_test_scroller_deleted_from_anim_finished);
 }
