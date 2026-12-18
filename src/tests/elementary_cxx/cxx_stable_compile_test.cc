@@ -41,16 +41,33 @@ _button_loop_iterate(efl::ui::Button &button)
    loop.iterate();
 }
 
+/* The download events of Efl.Ui.Image_Zoomable are stable since 1.23. They are
+ * declared by Efl.Ui.Image now, and the C++ binding does not repeat the events
+ * of a parent class in the child: they are reached through Efl.Ui.Image. */
+static void
+_image_zoomable_download(efl::ui::Image_Zoomable &zoomable)
+{
+   efl::ui::Image &image = zoomable;
+
+   image.download_start_event_cb_add([] {});
+   image.download_done_event_cb_add([] {});
+   image.download_progress_event_cb_add(std::bind([] (Elm_Photocam_Progress) {}, std::placeholders::_2));
+   image.download_error_event_cb_add(std::bind([] (Elm_Photocam_Error) {}, std::placeholders::_2));
+   (void)efl::ui::Image::download_start_event::description();
+}
+
 int main()
 {
    void (*volatile link_signal)(efl::ui::Layout &) = &_layout_signal_emit;
    void (*volatile link_loop)(efl::ui::Button &) = &_button_loop_iterate;
+   void (*volatile link_download)(efl::ui::Image_Zoomable &) = &_image_zoomable_download;
    efl::ui::Button button;
    efl::ui::Win win;
    efl::canvas::Object object = button;
 
    (void)link_signal;
    (void)link_loop;
+   (void)link_download;
    (void)win;
    (void)object;
    return 0;

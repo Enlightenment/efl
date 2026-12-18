@@ -263,6 +263,91 @@ EFL_START_TEST(efl_ui_image_test_local_then_url)
 }
 EFL_END_TEST
 
+static void
+_download_count(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+static void
+_download_count_and_quit(void *data, const Efl_Event *ev)
+{
+   _download_count(data, ev);
+   efl_loop_quit(efl_main_loop_get(), EINA_VALUE_EMPTY);
+}
+
+/* A failed load of a local file takes over from a download in flight. */
+EFL_START_TEST(efl_ui_image_test_download_then_missing_file)
+{
+   const char *missing = "/nonexistent/none.png";
+   Suite_Closed_Port *closed = suite_closed_port_start("none.png");
+   unsigned int done = 0, failed = 0;
+   Eo *win, *image;
+
+   win = win_add(NULL, "image", EFL_UI_WIN_TYPE_BASIC);
+   image = efl_add(EFL_UI_IMAGE_CLASS, win);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, _download_count, &done);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, _download_count, &failed);
+
+   efl_file_simple_load(image, suite_closed_port_url_get(closed), NULL);
+   ck_assert(!efl_file_simple_load(image, missing, NULL));
+   ck_assert_str_eq(efl_file_get(image), missing);
+
+   suite_main_loop_begin_for(0.3);
+   ck_assert_uint_eq(done, 0);
+   ck_assert_uint_eq(failed, 0);
+   ck_assert_str_eq(efl_file_get(image), missing);
+   ck_assert_ptr_eq(efl_file_mmap_get(image), NULL);
+   suite_closed_port_stop(closed);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_image_test_download_events)
+{
+   Suite_Http_Server *server = suite_http_server_start(ELM_IMAGE_DATA_DIR"/images/logo.png", "logo.png");
+   unsigned int started = 0, done = 0, failed = 0;
+   Eo *win, *image;
+
+   win = win_add(NULL, "image", EFL_UI_WIN_TYPE_BASIC);
+   image = efl_add(EFL_UI_IMAGE_CLASS, win);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_START, _download_count, &started);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, _download_count_and_quit, &done);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, _download_count_and_quit, &failed);
+
+   efl_file_simple_load(image, suite_http_server_url_get(server), NULL);
+   ck_assert_uint_eq(started, 1);
+
+   suite_main_loop_begin_for(10.0);
+   suite_http_server_stop(server);
+   ck_assert_uint_eq(failed, 0);
+   ck_assert_uint_eq(done, 1);
+   ck_assert_ptr_ne(efl_file_mmap_get(image), NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_image_test_download_error)
+{
+   Suite_Closed_Port *closed = suite_closed_port_start("none.png");
+   unsigned int started = 0, done = 0, failed = 0;
+   Eo *win, *image;
+
+   win = win_add(NULL, "image", EFL_UI_WIN_TYPE_BASIC);
+   image = efl_add(EFL_UI_IMAGE_CLASS, win);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_START, _download_count, &started);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, _download_count_and_quit, &done);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, _download_count_and_quit, &failed);
+
+   efl_file_simple_load(image, suite_closed_port_url_get(closed), NULL);
+   suite_main_loop_begin_for(10.0);
+   suite_closed_port_stop(closed);
+   ck_assert_uint_eq(started, 1);
+   ck_assert_uint_eq(done, 0);
+   ck_assert_uint_eq(failed, 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_image_test_playable)
 {
    Eo *win, *image;
@@ -306,5 +391,8 @@ void efl_ui_test_image(TCase *tc)
    tcase_add_test(tc, efl_ui_image_test_load_size_bounds_the_decode);
    tcase_add_test(tc, efl_ui_image_test_mmap_set_null);
    tcase_add_test(tc, efl_ui_image_test_local_then_url);
+   tcase_add_test(tc, efl_ui_image_test_download_then_missing_file);
+   tcase_add_test(tc, efl_ui_image_test_download_events);
+   tcase_add_test(tc, efl_ui_image_test_download_error);
    tcase_add_test(tc, efl_ui_image_test_playable);
 }

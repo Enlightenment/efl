@@ -190,6 +190,53 @@ EFL_START_TEST(efl_ui_test_image_zoomable_pan_alone)
 }
 EFL_END_TEST
 
+static void
+_download_count(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+static void
+_download_count_and_quit(void *data, const Efl_Event *ev)
+{
+   _download_count(data, ev);
+   efl_loop_quit(efl_main_loop_get(), EINA_VALUE_EMPTY);
+}
+
+/* The download events moved up to Efl.Ui.Image: the old names have to keep
+ * working, and so do binaries built against the descriptors they used. */
+EFL_START_TEST(efl_ui_test_image_zoomable_download_events)
+{
+   Suite_Http_Server *server = suite_http_server_start(ELM_IMAGE_DATA_DIR"/images/logo.png", "logo.png");
+   unsigned int image_start = 0, image_done = 0, old_start = 0, old_done = 0, old_failed = 0;
+   unsigned int renamed_done = 0;
+   Eo *win, *img_zoomable;
+
+   win = win_add(NULL, "photocam", EFL_UI_WIN_TYPE_BASIC);
+   img_zoomable = efl_add(EFL_UI_IMAGE_ZOOMABLE_CLASS, win);
+
+   efl_event_callback_add(img_zoomable, EFL_UI_IMAGE_EVENT_DOWNLOAD_START, _download_count, &image_start);
+   efl_event_callback_add(img_zoomable, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, _download_count, &image_done);
+   efl_event_callback_add(img_zoomable, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE, _download_count, &renamed_done);
+   efl_event_callback_add(img_zoomable, &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_START, _download_count, &old_start);
+   efl_event_callback_add(img_zoomable, &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE, _download_count_and_quit, &old_done);
+   efl_event_callback_add(img_zoomable, &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, _download_count_and_quit, &old_failed);
+
+   efl_file_simple_load(img_zoomable, suite_http_server_url_get(server), NULL);
+
+   suite_main_loop_begin_for(10.0);
+   suite_http_server_stop(server);
+   ck_assert_uint_eq(old_failed, 0);
+   ck_assert_uint_eq(old_start, 1);
+   ck_assert_uint_eq(old_done, 1);
+   ck_assert_uint_eq(image_start, 1);
+   ck_assert_uint_eq(image_done, 1);
+   ck_assert_uint_eq(renamed_done, 1);
+}
+EFL_END_TEST
+
 void efl_ui_test_image_zoomable(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_image_zoomable_icon);
@@ -198,4 +245,5 @@ void efl_ui_test_image_zoomable(TCase *tc)
    tcase_add_test(tc, efl_ui_test_image_zoomable_set_while_constructing);
    tcase_add_test(tc, efl_ui_test_image_zoomable_mmap_load);
    tcase_add_test(tc, efl_ui_test_image_zoomable_pan_alone);
+   tcase_add_test(tc, efl_ui_test_image_zoomable_download_events);
 }

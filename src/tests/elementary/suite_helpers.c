@@ -11,6 +11,12 @@
 #include "ecore_evas_private.h"
 #include "suite_helpers.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 
 static int main_pid = -1;
 static Eina_Bool did_shutdown;
@@ -842,4 +848,156 @@ void
 force_render(Eo *win)
 {
    _win_manual_render(win, NULL);
+}
+
+struct _Suite_Http_Server
+{
+   Eina_Binbuf *response;
+   pthread_t thread;
+   int listen_fd;
+   char url[64];
+};
+
+static void *
+_suite_http_server_serve(void *data)
+{
+   Suite_Http_Server *server = data;
+   char request[1024];
+   const unsigned char *response = eina_binbuf_string_get(server->response);
+   size_t left = eina_binbuf_length_get(server->response);
+   int fd = accept(server->listen_fd, NULL, NULL);
+
+   if (fd < 0) return NULL;
+
+   (void) recv(fd, request, sizeof(request), 0);
+   while (left > 0)
+     {
+        ssize_t sent = send(fd, response, left, MSG_NOSIGNAL);
+
+        if (sent <= 0) break;
+        response += sent;
+        left -= sent;
+     }
+   close(fd);
+   return NULL;
+}
+
+/* The download tests talk to the loopback interface only: a proxy from the
+ * environment of whoever runs them would take the request somewhere else. */
+static void
+_suite_no_proxy(void)
+{
+   static const char *proxies[] = {
+      "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"
+   };
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(proxies); i++)
+     unsetenv(proxies[i]);
+   setenv("no_proxy", "127.0.0.1", 1);
+   setenv("NO_PROXY", "127.0.0.1", 1);
+}
+
+struct _Suite_Closed_Port
+{
+   int fd;
+   char url[64];
+};
+
+Suite_Closed_Port *
+suite_closed_port_start(const char *name)
+{
+   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+   socklen_t len = sizeof(addr);
+   Suite_Closed_Port *port = calloc(1, sizeof(Suite_Closed_Port));
+
+   _suite_no_proxy();
+   port->fd = socket(AF_INET, SOCK_STREAM, 0);
+   ck_assert_int_ge(port->fd, 0);
+   ck_assert_int_eq(bind(port->fd, (struct sockaddr *) &addr, sizeof(addr)), 0);
+   ck_assert_int_eq(getsockname(port->fd, (struct sockaddr *) &addr, &len), 0);
+   snprintf(port->url, sizeof(port->url), "http://127.0.0.1:%u/%s", ntohs(addr.sin_port), name);
+   return port;
+}
+
+const char *
+suite_closed_port_url_get(const Suite_Closed_Port *port)
+{
+   return port->url;
+}
+
+void
+suite_closed_port_stop(Suite_Closed_Port *port)
+{
+   close(port->fd);
+   free(port);
+}
+
+Suite_Http_Server *
+suite_http_server_start(const char *path, const char *name)
+{
+   struct sockaddr_in addr = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+   socklen_t len = sizeof(addr);
+   Suite_Http_Server *server = calloc(1, sizeof(Suite_Http_Server));
+   Eina_File *file = eina_file_open(path, EINA_FALSE);
+   char header[128];
+   void *body;
+
+   _suite_no_proxy();
+   ck_assert_ptr_ne(file, NULL);
+   body = eina_file_map_all(file, EINA_FILE_SEQUENTIAL);
+   ck_assert_ptr_ne(body, NULL);
+
+   snprintf(header, sizeof(header),
+            "HTTP/1.0 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+            eina_file_size_get(file));
+   server->response = eina_binbuf_new();
+   eina_binbuf_append_length(server->response, (unsigned char *) header, strlen(header));
+   eina_binbuf_append_length(server->response, body, eina_file_size_get(file));
+   eina_file_map_free(file, body);
+   eina_file_close(file);
+
+   server->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+   ck_assert_int_ge(server->listen_fd, 0);
+   ck_assert_int_eq(bind(server->listen_fd, (struct sockaddr *) &addr, sizeof(addr)), 0);
+   ck_assert_int_eq(listen(server->listen_fd, 1), 0);
+   ck_assert_int_eq(getsockname(server->listen_fd, (struct sockaddr *) &addr, &len), 0);
+   snprintf(server->url, sizeof(server->url), "http://127.0.0.1:%u/%s", ntohs(addr.sin_port), name);
+
+   ck_assert_int_eq(pthread_create(&server->thread, NULL, _suite_http_server_serve, server), 0);
+   return server;
+}
+
+const char *
+suite_http_server_url_get(const Suite_Http_Server *server)
+{
+   return server->url;
+}
+
+void
+suite_http_server_stop(Suite_Http_Server *server)
+{
+   shutdown(server->listen_fd, SHUT_RDWR);
+   pthread_join(server->thread, NULL);
+   close(server->listen_fd);
+   eina_binbuf_free(server->response);
+   free(server);
+}
+
+static void
+_suite_loop_timer_tick(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+   efl_loop_quit(efl_main_loop_get(), EINA_VALUE_EMPTY);
+}
+
+void
+suite_main_loop_begin_for(double seconds)
+{
+   Eo *timer = efl_add(EFL_LOOP_TIMER_CLASS, efl_main_loop_get(),
+                       efl_loop_timer_interval_set(efl_added, seconds),
+                       efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                              _suite_loop_timer_tick, NULL));
+
+   efl_loop_begin(efl_main_loop_get());
+   efl_del(timer);
 }

@@ -1,7 +1,3 @@
-/* TODO: Define these structs in EO, or they are useless to bindings */
-struct @extern Elm.Photocam.Error; [[Photocam error information. @since 1.23]]
-struct @extern Elm.Photocam.Progress; [[Photocam progress information. @since 1.23]]
-
 class Efl.Ui.Image_Zoomable extends Efl.Ui.Image implements Efl.Ui.Zoom
    composites Efl.Ui.Scrollable, Efl.Ui.Scrollbar
 {
@@ -80,9 +76,5 @@ class Efl.Ui.Image_Zoomable extends Efl.Ui.Image implements Efl.Ui.Zoom
       loaded: void; [[Called when photocam loading finished]]
       load,detail: void; [[Called when photocal detail loading started]]
       loaded,detail: void; [[Called when photocam detail loading finished]]
-      download,start: void; [[Called when photocam download started]]
-      download,progress: Elm.Photocam.Progress; [[Called when photocam download progress updated]]
-      download,done: void; [[Called when photocam download finished]]
-      download,error: Elm.Photocam.Error; [[Called when photocam download failed]]
    }
 }

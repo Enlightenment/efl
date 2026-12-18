@@ -2213,6 +2213,29 @@ _efl_ui_image_zoomable_remote_copier_cancel(Eo *obj EINA_UNUSED, Efl_Ui_Image_Zo
    efl_del(copier);
 }
 
+EAPI EAPI_WEAK const Efl_Event_Description _EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_START =
+   EFL_EVENT_DESCRIPTION("download,start");
+EAPI EAPI_WEAK const Efl_Event_Description _EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_PROGRESS =
+   EFL_EVENT_DESCRIPTION("download,progress");
+EAPI EAPI_WEAK const Efl_Event_Description _EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE =
+   EFL_EVENT_DESCRIPTION("download,done");
+EAPI EAPI_WEAK const Efl_Event_Description _EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR =
+   EFL_EVENT_DESCRIPTION("download,error");
+
+/* The download events are declared by Efl.Ui.Image. Binaries built before they
+ * moved registered on the descriptors above, and Eo matches a callback by the
+ * address of its descriptor, so those get the event as well. Only the call on
+ * the new descriptor reaches the legacy smart callbacks, so the old one is a
+ * plain call. */
+static void
+_efl_ui_image_zoomable_download_event(Eo *obj, const Efl_Event_Description *desc,
+                                      const Efl_Event_Description *compat_desc,
+                                      void *event_info)
+{
+   efl_event_callback_legacy_call(obj, desc, event_info);
+   efl_event_callback_call(obj, compat_desc, event_info);
+}
+
 static void
 _efl_ui_image_zoomable_remote_copier_done(void *data, const Efl_Event *event EINA_UNUSED)
 {
@@ -2245,13 +2268,15 @@ _efl_ui_image_zoomable_remote_copier_done(void *data, const Efl_Event *event EIN
         Elm_Photocam_Error err = { 0, EINA_TRUE };
 
         ELM_SAFE_FREE(sd->remote.binbuf, eina_binbuf_free);
-        efl_event_callback_legacy_call
-          (obj, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, &err);
+        _efl_ui_image_zoomable_download_event
+          (obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR,
+           &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, &err);
      }
    else
      {
-        efl_event_callback_legacy_call
-          (obj, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE, NULL);
+        _efl_ui_image_zoomable_download_event
+          (obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE,
+           &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE, NULL);
      }
 
    ELM_SAFE_FREE(sd->remote.copier, efl_del);
@@ -2265,7 +2290,8 @@ _efl_ui_image_zoomable_remote_copier_error(void *data, const Efl_Event *event)
    Eina_Error *perr = event->info;
    Elm_Photocam_Error err = { *perr, EINA_FALSE };
 
-   efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, &err);
+   _efl_ui_image_zoomable_download_event(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR,
+                                         &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, &err);
    _efl_ui_image_zoomable_remote_copier_cancel(obj, sd);
 }
 
@@ -2280,8 +2306,9 @@ _efl_ui_image_zoomable_remote_copier_progress(void *data, const Efl_Event *event
 
    progress.now = now;
    progress.total = total;
-   efl_event_callback_legacy_call
-     (obj, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_PROGRESS, &progress);
+   _efl_ui_image_zoomable_download_event
+     (obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_PROGRESS,
+      &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_PROGRESS, &progress);
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(_efl_ui_image_zoomable_remote_copier_cbs,
@@ -2360,8 +2387,9 @@ _efl_ui_image_zoomable_file_set_internal(Eo *obj, Efl_Ui_Image_Zoomable_Data *sd
      {
         if (_efl_ui_image_zoomable_download(obj, sd, file))
           {
-             efl_event_callback_legacy_call
-               (obj, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_START, NULL);
+             _efl_ui_image_zoomable_download_event
+               (obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_START,
+                &_EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_START, NULL);
              *ret = EVAS_LOAD_ERROR_NONE;
              return 0;
           }

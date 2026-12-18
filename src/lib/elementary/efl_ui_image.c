@@ -1012,7 +1012,7 @@ _efl_ui_image_efl_file_load(Eo *obj, Efl_Ui_Image_Data *sd)
         evas_object_hide(sd->img);
         if (_efl_ui_image_download(obj, sd, file))
           {
-             evas_object_smart_callback_call(obj, SIG_DOWNLOAD_START, NULL);
+             efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_START, NULL);
              return 0;
           }
      }
@@ -1181,7 +1181,7 @@ _efl_ui_image_remote_copier_done(void *data, const Efl_Event *event EINA_UNUSED)
         Efl_Ui_Image_Error err = { 0, EINA_TRUE };
 
         ELM_SAFE_FREE(sd->remote.binbuf, eina_binbuf_free);
-        evas_object_smart_callback_call(obj, SIG_DOWNLOAD_ERROR, &err);
+        efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, &err);
      }
    else
      {
@@ -1190,7 +1190,7 @@ _efl_ui_image_remote_copier_done(void *data, const Efl_Event *event EINA_UNUSED)
              sd->preload_status = EFL_UI_IMAGE_PRELOADING;
              evas_object_image_preload(sd->img, EINA_FALSE);
           }
-        evas_object_smart_callback_call(obj, SIG_DOWNLOAD_DONE, NULL);
+        efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, NULL);
      }
 
    ELM_SAFE_FREE(sd->remote.key, eina_stringshare_del);
@@ -1205,7 +1205,7 @@ _efl_ui_image_remote_copier_error(void *data, const Efl_Event *event)
    Eina_Error *perr = event->info;
    Efl_Ui_Image_Error err = { *perr, EINA_FALSE };
 
-   evas_object_smart_callback_call(obj, SIG_DOWNLOAD_ERROR, &err);
+   efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, &err);
 
    _efl_ui_image_remote_copier_cancel(obj, sd);
    ELM_SAFE_FREE(sd->remote.key, eina_stringshare_del);
@@ -1222,7 +1222,7 @@ _efl_ui_image_remote_copier_progress(void *data, const Efl_Event *event)
 
    progress.now = now;
    progress.total = total;
-   evas_object_smart_callback_call(obj, SIG_DOWNLOAD_PROGRESS, &progress);
+   efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_PROGRESS, &progress);
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(_efl_ui_image_remote_copier_cbs,
@@ -1255,20 +1255,20 @@ _efl_ui_image_download(Eo *obj, Efl_Ui_Image_Data *sd, const char *url)
      {
         img_err.status = err;
         ERR("Could not download %s: %s", url, eina_error_msg_get(err));
-        evas_object_smart_callback_call(obj, SIG_DOWNLOAD_ERROR, &img_err);
+        efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, &img_err);
         goto error_dial;
      }
    return EINA_TRUE;
 
  error_dial:
-   evas_object_smart_callback_call(obj, SIG_DOWNLOAD_ERROR, &img_err);
+   efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, &img_err);
    _efl_ui_image_remote_copier_cancel(obj, sd);
    return EINA_FALSE;
 
  error_copier:
    efl_del(dialer);
  error_dialer:
-   evas_object_smart_callback_call(obj, SIG_DOWNLOAD_ERROR, &img_err);
+   efl_event_callback_legacy_call(obj, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, &img_err);
    return EINA_FALSE;
 }
 

@@ -50,6 +50,28 @@ void smart_callback_that_stores_event_info_to_data(void *data, Evas_Object *obj 
 
 void force_render(Eo *win);
 
+/* Runs the main loop until something quits it, or until the time is up. */
+void suite_main_loop_begin_for(double seconds);
+
+typedef struct _Suite_Http_Server Suite_Http_Server;
+
+/* Serves the file at path, once, over HTTP on the loopback interface. The
+ * server answers the first request whatever it asks for; name only ends the
+ * URL, so that an image loader sees an extension. */
+Suite_Http_Server *suite_http_server_start(const char *path, const char *name);
+const char *suite_http_server_url_get(const Suite_Http_Server *server);
+void suite_http_server_stop(Suite_Http_Server *server);
+
+typedef struct _Suite_Closed_Port Suite_Closed_Port;
+
+/* A loopback address that refuses every connection. The port is bound but
+ * never listened on, so no other process can take it and nothing answers.
+ * Direct connections to the loopback interface are forced, whatever proxy
+ * the environment sets. */
+Suite_Closed_Port *suite_closed_port_start(const char *name);
+const char *suite_closed_port_url_get(const Suite_Closed_Port *port);
+void suite_closed_port_stop(Suite_Closed_Port *port);
+
 #define assert_object_size_eq(obj, width, height) \
 do \
 { \

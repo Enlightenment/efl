@@ -51,14 +51,40 @@ build_a_collection(void)
    efl_ui_collection_view_item_scroll_align(list, 0, 0.5, EINA_FALSE);
 }
 
+static void
+download_changed_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+}
+
+/* The four download events were Efl.Ui.Image_Zoomable's, stable since 1.23, and
+ * Efl.Ui.Image declares them now: both spellings have to keep working. */
+static void
+watch_a_download(Eo *win)
+{
+   Eo *image = efl_add(EFL_UI_IMAGE_CLASS, win);
+   Eo *zoomable = efl_add(EFL_UI_IMAGE_ZOOMABLE_CLASS, win);
+
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_START, download_changed_cb, NULL);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_PROGRESS, download_changed_cb, NULL);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_DONE, download_changed_cb, NULL);
+   efl_event_callback_add(image, EFL_UI_IMAGE_EVENT_DOWNLOAD_ERROR, download_changed_cb, NULL);
+
+   efl_event_callback_add(zoomable, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_START, download_changed_cb, NULL);
+   efl_event_callback_add(zoomable, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_PROGRESS, download_changed_cb, NULL);
+   efl_event_callback_add(zoomable, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_DONE, download_changed_cb, NULL);
+   efl_event_callback_add(zoomable, EFL_UI_IMAGE_ZOOMABLE_EVENT_DOWNLOAD_ERROR, download_changed_cb, NULL);
+}
+
 int
 main(void)
 {
    const void * volatile sym = (const void *) build_a_window;
    const void * volatile collection_sym = (const void *) build_a_collection;
+   const void * volatile download_sym = (const void *) watch_a_download;
 
    (void) sym;
    (void) collection_sym;
+   (void) download_sym;
 
    return 0;
 }
