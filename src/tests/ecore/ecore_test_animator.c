@@ -4,7 +4,14 @@
 
 #include <math.h>
 #ifndef _WIN32
+# include <dirent.h>
+# include <signal.h>
+# include <stdio.h>
+# include <stdlib.h>
+# include <string.h>
+# include <time.h>
 # include <unistd.h>
+# include <sys/syscall.h>
 # include <sys/wait.h>
 #endif
 
@@ -237,6 +244,156 @@ EFL_START_TEST(ecore_test_animator_fork)
    fail_if(ticks < 3);
 }
 EFL_END_TEST
+
+# ifdef __linux__
+/* The tick thread is found and held through /proc and tgkill. */
+static volatile sig_atomic_t _tick_thread_held = 0;
+
+static void
+_tick_thread_hold(int sig EINA_UNUSED)
+{
+   struct timespec rest = { 1, 0 };
+
+   _tick_thread_held = 1;
+   while (nanosleep(&rest, &rest) == -1)
+     {
+     }
+}
+
+static pid_t
+_tick_thread_find(void)
+{
+   DIR *dir;
+   struct dirent *de;
+   pid_t tid = 0;
+
+   dir = opendir("/proc/self/task");
+   if (!dir) return 0;
+   while ((!tid) && (de = readdir(dir)))
+     {
+        char path[64], comm[32] = "";
+        FILE *f;
+
+        if (de->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "/proc/self/task/%.20s/comm", de->d_name);
+        f = fopen(path, "r");
+        if (!f) continue;
+        if (fgets(comm, sizeof(comm), f) && !strcmp(comm, "Eanimator-timer\n"))
+          tid = atoi(de->d_name);
+        fclose(f);
+     }
+   closedir(dir);
+   return tid;
+}
+# endif
+
+static Eina_Bool
+_ticks_run(double give_up_after)
+{
+   Ecore_Animator *animator;
+   Ecore_Timer *give_up;
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   ticks = 0;
+   animator = ecore_animator_add(_tick_count_cb, NULL);
+   give_up = ecore_timer_add(give_up_after, _tick_give_up_cb, &give_up);
+   ecore_main_loop_begin();
+   if (give_up) ecore_timer_del(give_up);
+   ecore_animator_del(animator);
+   return ticks >= 3;
+}
+
+# ifdef __linux__
+static int
+_tick_thread_late_child(void)
+{
+   struct sigaction sa;
+   pid_t tid;
+   int i;
+
+   ecore_fork_reset();
+   ecore_animator_frametime_set(1.0 / 60.0);
+   if (!_ticks_run(2.0)) return 1;
+   tid = _tick_thread_find();
+   if (tid <= 0) return 2;
+
+   memset(&sa, 0, sizeof(sa));
+   sa.sa_handler = _tick_thread_hold;
+   sigemptyset(&sa.sa_mask);
+   sigaction(SIGRTMIN, &sa, NULL);
+   if (syscall(SYS_tgkill, getpid(), tid, SIGRTMIN)) return 3;
+   for (i = 0; (i < 1000) && (!_tick_thread_held); i++)
+     {
+        usleep(1000);
+     }
+   if (!_tick_thread_held) return 3;
+
+   while (ecore_shutdown() > 0) {}
+   ecore_init();
+   if (!_ticks_run(3.0)) return 4;
+   ecore_shutdown();
+   return 0;
+}
+# endif
+
+/* A child that shuts ecore down without its fork reset neither waits for the
+ * tick thread of its parent, which it does not have, nor tells it to quit. */
+EFL_START_TEST(ecore_test_animator_fork_no_reset)
+{
+   int result_pipe[2];
+   pid_t child;
+   int status = -1;
+   int i;
+
+   fail_if(!_ticks_run(2.0));
+   fail_if(pipe(result_pipe));
+   child = fork();
+   fail_if(child < 0);
+   if (child == 0)
+     {
+        while (ecore_shutdown() > 0) {}
+        _child_exit(result_pipe[1], 0);
+     }
+   close(result_pipe[1]);
+   for (i = 0; (i < 1000) && (waitpid(child, &status, WNOHANG) == 0); i++)
+     {
+        usleep(10000);
+     }
+   if (i == 1000)
+     {
+        kill(child, SIGKILL);
+        waitpid(child, &status, 0);
+        ck_abort_msg("the child did not end its ecore_shutdown() in 10 s");
+     }
+   ck_assert_msg(!_child_result(status, result_pipe[0]),
+                 "child failed (status %x)", status);
+   close(result_pipe[0]);
+   fail_if(!_ticks_run(2.0));
+}
+EFL_END_TEST
+
+# ifdef __linux__
+/* The tick thread did not end while ecore shut down: the next ecore_init()
+ * gets a thread that ticks its animators all the same. */
+EFL_START_TEST(ecore_test_animator_tick_thread_late)
+{
+   int result_pipe[2];
+   pid_t child;
+   int status = -1;
+   int result;
+
+   fail_if(pipe(result_pipe));
+   child = fork();
+   fail_if(child < 0);
+   if (child == 0) _child_exit(result_pipe[1], _tick_thread_late_child());
+   close(result_pipe[1]);
+   fail_if(waitpid(child, &status, 0) != child);
+   result = _child_result(status, result_pipe[0]);
+   close(result_pipe[0]);
+   ck_assert_msg(!result, "child failed (status %x, result %d)", status, result);
+}
+EFL_END_TEST
+# endif
 #endif
 
 void ecore_test_animator(TCase *tc)
@@ -246,5 +403,9 @@ void ecore_test_animator(TCase *tc)
   tcase_add_test(tc, ecore_test_begin_end_tick);
 #ifndef _WIN32
   tcase_add_test(tc, ecore_test_animator_fork);
+# ifdef __linux__
+  tcase_add_test(tc, ecore_test_animator_tick_thread_late);
+# endif
+  tcase_add_test(tc, ecore_test_animator_fork_no_reset);
 #endif
 }
