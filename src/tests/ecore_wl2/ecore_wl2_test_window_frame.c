@@ -269,6 +269,62 @@ EFL_START_TEST(wl2_frame_size_hints_without_shadow)
 }
 EFL_END_TEST
 
+/* What client side decorations do as the window gets maximized or loses
+ * its shadow: they change the frame, then resize the window */
+static void
+_frame_change(Ecore_Evas *ee, const Mock_Surface *s, int fw, int fh)
+{
+   unsigned int max_sizes = s->max_sizes;
+
+   evas_output_framespace_set(ecore_evas_get(ee), 0, 0, fw, fh);
+   ecore_evas_resize(ee, 100, 100);
+   _run_until_count(&s->max_sizes, max_sizes + 1);
+}
+
+EFL_START_TEST(wl2_frame_change_resends_size_hints)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   Mock_Surface *s;
+
+   ecore_evas_size_min_set(ee, 50, 40);
+   ecore_evas_size_max_set(ee, 300, 200);
+   s = _window_show(ee);
+
+   _frame_change(ee, s, 20, 30);
+   _assert_min(s, 70, 70);
+   _assert_max(s, 320, 230);
+
+   /* The shadow alone, out of a frame of the same size */
+   ecore_evas_shadow_geometry_set(ee, 5, 5, 0, 10);
+   _frame_change(ee, s, 20, 30);
+   _assert_min(s, 60, 60);
+   _assert_max(s, 310, 220);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
+/* A size the application never set is not sent as the frame changes */
+EFL_START_TEST(wl2_frame_change_keeps_unset_size_hints)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   Mock_Surface *s = _window_show(ee);
+
+   evas_output_framespace_set(ecore_evas_get(ee), 0, 0, 20, 30);
+   ecore_evas_resize(ee, 100, 100);
+   ecore_evas_size_min_set(ee, 10, 10);
+   _run_until_count(&s->min_sizes, 1);
+   _assert_min(s, 30, 40);
+   ck_assert_uint_eq(s->max_sizes, 0);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -283,5 +339,7 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_test(tc, wl2_frame_max_includes_frame);
    tcase_add_test(tc, wl2_frame_geometry_without_shadow);
    tcase_add_test(tc, wl2_frame_size_hints_without_shadow);
+   tcase_add_test(tc, wl2_frame_change_resends_size_hints);
+   tcase_add_test(tc, wl2_frame_change_keeps_unset_size_hints);
    tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }

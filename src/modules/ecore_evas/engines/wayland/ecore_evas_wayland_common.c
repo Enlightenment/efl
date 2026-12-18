@@ -248,9 +248,9 @@ ee_needs_alpha(Ecore_Evas *ee)
           ee->alpha;
 }
 
-/* Send the min and max sizes the compositor was not told yet. xdg-shell
- * takes them in window geometry coordinates: with the frame, but without
- * the shadow drawn outside the window. */
+/* Send the min and max sizes the compositor was not told yet, or was told
+ * with another frame. xdg-shell takes them in window geometry coordinates:
+ * with the frame, but without the shadow drawn outside the window. */
 static void
 _ecore_evas_wl_common_size_hints_send(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data *wdata)
 {
@@ -260,6 +260,13 @@ _ecore_evas_wl_common_size_hints_send(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data 
    evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
    fw -= ee->shadow.l + ee->shadow.r;
    fh -= ee->shadow.t + ee->shadow.b;
+   if ((fw != wdata->size_hints_fw) || (fh != wdata->size_hints_fh))
+     {
+        if (wdata->min_size_given) win->pending.min = 1;
+        if (wdata->max_size_given) win->pending.max = 1;
+        wdata->size_hints_fw = fw;
+        wdata->size_hints_fh = fh;
+     }
    if (win->pending.min)
      {
         w = ee->prop.min.w + fw;
@@ -1678,6 +1685,7 @@ _ecore_evas_wl_common_size_min_set(Ecore_Evas *ee, int w, int h)
    ee->prop.min.w = w;
    ee->prop.min.h = h;
    wdata = ee->engine.data;
+   wdata->min_size_given = EINA_TRUE;
    wdata->win->pending.min = 1;
    _ecore_evas_wl_common_resize(ee, ee->w, ee->h);
 }
@@ -1695,6 +1703,7 @@ _ecore_evas_wl_common_size_max_set(Ecore_Evas *ee, int w, int h)
    ee->prop.max.w = w;
    ee->prop.max.h = h;
    wdata = ee->engine.data;
+   wdata->max_size_given = EINA_TRUE;
    wdata->win->pending.max = 1;
    _ecore_evas_wl_common_resize(ee, ee->w, ee->h);
 }

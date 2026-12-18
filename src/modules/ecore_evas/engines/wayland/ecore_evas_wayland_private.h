@@ -76,6 +76,9 @@ struct _Ecore_Evas_Engine_Wl_Data
    uint32_t timestamp;
    Eina_List *devices_list;
    int cw, ch;
+   /* The frame, without its shadow, that the min and max sizes sent
+    * to the compositor include */
+   int size_hints_fw, size_hints_fh;
    Ecore_Evas_Wl_Selection_Data selection_data[ECORE_EVAS_SELECTION_BUFFER_LAST];
    Ecore_Wl2_Offer *external_offer;
    struct
@@ -95,6 +98,9 @@ struct _Ecore_Evas_Engine_Wl_Data
    Eina_Bool reset_pending : 1;
    Eina_Bool activated : 1;
    Eina_Bool ticking : 1;
+   /* The application set a min or max size, to send with each frame */
+   Eina_Bool min_size_given : 1;
+   Eina_Bool max_size_given : 1;
 };
 
 /**
