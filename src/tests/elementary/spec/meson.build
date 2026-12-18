@@ -12,6 +12,9 @@ efl_ui_suite_behavior_test_files = files([
   'efl_test_multi_selectable.c',
   'efl_test_selectable.c',
   'efl_test_gfx_view.c',
+  'efl_test_scrollable.c',
+  'efl_test_scrollable_settings.c',
+  'efl_test_scrollable_paged.c',
   'efl_test_basics.c'
 ])
 
