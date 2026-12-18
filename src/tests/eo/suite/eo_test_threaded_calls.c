@@ -7,6 +7,7 @@
 #include <Eo.h>
 
 #include "eo_suite.h"
+#include "eo_test_class_simple.h"
 
 static Eina_Barrier barrier;
 static Eina_Barrier barrier0;
@@ -135,7 +136,65 @@ EFL_START_TEST(eo_threaded_calls_test)
 }
 EFL_END_TEST
 
+#define SCHEDULER_THREADS 4
+#define SCHEDULER_ROUNDS 2000
+
+static const Efl_Event_Description _scheduler_dispatch =
+   EFL_EVENT_DESCRIPTION("scheduler,dispatch");
+
+static Eina_Value
+_scheduler_resolved(void *data, const Eina_Value value, const Eina_Future *dead EINA_UNUSED)
+{
+   int *resolved = data;
+
+   (*resolved)++;
+   return value;
+}
+
+/* Every thread makes and frees schedulers, which a process wide trash
+ * recycles: each one must be the scheduler of the object it was asked for. */
+static void *
+_scheduler_thread_job(void *data EINA_UNUSED, Eina_Thread t EINA_UNUSED)
+{
+   Efl_Callback_Array_Item array[] = {
+      { &_scheduler_dispatch, NULL },
+      { NULL, NULL }
+   };
+   Eina_Future_Scheduler *scheduler;
+   Eo *obj;
+   int resolved = 0;
+   int i;
+
+   eina_barrier_wait(&barrier);
+   for (i = 0; i < SCHEDULER_ROUNDS; i++)
+     {
+        obj = efl_add_ref(SIMPLE_CLASS, NULL);
+        scheduler = efl_event_future_scheduler_get(obj, array);
+        eina_future_then(eina_future_resolved(scheduler, eina_value_int_init(i)),
+                         _scheduler_resolved, &resolved);
+        efl_event_callback_call(obj, &_scheduler_dispatch, NULL);
+        efl_unref(obj);
+     }
+   return (void *)(uintptr_t)resolved;
+}
+
+EFL_START_TEST(eo_threaded_scheduler_test)
+{
+   Eina_Thread threads[SCHEDULER_THREADS];
+   int i;
+
+   fail_if(!eina_barrier_new(&barrier, SCHEDULER_THREADS));
+   for (i = 0; i < SCHEDULER_THREADS; i++)
+     fail_if(!eina_thread_create(&threads[i], EINA_THREAD_NORMAL, -1,
+                                 _scheduler_thread_job, NULL));
+   for (i = 0; i < SCHEDULER_THREADS; i++)
+     ck_assert_int_eq((int)(uintptr_t)eina_thread_join(threads[i]), SCHEDULER_ROUNDS);
+   eina_barrier_free(&barrier);
+}
+EFL_END_TEST
+
 void eo_test_threaded_calls(TCase *tc)
 {
    tcase_add_test(tc, eo_threaded_calls_test);
+   tcase_add_test(tc, eo_threaded_scheduler_test);
 }

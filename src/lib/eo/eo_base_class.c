@@ -1849,6 +1849,8 @@ struct _Efl_Future_Scheduler_Entry
    Eina_Bool recalled : 1;
 };
 
+// The threads that run loops share the trash
+static Eina_Spinlock schedulers_lock;
 static Eina_Trash *schedulers_trash = NULL;
 static unsigned char schedulers_count = 0;
 
@@ -1902,15 +1904,15 @@ _future_scheduler_release(Efl_Future_Scheduler *sched)
    // (promises that were made with it after it was deleted, or that a callback
    // of its last batch returned, are only found now)
    _future_scheduler_flush(sched);
-   if (schedulers_count > 8)
-     {
-        free(sched);
-     }
-   else
+   eina_spinlock_take(&schedulers_lock);
+   if (schedulers_count <= 8)
      {
         eina_trash_push(&schedulers_trash, sched);
         schedulers_count++;
+        sched = NULL;
      }
+   eina_spinlock_release(&schedulers_lock);
+   free(sched);
 }
 
 static void
@@ -2081,17 +2083,13 @@ _efl_object_event_future_scheduler_get(const Eo *obj, Efl_Object_Data *pd, Efl_C
    for (i = 0; array[i].desc; i++)
      array[i].func = _futures_dispatch_cb;
 
-   if (schedulers_count)
-     {
-        // Take one out of the trash for faster cycling
-        sched = eina_trash_pop(&schedulers_trash);
-        schedulers_count--;
-     }
-   else
-     {
-        // Need to allocate a new scheduler as none are on standby.
-        sched = calloc(1, sizeof (Efl_Future_Scheduler));
-     }
+   // Take one out of the trash for faster cycling
+   eina_spinlock_take(&schedulers_lock);
+   sched = eina_trash_pop(&schedulers_trash);
+   if (sched) schedulers_count--;
+   eina_spinlock_release(&schedulers_lock);
+   // Need to allocate a new scheduler as none are on standby.
+   if (!sched) sched = calloc(1, sizeof (Efl_Future_Scheduler));
    sched->batches = NULL;
    sched->dispatching = 0;
    sched->dead = EINA_FALSE;
@@ -2938,6 +2936,7 @@ _efl_object_class_constructor(Efl_Class *klass EINA_UNUSED)
 {
    event_freeze_count = 0;
    _legacy_events_hash = eina_hash_stringshared_new(_legacy_events_hash_free_cb);
+   eina_spinlock_new(&schedulers_lock);
 
    _eo_callback_mempool =
       eina_mempool_add("chained_mempool", NULL, NULL,
@@ -2961,6 +2960,7 @@ _efl_object_class_destructor(Efl_Class *klass EINA_UNUSED)
    eina_mempool_del(_efl_pending_future_mempool);
    eina_mempool_del(_eo_callback_mempool);
    eina_hash_free(_legacy_events_hash);
+   eina_spinlock_free(&schedulers_lock);
 }
 
 #define EFL_OBJECT_EXTRA_OPS \
