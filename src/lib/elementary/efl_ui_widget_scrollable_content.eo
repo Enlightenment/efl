@@ -18,7 +18,7 @@ mixin Efl.Ui.Widget_Scrollable_Content requires Efl.Object
    event_c_prefix: efl_ui_widget_scrollable_content;
    data: Efl_Ui_Widget_Scrollable_Content_Data;
    methods {
-      @property scrollable_content_did_group_calc @protected @beta {
+      @property scrollable_content_did_group_calc @protected {
          [[Widgets can call this function during their @Efl.Canvas.Group.group_calculate
            implementation after the super call to determine whether the internal scroller
            has already performed sizing calculations.
@@ -31,7 +31,7 @@ mixin Efl.Ui.Widget_Scrollable_Content requires Efl.Object
 
            in order to skip the scrollable sizing calculation.
 
-           @since 1.23
+           @since 1.30
          ]]
          get {}
          values {
