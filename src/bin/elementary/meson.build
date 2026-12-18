@@ -141,6 +141,8 @@ elementary_test_src = [
   'test_ui_label.c',
   'test_ui_textpath.c',
   'test_canvas_textblock.c',
+  'test_canvas_text_line.c',
+  'test_canvas_textgrid.c',
   'test_video.c',
   'test_weather.c',
   'test_web.c',
