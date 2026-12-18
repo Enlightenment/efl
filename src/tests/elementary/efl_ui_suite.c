@@ -19,6 +19,7 @@ static const Efl_Test_Case etc[] = {
   { "efl_ui_box_flow", efl_ui_test_box_flow},
   { "efl_ui_box_stack", efl_ui_test_box_stack},
   { "efl_ui_table", efl_ui_test_table},
+  { "efl_ui_border", efl_ui_test_border},
   { "efl_ui_grid", efl_ui_test_grid},
   { "efl_ui_relative_container", efl_ui_test_relative_container},
   { "efl_ui_image", efl_ui_test_image},

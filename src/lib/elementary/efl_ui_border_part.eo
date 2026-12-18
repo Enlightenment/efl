@@ -1,0 +1,17 @@
+class Efl.Ui.Border_Part extends Efl.Ui.Widget_Part implements Efl.Content
+{
+   [[One edge area of an @Efl.Ui.Border.
+
+     Reached as the $top, $bottom, $start or $end part of a border, and
+     holding the widget placed along that edge. Setting content here
+     replaces what the area held, and deletes it, as setting the content of
+     the border does for its center.
+
+     @since 1.30
+   ]]
+   data: null;
+   implements {
+      Efl.Content.content { get; set; }
+      Efl.Content.content_unset;
+   }
+}

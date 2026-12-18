@@ -169,6 +169,8 @@ EAPI void efl_ui_focus_relation_free(Efl_Ui_Focus_Relations *rel);
 # include <efl_ui_box.eo.h>
 # include <efl_ui_box_flow.eo.h>
 # include <efl_ui_box_stack.eo.h>
+# include <efl_ui_border.eo.h>
+# include <efl_ui_border_part.eo.h>
 # include <efl_ui_table.eo.h>
 # include <efl_ui_table_static.eo.h>
 # include <efl_ui_image.eo.h>

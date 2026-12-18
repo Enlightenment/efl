@@ -18,9 +18,12 @@ main(void)
     * are declared EWAPI (weak) and a weak undefined reference does not keep the
     * library in DT_NEEDED under --as-needed, so it may legitimately be NULL here.
     */
-   const void * volatile sym = (const void *) efl_ui_button_class_get;
+   const void * volatile syms[] = {
+      (const void *) efl_ui_button_class_get,
+      (const void *) efl_ui_border_class_get,
+   };
 
-   (void) sym;
+   (void) syms;
 
    return 0;
 }

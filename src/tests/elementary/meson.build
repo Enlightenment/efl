@@ -144,6 +144,7 @@ efl_ui_suite_src = [
   'efl_ui_test_box_flow.c',
   'efl_ui_test_box_stack.c',
   'efl_ui_test_table.c',
+  'efl_ui_test_border.c',
   'efl_ui_test_grid.c',
   'efl_ui_test_relative_container.c',
   'efl_ui_test_image.c',

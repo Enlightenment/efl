@@ -1,0 +1,71 @@
+class Efl.Ui.Border extends Efl.Ui.Widget implements Efl.Content, Efl.Container
+{
+   [[A container that places widgets along its four edges and around a center.
+
+     This is the frame of an application window: a toolbar along the top, a
+     status bar along the bottom, a side bar at the start, and the main view
+     taking whatever room is left. The center is the @Efl.Content of the
+     border; the four edges are the $top, $bottom, $start and $end parts,
+     each an @Efl.Ui.Border_Part holding one widget.
+
+     The top and bottom areas span the full width of the border and are as
+     tall as the minimum height of their content. The start and end areas
+     fill the height between them and are as wide as the minimum width of
+     their content. The center takes the rectangle that remains. An area with
+     nothing in it takes no room. $start is the left edge, and $end the right
+     edge, unless the widget is mirrored, in which case they swap. Mirroring
+     is that of @Efl.Ui.I18n.mirrored: with @Efl.Ui.I18n.mirrored_automatic
+     left on, which is the default, the border follows the system
+     configuration; set it off to choose with @Efl.Ui.I18n.mirrored.
+
+     Inside its area a widget is placed by its own @Efl.Gfx.Hint.hint_align
+     and @Efl.Gfx.Hint.hint_fill (it fills the area by default), and is kept
+     within its @Efl.Gfx.Hint.hint_size_max and @Efl.Gfx.Hint.hint_margin.
+     The @Efl.Gfx.Hint.hint_weight of the widgets is ignored: the border
+     decides how the room is shared, so there is no weight to put on each of
+     the children to make the main view grow and the bars not.
+
+     The minimum size of the border is the one that gives every area the
+     minimum size of its content. Given less than that, the top area is
+     satisfied before the bottom one and the start before the end, on
+     whichever side they are, and the center gets what is left, which can
+     be nothing. A widget never gets less than its own minimum size, so
+     one left without room overflows its area.
+
+     A child that is hidden still takes the room of its area, as it does
+     in an @Efl.Ui.Box. Delete it or take it out to give the room back.
+
+     The children are those of @Efl.Container, in the order top, start,
+     center, end, bottom.
+
+     Use a border when the layout is one main view and up to four bars around
+     it. Use an @Efl.Ui.Box to line up any number of widgets in one
+     direction, and an @Efl.Ui.Table when they sit in a grid of rows and
+     columns.
+
+     @since 1.30
+   ]]
+   parts {
+      top: Efl.Ui.Border_Part; [[The area along the top edge.]]
+      bottom: Efl.Ui.Border_Part; [[The area along the bottom edge.]]
+      start: Efl.Ui.Border_Part; [[The area along the start edge: the left one, or the right one when mirrored.]]
+      end: Efl.Ui.Border_Part; [[The area along the end edge: the right one, or the left one when mirrored.]]
+   }
+   implements {
+      Efl.Object.constructor;
+      Efl.Object.invalidate;
+      Efl.Canvas.Group.group_calculate;
+      Efl.Gfx.Entity.position { set; }
+      Efl.Gfx.Entity.size { set; }
+      Efl.Ui.Widget.theme_apply;
+      Efl.Ui.Widget.widget_sub_object_del;
+      Efl.Part.part_get;
+      Efl.Container.content_iterate;
+      Efl.Container.content_count;
+      Efl.Content.content { get; set; }
+      Efl.Content.content_unset;
+      Efl.Ui.Focus.Object.setup_order_non_recursive;
+      @empty Efl.Ui.L10n.l10n_text { get; set; }
+      @empty Efl.Ui.I18n.language { get; set; }
+   }
+}

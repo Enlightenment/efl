@@ -12,6 +12,7 @@
              "Efl.Ui.Image",
              "Efl.Ui.Image_Zoomable",
              "Efl.Ui.Box",
+             "Efl.Ui.Border",
              "Efl.Ui.Clock",
              "Efl.Ui.Layout",
              "Efl.Ui.List_View",
