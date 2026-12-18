@@ -75,6 +75,32 @@ _efl_appthread_efl_io_closer_closed_get(const Eo *obj EINA_UNUSED, Efl_Appthread
    return EINA_FALSE;
 }
 
+EOLIAN static Eina_Bool
+_efl_appthread_efl_io_closer_close_on_exec_set(Eo *obj EINA_UNUSED, Efl_Appthread_Data *pd EINA_UNUSED,
+                                               Eina_Bool close_on_exec)
+{
+   return _efl_thread_closer_always(close_on_exec);
+}
+
+EOLIAN static Eina_Bool
+_efl_appthread_efl_io_closer_close_on_exec_get(const Eo *obj EINA_UNUSED, Efl_Appthread_Data *pd EINA_UNUSED)
+{
+   return EINA_TRUE;
+}
+
+EOLIAN static void
+_efl_appthread_efl_io_closer_close_on_invalidate_set(Eo *obj EINA_UNUSED, Efl_Appthread_Data *pd EINA_UNUSED,
+                                                     Eina_Bool close_on_invalidate)
+{
+   _efl_thread_closer_always(close_on_invalidate);
+}
+
+EOLIAN static Eina_Bool
+_efl_appthread_efl_io_closer_close_on_invalidate_get(const Eo *obj EINA_UNUSED, Efl_Appthread_Data *pd EINA_UNUSED)
+{
+   return EINA_TRUE;
+}
+
 EOLIAN static Eina_Error
 _efl_appthread_efl_io_reader_read(Eo *obj, Efl_Appthread_Data *pd, Eina_Rw_Slice *rw_slice)
 {

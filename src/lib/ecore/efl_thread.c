@@ -891,6 +891,45 @@ _efl_thread_efl_io_closer_closed_get(const Eo *obj EINA_UNUSED, Efl_Thread_Data 
    return EINA_FALSE;
 }
 
+/* The descriptors of the thread classes are made close-on-exec and closed with
+ * the object: a thread's pipes are not for a program that is exec'ed. This is
+ * shared with Efl.Appthread.
+ */
+Eina_Bool
+_efl_thread_closer_always(Eina_Bool value)
+{
+   if (value) return EINA_TRUE;
+
+   ERR("The pipes of a thread are always close-on-exec and closed with it.");
+   return EINA_FALSE;
+}
+
+EOLIAN static Eina_Bool
+_efl_thread_efl_io_closer_close_on_exec_set(Eo *obj EINA_UNUSED, Efl_Thread_Data *pd EINA_UNUSED,
+                                            Eina_Bool close_on_exec)
+{
+   return _efl_thread_closer_always(close_on_exec);
+}
+
+EOLIAN static Eina_Bool
+_efl_thread_efl_io_closer_close_on_exec_get(const Eo *obj EINA_UNUSED, Efl_Thread_Data *pd EINA_UNUSED)
+{
+   return EINA_TRUE;
+}
+
+EOLIAN static void
+_efl_thread_efl_io_closer_close_on_invalidate_set(Eo *obj EINA_UNUSED, Efl_Thread_Data *pd EINA_UNUSED,
+                                                  Eina_Bool close_on_invalidate)
+{
+   _efl_thread_closer_always(close_on_invalidate);
+}
+
+EOLIAN static Eina_Bool
+_efl_thread_efl_io_closer_close_on_invalidate_get(const Eo *obj EINA_UNUSED, Efl_Thread_Data *pd EINA_UNUSED)
+{
+   return EINA_TRUE;
+}
+
 static void
 _io_reader_read_fd_out_clear(Efl_Thread_Data *pd)
 {

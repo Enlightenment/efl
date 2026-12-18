@@ -138,9 +138,11 @@ EFL_START_TEST(efl_app_test_thread_output_lines)
 {
    Thread_Run run = { 0 };
    Eina_Slice delimiter = EINA_SLICE_STR("\n");
+   Eina_Bool logged_error = EINA_FALSE;
    Eo *thread, *buffer, *copier;
    int i;
 
+   eina_log_print_cb_set(_efl_test_expect_error, &logged_error);
    thread = _thread_start(&run, "writer", _output_lines_main);
    efl_event_callback_del(thread, EFL_TASK_EVENT_EXIT, _thread_exited, &run);
    efl_event_callback_add(thread, EFL_TASK_EVENT_EXIT, _output_exited, &run);
@@ -159,7 +161,9 @@ EFL_START_TEST(efl_app_test_thread_output_lines)
    fail_if(!copier);
    fail_if(!efl_task_run(thread));
    efl_loop_begin(efl_main_loop_get());
+   eina_log_print_cb_set(NULL, NULL);
 
+   ck_assert(!logged_error);
    ck_assert(run.exited);
    ck_assert_int_eq(run.line_count, 2);
    ck_assert_str_eq(run.lines[0], "a\n");
