@@ -4,6 +4,7 @@ ecore_con_suite_src = [
   'ecore_con_test_ecore_con_url.c',
   'ecore_con_test_ecore_con_eet.c',
   'ecore_con_test_efl_net_ip_address.c',
+  'ecore_con_test_efl_net_dialer_http.c',
   'ecore_con_suite.h'
 ]
 

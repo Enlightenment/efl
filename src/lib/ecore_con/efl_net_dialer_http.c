@@ -1320,6 +1320,8 @@ _efl_net_dialer_http_libproxy_end(void *data, Ecore_Thread *thread)
 
    _efl_net_dialer_http_libproxy_context_free(ctx);
 
+   if (efl_io_closer_closed_get(o)) return;
+
    _efl_net_dialer_http_curl_start(o, pd);
 }
 
