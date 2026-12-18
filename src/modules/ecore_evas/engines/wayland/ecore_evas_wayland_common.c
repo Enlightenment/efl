@@ -248,6 +248,48 @@ ee_needs_alpha(Ecore_Evas *ee)
           ee->alpha;
 }
 
+/* Send the min and max sizes the compositor was not told yet */
+static void
+_ecore_evas_wl_common_size_hints_send(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data *wdata)
+{
+   Ecore_Wl2_Window *win = wdata->win;
+   int fw, fh, w, h;
+
+   evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
+   if (win->pending.min)
+     {
+        w = ee->prop.min.w + fw;
+        h = ee->prop.min.h + fh;
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        if (win->xdg_set_min_size && win->xdg_toplevel)
+          {
+             win->xdg_set_min_size(win->xdg_toplevel, w, h);
+             win->pending.min = 0;
+          }
+        else if (win->zxdg_set_min_size && win->zxdg_toplevel)
+          {
+             win->zxdg_set_min_size(win->zxdg_toplevel, w, h);
+             win->pending.min = 0;
+          }
+     }
+   if (win->pending.max)
+     {
+        w = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
+        h = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
+        if (win->xdg_set_max_size && win->xdg_toplevel)
+          {
+             win->xdg_set_max_size(win->xdg_toplevel, w, h);
+             win->pending.max = 0;
+          }
+        else if (win->zxdg_set_max_size && win->zxdg_toplevel)
+          {
+             win->zxdg_set_max_size(win->zxdg_toplevel, w, h);
+             win->pending.max = 0;
+          }
+     }
+}
+
 static void
 _ecore_evas_wayland_window_update(Ecore_Evas *ee, Ecore_Evas_Engine_Wl_Data *wdata, Eina_Bool new_alpha)
 {
@@ -332,7 +374,7 @@ static void
 _ecore_evas_wl_common_resize(Ecore_Evas *ee, int w, int h)
 {
    Ecore_Evas_Engine_Wl_Data *wdata;
-   int ow, oh, ew, eh, fw, fh, ww, hh;
+   int ow, oh, ew, eh, fw, fh;
    int diff = 0;
 
    LOGFN;
@@ -354,47 +396,7 @@ _ecore_evas_wl_common_resize(Ecore_Evas *ee, int w, int h)
    ee->w = w;
    ee->h = h;
 
-   if (wdata->win->xdg_set_min_size && wdata->win->xdg_toplevel &&
-       wdata->win->pending.min)
-     {
-        ww = ee->prop.min.w + fw;
-        hh = ee->prop.min.h + fh;
-        if (ww < 1) ww = 1;
-        if (hh < 1) hh = 1;
-        wdata->win->xdg_set_min_size(wdata->win->xdg_toplevel, ww, hh);
-        wdata->win->pending.min = 0;
-     }
-   if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel &&
-       wdata->win->pending.max)
-     {
-        ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
-        hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
-        if (ww < 0) ww = 0;
-        if (hh < 0) hh = 0;
-        wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
-        wdata->win->pending.max = 0;
-     }
-
-   if (wdata->win->zxdg_set_min_size && wdata->win->zxdg_toplevel &&
-       wdata->win->pending.min)
-     {
-        ww = ee->prop.min.w + fw;
-        hh = ee->prop.min.h + fh;
-        if (ww < 1) ww = 1;
-        if (hh < 1) hh = 1;
-        wdata->win->zxdg_set_min_size(wdata->win->zxdg_toplevel, ww, hh);
-        wdata->win->pending.min = 0;
-     }
-   if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel &&
-       wdata->win->pending.max)
-     {
-        ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
-        hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
-        if (ww < 0) ww = 0;
-        if (hh < 0) hh = 0;
-        wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
-        wdata->win->pending.max = 0;
-     }
+   _ecore_evas_wl_common_size_hints_send(ee, wdata);
 
    if (!ee->prop.fullscreen)
      {
@@ -1661,7 +1663,6 @@ _ecore_evas_wl_common_name_class_set(Ecore_Evas *ee, const char *n, const char *
 static void
 _ecore_evas_wl_common_size_min_set(Ecore_Evas *ee, int w, int h)
 {
-   int fw, fh, ww, hh;
    Ecore_Evas_Engine_Wl_Data *wdata;
    LOGFN;
 
@@ -1673,34 +1674,13 @@ _ecore_evas_wl_common_size_min_set(Ecore_Evas *ee, int w, int h)
    ee->prop.min.w = w;
    ee->prop.min.h = h;
    wdata = ee->engine.data;
-   evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
-   if (wdata->win->xdg_set_min_size && wdata->win->xdg_toplevel)
-     {
-        ww = w + fw;
-        hh = h + fh;
-        if (ww < 1) ww = 1;
-        if (hh < 1) hh = 1;
-        wdata->win->xdg_set_min_size(wdata->win->xdg_toplevel, ww, hh);
-        wdata->win->pending.min = 0;
-     }
-   if (wdata->win->zxdg_set_min_size && wdata->win->zxdg_toplevel)
-     {
-        ww = w + fw;
-        hh = h + fh;
-        if (ww < 1) ww = 1;
-        if (hh < 1) hh = 1;
-        wdata->win->zxdg_set_min_size(wdata->win->zxdg_toplevel, ww, hh);
-        wdata->win->pending.min = 0;
-     }
-   else
-     wdata->win->pending.min = 1;
+   wdata->win->pending.min = 1;
    _ecore_evas_wl_common_resize(ee, ee->w, ee->h);
 }
 
 static void
 _ecore_evas_wl_common_size_max_set(Ecore_Evas *ee, int w, int h)
 {
-   int fw, fh, ww, hh;
    Ecore_Evas_Engine_Wl_Data *wdata;
    LOGFN;
 
@@ -1711,27 +1691,7 @@ _ecore_evas_wl_common_size_max_set(Ecore_Evas *ee, int w, int h)
    ee->prop.max.w = w;
    ee->prop.max.h = h;
    wdata = ee->engine.data;
-   evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
-   if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel)
-     {
-        ww = (w > 0) ? w + fw : 0;
-        hh = (h > 0) ? h + fh : 0;
-        if (ww < 0) ww = 0;
-        if (hh < 0) hh = 0;
-        wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
-        wdata->win->pending.max = 0;
-     }
-   if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel)
-     {
-        ww = (w > 0) ? w + fw : 0;
-        hh = (h > 0) ? h + fh : 0;
-        if (ww < 0) ww = 0;
-        if (hh < 0) hh = 0;
-        wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
-        wdata->win->pending.max = 0;
-     }
-   else
-     wdata->win->pending.max = 1;
+   wdata->win->pending.max = 1;
    _ecore_evas_wl_common_resize(ee, ee->w, ee->h);
 }
 
@@ -2148,7 +2108,6 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
 {
    Evas_Engine_Info_Wayland *einfo;
    Ecore_Evas_Engine_Wl_Data *wdata;
-   int ww, hh;
 
    LOGFN;
 
@@ -2167,46 +2126,7 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
         int fw, fh;
 
         evas_output_framespace_get(ee->evas, NULL, NULL, &fw, &fh);
-        if (wdata->win->xdg_set_min_size && wdata->win->xdg_toplevel &&
-            wdata->win->pending.min)
-          {
-             ww = ee->prop.min.w + fw;
-             hh = ee->prop.min.h + fh;
-             if (ww < 1) ww = 1;
-             if (hh < 1) hh = 1;
-             wdata->win->xdg_set_min_size(wdata->win->xdg_toplevel, ww, hh);
-             wdata->win->pending.min = 0;
-          }
-        if (wdata->win->xdg_set_max_size && wdata->win->xdg_toplevel &&
-            wdata->win->pending.max)
-          {
-             ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
-             hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
-             if (ww < 0) ww = 0;
-             if (hh < 0) hh = 0;
-             wdata->win->xdg_set_max_size(wdata->win->xdg_toplevel, ww, hh);
-             wdata->win->pending.max = 0;
-          }
-        if (wdata->win->zxdg_set_min_size && wdata->win->zxdg_toplevel &&
-            wdata->win->pending.min)
-          {
-             ww = ee->prop.min.w + fw;
-             hh = ee->prop.min.h + fh;
-             if (ww < 1) ww = 1;
-             if (hh < 1) hh = 1;
-             wdata->win->zxdg_set_min_size(wdata->win->zxdg_toplevel, ww, hh);
-             wdata->win->pending.min = 0;
-          }
-        if (wdata->win->zxdg_set_max_size && wdata->win->zxdg_toplevel &&
-            wdata->win->pending.max)
-          {
-             ww = (ee->prop.max.w > 0) ? ee->prop.max.w + fw : 0;
-             hh = (ee->prop.max.h > 0) ? ee->prop.max.h + fh : 0;
-             if (ww < 0) ww = 0;
-             if (hh < 0) hh = 0;
-             wdata->win->zxdg_set_max_size(wdata->win->zxdg_toplevel, ww, hh);
-             wdata->win->pending.max = 0;
-          }
+        _ecore_evas_wl_common_size_hints_send(ee, wdata);
 
         _ecore_evas_wayland_window_update(ee, wdata, ee->alpha);
 
