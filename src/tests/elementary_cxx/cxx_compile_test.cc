@@ -52,3 +52,13 @@ __attribute__((unused)) void future_callback_wrapper_instantiates()
 }
 
 } // namespace
+
+/* A filter returns the text to insert, or nothing to reject it. Efl.Text_Filter_Cb
+ * is the first callback of the text widget that gives a string back: it is only
+ * compiled once something is added with it.
+ */
+__attribute__((unused)) void text_filter_compiles(efl::ui::Textbox const& textbox)
+{
+   textbox.input_filter_add([] (efl::Text_Interactive, efl::eina::string_view text)
+                            { return text; });
+}

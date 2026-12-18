@@ -394,48 +394,105 @@ _update_selection_handler(Eo *obj)
      }
 }
 
+static void
+_selection_delete(Efl_Ui_Textbox *obj)
+{
+   Efl_Text_Cursor_Object *start, *end;
+
+   efl_text_interactive_selection_cursors_get(obj, &start, &end);
+   if (efl_text_cursor_object_equal(start, end)) return;
+
+   efl_text_cursor_object_range_delete(start, end);
+   efl_text_interactive_all_unselect(obj);
+}
+
+/* Pasted and dropped text has to pass what typed text passes. A filter judges
+ * plain text, so markup is reduced to the text in it when anything restricts
+ * the input, and an image, which has none, is not inserted. */
 static Eina_Value
 _selection_data_cb(Efl_Ui_Textbox *obj, void *data EINA_UNUSED, const Eina_Value value)
 {
+   EFL_UI_TEXT_DATA_GET(obj, sd);
    Eina_Content *content;
    Eina_Slice slice;
-   Efl_Text_Cursor_Object *cur, *start, *end;
+   const char *type;
+   Efl_Text_Cursor_Object *cur;
    Efl_Text_Change_Info info = { NULL, 0, 0, 0, 0 };
+   Eina_Bool restricted, markup, alive;
+   char *text = NULL;
 
    if (eina_value_type_get(&value) != EINA_VALUE_TYPE_CONTENT)
      return EINA_VALUE_EMPTY;
 
    content = eina_value_to_content(&value);
    slice = eina_content_data_get(content);
-   efl_text_interactive_selection_cursors_get(obj, &start, &end);
-   if (!efl_text_cursor_object_equal(start, end))
-     {
-        efl_text_cursor_object_range_delete(start, end);
-        efl_text_interactive_all_unselect(obj);
-     }
+   type = eina_content_type_get(content);
+   restricted = _efl_ui_text_input_restricted(sd->text_obj);
+   markup = eina_streq(type, "application/x-elementary-markup");
    cur = efl_text_interactive_main_cursor_get(obj);
-   info.type = EFL_TEXT_CHANGE_TYPE_INSERT;
-   info.position = efl_text_cursor_object_position_get(cur);
-   info.length = slice.len;
-   info.content = slice.mem;
-   if (eina_streq(eina_content_type_get(content), "application/x-elementary-markup"))
+
+   if (!strncmp(type, "image/", strlen("image/")))
      {
-        efl_text_cursor_object_markup_insert(cur, slice.mem);
-     }
-   else if (!strncmp(eina_content_type_get(content), "image/", strlen("image/")))
-     {
-        Eina_Strbuf *result = eina_strbuf_new();
+        Eina_Strbuf *result;
+
+        if (restricted) goto done;
+
+        _selection_delete(obj);
+        info.type = EFL_TEXT_CHANGE_TYPE_INSERT;
+        info.position = efl_text_cursor_object_position_get(cur);
+        info.length = slice.len;
+        info.content = slice.mem;
+        result = eina_strbuf_new();
         eina_strbuf_append_printf(result, "<item absize=240x180 href=");
         eina_strbuf_append_slice(result, slice);
         eina_strbuf_append_printf(result, "></item>");
         efl_text_cursor_object_markup_insert(cur, eina_strbuf_string_get(result));
         eina_strbuf_free(result);
      }
-   else // TEXT
+   else if (markup && !restricted)
      {
-        efl_text_cursor_object_text_insert(cur, slice.mem);
+        _selection_delete(obj);
+        info.type = EFL_TEXT_CHANGE_TYPE_INSERT;
+        info.position = efl_text_cursor_object_position_get(cur);
+        info.length = slice.len;
+        info.content = slice.mem;
+        efl_text_cursor_object_markup_insert(cur, slice.mem);
+     }
+   else
+     {
+        char *plain = markup ? efl_text_markup_util_markup_to_text(slice.mem)
+                             : strndup(slice.mem, slice.len);
+        Eo *text_obj;
+
+        if (!plain) goto done;
+
+        /* a filter may delete the textbox, which releases the text object
+         * and the filters it is walking: the text object is referenced for
+         * the walk so that they outlive the filter that deletes it */
+        text_obj = efl_ref(sd->text_obj);
+        text = _efl_ui_text_input_filter(text_obj, plain);
+        free(plain);
+        alive = efl_alive_get(obj);
+        efl_unref(text_obj);
+        if (!alive)
+          {
+             free(text);
+             eina_content_free(content);
+             return EINA_VALUE_EMPTY;
+          }
+        if (!text) goto done;
+
+        _selection_delete(obj);
+        info.type = EFL_TEXT_CHANGE_TYPE_INSERT;
+        info.position = efl_text_cursor_object_position_get(cur);
+        info.length = eina_unicode_utf8_get_len(text);
+        info.content = text;
+        efl_text_cursor_object_text_insert(cur, text);
      }
    efl_event_callback_call(obj, EFL_TEXT_INTERACTIVE_EVENT_CHANGED_USER, &info);
+
+done:
+   free(text);
    eina_content_free(content);
 
    return EINA_VALUE_EMPTY;
@@ -1699,6 +1756,7 @@ _efl_ui_textbox_efl_object_constructor(Eo *obj, Efl_Ui_Textbox_Data *sd)
    efl_event_callback_forwarder_add(text_obj, EFL_TEXT_INTERACTIVE_EVENT_REDO_REQUEST, obj);
    efl_event_callback_forwarder_add(text_obj, EFL_TEXT_INTERACTIVE_EVENT_UNDO_REQUEST, obj);
    efl_event_callback_forwarder_add(text_obj, EFL_TEXT_INTERACTIVE_EVENT_PREEDIT_CHANGED, obj);
+   _efl_ui_text_input_host_set(text_obj, obj);
    sd->text_obj = text_obj;
    sd->text_guide_obj = efl_add(EFL_CANVAS_TEXTBLOCK_CLASS, obj);
    sd->text_table = efl_add(EFL_UI_TABLE_CLASS, obj);

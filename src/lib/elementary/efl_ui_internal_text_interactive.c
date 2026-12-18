@@ -40,6 +40,13 @@ typedef struct _Efl_Ui_Internal_Text_Interactive_Data
    Efl_Input_Text_Panel_Return_Key_State  input_panel_return_key_state;
    const char                            *prediction_hint;
    Eina_Hash                             *prediction_hints; /* key -> stringshare value */
+   Eina_List                             *input_filters;   /* Input_Filter * */
+   Eo                                    *input_host;
+   const char                            *allowed_chars;
+   const char                            *forbidden_chars;
+   int                                    length_limit;
+   unsigned char                          filters_walking;
+   Eina_Bool                              filters_removed : 1;
 
 #ifdef HAVE_ECORE_IMF
    Eina_Bool              have_preedit : 1;
@@ -225,23 +232,306 @@ _entry_hide_visible_password(Eo *obj)
    return b_ret;
 }
 
+typedef struct _Input_Filter
+{
+   Efl_Text_Filter_Cb   cb;
+   void                *data;
+   Eina_Free_Cb         free_cb;
+   Eina_Bool            removed : 1;
+} Input_Filter;
+
+static int
+_utf8_char_count(const char *text)
+{
+   return text ? eina_unicode_utf8_get_len(text) : 0;
+}
+
+static void
+_input_filter_free(Input_Filter *f)
+{
+   if (f->free_cb) f->free_cb(f->data);
+   free(f);
+}
+
+/* Filters removed while the list was being walked are only marked, because the
+ * walk is standing on them. They go once nobody is walking any more. */
+static void
+_input_filters_sweep(Efl_Ui_Internal_Text_Interactive_Data *en)
+{
+   Eina_List *l, *ll, *gone = NULL;
+   Input_Filter *f;
+
+   en->filters_removed = EINA_FALSE;
+   EINA_LIST_FOREACH_SAFE(en->input_filters, l, ll, f)
+     {
+        if (!f->removed) continue;
+        en->input_filters = eina_list_remove_list(en->input_filters, l);
+        gone = eina_list_append(gone, f);
+     }
+   EINA_LIST_FREE(gone, f)
+     _input_filter_free(f);
+}
+
+/* Keep only what the allowed and forbidden sets let in. Both are plain
+ * character sets, so this walks codepoints rather than bytes.
+ */
+static char *
+_filter_by_sets(Efl_Ui_Internal_Text_Interactive_Data *en, const char *text)
+{
+   Eina_Strbuf *buf;
+   int i = 0;
+
+   if (!en->allowed_chars && !en->forbidden_chars) return strdup(text);
+
+   buf = eina_strbuf_new();
+
+   while (text[i])
+     {
+        Eina_Unicode uc;
+        int prev = i;
+        char kept[8];
+        int len;
+
+        uc = eina_unicode_utf8_next_get(text, &i);
+        if (!uc) break;
+
+        len = i - prev;
+        memcpy(kept, text + prev, len);
+        kept[len] = '\0';
+
+        if (en->allowed_chars && !strstr(en->allowed_chars, kept)) continue;
+        if (en->forbidden_chars && strstr(en->forbidden_chars, kept)) continue;
+
+        eina_strbuf_append(buf, kept);
+     }
+
+   return eina_strbuf_release(buf);
+}
+
+static int
+_text_char_count(Efl_Canvas_Textblock *obj)
+{
+   Efl_Text_Cursor_Object *last = efl_canvas_textblock_cursor_create(obj);
+   int count;
+
+   efl_text_cursor_object_move(last, EFL_TEXT_CURSOR_MOVE_TYPE_LAST);
+   count = efl_text_cursor_object_position_get(last);
+   efl_del(last);
+
+   return count;
+}
+
+/* Cut an insertion down to what is still allowed by the length limit. The
+ * limit applies to the text as it will be once the insertion is done, so a
+ * selection that the insertion is about to replace does not count. Returns
+ * NULL, and frees text, when nothing of it fits.
+ */
+static char *
+_filter_by_limit(Efl_Canvas_Textblock *obj, Efl_Ui_Internal_Text_Interactive_Data *en,
+                 char *text)
+{
+   int have, room, i = 0, taken = 0;
+
+   if (en->length_limit <= 0) return text;
+
+   have = _text_char_count(obj);
+   if (en->have_selection)
+     {
+        int s = efl_text_cursor_object_position_get(en->sel_start);
+        int e = efl_text_cursor_object_position_get(en->sel_end);
+
+        have -= (s > e) ? (s - e) : (e - s);
+        if (have < 0) have = 0;
+     }
+   room = en->length_limit - have;
+
+   if (_utf8_char_count(text) <= room) return text;
+   if (room <= 0)
+     {
+        free(text);
+        return NULL;
+     }
+
+   /* keep the part that fits rather than rejecting the paste outright */
+   while (text[i] && (taken < room))
+     {
+        eina_unicode_utf8_next_get(text, &i);
+        taken++;
+     }
+   text[i] = '\0';
+
+   return text;
+}
+
+/* Everything the user types, pastes or drops goes through here once, as plain
+ * text, before it is inserted. The caller has to keep obj alive: a filter is
+ * allowed to delete it. Returns newly allocated text to insert, or NULL if
+ * nothing is left to insert.
+ */
+static char *
+_input_filters_apply(Efl_Canvas_Textblock *obj, Efl_Ui_Internal_Text_Interactive_Data *en,
+                     const char *text)
+{
+   Eo *host = en->input_host ? en->input_host : obj;
+   Input_Filter *f;
+   Eina_List *l;
+   unsigned int count;
+   char *cur;
+
+   if (!text || !*text) return NULL;
+
+   cur = _filter_by_sets(en, text);
+   if (!cur) return NULL;
+
+   /* only the filters there are now run: one added meanwhile starts with the
+    * next insertion */
+   count = eina_list_count(en->input_filters);
+   en->filters_walking++;
+   EINA_LIST_FOREACH(en->input_filters, l, f)
+     {
+        char *next;
+
+        if (!count--) break;
+        if (f->removed) continue;
+
+        next = f->cb(f->data, host, cur);
+        free(cur);
+        cur = next;
+        if (!cur) break;
+        if (!efl_alive_get(obj))
+          {
+             free(cur);
+             cur = NULL;
+             break;
+          }
+        if (!*cur)
+          {
+             free(cur);
+             cur = NULL;
+             break;
+          }
+     }
+   en->filters_walking--;
+   if (!en->filters_walking && en->filters_removed) _input_filters_sweep(en);
+   if (!cur) return NULL;
+
+   return _filter_by_limit(obj, en, cur);
+}
+
+char *
+_efl_ui_text_input_filter(Efl_Ui_Internal_Text_Interactive *obj, const char *text)
+{
+   Efl_Ui_Internal_Text_Interactive_Data *en = efl_data_scope_get(obj, MY_CLASS);
+
+   return _input_filters_apply(obj, en, text);
+}
+
+Eina_Bool
+_efl_ui_text_input_restricted(const Efl_Ui_Internal_Text_Interactive *obj)
+{
+   Efl_Ui_Internal_Text_Interactive_Data *en = efl_data_scope_get(obj, MY_CLASS);
+
+   return en->input_filters || en->allowed_chars || en->forbidden_chars ||
+      (en->length_limit > 0);
+}
+
+void
+_efl_ui_text_input_host_set(Efl_Ui_Internal_Text_Interactive *obj, Eo *host)
+{
+   Efl_Ui_Internal_Text_Interactive_Data *en = efl_data_scope_get(obj, MY_CLASS);
+
+   en->input_host = host;
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_text_interactive_input_filter_add(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, void *filter_data, Efl_Text_Filter_Cb filter, Eina_Free_Cb filter_free_cb)
+{
+   Input_Filter *f;
+
+   EINA_SAFETY_ON_NULL_RETURN(filter);
+
+   f = calloc(1, sizeof(*f));
+   if (!f)
+     {
+        if (filter_free_cb) filter_free_cb(filter_data);
+        return;
+     }
+
+   f->cb = filter;
+   f->data = filter_data;
+   f->free_cb = filter_free_cb;
+
+   en->input_filters = eina_list_append(en->input_filters, f);
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_text_interactive_input_filter_del(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, void *filter_data, Efl_Text_Filter_Cb filter, Eina_Free_Cb filter_free_cb)
+{
+   Input_Filter *f;
+   Eina_List *l;
+   Eina_Bool released = EINA_FALSE;
+
+   EINA_LIST_FOREACH(en->input_filters, l, f)
+     {
+        if (f->removed || (f->cb != filter) || (f->data != filter_data)) continue;
+
+        /* the same data and free function as the one being removed: it is
+         * released once, with the filter */
+        released = (f->free_cb == filter_free_cb);
+        if (en->filters_walking)
+          {
+             f->removed = EINA_TRUE;
+             en->filters_removed = EINA_TRUE;
+          }
+        else
+          {
+             en->input_filters = eina_list_remove_list(en->input_filters, l);
+             _input_filter_free(f);
+          }
+        break;
+     }
+
+   if (filter_free_cb && !released) filter_free_cb(filter_data);
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_text_interactive_input_length_limit_set(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, int max_chars)
+{
+   EINA_SAFETY_ON_TRUE_RETURN(max_chars < 0);
+
+   en->length_limit = max_chars;
+}
+
+EOLIAN static int
+_efl_ui_internal_text_interactive_efl_text_interactive_input_length_limit_get(const Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en)
+{
+   return en->length_limit;
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_text_interactive_input_allowed_characters_set(Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, const char *allowed, const char *forbidden)
+{
+   /* an empty set can only mean "no constraint": nothing is allowed by
+    * allowing nothing, and the bindings that cannot pass NULL pass it */
+   eina_stringshare_replace(&en->allowed_chars, (allowed && *allowed) ? allowed : NULL);
+   eina_stringshare_replace(&en->forbidden_chars, (forbidden && *forbidden) ? forbidden : NULL);
+}
+
+EOLIAN static void
+_efl_ui_internal_text_interactive_efl_text_interactive_input_allowed_characters_get(const Eo *obj EINA_UNUSED, Efl_Ui_Internal_Text_Interactive_Data *en, const char **allowed, const char **forbidden)
+{
+   if (allowed) *allowed = en->allowed_chars;
+   if (forbidden) *forbidden = en->forbidden_chars;
+}
+
 static void
 _entry_imf_event_commit_cb(void *data, Ecore_IMF_Context *ctx EINA_UNUSED, void *event_info)
 {
    Efl_Canvas_Textblock *obj = data;
    Efl_Ui_Internal_Text_Interactive_Data *en = efl_data_scope_get(obj, MY_CLASS);
    char *commit_str = event_info;
+   char *allowed = NULL;
    Efl_Text_Change_Info *info = NULL;
-
-   if (en->have_selection)
-     {
-        if (strcmp(commit_str, ""))
-          {
-             /* delete selected characters */
-             _sel_range_del_emit(obj, en);
-             _sel_clear(obj, en);
-          }
-     }
 
    /* delete preedit characters */
    _preedit_del(obj, en);
@@ -252,6 +542,35 @@ _entry_imf_event_commit_cb(void *data, Ecore_IMF_Context *ctx EINA_UNUSED, void 
      {
         en->commit_cancel = EINA_FALSE;
         return;
+     }
+
+   /* the preedit is gone, so what the limit sees is what the commit will be
+    * added to, less a selection it replaces. A commit that is refused leaves
+    * that selection alone. An empty commit only ends a composition. */
+   if (*commit_str)
+     {
+        efl_ref(obj);
+        allowed = _input_filters_apply(obj, en, commit_str);
+        if (!efl_alive_get(obj))
+          {
+             free(allowed);
+             efl_unref(obj);
+             return;
+          }
+        efl_unref(obj);
+        if (!allowed)
+          {
+             _entry_imf_cursor_info_set(en);
+             return;
+          }
+        commit_str = allowed;
+     }
+
+   if (en->have_selection && *commit_str)
+     {
+        /* delete selected characters */
+        _sel_range_del_emit(obj, en);
+        _sel_clear(obj, en);
      }
 
    if (efl_text_password_get(obj) && (!en->preedit_start))
@@ -266,6 +585,13 @@ _entry_imf_event_commit_cb(void *data, Ecore_IMF_Context *ctx EINA_UNUSED, void 
                                          NULL, NULL,
                                          EINA_TRUE, EINA_TRUE);
      }
+   if (info)
+     {
+        /* what was committed, not the markup it was inserted as */
+        eina_stringshare_replace(&info->content, commit_str);
+        info->length = eina_unicode_utf8_get_len(commit_str);
+     }
+   free(allowed);
 
    _entry_imf_cursor_info_set(en);
    if (info)
@@ -1542,6 +1868,25 @@ _key_down_cb(void *data EINA_UNUSED, Evas *e EINA_UNUSED, Evas_Object *obj, void
           }
         if (string)
           {
+             char *allowed;
+
+             efl_ref(obj);
+             allowed = _input_filters_apply(obj, en, string);
+             if (!efl_alive_get(obj))
+               {
+                  free(allowed);
+                  if (free_string) free(string);
+                  efl_unref(obj);
+                  return;
+               }
+             efl_unref(obj);
+
+             if (free_string) free(string);
+             free_string = EINA_TRUE;
+             string = allowed;
+          }
+        if (string && *string)
+          {
              if (en->have_selection)
                {
                   _sel_range_del_emit(obj, en);
@@ -1830,13 +2175,19 @@ _efl_ui_internal_text_interactive_efl_object_constructor(Eo *obj, Efl_Ui_Interna
 EOLIAN static void
 _efl_ui_internal_text_interactive_efl_object_destructor(Eo *obj, Efl_Ui_Internal_Text_Interactive_Data *sd)
 {
+   Input_Filter *f;
+
+   EINA_LIST_FREE(sd->input_filters, f)
+     _input_filter_free(f);
+   eina_stringshare_replace(&sd->allowed_chars, NULL);
+   eina_stringshare_replace(&sd->forbidden_chars, NULL);
+   eina_stringshare_replace(&sd->prediction_hint, NULL);
+   if (sd->prediction_hints) eina_hash_free(sd->prediction_hints);
+   sd->prediction_hints = NULL;
 #ifdef HAVE_ECORE_IMF
    if (sd->imf_context) ecore_imf_context_del(sd->imf_context);
    sd->imf_context = NULL;
 #endif
-   eina_stringshare_replace(&sd->prediction_hint, NULL);
-   if (sd->prediction_hints) eina_hash_free(sd->prediction_hints);
-   sd->prediction_hints = NULL;
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 

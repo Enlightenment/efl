@@ -7,6 +7,7 @@
 #include "efl_ui_suite.h"
 #include "Evas_Legacy.h"
 #include "efl_ui_internal_text_interactive.eo.h"
+#include <ctype.h>
 #ifdef HAVE_ECORE_IMF
 # include <Ecore_IMF.h>
 #endif
@@ -778,10 +779,19 @@ EFL_START_TEST(text_interactive_mmap_load)
 EFL_END_TEST
 
 #ifdef HAVE_ECORE_IMF
-/* An input method of our own, so that what it commits can be driven from the
- * test. */
+/* An input method of our own, so that what it commits and composes can be
+ * driven from the test. */
 static Ecore_IMF_Context *_test_imf_context;
 static int _test_imf_deleted;
+static const char *_test_imf_preedit = "";
+
+static void
+_test_imf_preedit_get(Ecore_IMF_Context *ctx EINA_UNUSED, char **str, Eina_List **attrs, int *cursor_pos)
+{
+   if (str) *str = strdup(_test_imf_preedit);
+   if (attrs) *attrs = NULL;
+   if (cursor_pos) *cursor_pos = strlen(_test_imf_preedit);
+}
 
 static void
 _test_imf_del(Ecore_IMF_Context *ctx EINA_UNUSED)
@@ -792,7 +802,7 @@ _test_imf_del(Ecore_IMF_Context *ctx EINA_UNUSED)
 static const Ecore_IMF_Context_Class _test_imf_class =
 {
    NULL, _test_imf_del, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-   NULL,
+   _test_imf_preedit_get,
 };
 
 static Ecore_IMF_Context *
@@ -817,6 +827,7 @@ _imf_textbox(Eo **win_out, Evas **e_out)
    setenv("ECORE_IMF_MODULE", "efl_ui_test_imf", 1);
    _test_imf_context = NULL;
    _test_imf_deleted = 0;
+   _test_imf_preedit = "";
    txt = _typing_textbox(win_out, e_out);
    ck_assert_ptr_ne(_test_imf_context, NULL);
 
@@ -1021,6 +1032,722 @@ EFL_START_TEST(text_prediction_hints)
 }
 EFL_END_TEST
 
+/* A filter that upper-cases whatever is being inserted. */
+static char *
+_upper_filter(void *data EINA_UNUSED, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   char *out = strdup(text);
+   int i;
+
+   for (i = 0; out[i]; i++) out[i] = toupper(out[i]);
+
+   return out;
+}
+
+/* A filter that refuses everything. */
+static char *
+_reject_filter(void *data EINA_UNUSED, Efl_Text_Interactive *obj EINA_UNUSED, const char *text EINA_UNUSED)
+{
+   return NULL;
+}
+
+/* A filter that records what it was asked about and passes it through. */
+static char *
+_spy_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   char **seen = data;
+
+   free(*seen);
+   *seen = strdup(text);
+
+   return strdup(text);
+}
+
+EFL_START_TEST(text_input_filter_callback)
+{
+   char *seen = NULL;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   /* a filter sees what is being inserted, and can replace it */
+   efl_text_interactive_input_filter_add(txt, &seen, _spy_filter, NULL);
+   _type(e, "a", "a");
+   ck_assert_ptr_ne(seen, NULL);
+   ck_assert_str_eq(seen, "a");
+   ck_assert_str_eq(efl_text_get(txt), "a");
+
+   efl_text_interactive_input_filter_add(txt, NULL, _upper_filter, NULL);
+   _type(e, "b", "b");
+   ck_assert_str_eq(efl_text_get(txt), "aB");
+
+   /* removing it puts things back */
+   efl_text_interactive_input_filter_del(txt, NULL, _upper_filter, NULL);
+   _type(e, "c", "c");
+   ck_assert_str_eq(efl_text_get(txt), "aBc");
+
+   /* and one that returns NULL rejects the insertion outright */
+   efl_text_interactive_input_filter_add(txt, NULL, _reject_filter, NULL);
+   _type(e, "d", "d");
+   ck_assert_str_eq(efl_text_get(txt), "aBc");
+
+   free(seen);
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_input_length_limit)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   efl_text_interactive_input_length_limit_set(txt, 3);
+   ck_assert_int_eq(efl_text_interactive_input_length_limit_get(txt), 3);
+
+   _type(e, "a", "a");
+   _type(e, "b", "b");
+   _type(e, "c", "c");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+
+   /* full: further typing does nothing */
+   _type(e, "d", "d");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+
+   /* raising the limit lets it continue */
+   efl_text_interactive_input_length_limit_set(txt, 5);
+   _type(e, "d", "d");
+   ck_assert_str_eq(efl_text_get(txt), "abcd");
+
+   /* zero means no limit at all */
+   efl_text_interactive_input_length_limit_set(txt, 0);
+   _type(e, "e", "e");
+   _type(e, "f", "f");
+   ck_assert_str_eq(efl_text_get(txt), "abcdef");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_input_length_limit_replaces_selection)
+{
+   Efl_Text_Cursor_Object *c1, *c2;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_length_limit_set(txt, 3);
+   efl_text_set(txt, "123");
+
+   /* at the limit, a selection replaced by one character is replaced */
+   efl_text_interactive_all_select(txt);
+   _type(e, "4", "4");
+   ck_assert_str_eq(efl_text_get(txt), "4");
+
+   /* partial selection, same length */
+   efl_text_set(txt, "123");
+   efl_text_interactive_selection_cursors_get(txt, &c1, &c2);
+   efl_text_cursor_object_position_set(c1, 1);
+   efl_text_cursor_object_position_set(c2, 2);
+   efl_text_interactive_selection_cursors_set(txt, c1, c2);
+   efl_text_cursor_object_position_set(efl_text_interactive_main_cursor_get(txt), 2);
+   _type(e, "x", "x");
+   ck_assert_str_eq(efl_text_get(txt), "1x3");
+
+   /* a replacement longer than what is freed is still refused */
+   efl_text_set(txt, "123");
+   efl_text_interactive_selection_cursors_get(txt, &c1, &c2);
+   efl_text_cursor_object_position_set(c1, 1);
+   efl_text_cursor_object_position_set(c2, 2);
+   efl_text_interactive_selection_cursors_set(txt, c1, c2);
+   efl_text_cursor_object_position_set(efl_text_interactive_main_cursor_get(txt), 2);
+   _type(e, "x", "xy");
+   ck_assert_int_le(strlen(efl_text_get(txt)), 3);
+   ck_assert_str_eq(efl_text_get(txt), "1x3");
+
+   /* nothing selected at the limit: still refused */
+   efl_text_interactive_all_unselect(txt);
+   _type(e, "z", "z");
+   ck_assert_str_eq(efl_text_get(txt), "1x3");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_input_allowed_characters)
+{
+   const char *allowed = NULL, *forbidden = NULL;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   /* digits only */
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", NULL);
+   efl_text_interactive_input_allowed_characters_get(txt, &allowed, &forbidden);
+   ck_assert_str_eq(allowed, "0123456789");
+   ck_assert_ptr_eq(forbidden, NULL);
+
+   _type(e, "1", "1");
+   _type(e, "a", "a");
+   _type(e, "2", "2");
+   ck_assert_str_eq(efl_text_get(txt), "12");
+
+   /* the other way round: everything except vowels */
+   efl_text_interactive_input_allowed_characters_set(txt, NULL, "aeiou");
+   _type(e, "x", "x");
+   _type(e, "a", "a");
+   _type(e, "y", "y");
+   ck_assert_str_eq(efl_text_get(txt), "12xy");
+
+   /* both at once: allowed, minus forbidden */
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", "5");
+   _type(e, "4", "4");
+   _type(e, "5", "5");
+   _type(e, "6", "6");
+   ck_assert_str_eq(efl_text_get(txt), "12xy46");
+
+   /* an empty set, for the bindings that cannot pass NULL, constrains nothing */
+   efl_text_interactive_input_allowed_characters_set(txt, "", "");
+   efl_text_interactive_input_allowed_characters_get(txt, &allowed, &forbidden);
+   ck_assert_ptr_eq(allowed, NULL);
+   ck_assert_ptr_eq(forbidden, NULL);
+   _type(e, "q", "q");
+   ck_assert_str_eq(efl_text_get(txt), "12xy46q");
+}
+EFL_END_TEST
+
+/* A filter that records what it is called with and on which object. */
+typedef struct
+{
+   Eo *seen_obj;
+   char *seen_text;
+   int calls;
+} Filter_Spy;
+
+static char *
+_record_filter(void *data, Efl_Text_Interactive *obj, const char *text)
+{
+   Filter_Spy *spy = data;
+
+   free(spy->seen_text);
+   spy->seen_text = strdup(text);
+   spy->seen_obj = obj;
+   spy->calls++;
+
+   return strdup(text);
+}
+
+EFL_START_TEST(text_input_filter_gets_the_textbox)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+   _type(e, "a", "a");
+
+   ck_assert_int_eq(spy.calls, 1);
+   ck_assert_ptr_eq(spy.seen_obj, txt);
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+typedef struct
+{
+   Eo *txt;
+   int removing_calls;
+   int following_calls;
+} Walk_State;
+
+static char *
+_removes_itself_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   Walk_State *st = data;
+
+   st->removing_calls++;
+   efl_text_interactive_input_filter_del(st->txt, st, _removes_itself_filter, NULL);
+
+   return strdup(text);
+}
+
+static char *
+_following_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   Walk_State *st = data;
+
+   st->following_calls++;
+
+   return strdup(text);
+}
+
+/* A filter that removes itself while the filters are being run must neither
+ * crash the walk nor make it skip the filter after it. */
+EFL_START_TEST(text_input_filter_removes_itself)
+{
+   Walk_State st = { NULL, 0, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   st.txt = txt;
+   efl_text_interactive_input_filter_add(txt, &st, _removes_itself_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, &st, _following_filter, NULL);
+
+   _type(e, "a", "a");
+   ck_assert_int_eq(st.removing_calls, 1);
+   ck_assert_int_eq(st.following_calls, 1);
+
+   _type(e, "b", "b");
+   ck_assert_int_eq(st.removing_calls, 1);
+   ck_assert_int_eq(st.following_calls, 2);
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+}
+EFL_END_TEST
+
+static char *
+_adds_and_removes_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   Walk_State *st = data;
+
+   st->removing_calls++;
+   efl_text_interactive_input_filter_del(st->txt, st, _following_filter, NULL);
+   efl_text_interactive_input_filter_add(st->txt, st, _following_filter, NULL);
+   efl_text_interactive_input_filter_add(st->txt, st, _following_filter, NULL);
+
+   return strdup(text);
+}
+
+EFL_START_TEST(text_input_filter_changes_the_chain)
+{
+   Walk_State st = { NULL, 0, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   st.txt = txt;
+   efl_text_interactive_input_filter_add(txt, &st, _following_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, &st, _adds_and_removes_filter, NULL);
+
+   /* the first following filter ran before it was removed; the two added
+    * meanwhile start with the next insertion */
+   _type(e, "a", "a");
+   ck_assert_int_eq(st.following_calls, 1);
+   ck_assert_str_eq(efl_text_get(txt), "a");
+
+   /* now one of the two is removed before its turn and the other runs */
+   _type(e, "b", "b");
+   ck_assert_int_eq(st.following_calls, 2);
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+}
+EFL_END_TEST
+
+static char *
+_deletes_the_textbox_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   Eo **txt = data;
+
+   efl_del(*txt);
+   *txt = NULL;
+
+   return strdup(text);
+}
+
+typedef struct
+{
+   Eo *txt;
+   int freed;
+   int freed_when_deleted;
+} Delete_Spy;
+
+static void
+_delete_spy_free(void *data)
+{
+   Delete_Spy *spy = data;
+
+   spy->freed++;
+}
+
+/* Deletes the textbox, then notes whether its own data was already released:
+ * a filter goes on using its data after it deleted what it filters for. */
+static char *
+_deletes_the_textbox_spy_filter(void *data, Efl_Text_Interactive *obj EINA_UNUSED, const char *text)
+{
+   Delete_Spy *spy = data;
+
+   efl_del(spy->txt);
+   spy->freed_when_deleted = spy->freed;
+
+   return strdup(text);
+}
+
+static void
+_delete_spy_add(Eo *txt, Delete_Spy *spy)
+{
+   spy->txt = txt;
+   efl_text_interactive_input_filter_add(txt, spy, _deletes_the_textbox_spy_filter,
+                                         _delete_spy_free);
+}
+
+/* The filter of an object deleting it must not leave the typing code using
+ * what is gone; valgrind is what shows it if it does. The filters after it
+ * have nothing left to filter for. */
+EFL_START_TEST(text_input_filter_deletes_the_textbox)
+{
+   Walk_State st = { NULL, 0, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &txt, _deletes_the_textbox_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, &st, _following_filter, NULL);
+   _type(e, "a", "a");
+   ck_assert_ptr_eq(txt, NULL);
+   ck_assert_int_eq(st.following_calls, 0);
+}
+EFL_END_TEST
+
+/* The filter that deleted the textbox is still running: its data stays valid until it returns,
+ * and is released after. */
+EFL_START_TEST(text_input_filter_outlives_its_deletion_of_the_textbox)
+{
+   Delete_Spy spy = { NULL, 0, -1 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   _delete_spy_add(txt, &spy);
+   _type(e, "a", "a");
+   ck_assert_int_eq(spy.freed_when_deleted, 0);
+   ck_assert_int_eq(spy.freed, 1);
+}
+EFL_END_TEST
+
+static void
+_count_free(void *data)
+{
+   int *freed = data;
+
+   (*freed)++;
+}
+
+EFL_START_TEST(text_input_filter_free_cb)
+{
+   int freed = 0, handed = 0;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+
+   /* the data of a removed filter is released once, with the filter */
+   efl_text_interactive_input_filter_add(txt, &freed, _upper_filter, _count_free);
+   ck_assert_int_eq(freed, 0);
+   efl_text_interactive_input_filter_del(txt, &freed, _upper_filter, _count_free);
+   ck_assert_int_eq(freed, 1);
+
+   /* a removal that finds nothing still takes ownership of what it was given */
+   efl_text_interactive_input_filter_del(txt, &handed, _upper_filter, _count_free);
+   ck_assert_int_eq(handed, 1);
+   ck_assert_int_eq(freed, 1);
+
+   /* and what is still there when the text goes is released with it */
+   freed = 0;
+   efl_text_interactive_input_filter_add(txt, &freed, _upper_filter, _count_free);
+   efl_text_interactive_input_filter_add(txt, &freed, _reject_filter, _count_free);
+   efl_del(txt);
+   ck_assert_int_eq(freed, 2);
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_input_length_limit_refuses_negative)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_length_limit_set(txt, 2);
+
+   EXPECT_ERROR_START;
+   efl_text_interactive_input_length_limit_set(txt, -1);
+   EXPECT_ERROR_END;
+
+   ck_assert_int_eq(efl_text_interactive_input_length_limit_get(txt), 2);
+}
+EFL_END_TEST
+
+/* The limit counts characters, not bytes, and a limit on typing does not
+ * touch what the application sets. */
+EFL_START_TEST(text_input_length_limit_counts_characters)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_length_limit_set(txt, 2);
+
+   _type(e, "e", "\xc3\xa9\xc3\xa9\xc3\xa9");
+   ck_assert_str_eq(efl_text_get(txt), "\xc3\xa9\xc3\xa9");
+
+   /* a new line is a character, and so is the one after it */
+   efl_text_set(txt, "a\nb");
+   _type(e, "c", "c");
+   ck_assert_str_eq(efl_text_get(txt), "a\nb");
+
+   efl_text_set(txt, "this is longer than the limit");
+   ck_assert_str_eq(efl_text_get(txt), "this is longer than the limit");
+
+   efl_text_interactive_input_allowed_characters_set(txt, "\xc3\xa9", NULL);
+   efl_text_set(txt, "");
+   _type(e, "e", "e\xc3\xa9x");
+   ck_assert_str_eq(efl_text_get(txt), "\xc3\xa9");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_paste_obeys_length_limit)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_length_limit_set(txt, 5);
+
+   /* only the part that fits goes in */
+   _paste_text(txt, "abcdefgh");
+   ck_assert_str_eq(efl_text_get(txt), "abcde");
+
+   /* nothing fits: nothing goes in */
+   _paste_text(txt, "xyz");
+   ck_assert_str_eq(efl_text_get(txt), "abcde");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_paste_obeys_allowed_characters)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", NULL);
+
+   _paste_text(txt, "a1b2c3");
+   ck_assert_str_eq(efl_text_get(txt), "123");
+}
+EFL_END_TEST
+
+EFL_START_TEST(text_paste_runs_filters)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, NULL, _upper_filter, NULL);
+
+   _paste_text(txt, "a < b");
+   ck_assert_int_eq(spy.calls, 1);
+   ck_assert_str_eq(spy.seen_text, "a < b");
+   ck_assert_ptr_eq(spy.seen_obj, txt);
+   ck_assert_str_eq(efl_text_get(txt), "A < B");
+   free(spy.seen_text);
+   spy.seen_text = NULL;
+
+   /* a filter that refuses leaves the text, and so what is selected in it,
+    * alone */
+   efl_text_interactive_all_select(txt);
+   efl_text_interactive_input_filter_add(txt, NULL, _reject_filter, NULL);
+   _paste_text(txt, "zzz");
+   ck_assert_str_eq(efl_text_get(txt), "A < B");
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+/* The same as typing: the filter deleting the textbox from a paste must not
+ * leave the paste using what is gone, and the filters after it do not run. */
+EFL_START_TEST(text_paste_filter_deletes_the_textbox)
+{
+   Walk_State st = { NULL, 0, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &txt, _deletes_the_textbox_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, &st, _following_filter, NULL);
+
+   _paste_text(txt, "abc");
+   ck_assert_ptr_eq(txt, NULL);
+   ck_assert_int_eq(st.following_calls, 0);
+}
+EFL_END_TEST
+
+/* The same for a paste. */
+EFL_START_TEST(text_paste_filter_outlives_its_deletion_of_the_textbox)
+{
+   Delete_Spy spy = { NULL, 0, -1 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   _delete_spy_add(txt, &spy);
+   _paste_text(txt, "abc");
+   ck_assert_int_eq(spy.freed_when_deleted, 0);
+   ck_assert_int_eq(spy.freed, 1);
+}
+EFL_END_TEST
+
+/* A path or an address, which is what an image is inserted from. */
+static void
+_paste_image(Eo *txt, const char *href)
+{
+   Evas *e = evas_object_evas_get(txt);
+   unsigned int seat = evas_device_seat_id_get(evas_default_device_get(e, EVAS_DEVICE_CLASS_SEAT));
+   Eo *source = efl_add(EFL_UI_TEXTBOX_CLASS, efl_parent_get(txt));
+
+   efl_ui_selection_set(source, EFL_UI_CNP_BUFFER_COPY_AND_PASTE,
+                        eina_content_new((Eina_Slice)EINA_SLICE_STR_FULL(href), "image/png"), seat);
+   efl_ui_textbox_selection_paste(txt);
+   ecore_main_loop_iterate();
+   efl_del(source);
+}
+
+/* An image has no text to filter, so a field that restricts its input has no
+ * way to judge one: it does not take it, whatever cnp_dnd_mode allows. */
+EFL_START_TEST(text_paste_refuses_images_when_restricted)
+{
+   int inserted = 0;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_ui_textbox_cnp_dnd_mode_set(txt, EFL_UI_TEXTBOX_CNP_CONTENT_MARKUP | EFL_UI_TEXTBOX_CNP_CONTENT_IMAGE);
+   efl_event_callback_add(txt, EFL_TEXT_INTERACTIVE_EVENT_CHANGED_USER, increment_int_changed, &inserted);
+
+   _paste_image(txt, "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 1);
+
+   efl_text_interactive_input_length_limit_set(txt, 100);
+   _paste_image(txt, "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 1);
+
+   efl_text_interactive_input_length_limit_set(txt, 0);
+   efl_text_interactive_input_allowed_characters_set(txt, "abc", NULL);
+   _paste_image(txt, "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 1);
+
+   /* and what lifts every restriction lets it in again */
+   efl_text_interactive_input_allowed_characters_set(txt, NULL, NULL);
+   _paste_image(txt, "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 2);
+}
+EFL_END_TEST
+
+#ifdef HAVE_ECORE_IMF
+static void
+_imf_preedit_set(const char *text)
+{
+   _test_imf_preedit = text;
+   ecore_imf_context_event_callback_call(_test_imf_context, ECORE_IMF_CALLBACK_PREEDIT_CHANGED, NULL);
+}
+
+/* What an input method commits is plain text: a filter has to see a "<" as a
+ * "<", not as the markup that stands for it. */
+EFL_START_TEST(text_input_method_commit_is_filtered)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+
+   _imf_commit("<");
+   ck_assert_int_eq(spy.calls, 1);
+   ck_assert_str_eq(spy.seen_text, "<");
+   ck_assert_ptr_eq(spy.seen_obj, txt);
+   ck_assert_str_eq(efl_text_get(txt), "<");
+
+   efl_text_interactive_input_filter_add(txt, NULL, _upper_filter, NULL);
+   _imf_commit("ab");
+   ck_assert_str_eq(efl_text_get(txt), "<AB");
+
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", NULL);
+   _imf_commit("c1");
+   ck_assert_str_eq(efl_text_get(txt), "<AB1");
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+/* The text being composed is not final, so it is neither filtered nor held
+ * to the limit: it is what the commit that ends it has to pass. */
+EFL_START_TEST(text_input_method_preedit_is_not_filtered)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+   efl_text_interactive_input_length_limit_set(txt, 3);
+
+   _imf_preedit_set("abcdef");
+   ck_assert_int_eq(spy.calls, 0);
+   ck_assert_str_eq(efl_text_get(txt), "abcdef");
+
+   _imf_preedit_set("");
+   _imf_commit("abcdef");
+   ck_assert_int_eq(spy.calls, 1);
+   ck_assert_str_eq(spy.seen_text, "abcdef");
+   ck_assert_str_eq(efl_text_get(txt), "abc");
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+/* A password field puts format tags around what it inserts. They are not what
+ * the user typed: no filter sees them and the limit does not count them. */
+EFL_START_TEST(text_input_method_password_counts_user_text)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_password_set(txt, EINA_TRUE);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+   efl_text_interactive_input_length_limit_set(txt, 5);
+
+   _imf_commit("abc");
+   _imf_commit("de");
+   _imf_commit("fg");
+   ck_assert_str_eq(efl_text_get(txt), "abcde");
+   ck_assert_int_eq(spy.calls, 3);
+   ck_assert_str_eq(spy.seen_text, "fg");
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+/* A commit that is refused changes nothing, the selection it would have
+ * replaced included, as typing and pasting do. */
+EFL_START_TEST(text_input_method_refused_commit_keeps_selection)
+{
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_text_set(txt, "keep");
+   efl_text_interactive_all_select(txt);
+   efl_text_interactive_input_filter_add(txt, NULL, _reject_filter, NULL);
+
+   _imf_commit("x");
+   ck_assert_str_eq(efl_text_get(txt), "keep");
+   ck_assert(efl_text_interactive_have_selection_get(txt));
+
+   /* accepted, it replaces the selection */
+   efl_text_interactive_input_filter_del(txt, NULL, _reject_filter, NULL);
+   _imf_commit("x");
+   ck_assert_str_eq(efl_text_get(txt), "x");
+}
+EFL_END_TEST
+
+#endif
+
 static const char *_drop_text;
 static const char *_drop_type;
 
@@ -1095,6 +1822,134 @@ EFL_START_TEST(text_drop_accepts_the_types_it_asked_for)
 }
 EFL_END_TEST
 
+/* A drop is judged as a paste is: as text, where it enters. */
+EFL_START_TEST(text_drop_is_filtered)
+{
+   Filter_Spy spy = { NULL, NULL, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", NULL);
+   efl_text_interactive_input_length_limit_set(txt, 3);
+   _drop(txt, "text/plain;charset=utf-8", "1a2b3c4");
+   ck_assert_str_eq(efl_text_get(txt), "123");
+
+   /* markup is reduced to the text in it */
+   efl_text_set(txt, "");
+   _drop(txt, "application/x-elementary-markup", "<b>9</b>&lt;8");
+   ck_assert_str_eq(efl_text_get(txt), "98");
+
+   efl_text_set(txt, "");
+   efl_text_interactive_input_allowed_characters_set(txt, NULL, NULL);
+   efl_text_interactive_input_length_limit_set(txt, 0);
+   efl_text_interactive_input_filter_add(txt, &spy, _record_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, NULL, _upper_filter, NULL);
+   _drop(txt, "text/plain;charset=utf-8", "a < b");
+   ck_assert_int_eq(spy.calls, 1);
+   ck_assert_str_eq(spy.seen_text, "a < b");
+   ck_assert_ptr_eq(spy.seen_obj, txt);
+   ck_assert_str_eq(efl_text_get(txt), "A < B");
+   free(spy.seen_text);
+}
+EFL_END_TEST
+
+/* The same as typing and pasting: a filter deleting the textbox from a drop
+ * must not leave the drop using what is gone, and the filters after it do
+ * not run. */
+EFL_START_TEST(text_drop_filter_deletes_the_textbox)
+{
+   Walk_State st = { NULL, 0, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_text_interactive_input_filter_add(txt, &txt, _deletes_the_textbox_filter, NULL);
+   efl_text_interactive_input_filter_add(txt, &st, _following_filter, NULL);
+
+   _drop(txt, "text/plain;charset=utf-8", "abc");
+   ck_assert_ptr_eq(txt, NULL);
+   ck_assert_int_eq(st.following_calls, 0);
+}
+EFL_END_TEST
+
+/* The same for a drop. */
+EFL_START_TEST(text_drop_filter_outlives_its_deletion_of_the_textbox)
+{
+   Delete_Spy spy = { NULL, 0, -1 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   _delete_spy_add(txt, &spy);
+   _drop(txt, "text/plain;charset=utf-8", "abc");
+   ck_assert_int_eq(spy.freed_when_deleted, 0);
+   ck_assert_int_eq(spy.freed, 1);
+}
+EFL_END_TEST
+
+static void
+_key_down_processed(void *data, const Efl_Event *ev)
+{
+   Eina_Bool *processed = data;
+
+   *processed = efl_input_processed_get(ev->info);
+}
+
+/* A key that inserts nothing, because the allowed characters or a filter
+ * refused it, goes on to the window: it is not used up. This listens after
+ * the widget has had its say. */
+EFL_START_TEST(text_input_refused_key_is_not_used_up)
+{
+   Eina_Bool processed = EINA_FALSE;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_event_callback_priority_add(txt, EFL_EVENT_KEY_DOWN, EFL_CALLBACK_PRIORITY_AFTER,
+                                   _key_down_processed, &processed);
+   efl_text_interactive_input_allowed_characters_set(txt, "0123456789", NULL);
+
+   _type(e, "a", "a");
+   ck_assert_str_eq(efl_text_get(txt), "");
+   ck_assert(!processed);
+
+   _type(e, "1", "1");
+   ck_assert_str_eq(efl_text_get(txt), "1");
+   ck_assert(processed);
+
+   efl_text_interactive_input_allowed_characters_set(txt, NULL, NULL);
+   efl_text_interactive_input_filter_add(txt, NULL, _reject_filter, NULL);
+   _type(e, "b", "b");
+   ck_assert_str_eq(efl_text_get(txt), "1");
+   ck_assert(!processed);
+}
+EFL_END_TEST
+
+#ifdef HAVE_ECORE_IMF
+/* The listeners are told what the user committed, "<" and not the markup
+ * the text object inserted it as. */
+EFL_START_TEST(text_input_method_commit_is_told_as_typed)
+{
+   User_Typed typed = { "<", 1, 0 };
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _imf_textbox(&win, &e);
+   efl_event_callback_add(txt, EFL_TEXT_INTERACTIVE_EVENT_CHANGED_USER, user_typed, &typed);
+
+   _imf_commit("<");
+   ck_assert_int_eq(typed.count, 1);
+
+   typed.content = "b&c";
+   typed.length = 3;
+   _imf_commit("b&c");
+   ck_assert_int_eq(typed.count, 2);
+   ck_assert_str_eq(efl_text_get(txt), "<b&c");
+}
+EFL_END_TEST
+#endif
+
 void efl_ui_test_text(TCase *tc)
 {
    tcase_add_test(tc, text_scrollable_cursor_stack);
@@ -1122,9 +1977,38 @@ void efl_ui_test_text(TCase *tc)
 #endif
    tcase_add_test(tc, text_context_menu_handler_can_stop_it);
    tcase_add_test(tc, text_drop_accepts_the_types_it_asked_for);
+   tcase_add_test(tc, text_drop_is_filtered);
+   tcase_add_test(tc, text_drop_filter_deletes_the_textbox);
+   tcase_add_test(tc, text_drop_filter_outlives_its_deletion_of_the_textbox);
+   tcase_add_test(tc, text_input_refused_key_is_not_used_up);
    tcase_add_test(tc, text_cnp_dnd_mode);
    tcase_add_test(tc, text_markup_util);
    tcase_add_test(tc, text_prediction_hints);
+   tcase_add_test(tc, text_input_filter_callback);
+   tcase_add_test(tc, text_input_length_limit);
+   tcase_add_test(tc, text_input_length_limit_replaces_selection);
+   tcase_add_test(tc, text_input_allowed_characters);
+   tcase_add_test(tc, text_input_filter_gets_the_textbox);
+   tcase_add_test(tc, text_input_filter_removes_itself);
+   tcase_add_test(tc, text_input_filter_changes_the_chain);
+   tcase_add_test(tc, text_input_filter_deletes_the_textbox);
+   tcase_add_test(tc, text_input_filter_outlives_its_deletion_of_the_textbox);
+   tcase_add_test(tc, text_input_filter_free_cb);
+   tcase_add_test(tc, text_input_length_limit_refuses_negative);
+   tcase_add_test(tc, text_input_length_limit_counts_characters);
+   tcase_add_test(tc, text_paste_obeys_length_limit);
+   tcase_add_test(tc, text_paste_obeys_allowed_characters);
+   tcase_add_test(tc, text_paste_runs_filters);
+   tcase_add_test(tc, text_paste_filter_deletes_the_textbox);
+   tcase_add_test(tc, text_paste_filter_outlives_its_deletion_of_the_textbox);
+   tcase_add_test(tc, text_paste_refuses_images_when_restricted);
+#ifdef HAVE_ECORE_IMF
+   tcase_add_test(tc, text_input_method_commit_is_filtered);
+   tcase_add_test(tc, text_input_method_commit_is_told_as_typed);
+   tcase_add_test(tc, text_input_method_preedit_is_not_filtered);
+   tcase_add_test(tc, text_input_method_password_counts_user_text);
+   tcase_add_test(tc, text_input_method_refused_commit_keeps_selection);
+#endif
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);

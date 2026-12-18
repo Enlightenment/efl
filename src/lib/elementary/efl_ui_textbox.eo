@@ -72,6 +72,11 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
 
            By default, plain text and markup are allowed, and images are not.
 
+           A restricted textbox, one with a length limit, allowed or forbidden
+           characters or a filter (see @Efl.Text_Interactive.input_length_limit),
+           takes plain text only: what is pasted or dropped is reduced to the
+           text in it, and an image is refused, whatever this property allows.
+
            @since 1.30
          ]]
          set {

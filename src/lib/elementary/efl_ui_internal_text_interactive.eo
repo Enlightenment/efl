@@ -24,6 +24,10 @@ class @beta Efl.Ui.Internal.Text.Interactive extends Efl.Canvas.Textblock implem
       Efl.Input_Text.Entity.input_panel_return_key_state { get; set; }
       Efl.Input_Text.Entity.prediction_hint { get; set; }
       Efl.Input_Text.Entity.prediction_hint_hash { get; set; }
+      Efl.Text_Interactive.input_filter_add;
+      Efl.Text_Interactive.input_filter_del;
+      Efl.Text_Interactive.input_length_limit { get; set; }
+      Efl.Text_Interactive.input_allowed_characters { get; set; }
       Efl.Input_Text.Entity.predictable { get; set; }
       Efl.Input_Text.Entity.input_content_type { get; set; }
       Efl.Input_Text.Entity.input_panel_layout { get; set; }

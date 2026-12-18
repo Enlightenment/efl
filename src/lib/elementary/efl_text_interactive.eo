@@ -1,5 +1,30 @@
 import efl_text_types;
 
+function @beta Efl.Text_Filter_Cb {
+   [[Decides what a typed, pasted or dropped insertion actually inserts.
+
+     Called with the text about to go in, before it does, as plain text: the
+     markup of a paste or the preedit of an input method are not what it sees.
+     Return it unchanged to let it through, return something else to put that
+     in instead, or return $NULL to reject the insertion entirely.
+
+     Filters run in the order they were added, each one seeing what the previous
+     one returned, so a chain of small filters composes. A filter may add or
+     remove filters, itself included, while it runs. A filter removed meanwhile
+     does not run for this insertion, one added meanwhile starts with the next.
+
+     The returned string is freed by the text object, so return newly allocated
+     memory -- including when letting the text through unchanged.
+
+     @since 1.30
+   ]]
+   params {
+      @in obj: Efl.Text_Interactive; [[The text object the filter was added to.]]
+      @in text: string; [[The text about to be inserted.]]
+   }
+   return: mstring @move @nullable; [[What to insert instead, or $NULL to reject. Ownership passes to the caller.]]
+};
+
 interface Efl.Text_Interactive extends Efl.Text, Efl.Text_Font_Properties,
    Efl.Text_Format, Efl.Text_Style
 {
@@ -70,6 +95,132 @@ interface Efl.Text_Interactive extends Efl.Text, Efl.Text_Font_Properties,
          }
          values {
             selected: bool; [[If $true, entry has selected text.]]
+         }
+      }
+      @property input_length_limit {
+         [[The most characters this text will accept from the user, or 0 for no
+           limit.
+
+           Counted in Unicode codepoints rather than bytes, and applied to the
+           result of the whole insertion: pasting more than will fit inserts
+           the part that fits rather than nothing. A selection that the
+           insertion replaces counts as removed.
+
+           It limits what the user types, pastes or drops, nothing else:
+           @Efl.Text.text can set more than the limit, and text that is already
+           longer than a newly lowered limit is kept as it is.
+
+           The limit is the last check an insertion goes through: after the
+           characters it may contain, see @.input_allowed_characters, and after
+           the filters, see @.input_filter_add. It counts what is left of the
+           text once those are done.
+
+           A text with a limit is a restricted one, like a text with allowed
+           characters or a filter: what it is given by a paste or a drop is
+           reduced to plain text before it is checked, whatever
+           @Efl.Ui.Textbox.cnp_dnd_mode allows, and an image, which has no text,
+           is refused.
+
+           @since 1.30
+         ]]
+         set {
+            [[A negative value is refused and leaves the limit as it was.]]
+         }
+         get {
+         }
+         values {
+            max_chars: int(0); [[Maximum number of characters, 0 for no limit.]]
+         }
+      }
+      @property input_allowed_characters {
+         [[Which characters the user may enter.
+
+           $allowed is the set of characters let in: anything outside it is
+           dropped from an insertion. $forbidden is the opposite, everything
+           is let in except what it names. Setting both applies both: a
+           character has to be in $allowed and not in $forbidden, so
+           $forbidden only matters for characters $allowed would let in.
+
+           Each is a plain set of characters, not a pattern: $["0123456789"] for
+           digits only. $NULL, or an empty string, for either means it does not
+           constrain anything.
+
+           Like @.input_length_limit, it applies to what the user types,
+           pastes or drops, not to @Efl.Text.text. It is the first check an
+           insertion goes through, before the filters and the length limit. What
+           a filter returns is not checked against these characters again.
+
+           Enter and Tab are characters like the others: in a multi-line text,
+           where they insert one, a set that does not list them drops them. Enter
+           inserts "\n" when the text has
+           @Efl.Canvas.Textblock.newline_as_paragraph_separator set or Shift is
+           held, a paragraph separator, U+2029, otherwise. In a single-line text
+           they insert nothing.
+
+           A key that this set, a filter or the length limit leaves with nothing
+           to insert is not used up: it is not marked as processed and goes on to
+           the other handlers and to the window, like any key that inserts
+           nothing.
+
+           A text with allowed or forbidden characters is a restricted one: what
+           it is given by a paste or a drop is reduced to plain text before it is
+           checked, whatever @Efl.Ui.Textbox.cnp_dnd_mode allows, and an image,
+           which has no text, is refused.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+            [[An empty string given to the setter is stored as $NULL, since it
+              constrains nothing: this returns $NULL for it.]]
+         }
+         values {
+            allowed: string @nullable; [[Characters let in, or $NULL for any.]]
+            forbidden: string @nullable; [[Characters kept out, or $NULL for none.]]
+         }
+      }
+      input_filter_add @beta {
+         [[Add a filter that decides what insertions actually insert.
+
+           Filters run in the order they were added, after the allowed and
+           forbidden characters have been applied and before the length limit
+           is: what a filter returns is cut to the limit, but is not checked
+           against the characters again. See @Efl.Text_Filter_Cb.
+
+           A text with a filter is a restricted one: what it is given by a paste
+           or a drop is reduced to plain text before the filters see it, whatever
+           @Efl.Ui.Textbox.cnp_dnd_mode allows, and an image, which has no text,
+           is refused.
+
+           Stays beta: there is no handle to give back to @.input_filter_del,
+           which finds the filter again by comparing the callback and its data.
+           That cannot be done from a binding that wraps the callback anew on
+           every call, as C# and C++ do, so a filter added there can never be
+           removed.
+
+           @since 1.30
+         ]]
+         params {
+            @in filter: Efl.Text_Filter_Cb; [[The filter.]]
+         }
+      }
+      input_filter_del @beta {
+         [[Remove a filter added with @.input_filter_add.
+
+           The callback and its data have to be the ones given to
+           @.input_filter_add. The free function given there is called on the
+           data of the filter that is removed. The call also takes ownership of
+           what it is handed, so the free function given here is called on the
+           data given here, even when no such filter is found, except when it is
+           the free function and the data of the filter that was removed: that
+           one is released once. Calling this with the arguments of
+           @.input_filter_add is therefore always right.
+
+           @since 1.30
+         ]]
+         params {
+            @in filter: Efl.Text_Filter_Cb; [[The filter to remove.]]
          }
       }
    }
