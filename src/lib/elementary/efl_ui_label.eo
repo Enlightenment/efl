@@ -1,0 +1,47 @@
+class Efl.Ui.Label extends Efl.Ui.Layout_Base
+   composites
+      Efl.Text,
+      Efl.Text_Markup,
+      Efl.Text_Format,
+      Efl.Text_Style,
+      Efl.Text_Font_Properties
+{
+   [[A piece of text to look at.
+
+     Set @Efl.Text.text and it is shown, themed, sized and laid out like any other
+     widget. That is the whole widget: it does not take focus, it cannot be edited,
+     and it has no cursor.
+
+     Everything about how the text looks comes from the text interfaces this widget
+     composites, so wrapping, ellipsis, font and colour are set on the label
+     itself -- @Efl.Text_Format.wrap, @Efl.Text_Format.ellipsis and the rest.
+     @Efl.Text_Markup.markup takes formatted text, $[<b>like this</b>].
+
+     Text that may be cut short, with @Efl.Text_Format.ellipsis, does not ask for
+     the room of its whole line: the label asks for what the theme puts around it
+     and the height of the text, and shows as much of the text as it is given.
+     Translatable text is set with @Efl.Ui.L10n.l10n_text. The text object is the
+     label's own: it shows up when the content of the label is iterated, but its
+     part ($[efl.text]) refuses to be given other content or to give its content
+     away, as an error.
+
+     For text the user can select or edit, use @Efl.Ui.Textbox; for text on a
+     button or a check, set it on that widget directly.
+
+     @since 1.30
+   ]]
+   implements {
+      Efl.Object.constructor;
+      Efl.Object.destructor;
+      Efl.Ui.Widget.theme_apply;
+      Efl.Ui.Widget.disabled { set; }
+      Efl.Canvas.Group.group_calculate;
+      Efl.Part.part_get;
+      Efl.Text_Style.text_color { set; }
+      Efl.Text_Font_Properties.font_family { set; }
+      Efl.Text_Font_Properties.font_size { set; }
+      Efl.Access.Object.i18n_name { get; }
+      Efl.Ui.L10n.l10n_text { get; set; }
+      Efl.Ui.L10n.translation_update;
+   }
+}

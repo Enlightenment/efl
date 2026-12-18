@@ -171,6 +171,7 @@ collections {
 #include "edc/efl/macros.edc"
 #include "edc/efl/bg.edc"
 #include "edc/efl/button.edc"
+#include "edc/efl/label.edc"
 #include "edc/efl/calendar.edc"
 #include "edc/efl/navigation_bar.edc"
 #include "edc/efl/navigation_layout.edc"

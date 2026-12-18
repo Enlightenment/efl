@@ -8,6 +8,7 @@ edc_files = [
   'test_pager.edc',
   'test_prefs.edc',
   'test_theme_version.edc',
+  'test_label_theme.edc',
   'cursors.edc',
   'font_preview.edc',
   'multibuttonentry.edc',

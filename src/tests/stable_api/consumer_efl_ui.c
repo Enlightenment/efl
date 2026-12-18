@@ -81,6 +81,7 @@ main(void)
       (const void *) efl_ui_button_class_get,
       (const void *) efl_ui_border_class_get,
       (const void *) turn_a_window,
+      (const void *) efl_ui_label_class_get,
    };
 
    (void) syms;

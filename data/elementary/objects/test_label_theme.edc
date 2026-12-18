@@ -1,0 +1,31 @@
+// An overlay for tests: the label group of the default theme with another
+// font size and other colours, to see a label follow a theme change.
+collections {
+   group { "efl/label";
+      data.item: "version" "123";
+      data {
+         item: "font.name" "Sans";
+         item: "font.size" "24";
+         item: "style.color" "cc:/test/label";
+         item: "style.color_disabled" "cc:/test/label/disabled";
+      }
+      color_classes {
+         color_class { name: "/test/label";
+            color: 10 20 30 255;
+         }
+         color_class { name: "/test/label/disabled";
+            color: 90 80 70 255;
+         }
+      }
+      parts {
+         swallow { "efl.background";
+            desc { "default";
+            }
+         }
+         swallow { "efl.text";
+            desc { "default";
+            }
+         }
+      }
+   }
+}

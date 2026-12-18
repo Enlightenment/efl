@@ -202,6 +202,7 @@ typedef void (*Context_Item_Clicked_Cb)(void *data, Eo *obj, void *event_info);
 
 # include <efl_ui_tags.eo.h>
 # include <efl_ui_button.eo.h>
+# include <efl_ui_label.eo.h>
 # include <efl_ui_check.eo.h>
 # include <efl_ui_radio.eo.h>
 # include <efl_ui_radio_group.eo.h>

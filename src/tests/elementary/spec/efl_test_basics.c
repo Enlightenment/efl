@@ -52,7 +52,8 @@
              "Efl.Ui.Flip",
              "Efl.Ui.Stack",
              "Efl.Ui.Pager",
-             "Efl.Ui.Separator"
+             "Efl.Ui.Separator",
+             "Efl.Ui.Label"
              ],
        "custom-mapping" : {
           "Efl.Ui.Grid" : "EFL_UI_GRID_DEFAULT_ITEM_CLASS",

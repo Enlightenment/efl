@@ -1,0 +1,43 @@
+/* Group: efl/label (@since 1.30)
+	 Part Swallow: efl.text (required)
+	 Part Swallow: efl.background (required)
+	 Signal: efl,state,background,set
+	 Signal: efl,state,background,unset
+ */
+group { name: "efl/label";
+   data.item: "version" "123";
+   data {
+      item: "font.name" "Sans";
+      item: "font.size" "10";
+      item: "style.color" "cc:/fg/normal/label";
+      item: "style.color_disabled" "cc:/fg/disabled/label";
+   }
+   parts {
+      swallow { "efl.background"; nomouse; required;
+         desc { "default";
+            visible: 0;
+         }
+         desc { "visible"; inherit;
+            visible: 1;
+         }
+      }
+      swallow { "efl.text"; nomouse; required;
+         scale;
+         desc { "default";
+            rel1.offset: 2 2;
+            rel2.offset: -3 -3;
+            offscale;
+         }
+      }
+   }
+   programs {
+      program { signal: "efl,state,background,set"; source: "efl";
+         action: STATE_SET "visible" 0.0;
+         target: "efl.background";
+      }
+      program { signal: "efl,state,background,unset"; source: "efl";
+         action: STATE_SET "default" 0.0;
+         target: "efl.background";
+      }
+   }
+}
