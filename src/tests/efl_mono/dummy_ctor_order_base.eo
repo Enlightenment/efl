@@ -1,0 +1,30 @@
+class Dummy.Ctor_Order_Base extends Efl.Object
+{
+   [[Not generated with the rest: eolian_mono has to order the constructor
+     parameters of Dummy.Ctor_Order, see the eolian-mono-ctor-order test.
+
+     @since 1.66
+   ]]
+   methods {
+      @property base_old {
+         [[A parameter of the first release.]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+      @property base_new {
+         [[A parameter added later to a class that already had one.]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+   }
+   constructors {
+      .base_old @optional;
+      .base_new @optional @since(1.31);
+   }
+}

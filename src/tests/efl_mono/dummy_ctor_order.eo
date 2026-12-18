@@ -1,0 +1,39 @@
+class Dummy.Ctor_Order extends Dummy.Ctor_Order_Base
+{
+   [[Not generated with the rest: eolian_mono has to order its constructor
+     parameters, see the eolian-mono-ctor-order test.
+
+     @since 1.66
+   ]]
+   methods {
+      @property own_old {
+         [[A parameter of the first release.]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+      @property own_new {
+         [[A parameter added later.]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+      @property own_newest {
+         [[A parameter added two minor releases after the others.]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+   }
+   constructors {
+      .own_old @optional;
+      .own_newest @optional @since(1.100);
+      .own_new @optional @since(1.31);
+   }
+}

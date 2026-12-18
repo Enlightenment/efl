@@ -207,3 +207,20 @@ test('eolian-mono-unparsable-include-path',
           '--dllimport', 'efl_mono_native_test',
           '-o', join_paths(meson.current_build_dir(), 'unparsable_include_path.refused'),
           join_paths(meson.current_source_dir(), 'dummy_releaser.eo')])
+
+# The parameters of a constructor are positional API: an entry added to a
+# constructors block later, in the class or in one it inherits, comes after the
+# ones of earlier releases. The classes are not part of the test library, the
+# generated constructor is only read.
+test('eolian-mono-ctor-order',
+  python3,
+  args : [files('expect_constructor_signature.py'), 'CtorOrder',
+          'ownOld,baseOld,ownNew,baseNew,ownNewest',
+          eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
+          '--dllimport', 'efl_mono_native_test',
+          '-o', join_paths(meson.current_build_dir(), 'dummy_ctor_order.cs.checked'),
+          join_paths(meson.current_source_dir(), 'dummy_ctor_order.eo')])
+
+test('eolian-mono-ctor-signature-reader',
+  python3,
+  args : [files('test_constructor_signature.py')])

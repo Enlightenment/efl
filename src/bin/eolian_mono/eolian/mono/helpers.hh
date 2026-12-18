@@ -16,10 +16,13 @@
 #ifndef EOLIAN_MONO_HELPERS_HH
 #define EOLIAN_MONO_HELPERS_HH
 
+#include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "grammar/klass_def.hpp"
 #include "blacklist.hh"
@@ -627,9 +630,28 @@ inline bool is_unique_event(attributes::event_def const& evt
                      });
 }
 
+// A constructor without @since comes first, as the oldest release. Eolian only
+// lets MAJOR.MINOR through, so there is always a point to read the minor after.
+inline std::pair<unsigned long, unsigned long> constructor_since_key(attributes::constructor_def const& ctr)
+{
+  if (ctr.since.empty())
+    return {0, 0};
+  char* minor = nullptr;
+  unsigned long major = std::strtoul(ctr.since.c_str(), &minor, 10);
+  return {major, std::strtoul(minor + 1, nullptr, 10)};
+}
+
+// The parameters of the generated C# constructors, in order: required ones
+// first, then by @since release, and for the same release the class's own
+// before the inherited ones. A parameter added later therefore never moves one
+// that a program could already pass by position.
 inline std::vector<attributes::constructor_def> reorder_constructors(std::vector<attributes::constructor_def> constructors)
 {
   auto is_required = [](attributes::constructor_def const& ctr) { return !ctr.is_optional; };
+  auto is_older = [](attributes::constructor_def const& lhs, attributes::constructor_def const& rhs)
+                  {
+                    return constructor_since_key(lhs) < constructor_since_key(rhs);
+                  };
   auto is_object_parent = [](attributes::constructor_def const& ctr)
                           {
                             return (ctr.klass.namespaces.size() == 1
@@ -637,7 +659,9 @@ inline std::vector<attributes::constructor_def> reorder_constructors(std::vector
                                     && ctr.klass.eolian_name == "Object"
                                     && ctr.name == "Efl.Object.parent");
                           };
-  std::stable_partition(constructors.begin(), constructors.end(), is_required);
+  auto first_optional = std::stable_partition(constructors.begin(), constructors.end(), is_required);
+  std::stable_sort(constructors.begin(), first_optional, is_older);
+  std::stable_sort(first_optional, constructors.end(), is_older);
   constructors.erase (std::remove_if (constructors.begin(), constructors.end(), is_object_parent), constructors.end());
   return constructors;
 }

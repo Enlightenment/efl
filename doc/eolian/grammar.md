@@ -291,6 +291,30 @@ constructors {
 }
 ```
 
+The C# binding orders the parameters of a generated constructor by the `@since` of
+their entries, an entry without one counting as the oldest, and for entries of the
+same release the class's own before those of the classes it inherits from. The
+required parameters stay first. The setters the constructor calls run in the same
+order, so an option added later is applied after the older ones. A parameter added
+by a later release therefore never moves one that a program could already pass by
+position.
+
+What an entry has to carry is the release in which it first reaches the *stable*
+signature of a released class, which is not always the release that wrote it:
+
+* an entry added to the constructors block of a class that has been released;
+* an entry whose function was `@beta` and is made stable: beta functions are not
+  part of the stable signature, so the entry reaches it when the `@beta` goes, whatever
+  the age of the function (`Efl.Ui.Win.accel_preference`, as a constructor option of a
+  window, takes `@since` of the release that drops its `@beta`);
+* the entries of a class with a constructors block inserted into the hierarchy of
+  released classes, which reach every class below it. Mixins cannot have constructors,
+  so only classes and abstract classes do this.
+
+An entry without `@since` counts as the oldest: on a released class it takes the place of
+the shipped entries, and the parameters after it move. The entries of a class that is itself
+new in the release, and that no released class inherits from, need none.
+
 A refused call returns the default declared in the `.eo` file (`return: bool (false)`),
 exactly as a call that cannot be resolved does, so give a construct-only function a
 default that reads as failure. A function returning `Eina.Error` (or an alias of it)
