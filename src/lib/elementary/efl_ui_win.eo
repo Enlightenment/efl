@@ -153,8 +153,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
             constrain: bool; [[$true to restrict the window's maximum size.]]
          }
       }
-      @property prop_focus_skip @beta {
-         [[Set the window to be skipped by keyboard focus.
+      @property focus_skip {
+         [[Whether the window is skipped by keyboard focus.
 
            This sets the window to be skipped by normal keyboard input.
            This means a window manager will be asked not to focus this
@@ -170,8 +170,16 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
            side-effects like making the window non-accessible in
            some cases unless the window is specially handled. Use
            this with care.
+
+           This is a hint to the window manager. X11 window managers honour
+           it; the Wayland backend does not currently pass it on to the
+           compositor.
+
+           @since 1.30
          ]]
          set {
+         }
+         get {
          }
          values {
             skip: bool; [[The skip flag state ($true if it is to be skipped).]]

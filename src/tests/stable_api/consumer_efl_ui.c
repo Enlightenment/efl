@@ -49,8 +49,8 @@ build_a_form(Eo *parent)
    return box;
 }
 
-/* A window turned on its side by the application, and told when the window
- * manager takes it away. */
+/* A window turned on its side by the application, kept out of the focus
+ * chain, and told when the window manager takes it away. */
 static void
 on_withdrawn(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
 {
@@ -62,6 +62,8 @@ turn_a_window(Eo *win)
    efl_ui_win_rotation_set(win, 90);
    (void) efl_ui_win_rotation_get(win);
    efl_event_callback_add(win, EFL_UI_WIN_EVENT_WITHDRAWN, on_withdrawn, NULL);
+   efl_ui_win_focus_skip_set(win, EINA_TRUE);
+   (void) efl_ui_win_focus_skip_get(win);
 }
 
 int

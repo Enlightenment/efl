@@ -1035,6 +1035,20 @@ EFL_START_TEST(efl_ui_win_test_autodel)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_win_test_focus_skip)
+{
+   Efl_Ui_Win *win;
+
+   win = efl_new(EFL_UI_WIN_CLASS);
+   ck_assert_int_eq(efl_ui_win_focus_skip_get(win), EINA_FALSE);
+   efl_ui_win_focus_skip_set(win, EINA_TRUE);
+   ck_assert_int_eq(efl_ui_win_focus_skip_get(win), EINA_TRUE);
+   efl_ui_win_focus_skip_set(win, EINA_FALSE);
+   ck_assert_int_eq(efl_ui_win_focus_skip_get(win), EINA_FALSE);
+   efl_unref(win);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_win(TCase *tc)
 {
@@ -1057,6 +1071,7 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_device_added_removed);
    tcase_add_test(tc, efl_ui_win_test_pointer_iterate_seats);
    tcase_add_test(tc, efl_ui_win_test_rotation_normalized);
+   tcase_add_test(tc, efl_ui_win_test_focus_skip);
    tcase_add_test(tc, efl_ui_win_test_type);
    tcase_add_test(tc, efl_ui_win_test_content_replaced);
    tcase_add_test(tc, efl_ui_win_test_part_proxy_unused);

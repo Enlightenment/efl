@@ -7135,10 +7135,16 @@ _efl_ui_win_efl_screen_screen_scale_factor_get(const Eo *obj EINA_UNUSED, Efl_Ui
 }
 
 EOLIAN static void
-_efl_ui_win_prop_focus_skip_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Eina_Bool skip)
+_efl_ui_win_focus_skip_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, Eina_Bool skip)
 {
-   sd->skip_focus = skip;
+   sd->skip_focus = !!skip;
    TRAP(sd, focus_skip_set, skip);
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_win_focus_skip_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
+{
+   return sd->skip_focus;
 }
 
 EOLIAN static void
@@ -9867,7 +9873,7 @@ elm_win_screen_constrain_get(const Evas_Object *obj)
 EAPI void
 elm_win_prop_focus_skip_set(Evas_Object *obj, Eina_Bool skip)
 {
-   efl_ui_win_prop_focus_skip_set(obj, skip);
+   efl_ui_win_focus_skip_set(obj, skip);
 }
 
 EAPI void
