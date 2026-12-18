@@ -5,6 +5,11 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <string.h>
+#ifndef _WIN32
+# include <fcntl.h>
+# include <sys/resource.h>
+# include <sys/wait.h>
+#endif
 
 #include <Ecore.h>
 #include <Ecore_File.h>
@@ -779,6 +784,87 @@ EFL_START_TEST(eio_test_monitor_two_files_in_same_directory_one_removed)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+/////// fork
+
+static int _fork_errors = 0;
+
+static void
+_fork_errors_count(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+                   const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                   int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+                   void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) _fork_errors++;
+}
+
+static void
+_fork_child_exit(int result_fd, Eina_Bool ok)
+{
+   char result = ok ? 0 : 1;
+
+   if (write(result_fd, &result, 1) != 1) _exit(1);
+   _exit(0);
+}
+
+/* Waits for child: whether it exited and told it got through on result_fd.
+ * The child does not tell it through its exit code, as under valgrind
+ * --leak-check=full that code also counts the memory of the parent's
+ * threads, which the child does not have. */
+static Eina_Bool
+_fork_child_ok(pid_t child, int result_fd)
+{
+   int status = -1;
+   char result = 1;
+
+   if (waitpid(child, &status, 0) != child) return EINA_FALSE;
+   if (read(result_fd, &result, 1) != 1) return EINA_FALSE;
+   return WIFEXITED(status) && (result == 0);
+}
+
+/* eio starts again with no inotify instance to have, the descriptors being
+ * all taken: a child that resets, then shuts down, has nothing of the
+ * previous start to undo. */
+EFL_START_TEST(eio_test_monitor_fork_reset_after_failed_init)
+{
+   struct rlimit saved, low;
+   int result_pipe[2];
+   int base;
+   pid_t child;
+
+   ecore_init();
+   ck_assert_int_eq(eio_shutdown(), 0);
+
+   /* the lowest free descriptor, and the limit right above it: no other
+    * can be had */
+   base = open("/dev/null", O_RDONLY);
+   ck_assert_int_ge(base, 0);
+   ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &saved), 0);
+   low = saved;
+   low.rlim_cur = base + 1;
+   ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &low), 0);
+   ck_assert_int_eq(eio_init(), 1);
+   ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &saved), 0);
+   close(base);
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   if (child == 0)
+     {
+        eina_log_print_cb_set(_fork_errors_count, NULL);
+        ecore_fork_reset();
+        eio_shutdown();
+        _fork_child_exit(result_pipe[1], !_fork_errors);
+     }
+   ck_assert_int_gt(child, 0);
+   close(result_pipe[1]);
+   ck_assert(_fork_child_ok(child, result_pipe[0]));
+   close(result_pipe[0]);
+
+   ecore_shutdown();
+}
+EFL_END_TEST
+#endif
 
 void eio_test_monitor(TCase *tc)
 {
@@ -814,4 +900,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_two_monitors_one_removed_no_event);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory_one_removed);
+#ifndef _WIN32
+   tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
+#endif
 }

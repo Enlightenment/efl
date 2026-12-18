@@ -170,11 +170,14 @@ _eio_monitor_reset(void *data EINA_UNUSED)
    reseting = 1;
    eio_monitor_backend_shutdown();
    eio_monitor_backend_init();
-   it = eina_hash_iterator_data_new(h);
-   EINA_ITERATOR_FOREACH(it, backend)
-     eio_monitor_backend_add(backend->parent);
+   if (h)
+     {
+        it = eina_hash_iterator_data_new(h);
+        EINA_ITERATOR_FOREACH(it, backend)
+          eio_monitor_backend_add(backend->parent);
+        eina_iterator_free(it);
+     }
    reseting = 0;
-   eina_iterator_free(it);
    eina_hash_free(h);
 }
 /*============================================================================*
@@ -229,6 +232,7 @@ void eio_monitor_backend_shutdown(void)
    if (!_inotify_fdh) return;
 
    eina_hash_free(_inotify_monitors);
+   _inotify_monitors = NULL;
 
    fd = ecore_main_fd_handler_fd_get(_inotify_fdh);
    ecore_main_fd_handler_del(_inotify_fdh);
