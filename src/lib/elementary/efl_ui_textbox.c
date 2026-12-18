@@ -485,7 +485,7 @@ _accepting_drops(Eo *obj, Efl_Ui_Textbox_Data *sd, Eina_Accessor *mime_types)
           return EINA_TRUE;
 
         if (sd->content & EFL_UI_TEXTBOX_CNP_CONTENT_IMAGE &&
-            strncmp(mime_type, "image/", strlen("image/")))
+            !strncmp(mime_type, "image/", strlen("image/")))
           return EINA_TRUE;
 
         if (sd->content & EFL_UI_TEXTBOX_CNP_CONTENT_MARKUP &&

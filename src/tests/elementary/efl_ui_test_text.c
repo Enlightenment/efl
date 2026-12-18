@@ -935,6 +935,80 @@ EFL_START_TEST(text_context_menu_handler_can_stop_it)
 }
 EFL_END_TEST
 
+static const char *_drop_text;
+static const char *_drop_type;
+
+static Eina_Future *
+_fake_drop_data_get(Eo *obj EINA_UNUSED, void *pd EINA_UNUSED, unsigned int seat EINA_UNUSED, Eina_Iterator *types)
+{
+   Eina_Content *content;
+   Eina_Value value;
+
+   eina_iterator_free(types);
+   content = eina_content_new((Eina_Slice)EINA_SLICE_STR_FULL(_drop_text), _drop_type);
+   value = eina_value_content_init(content);
+   eina_content_free(content);
+   return eina_future_resolved(efl_loop_future_scheduler_get(efl_main_loop_get()), value);
+}
+
+/* A real drop needs a drag session, which a test cannot start. This raises
+ * the drop event the way the drop layer does and answers the request for the
+ * dropped data itself. The answer is an override of the textbox, which goes
+ * with it: a filter may have deleted it by the time the drop is handled. */
+static void
+_drop(Eo *txt, const char *type, const char *text)
+{
+   EFL_OPS_DEFINE(ops, EFL_OBJECT_OP_FUNC(efl_ui_dnd_drop_data_get, _fake_drop_data_get));
+   Efl_Ui_Drop_Dropped_Event ev = { 0 };
+   Eina_Array *types = eina_array_new(1);
+
+   _drop_text = text;
+   _drop_type = type;
+   ck_assert(efl_object_override(txt, &ops));
+   eina_array_push(types, type);
+   ev.dnd.available_types = eina_array_accessor_new(types);
+   ev.action = "copy";
+   efl_event_callback_call(txt, EFL_UI_DND_EVENT_DROP_DROPPED, &ev);
+   ecore_main_loop_iterate();
+   eina_accessor_free(ev.dnd.available_types);
+   eina_array_free(types);
+}
+
+/* What is dropped is taken when its type is one the field asked for, and
+ * only then. */
+EFL_START_TEST(text_drop_accepts_the_types_it_asked_for)
+{
+   int inserted = 0;
+   Eo *win, *txt;
+   Evas *e;
+
+   txt = _typing_textbox(&win, &e);
+   efl_event_callback_add(txt, EFL_TEXT_INTERACTIVE_EVENT_CHANGED_USER, increment_int_changed, &inserted);
+
+   _drop(txt, "text/plain;charset=utf-8", "ab");
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+   ck_assert_int_eq(inserted, 1);
+
+   /* images are not asked for by default */
+   _drop(txt, "image/png", "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 1);
+
+   efl_ui_textbox_cnp_dnd_mode_set(txt, EFL_UI_TEXTBOX_CNP_CONTENT_IMAGE);
+   _drop(txt, "text/plain;charset=utf-8", "cd");
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+   _drop(txt, "image/png", "file:///nonexistent.png");
+   ck_assert_int_eq(inserted, 2);
+
+   efl_ui_textbox_cnp_dnd_mode_set(txt, EFL_UI_TEXTBOX_CNP_CONTENT_IMAGE | EFL_UI_TEXTBOX_CNP_CONTENT_TEXT);
+   _drop(txt, "application/x-unknown", "zzz");
+   ck_assert_str_eq(efl_text_get(txt), "ab");
+   ck_assert_int_eq(inserted, 2);
+   _drop(txt, "text/plain;charset=utf-8", "cd");
+   ck_assert_str_eq(efl_text_get(txt), "abcd");
+   ck_assert_int_eq(inserted, 3);
+}
+EFL_END_TEST
+
 void efl_ui_test_text(TCase *tc)
 {
    tcase_add_test(tc, text_scrollable_cursor_stack);
@@ -961,6 +1035,7 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_input_method_context_is_released);
 #endif
    tcase_add_test(tc, text_context_menu_handler_can_stop_it);
+   tcase_add_test(tc, text_drop_accepts_the_types_it_asked_for);
 // works on some systemd and not others - is suepct font or harfbuzz system
 // dependency issue... for now - disable.
 //   tcase_add_test(tc, text_keyboard_mouse_cluster_cursor_movement);
