@@ -394,6 +394,29 @@ EFL_START_TEST(text_editable)
 }
 EFL_END_TEST
 
+/* Disabling is counted through the widget tree: a textbox disabled under a
+ * disabled parent stays disabled when the parent is enabled again. */
+EFL_START_TEST(text_disabled_counts_the_tree)
+{
+   Eo *win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   Eo *box = efl_add(EFL_UI_BOX_CLASS, win);
+   Eo *txt = efl_add(EFL_UI_TEXTBOX_CLASS, box);
+
+   efl_content_set(win, box);
+   efl_pack_end(box, txt);
+
+   efl_ui_widget_disabled_set(box, EINA_TRUE);
+   ck_assert(efl_ui_widget_disabled_get(txt));
+
+   efl_ui_widget_disabled_set(txt, EINA_TRUE);
+   efl_ui_widget_disabled_set(box, EINA_FALSE);
+   ck_assert(efl_ui_widget_disabled_get(txt));
+
+   efl_ui_widget_disabled_set(txt, EINA_FALSE);
+   ck_assert(!efl_ui_widget_disabled_get(txt));
+}
+EFL_END_TEST
+
 EFL_START_TEST(text_on_startup)
 {
    Eo *txt, *win;
@@ -764,6 +787,7 @@ void efl_ui_test_text(TCase *tc)
    tcase_add_test(tc, text_change_event);
    tcase_add_test(tc, text_keys_handler);
    tcase_add_test(tc, text_editable);
+   tcase_add_test(tc, text_disabled_counts_the_tree);
    tcase_add_test(tc, text_editable_signal);
    tcase_add_test(tc, text_multiline_selection);
    tcase_add_test(tc, text_singleline_cursor_movement);

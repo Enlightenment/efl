@@ -556,9 +556,6 @@ _efl_ui_textbox_efl_ui_widget_disabled_set(Eo *obj, Efl_Ui_Textbox_Data *sd, Ein
 {
    const char *emission;
 
-   if (efl_ui_widget_disabled_get(obj) == disabled)
-     return;
-
    efl_ui_widget_disabled_set(efl_super(obj, MY_CLASS), disabled);
 
    emission = efl_ui_widget_disabled_get(obj) ? "efl,state,disabled" : "efl,state,enabled";
