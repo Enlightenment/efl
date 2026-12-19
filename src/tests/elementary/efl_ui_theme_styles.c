@@ -14,6 +14,11 @@
  * it on itself (as Efl.Ui.List_Placeholder_Item does), or when it is one of
  * the few styles EFL sets on widgets of its own, listed below.
  *
+ * Last, every efl/ group carries the "version" data item that a widget which
+ * is not a legacy one needs from its theme: without it the widget fails to
+ * apply the group (EFL_UI_THEME_APPLY_ERROR_VERSION) and is left without the
+ * signals that depend on the version.
+ *
  * Arguments are the -I directories eolian_gen is given.
  */
 #ifdef HAVE_CONFIG_H
@@ -41,6 +46,18 @@ static const struct
    { "efl/button:video", "Efl.Ui.Video, for its play button" },
    { "efl/scroller:popup/no_inset_shadow", "Efl.Ui.Widget_Scrollable_Content, for its scroller" },
    { NULL, NULL }
+};
+
+/* Groups no efl widget loads as its own theme, which need no version: the text
+   a tooltip swallows, and the one of the code widget. That widget is legacy:
+   it is created from ELM_CODE_WIDGET_CLASS, and its theme_apply calls the
+   Efl.Ui.Widget one through efl_cast(), which skips the version check. */
+static const char *_unversioned[] = {
+   "efl/label/tooltip",
+   "efl/label/base/tooltip",
+   "efl/label/base/tooltip/transparent",
+   "efl/code/layout",
+   NULL
 };
 
 static int
@@ -175,13 +192,48 @@ _undeclared(Eina_Hash *declared)
    return n;
 }
 
+/* Says which efl/ groups of the default theme lack a version, and returns how
+   many. */
+static int
+_without_version(Eo *win)
+{
+   const char *path = elm_theme_list_item_path_get("default", NULL);
+   Eina_List *groups = edje_file_collection_list(path);
+   Evas_Object *edje = edje_object_add(evas_object_evas_get(win));
+   const char *group;
+   Eina_List *l;
+   int i, n = 0;
+
+   EINA_LIST_FOREACH(groups, l, group)
+     {
+        if (strncmp(group, "efl/", 4)) continue;
+        for (i = 0; _unversioned[i]; i++)
+          {
+             if (!strcmp(_unversioned[i], group)) break;
+          }
+        if (_unversioned[i]) continue;
+        if (!edje_object_file_set(edje, path, group))
+          {
+             fprintf(stderr, "%s: the default theme lists it, but it does not load\n", group);
+             n++;
+             continue;
+          }
+        if (edje_object_data_get(edje, "version")) continue;
+        fprintf(stderr, "%s: the default theme has no version item for it\n", group);
+        n++;
+     }
+   evas_object_del(edje);
+   edje_file_collection_list_free(groups);
+   return n;
+}
+
 int
 main(int argc, char **argv)
 {
    const Eolian_Class *cl;
    Eolian_State *eos;
    Eina_Iterator *classes;
-   int i, missing = 0, checked = 0, undeclared;
+   int i, missing = 0, checked = 0, undeclared, unversioned;
    Eina_Hash *declared;
    Eo *win;
 
@@ -219,11 +271,14 @@ main(int argc, char **argv)
 
    printf("%d declared styles checked, %d not in the default theme\n", checked, missing);
 
+   unversioned = _without_version(win);
+   printf("%d efl/ groups of the default theme without a version\n", unversioned);
+
    efl_del(win);
    elm_shutdown();
    eolian_state_free(eos);
    eolian_shutdown();
 
    /* nothing declared is a check that checked nothing */
-   return (missing || undeclared || !checked) ? 1 : 0;
+   return (missing || undeclared || unversioned || !checked) ? 1 : 0;
 }

@@ -27,6 +27,7 @@ group { name: "efl/label/tooltip";
 
 group { name: "efl/tooltip";
    min: 30 30;
+   data.item: "version" "123";
    data.item: "pad_x" "10";
    data.item: "pad_y" "10";
    data.item: "pad_border_x" "1";
@@ -411,6 +412,7 @@ group { name: "efl/tooltip";
 }
 
 group { name: "efl/tooltip:transparent";
+   data.item: "version" "123";
    data.item: "pad_x" "10";
    data.item: "pad_y" "10";
    data.item: "transparent" "enabled";

@@ -299,6 +299,7 @@ group { name: "efl/check";
 }
 
 group { name: "efl/check:toggle";
+   data.item: "version" "123";
    script {
       public is_drag;
       public was_drag;
