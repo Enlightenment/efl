@@ -50,6 +50,7 @@ typedef struct
 {
    Efl_Input_Device *seat;
    Efl_Input_Device *mouse;
+   Efl_Input_Device *keyboard;
 } Test_Seat;
 
 static void
@@ -63,8 +64,27 @@ _test_seat_add(Evas *evas, Test_Seat *ts, const char *name)
                                     EVAS_DEVICE_CLASS_MOUSE,
                                     EVAS_DEVICE_SUBCLASS_NONE);
    ck_assert_ptr_ne(ts->mouse, NULL);
+   ts->keyboard = NULL;
    /* a pointer outside the canvas gets no move events */
    _touch_feed(evas, ts->mouse, EFL_POINTER_ACTION_IN, 0, 0, 0);
+}
+
+static void
+_test_seat_with_keyboard_add(Evas *evas, Test_Seat *ts, const char *name)
+{
+   _test_seat_add(evas, ts, name);
+   ts->keyboard = evas_device_add_full(evas, name, "a test keyboard", ts->seat,
+                                       NULL, EVAS_DEVICE_CLASS_KEYBOARD,
+                                       EVAS_DEVICE_SUBCLASS_NONE);
+   ck_assert_ptr_ne(ts->keyboard, NULL);
+}
+
+static void
+_test_seat_del(Test_Seat *ts)
+{
+   if (ts->keyboard) evas_device_del(ts->keyboard);
+   evas_device_del(ts->mouse);
+   evas_device_del(ts->seat);
 }
 
 static void
@@ -78,6 +98,7 @@ _touch_feed(Evas *evas, Efl_Input_Device *dev, Efl_Pointer_Action action,
      {
       case EFL_POINTER_ACTION_DOWN: desc = EFL_EVENT_POINTER_DOWN; break;
       case EFL_POINTER_ACTION_IN: desc = EFL_EVENT_POINTER_IN; break;
+      case EFL_POINTER_ACTION_OUT: desc = EFL_EVENT_POINTER_OUT; break;
       case EFL_POINTER_ACTION_UP: desc = EFL_EVENT_POINTER_UP; break;
       case EFL_POINTER_ACTION_CANCEL: desc = EFL_EVENT_POINTER_CANCEL; break;
       default: desc = EFL_EVENT_POINTER_MOVE; break;
@@ -227,6 +248,378 @@ EFL_START_TEST(evas_test_events_touch_cancel_one_seat)
 }
 EFL_END_TEST
 
+/* What an object saw, counted for each of two seats. An event is credited to
+ * the seat of the device it carries, which is the device itself for a seat. */
+typedef struct
+{
+   Efl_Input_Device *seat[2];
+   unsigned int count[2];
+   unsigned int other;
+} Seat_Hits;
+
+static void
+_seat_hit_cb(void *data, const Efl_Event *ev)
+{
+   Seat_Hits *hits = data;
+   Efl_Input_Device *seat = efl_input_device_seat_get(efl_input_device_get(ev->info));
+
+   if (seat == hits->seat[0]) hits->count[0]++;
+   else if (seat == hits->seat[1]) hits->count[1]++;
+   else hits->other++;
+}
+
+#define SEAT_HITS(a, b) { { (a).seat, (b).seat }, { 0, 0 }, 0 }
+
+static void
+_key_feed(Evas *evas, Efl_Input_Device *dev, const char *name, Eina_Bool pressed)
+{
+   Efl_Input_Key *key;
+
+   key = efl_add(EFL_INPUT_KEY_CLASS, evas);
+   efl_input_device_set(key, dev);
+   efl_input_key_pressed_set(key, pressed);
+   efl_input_key_name_set(key, name);
+   efl_input_key_sym_set(key, name);
+   efl_event_callback_call(evas, pressed ? EFL_EVENT_KEY_DOWN : EFL_EVENT_KEY_UP, key);
+   efl_del(key);
+}
+
+/* A press or a release of the first mouse button of a seat's mouse. */
+static void
+_button_feed(Evas *evas, Efl_Input_Device *mouse, Eina_Bool pressed, double x, double y)
+{
+   Efl_Input_Pointer *ptr;
+
+   ptr = efl_add(EFL_INPUT_POINTER_CLASS, evas);
+   efl_input_device_set(ptr, mouse);
+   efl_input_pointer_button_set(ptr, 1);
+   efl_input_pointer_position_set(ptr, EINA_POSITION2D(x, y));
+   efl_input_pointer_action_set(ptr, pressed ? EFL_POINTER_ACTION_DOWN : EFL_POINTER_ACTION_UP);
+   efl_event_callback_call(evas, pressed ? EFL_EVENT_POINTER_DOWN : EFL_EVENT_POINTER_UP, ptr);
+   efl_del(ptr);
+}
+
+static Evas_Object *
+_seat_rect_add(Evas *evas, int x, int y, int w, int h)
+{
+   Evas_Object *rect = evas_object_rectangle_add(evas);
+
+   evas_object_move(rect, x, y);
+   evas_object_resize(rect, w, h);
+   evas_object_show(rect);
+   return rect;
+}
+
+static unsigned int
+_seat_count(Evas *evas)
+{
+   Eina_Iterator *seats = efl_canvas_scene_seats(evas);
+   Efl_Input_Device *seat;
+   unsigned int count = 0;
+
+   EINA_ITERATOR_FOREACH(seats, seat)
+     {
+        ck_assert_int_eq(efl_input_device_type_get(seat), EFL_INPUT_DEVICE_TYPE_SEAT);
+        count++;
+     }
+   eina_iterator_free(seats);
+   return count;
+}
+
+/* Seats are found by name and by id, and only seats are enumerated. */
+EFL_START_TEST(evas_test_events_seat_lookup)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Efl_Input_Device *def = efl_canvas_scene_seat_default_get(evas);
+   Test_Seat a, b;
+
+   ck_assert_ptr_ne(def, NULL);
+   ck_assert_uint_eq(_seat_count(evas), 1);
+
+   _test_seat_with_keyboard_add(evas, &a, "seat-a");
+   _test_seat_with_keyboard_add(evas, &b, "seat-b");
+   efl_input_device_seat_id_set(a.seat, 2);
+   efl_input_device_seat_id_set(b.seat, 3);
+
+   /* the mice and keyboards are devices of a seat, and not seats */
+   ck_assert_uint_eq(_seat_count(evas), 3);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_default_get(evas), def);
+   ck_assert_ptr_eq(efl_input_device_seat_get(a.mouse), a.seat);
+   ck_assert_ptr_eq(efl_input_device_seat_get(a.keyboard), a.seat);
+   ck_assert_ptr_eq(efl_input_device_seat_get(b.mouse), b.seat);
+   ck_assert_ptr_eq(efl_input_device_seat_get(b.keyboard), b.seat);
+   ck_assert_ptr_eq(efl_input_device_seat_get(a.seat), a.seat);
+
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 1), def);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 2), a.seat);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 3), b.seat);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 4), NULL);
+
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-a"), a.seat);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-b"), b.seat);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-c"), NULL);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, NULL), NULL);
+
+   /* a seat that goes away is not found any more, and the others stay */
+   evas_device_del(b.keyboard);
+   evas_device_del(b.mouse);
+   evas_device_del(b.seat);
+   ck_assert_uint_eq(_seat_count(evas), 2);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 3), NULL);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-b"), NULL);
+   ck_assert_ptr_eq(efl_canvas_scene_seat_get(evas, 2), a.seat);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-a"), a.seat);
+
+   _test_seat_del(&a);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
+typedef struct
+{
+   Efl_Input_Device *added[8];
+   Efl_Input_Device *changed[8];
+   Efl_Input_Device *removed[8];
+   unsigned int added_count;
+   unsigned int changed_count;
+   unsigned int removed_count;
+} Device_Events;
+
+static void
+_device_event_cb(void *data, const Efl_Event *ev)
+{
+   Device_Events *de = data;
+
+   if (ev->desc == EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED)
+     de->added[de->added_count++] = ev->info;
+   else if (ev->desc == EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED)
+     de->changed[de->changed_count++] = ev->info;
+   else if (ev->desc == EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED)
+     de->removed[de->removed_count++] = ev->info;
+}
+
+/* The canvas says which device came, changed and went, one event for each. */
+EFL_START_TEST(evas_test_events_seat_device_events)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Device_Events de = { { NULL }, { NULL }, { NULL }, 0, 0, 0 };
+   Test_Seat a;
+
+   efl_event_callback_add(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED, _device_event_cb, &de);
+   efl_event_callback_add(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED, _device_event_cb, &de);
+   efl_event_callback_add(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED, _device_event_cb, &de);
+
+   _test_seat_with_keyboard_add(evas, &a, "seat-a");
+   ck_assert_uint_eq(de.added_count, 3);
+   ck_assert_ptr_eq(de.added[0], a.seat);
+   ck_assert_ptr_eq(de.added[1], a.mouse);
+   ck_assert_ptr_eq(de.added[2], a.keyboard);
+   /* adding a device is also a change of the devices of the canvas */
+   ck_assert_uint_eq(de.changed_count, 3);
+   ck_assert_uint_eq(de.removed_count, 0);
+
+   evas_device_name_set(a.seat, "seat-renamed");
+   ck_assert_uint_eq(de.changed_count, 4);
+   ck_assert_ptr_eq(de.changed[3], a.seat);
+   ck_assert_uint_eq(de.added_count, 3);
+   ck_assert_ptr_eq(efl_canvas_scene_device_get(evas, "seat-renamed"), a.seat);
+
+   evas_device_del(a.keyboard);
+   ck_assert_uint_eq(de.removed_count, 1);
+   ck_assert_ptr_eq(de.removed[0], a.keyboard);
+   evas_device_del(a.mouse);
+   evas_device_del(a.seat);
+   ck_assert_uint_eq(de.removed_count, 3);
+   ck_assert_ptr_eq(de.removed[1], a.mouse);
+   ck_assert_ptr_eq(de.removed[2], a.seat);
+   ck_assert_uint_eq(de.added_count, 3);
+
+   efl_event_callback_del(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED, _device_event_cb, &de);
+   efl_event_callback_del(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED, _device_event_cb, &de);
+   efl_event_callback_del(evas, EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED, _device_event_cb, &de);
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
+/* How a pointer grabs is set for one device and leaves the others alone. */
+EFL_START_TEST(evas_test_events_seat_pointer_mode)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Seat_Hits moves = { { NULL, NULL }, { 0, 0 }, 0 };
+   Evas_Object *obj;
+   Test_Seat a, b;
+
+   _test_seat_add(evas, &a, "seat-a");
+   _test_seat_add(evas, &b, "seat-b");
+   moves.seat[0] = a.seat;
+   moves.seat[1] = b.seat;
+   obj = _seat_rect_add(evas, 0, 0, 100, 100);
+   efl_event_callback_add(obj, EFL_EVENT_POINTER_MOVE, _seat_hit_cb, &moves);
+
+   ck_assert_int_eq(efl_canvas_object_pointer_mode_by_device_get(obj, a.mouse),
+                    EFL_INPUT_OBJECT_POINTER_MODE_AUTO_GRAB);
+   ck_assert_int_eq(efl_canvas_object_pointer_mode_by_device_get(obj, b.mouse),
+                    EFL_INPUT_OBJECT_POINTER_MODE_AUTO_GRAB);
+   ck_assert(efl_canvas_object_pointer_mode_by_device_set(obj, b.mouse,
+                                                          EFL_INPUT_OBJECT_POINTER_MODE_NO_GRAB));
+   ck_assert_int_eq(efl_canvas_object_pointer_mode_by_device_get(obj, a.mouse),
+                    EFL_INPUT_OBJECT_POINTER_MODE_AUTO_GRAB);
+   ck_assert_int_eq(efl_canvas_object_pointer_mode_by_device_get(obj, b.mouse),
+                    EFL_INPUT_OBJECT_POINTER_MODE_NO_GRAB);
+   /* the object wide mode is the default pointer's, which neither of them is */
+   ck_assert_int_eq(efl_canvas_object_pointer_mode_get(obj),
+                    EFL_INPUT_OBJECT_POINTER_MODE_AUTO_GRAB);
+
+   /* both press inside the object and drag out of it: the grabbing pointer
+    * keeps being followed by the object, the other one is not */
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_MOVE, 0, 10, 20);
+   _touch_feed(evas, b.mouse, EFL_POINTER_ACTION_MOVE, 0, 50, 60);
+   _button_feed(evas, a.mouse, EINA_TRUE, 10, 20);
+   _button_feed(evas, b.mouse, EINA_TRUE, 50, 60);
+   moves.count[0] = moves.count[1] = 0;
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_MOVE, 0, 300, 300);
+   _touch_feed(evas, b.mouse, EFL_POINTER_ACTION_MOVE, 0, 300, 300);
+   ck_assert_uint_eq(moves.count[0], 1);
+   ck_assert_uint_eq(moves.count[1], 0);
+   ck_assert_uint_eq(moves.other, 0);
+
+   _test_seat_del(&a);
+   _test_seat_del(&b);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
+/* An object is focused by one seat or another, and a key goes to the object
+ * its own seat focuses. */
+EFL_START_TEST(evas_test_events_seat_focus)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Seat_Hits one_in, one_out, two_in, two_out, one_keys, two_keys;
+   Evas_Object *one, *two;
+   Test_Seat a, b;
+
+   _test_seat_with_keyboard_add(evas, &a, "seat-a");
+   _test_seat_with_keyboard_add(evas, &b, "seat-b");
+   one = _seat_rect_add(evas, 0, 0, 100, 100);
+   two = _seat_rect_add(evas, 120, 0, 100, 100);
+   one_in = one_out = one_keys = (Seat_Hits) SEAT_HITS(a, b);
+   two_in = two_out = two_keys = (Seat_Hits) SEAT_HITS(a, b);
+   efl_event_callback_add(one, EFL_EVENT_FOCUS_IN, _seat_hit_cb, &one_in);
+   efl_event_callback_add(one, EFL_EVENT_FOCUS_OUT, _seat_hit_cb, &one_out);
+   efl_event_callback_add(two, EFL_EVENT_FOCUS_IN, _seat_hit_cb, &two_in);
+   efl_event_callback_add(two, EFL_EVENT_FOCUS_OUT, _seat_hit_cb, &two_out);
+   efl_event_callback_add(one, EFL_EVENT_KEY_DOWN, _seat_hit_cb, &one_keys);
+   efl_event_callback_add(two, EFL_EVENT_KEY_DOWN, _seat_hit_cb, &two_keys);
+
+   ck_assert(!efl_canvas_object_seat_focus_check(one, a.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(two, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_get(one));
+
+   /* each seat focuses an object of its own */
+   ck_assert(efl_canvas_object_seat_focus_add(one, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_add(two, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(one, a.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(one, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(two, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(two, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_get(one));
+   ck_assert(efl_canvas_object_seat_focus_get(two));
+   ck_assert_uint_eq(one_in.count[0], 1);
+   ck_assert_uint_eq(one_in.count[1], 0);
+   ck_assert_uint_eq(two_in.count[0], 0);
+   ck_assert_uint_eq(two_in.count[1], 1);
+
+   /* a key reaches the object focused by the seat of its keyboard */
+   _key_feed(evas, a.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(one_keys.count[0], 1);
+   ck_assert_uint_eq(two_keys.count[0] + two_keys.count[1], 0);
+   _key_feed(evas, b.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(two_keys.count[1], 1);
+   ck_assert_uint_eq(one_keys.count[0] + one_keys.count[1], 1);
+   _key_feed(evas, b.mouse, "x", EINA_TRUE);
+   ck_assert_uint_eq(two_keys.count[1], 2);
+   ck_assert_uint_eq(one_keys.other + two_keys.other, 0);
+
+   /* a seat focuses one object at a time: taking the other one moves it */
+   ck_assert(efl_canvas_object_seat_focus_add(one, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(one, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(one, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(two, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_get(two));
+   ck_assert_uint_eq(two_out.count[1], 1);
+   ck_assert_uint_eq(two_out.count[0], 0);
+   ck_assert_uint_eq(one_in.count[1], 1);
+   _key_feed(evas, b.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(one_keys.count[1], 1);
+   ck_assert_uint_eq(two_keys.count[1], 2);
+
+   /* leaving the focus is for one seat only */
+   ck_assert(efl_canvas_object_seat_focus_del(one, a.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(one, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(one, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_del(one, a.seat));
+   ck_assert_uint_eq(one_out.count[0], 1);
+   ck_assert_uint_eq(one_out.count[1], 0);
+   _key_feed(evas, a.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(one_keys.count[0], 1);
+
+   /* and a seat that goes away leaves the focus with it */
+   evas_device_del(b.keyboard);
+   evas_device_del(b.mouse);
+   evas_device_del(b.seat);
+   ck_assert(!efl_canvas_object_seat_focus_get(one));
+   ck_assert_uint_eq(one_out.other, 0);
+
+   _test_seat_del(&a);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
+/* An object can be told which seats it takes its input from. */
+EFL_START_TEST(evas_test_events_seat_event_filter)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *obj;
+   Test_Seat a, b;
+
+   _test_seat_add(evas, &a, "seat-a");
+   _test_seat_add(evas, &b, "seat-b");
+   obj = _seat_rect_add(evas, 0, 0, 100, 100);
+
+   /* no filter is every seat */
+   ck_assert(efl_input_seat_event_filter_get(obj, a.seat));
+   ck_assert(efl_input_seat_event_filter_get(obj, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_add(obj, b.seat));
+
+   /* enabling a seat restricts the object to the enabled ones, and takes the
+    * focus away from the others */
+   efl_input_seat_event_filter_set(obj, a.seat, EINA_TRUE);
+   ck_assert(efl_input_seat_event_filter_get(obj, a.seat));
+   ck_assert(!efl_input_seat_event_filter_get(obj, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(obj, b.seat));
+   ck_assert(!efl_canvas_object_seat_focus_add(obj, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_add(obj, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(obj, a.seat));
+
+   efl_input_seat_event_filter_set(obj, b.seat, EINA_TRUE);
+   ck_assert(efl_input_seat_event_filter_get(obj, b.seat));
+   ck_assert(efl_canvas_object_seat_focus_add(obj, b.seat));
+
+   efl_input_seat_event_filter_set(obj, a.seat, EINA_FALSE);
+   ck_assert(!efl_input_seat_event_filter_get(obj, a.seat));
+   ck_assert(!efl_canvas_object_seat_focus_check(obj, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_check(obj, b.seat));
+
+   _test_seat_del(&a);
+   _test_seat_del(&b);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
 void evas_test_events(TCase *tc)
 {
    tcase_add_test(tc, evas_test_events_frozen_mouse_up);
@@ -234,4 +627,9 @@ void evas_test_events(TCase *tc)
    tcase_add_test(tc, evas_test_events_touch_default_seat);
    tcase_add_test(tc, evas_test_events_touch_seat_removed);
    tcase_add_test(tc, evas_test_events_touch_cancel_one_seat);
+   tcase_add_test(tc, evas_test_events_seat_lookup);
+   tcase_add_test(tc, evas_test_events_seat_device_events);
+   tcase_add_test(tc, evas_test_events_seat_pointer_mode);
+   tcase_add_test(tc, evas_test_events_seat_focus);
+   tcase_add_test(tc, evas_test_events_seat_event_filter);
 }
