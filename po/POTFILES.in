@@ -241,6 +241,7 @@ src/bin/elementary/test_toolbar.c
 src/bin/elementary/test_tooltip.c
 src/bin/elementary/test_transit_bezier.c
 src/bin/elementary/test_transit.c
+src/bin/elementary/test_ui_border.c
 src/bin/elementary/test_ui_box.c
 src/bin/elementary/test_ui_box_stack.c
 src/bin/elementary/test_ui_button.c
