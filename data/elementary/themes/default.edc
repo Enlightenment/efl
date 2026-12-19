@@ -19,6 +19,9 @@ collections {
 #include "fonts.edc"
 #include "colorclasses.edc"
 
+// shared bodies, inherited by both trees
+#include "edc/shared/button.edc"
+
 // elm
 #include "edc/elm/bg.edc"
 #include "edc/elm/button.edc"

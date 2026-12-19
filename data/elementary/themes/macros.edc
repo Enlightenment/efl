@@ -284,7 +284,11 @@
 #define DISABLE      4
 #define PRESSED      8
 #define BACKGROUND  16
-#define BUTTONMODE_SCRIPT \
+/* The mode script of button, check and radio, with the parts it drives
+   passed in. BUTTONMODE_SCRIPT and BUTTONMODE_SCRIPT2 below pass the legacy
+   and the efl part names. A theme that names its parts something else
+   calls this one directly. */
+#define BUTTONMODE_SCRIPT_FOR(BGPART, CONTENTPART, TEXTPART) \
       public btmode; \
       public eval_mode(m) { \
          new m1 = m & MASK; \
@@ -293,9 +297,9 @@
          new bg = m & BACKGROUND; \
          if (bg) { \
             set_state(PART:"base", "hidden", 0.0); \
-            set_state(PART:"elm.swallow.background", "visible", 0.0); \
+            set_state(PART:BGPART, "visible", 0.0); \
          } else { \
-            set_state(PART:"elm.swallow.background", "default", 0.0); \
+            set_state(PART:BGPART, "default", 0.0); \
             if (!d) { \
                if (!p) { \
                   set_state(PART:"base", "default", 0.0); \
@@ -311,58 +315,58 @@
          } \
          if (m1 == (ICON | LABEL)) { \
             if (!d) { \
-               set_state(PART:"elm.swallow.content", "visible", 0.0); \
+               set_state(PART:CONTENTPART, "visible", 0.0); \
                set_state(PART:"event", "default", 0.0); \
                if (!p) { \
-                  set_state(PART:"elm.text", "visible", 0.0); \
+                  set_state(PART:TEXTPART, "visible", 0.0); \
                   set_state(PART:"icon_clip", "default", 0.0); \
                } else { \
-                  set_state(PART:"elm.text", "pressed_visible", 0.0); \
+                  set_state(PART:TEXTPART, "pressed_visible", 0.0); \
                   set_state(PART:"icon_clip", "pressed", 0.0); \
                } \
             } else { \
-               set_state(PART:"elm.swallow.content", "visible", 0.0); \
-               set_state(PART:"elm.text", "disabled_visible", 0.0); \
+               set_state(PART:CONTENTPART, "visible", 0.0); \
+               set_state(PART:TEXTPART, "disabled_visible", 0.0); \
                set_state(PART:"icon_clip", "disabled", 0.0); \
                set_state(PART:"event", "disabled", 0.0); \
             } \
          } else if (m1 == (ICON)) { \
             if (!d) { \
-               set_state(PART:"elm.swallow.content", "icononly", 0.0); \
+               set_state(PART:CONTENTPART, "icononly", 0.0); \
                set_state(PART:"event", "default", 0.0); \
-               set_state(PART:"elm.text", "default", 0.0); \
+               set_state(PART:TEXTPART, "default", 0.0); \
                if (!p) \
                   set_state(PART:"icon_clip", "default", 0.0); \
                else \
                   set_state(PART:"icon_clip", "pressed", 0.0); \
             } else { \
-               set_state(PART:"elm.swallow.content", "icononly", 0.0); \
-               set_state(PART:"elm.text", "default", 0.0); \
+               set_state(PART:CONTENTPART, "icononly", 0.0); \
+               set_state(PART:TEXTPART, "default", 0.0); \
                set_state(PART:"icon_clip", "disabled", 0.0); \
                set_state(PART:"event", "disabled", 0.0); \
             } \
          } else if (m1 == (LABEL)) { \
             if (!d) { \
-               set_state(PART:"elm.swallow.content", "default", 0.0); \
+               set_state(PART:CONTENTPART, "default", 0.0); \
                set_state(PART:"icon_clip", "default", 0.0); \
                set_state(PART:"event", "default", 0.0); \
                if (!p) \
-                  set_state(PART:"elm.text", "textonly", 0.0); \
+                  set_state(PART:TEXTPART, "textonly", 0.0); \
                else \
-                  set_state(PART:"elm.text", "pressed_textonly", 0.0); \
+                  set_state(PART:TEXTPART, "pressed_textonly", 0.0); \
             } else { \
-               set_state(PART:"elm.swallow.content", "default", 0.0); \
-               set_state(PART:"elm.text", "disabled_textonly", 0.0); \
+               set_state(PART:CONTENTPART, "default", 0.0); \
+               set_state(PART:TEXTPART, "disabled_textonly", 0.0); \
                set_state(PART:"icon_clip", "disabled", 0.0); \
                set_state(PART:"event", "disabled", 0.0); \
             } \
          } else { \
             if (!d) { \
-               set_state(PART:"elm.swallow.content", "default", 0.0); \
+               set_state(PART:CONTENTPART, "default", 0.0); \
                set_state(PART:"icon_clip", "default", 0.0); \
                set_state(PART:"event", "default", 0.0); \
             } else { \
-               set_state(PART:"elm.swallow.content", "default", 0.0); \
+               set_state(PART:CONTENTPART, "default", 0.0); \
                set_state(PART:"icon_clip", "disabled", 0.0); \
                set_state(PART:"event", "disabled", 0.0); \
             } \
@@ -376,42 +380,33 @@
          new m = get_int(btmode) & ~flag; \
          set_int(btmode, m); eval_mode(m); \
       }
-#define BUTTONMODE_SCRIPT2 \
+/* The anchor button's mode script, for the efl part names. */
+#define ANCHORMODE_SCRIPT \
       public btmode; \
       public eval_mode(m) { \
          new m1 = m & MASK; \
-         new d  = m & DISABLE; \
-         new p  = m & PRESSED; \
-         new bg = m & BACKGROUND; \
-         if (bg) { \
-            set_state(PART:"base", "hidden", 0.0); \
-            set_state(PART:"efl.background", "visible", 0.0); \
-         } else { \
-            set_state(PART:"efl.background", "default", 0.0); \
-            if (!d) { \
-               if (!p) { \
-                  set_state(PART:"base", "default", 0.0); \
-                  set_state(PART:"shadow", "default", 0.0); \
-               } else { \
-                  set_state(PART:"base", "pressed", 0.0); \
-                  set_state(PART:"shadow", "pressed", 0.0); \
-               } \
-            } else { \
-               set_state(PART:"base", "disabled", 0.0); \
-               set_state(PART:"shadow", "disabled", 0.0); \
+         new d = m & DISABLE; \
+         new p = m & PRESSED; \
+         if (!d) { \
+            if (!p) { \
+               set_state(PART:"bar", "default", 0.0); \
             } \
+            else { \
+               set_state(PART:"bar", "pressed", 0.0); \
+            } \
+         } else { \
+            set_state(PART:"bar", "disabled", 0.0); \
          } \
          if (m1 == (ICON | LABEL)) { \
             if (!d) { \
                set_state(PART:"efl.content", "visible", 0.0); \
-               set_state(PART:"event", "default", 0.0); \
                if (!p) { \
                   set_state(PART:"efl.text", "visible", 0.0); \
-                  set_state(PART:"icon_clip", "default", 0.0); \
                } else { \
                   set_state(PART:"efl.text", "pressed_visible", 0.0); \
-                  set_state(PART:"icon_clip", "pressed", 0.0); \
                } \
+               set_state(PART:"icon_clip", "default", 0.0); \
+               set_state(PART:"event", "default", 0.0); \
             } else { \
                set_state(PART:"efl.content", "visible", 0.0); \
                set_state(PART:"efl.text", "disabled_visible", 0.0); \
@@ -421,12 +416,9 @@
          } else if (m1 == (ICON)) { \
             if (!d) { \
                set_state(PART:"efl.content", "icononly", 0.0); \
-               set_state(PART:"event", "default", 0.0); \
                set_state(PART:"efl.text", "default", 0.0); \
-               if (!p) \
-                  set_state(PART:"icon_clip", "default", 0.0); \
-               else \
-                  set_state(PART:"icon_clip", "pressed", 0.0); \
+               set_state(PART:"icon_clip", "default", 0.0); \
+               set_state(PART:"event", "default", 0.0); \
             } else { \
                set_state(PART:"efl.content", "icononly", 0.0); \
                set_state(PART:"efl.text", "default", 0.0); \
@@ -436,12 +428,13 @@
          } else if (m1 == (LABEL)) { \
             if (!d) { \
                set_state(PART:"efl.content", "default", 0.0); \
+               if (!p) { \
+                  set_state(PART:"efl.text", "textonly", 0.0); \
+               } else { \
+                  set_state(PART:"efl.text", "pressed_textonly", 0.0); \
+               } \
                set_state(PART:"icon_clip", "default", 0.0); \
                set_state(PART:"event", "default", 0.0); \
-               if (!p) \
-                  set_state(PART:"efl.text", "textonly", 0.0); \
-               else \
-                  set_state(PART:"efl.text", "pressed_textonly", 0.0); \
             } else { \
                set_state(PART:"efl.content", "default", 0.0); \
                set_state(PART:"efl.text", "disabled_textonly", 0.0); \
@@ -459,12 +452,10 @@
                set_state(PART:"event", "disabled", 0.0); \
             } \
          } \
-      } \
-      flag_set(flag) { \
-         new m = get_int(btmode) | flag; \
-         set_int(btmode, m); eval_mode(m); \
-      } \
-      flag_unset(flag) { \
-         new m = get_int(btmode) & ~flag; \
-         set_int(btmode, m); eval_mode(m); \
       }
+
+#define BUTTONMODE_SCRIPT \
+   BUTTONMODE_SCRIPT_FOR("elm.swallow.background", "elm.swallow.content", "elm.text")
+
+#define BUTTONMODE_SCRIPT2 \
+   BUTTONMODE_SCRIPT_FOR("efl.background", "efl.content", "efl.text")

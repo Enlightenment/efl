@@ -440,6 +440,9 @@ collections {
 #include "../../../data/elementary/themes/fonts.edc"
 #include "../../../data/elementary/themes/colorclasses.edc"
 
+// the elm styles below inherit their look from these shared bodies
+#include "../../../data/elementary/themes/edc/shared/button.edc"
+
 // to customize check default style
 #include "../../../data/elementary/themes/edc/elm/check.edc"
    group { name: "elm/check/base/focus_text";

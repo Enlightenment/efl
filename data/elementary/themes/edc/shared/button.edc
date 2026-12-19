@@ -1,0 +1,344 @@
+/* The button, without the wiring.
+ *
+ * Not a group of the theme: inherit_only keeps the body out of default.edj
+ * and its name is not an efl/ one, so nothing can load it as a style.
+ *
+ * Parts, descriptions and the mode script: everything about what a button
+ * looks like and nothing about who is talking to it. The two namespaces
+ * inherit this and add their own programs -- edc/efl/button.edc speaks
+ * efl,* and edc/elm/button.edc speaks elm,* -- so the look is written once
+ * and the two protocols stay separate.
+ *
+ * The parts carry the efl names. The legacy group aliases its own names
+ * onto them. Part aliases are resolved when a part is looked up, so
+ * insert_before, rel.to and target must name the real, efl, parts.
+ */
+group { name: "shared/button";
+   inherit_only: 1;
+   data.item: "version" "123";
+   /* No script here: the flag helpers it defines are called from the
+      programs, which belong to whichever group is speaking, so each of
+      those carries the one-line macro instead. edje_cc refuses a script
+      whose functions nothing in the same group calls. */
+   images.image: "win_shadow.png" COMP;
+   parts {
+      part { name: "shadow"; mouse_events: 0;
+         scale: 1;
+         description { state: "default" 0.0;
+            rel.to: "base";
+            WIN_SHADOW_SMALL;
+            color_class: "/shadow/normal/button";
+         }
+         description { state: "pressed" 0.0; inherit;
+            image.border_scale_by: 0.1;
+            rel1.offset: -2 -1;
+            rel2.offset: 0 1;
+            color_class: "/shadow/pressed/button";
+         }
+         description { state: "disabled" 0.0; inherit;
+            image.border_scale_by: 0.1;
+            rel1.offset: -2 -1;
+            rel2.offset: 0 1;
+            color_class: "/shadow/disabled/button";
+         }
+      }
+      rect { "base";
+         scale: 1;
+         desc { "default";
+            color_class: "/bg/normal/button";
+            rel1.offset: 2 2;
+            rel2.offset: -3 -3;
+            offscale;
+         }
+         desc { "pressed"; inherit;
+            color_class: "/bg/pressed/button";
+            rel1.offset: 3 3;
+            rel2.offset: -4 -4;
+            offscale;
+         }
+         desc { "disabled"; inherit;
+            color_class: "/bg/disabled/button";
+         }
+         desc { "hidden"; inherit;
+            visible: 0;
+         }
+      }
+      swallow { "efl.background"; nomouse; required;
+         desc { "default";
+            rel.to: "base";
+            visible: 0;
+         }
+         desc { "visible"; inherit;
+            visible: 1;
+         }
+      }
+      rect { "icon_clip";
+         desc { "default";
+            color: 255 255 255 255; // no cc
+         }
+         desc { "pressed"; inherit;
+            color: 255 255 255 255; // no cc
+         }
+         desc { "disabled"; inherit;
+            color: 255 255 255 64; // no cc
+         }
+      }
+      swallow { "efl.content"; nomouse; required;
+         clip_to: "icon_clip";
+         scale: 1;
+         desc { "default";
+            fixed: 1 0;
+            align: 0.0 0.5;
+            rel1.offset: 6 6;
+            rel2.relative: 0.0 1.0;
+            rel2.offset: 6 -7;
+            visible: 0;
+            offscale;
+         }
+         desc { "visible"; inherit;
+            fixed: 1 0;
+            aspect: 1.0 1.0;
+            visible: 1;
+            min: ICMIN ICMIN;
+         }
+         desc { "icononly"; inherit;
+            fixed: 0 0;
+            align: 0.5 0.5;
+            rel2.relative: 1.0 1.0;
+            rel2.offset: -7 -7;
+            visible: 1;
+            min: ICMIN ICMIN;
+         }
+      }
+      text { "efl.text"; nomouse; required;
+         scale: 1;
+         desc { "default";
+            color_class: "/fg/normal/button";
+            rel1.offset: 0 6;
+            rel1.relative: 1.0 0.0;
+            rel1.to_x: "efl.content";
+            rel2.offset: -7 -7;
+            text { font: FN; size: 10;
+               align: 0.5 0.5;
+               min: 0 0;
+            }
+            visible: 0;
+            offscale;
+            min: 0 ICMIN;
+         }
+         desc { "visible"; inherit;
+            rel1.offset: 6 6;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "pressed_visible"; inherit;
+            color_class: "/fg/pressed/button";
+            rel1.offset: 6 6;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "textonly"; inherit;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "pressed_textonly"; inherit;
+            color_class: "/fg/pressed/button";
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "disabled_visible"; inherit;
+            color_class: "/fg/disabled/button";
+            rel1.offset: 6 6;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "disabled_textonly"; inherit;
+            color_class: "/fg/disabled/button";
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+      }
+      rect { "event";
+         ignore_flags: ON_HOLD;
+         desc { "default";
+            color: 0 0 0 0; // no cc
+         }
+         desc { "disabled"; inherit;
+            visible: 0;
+         }
+      }
+   }
+}
+
+/* The anchor button: a piece of text to follow rather than a thing to push.
+ *
+ * Same arrangement as above -- parts here, programs in whichever namespace
+ * is talking. The mode script is ANCHORMODE_SCRIPT in macros.edc, and
+ * lives in each half for the same reason the other one does.
+ */
+group { name: "shared/button:anchor";
+   inherit_only: 1;
+   data.item: "version" "123";
+
+   parts {
+      rect { "base";
+         desc { "default";
+            color: 0 0 0 0; // no cc
+         }
+         desc { "pressed"; inherit;
+            inherit: "default";
+         }
+         desc { "disabled"; inherit;
+            inherit: "default";
+         }
+         desc { "hidden"; inherit;
+            inherit: "default";
+         }
+      }
+      rect { "icon_clip";
+         desc { "default";
+         }
+         desc { "disabled";
+            inherit: "default";
+            color: 255 255 255 64; // no cc
+         }
+      }
+      swallow { "efl.background"; nomouse; required;
+         desc { "default";
+            rel.to: "base";
+            visible: 0;
+         }
+         desc { "visible";
+            inherit: "default";
+            visible: 1;
+         }
+      }
+      swallow { "efl.content"; nomouse; required;
+         clip_to: "icon_clip";
+         scale: 1;
+         desc { "default";
+            fixed: 1 0;
+            align: 0.0 0.5;
+            rel1.offset: 4 4;
+            rel1.to: "base";
+            rel2.relative: 0.0 1.0;
+            rel2.offset: 4 -5;
+            rel2.to: "base";
+            visible: 0;
+            offscale;
+         }
+         desc { "visible";
+            inherit: "default";
+            fixed: 1 0;
+            aspect: 1.0 1.0;
+            visible: 1;
+            min: ICMIN ICMIN;
+         }
+         desc { "icononly";
+            inherit: "default";
+            fixed: 0 0;
+            align: 0.5 0.5;
+            rel2.relative: 1.0 1.0;
+            rel2.offset: -5 -5;
+            visible: 1;
+            min: ICMIN ICMIN;
+         }
+      }
+      text { "efl.text"; nomouse; required;
+         scale: 1;
+         desc { "default";
+            rel1.offset: 0 4;
+            rel1.relative: 1.0 0.0;
+            rel1.to_x: "efl.content";
+            rel1.to_y: "base";
+            rel2.offset: -5 -5;
+            rel2.to: "base";
+            color_class: "/fg/normal/button-anchor";
+            text { font: FN; size: 10;
+               align: 0.5 0.5;
+               min: 0 0;
+            }
+            min: 0 ICMIN;
+            visible: 0;
+            offscale;
+         }
+         desc { "visible";
+            inherit: "default";
+            rel1.offset: 4 4;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "pressed_visible";
+            inherit: "default";
+            color_class: "/fg/pressed/button-anchor";
+            rel1.offset: 4 4;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+            fixed: 0 0;
+         }
+         desc { "textonly";
+            inherit: "default";
+            rel1.offset: 0 4;
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "pressed_textonly";
+            inherit: "default";
+            color_class: "/fg/pressed/button-anchor";
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+            fixed: 0 0;
+         }
+         desc { "disabled_visible";
+            inherit: "default";
+            rel1.offset: 0 0;
+            color_class: "/fg/disabled/button-anchor";
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+         desc { "disabled_textonly";
+            inherit: "default";
+            rel1.offset: 0 4;
+            color_class: "/fg/disabled/button-anchor";
+            text.min: 1 1;
+            text.ellipsis: -1;
+            visible: 1;
+         }
+      }
+      rect { "bar"; nomouse;
+         desc { "default";
+            color_class: "/fg/normal/button-anchor";
+            rel1.relative: 0.0 1.0;
+            rel1.offset: 2 -3;
+            rel2.offset: -3 -3;
+         }
+         desc { "pressed";
+            inherit: "default";
+            color_class: "/fg/pressed/button-anchor";
+         }
+         desc { "disabled";
+            inherit: "default";
+            color_class: "/fg/disabled/button-anchor";
+         }
+      }
+      rect { "event";
+         desc { "default";
+            color: 0 0 0 0; // no cc
+         }
+         desc { "disabled";
+            inherit: "default";
+            visible: 0;
+         }
+      }
+   }}
