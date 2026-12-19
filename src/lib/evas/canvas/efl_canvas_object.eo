@@ -19,9 +19,11 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
    ]]
    data: Evas_Object_Protected_Data;
    methods {
-      @property pointer_mode_by_device @beta {
+      @property pointer_mode_by_device {
          [[Low-level pointer behaviour by device.
            See @.pointer_mode.get and @.pointer_mode.set for more explanation.
+
+           @since 1.30
          ]]
          keys {
             dev: Efl.Input.Device @nullable; [[The pointer device to set/get the mode. Use $null for the default pointer.]]
@@ -30,12 +32,14 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
              pointer_mode: Efl.Input.Object_Pointer_Mode; [[The pointer mode]]
          }
          set {
-            return: bool; [[$true if pointer mode was set, $false otherwise]]
+            return: bool; [[$true if pointer mode was set, $false otherwise.
+                            It is $false when the device has no pointer, and
+                            when the object already has this mode for it.]]
          }
          get {
          }
       }
-      @property pointer_mode @beta {
+      @property pointer_mode {
          [[Low-level pointer behaviour.
 
            This function has a direct effect on event callbacks related to
@@ -52,6 +56,8 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
 
            See also: @.pointer_mode_by_device.get and @.pointer_mode_by_device.set
            Note: This function will only set/get the mode for the default pointer.
+
+           @since 1.30
          ]]
          get {
          }
@@ -212,16 +218,17 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
             focus: bool; [[$true if focused by at least one seat or $false otherwise.]]
          }
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      seat_focus_check @beta {
-         [[ Check if this object is focused by a given seat ]]
+      seat_focus_check {
+         [[Check if this object is focused by a given seat
+
+           @since 1.30
+         ]]
          params {
             @in seat: Efl.Input.Device @nullable; [[The seat to check if the object is focused. Use $null for the default seat.]]
          }
          return: bool; [[$true if focused or $false otherwise.]]
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      seat_focus_add @beta  {
+      seat_focus_add  {
          [[ Add a seat to the focus list.
 
            Evas allows the Efl.Canvas.Object to be focused by multiple seats
@@ -229,6 +236,11 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
            after the seat is added to the list this object will now be also focused by this new seat.
 
            Note: The old focus APIs still work, however they will only act on the default seat.
+
+           Note: A canvas that has no default seat yet keeps the request
+           for the default seat until it has one, and gives $true.
+
+           @since 1.30
          ]]
          params {
             @in seat: Efl.Input.Device @nullable; [[The seat that should be added to the focus list. Use $null for the default
@@ -236,9 +248,10 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
          }
          return: bool; [[$true if the focus has been set or $false otherwise.]]
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      seat_focus_del @beta {
+      seat_focus_del {
          [[ Remove a seat from the focus list.
+
+           @since 1.30
          ]]
          params {
             @in seat: Efl.Input.Device @nullable; [[The seat that should be removed from the focus list. Use $null for the

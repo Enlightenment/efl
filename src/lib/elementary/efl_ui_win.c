@@ -2821,7 +2821,7 @@ _efl_ui_win_efl_canvas_scene_seats(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
 }
 
 EOLIAN static Efl_Input_Device *
-_efl_ui_win_efl_canvas_scene_seat_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, int id)
+_efl_ui_win_efl_canvas_scene_seat_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd, unsigned int id)
 {
    return efl_canvas_scene_seat_get(sd->evas, id);
 }

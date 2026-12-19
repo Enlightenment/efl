@@ -38,6 +38,8 @@ stable_api_consumers = [
   ['widget-trunk',    'consumer_widget_trunk.c',    'build_elementary', 'elementary'],
   # the canvas classes an application uses directly, below the widget layer
   ['canvas-primitives', 'consumer_canvas.c', 'build_evas', 'evas'],
+  # multi-seat input: which seat clicked, and focusing for one of them
+  ['efl-seat',        'consumer_efl_seat.c',        'build_elementary', 'elementary'],
 ]
 
 foreach consumer : stable_api_consumers

@@ -145,25 +145,27 @@ interface Efl.Canvas.Scene
             ]]
          }
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      seats @beta {
+      seats {
          [[Iterate over the available input device seats for the canvas.
 
            A "seat" is the term used for a group of input devices, typically including
            a pointer and a keyboard. A seat object is the parent of the individual input
            devices.
+
+           @since 1.30
          ]]
          return: iterator<Efl.Input.Device> @move;
             [[An iterator over the attached seats.]]
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      @property device @beta{
+      @property device{
          [[An input device attached to this canvas, found by name.
 
            Note: This function is meant to find seats and not individual
            input devices.
 
            See also @.seat to find a seat by id instead of by name.
+
+           @since 1.30
          ]]
          get {
             [[Get a device by name.]]
@@ -175,34 +177,41 @@ interface Efl.Canvas.Scene
             seat: Efl.Input.Device @nullable; [[The device or seat, $null if not found.]]
          }
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      @property seat @beta {
+      @property seat {
          [[Get a seat attached to this canvas using the seat's id property.
 
-           Seats are associated with an arbitrary integer id. The id is not a
-           persistent value and should never be hardcoded, as it may change between
-           runs of an application depending on the environment.
+           Seats are associated with an arbitrary integer id, the one
+           @Efl.Input.Device.seat_id gives. The id is not a persistent value
+           and should never be hardcoded, as it may change between runs of an
+           application depending on the environment. Where it comes from is
+           up to the backend: the Wayland registry gives each seat its own,
+           DRM gives 0 (it parses the seat name as a number, and names like
+           "seat0" are not one), and X11 has a single seat even when XInput2
+           reports several pointers.
 
            See also @.device to find a seat by name instead of by id.
+
+           @since 1.30
          ]]
          get {
             [[Get a seat by id.]]
          }
          keys {
-            id: int; [[The id of the seat to find.]]
+            id: uint; [[The id of the seat to find.]]
          }
          values {
             seat: Efl.Input.Device @nullable; [[The seat or $null if not found.]]
          }
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      @property seat_default @beta {
+      @property seat_default {
          [[Get the default seat attached to this canvas.
 
            A canvas may have exactly one default seat.
 
            See also @.device to find a seat by name.
            See also @.seat to find a seat by id.
+
+           @since 1.30
          ]]
          get {
             [[Get the default seat.]]
@@ -211,18 +220,20 @@ interface Efl.Canvas.Scene
             seat: Efl.Input.Device @nullable; [[The default seat or $null if one does not exist.]]
          }
       }
-      /* FIXME Efl.Input.Device is not stable yet*/
-      @property pointer_position @beta {
+      @property pointer_position {
          [[The current known pointer coordinates.
 
-           This function returns the current position of the main input
-           pointer (mouse, pen, etc...).
+           This function returns the current position of the pointer (mouse,
+           pen, etc...) of a seat. A seat that has no pointer gives $false,
+           and a position of 0,0.
+
+           @since 1.30
          ]]
          get {
             return: bool; [[$true if a pointer exists for the given seat, otherwise $false.]]
          }
          keys {
-            seat: Efl.Input.Device @nullable; [[The seat, or $null to use the default.]]
+            seat: Efl.Input.Device @nullable; [[The seat, or $null for the default seat.]]
          }
          values {
             pos: Eina.Position2D; [[The pointer position in pixels.]]
@@ -239,8 +250,19 @@ interface Efl.Canvas.Scene
                                                  The payload is never $null.
                                                  Only the canvas emits it.
                                                  @since 1.30]]
-      device,changed @beta : Efl.Input.Device; [[Called when input device changed]]
-      device,added @beta: Efl.Input.Device; [[Called when input device was added]]
-      device,removed @beta : Efl.Input.Device; [[Called when input device was removed]]
+      device,changed: Efl.Input.Device; [[Called when input device changed.
+                                          It follows every device,added, and
+                                          is called again only when some of
+                                          the legacy evas_device_*_set
+                                          functions (name, description, class,
+                                          subclass, emulation source) change
+                                          the device. Changing its
+                                          name or comment with the Efl.Object
+                                          API does not call it.
+                                          @since 1.30]]
+      device,added: Efl.Input.Device; [[Called when input device was added.
+                                        @since 1.30]]
+      device,removed: Efl.Input.Device; [[Called when input device was removed.
+                                          @since 1.30]]
    }
 }

@@ -7,8 +7,7 @@ interface Efl.Canvas.Pointer
      @since 1.22
    ]]
    methods {
-      /* FIXME Efl.Input.Device is not stable yet*/
-      @property pointer_inside @beta {
+      @property pointer_inside {
          [[Whether the mouse pointer is logically inside the canvas.
 
            This value is $false or $true, depending on whether a pointer,in or pointer,out
@@ -19,12 +18,18 @@ interface Efl.Canvas.Pointer
            outside the canvas.
 
            A canvas begins with the mouse being assumed outside ($false).
+
+           Objects implement it too, and then it tells whether the pointer of
+           the seat is inside the object. A seat without a pointer is never
+           inside.
+
+           @since 1.30
          ]]
          get {
          }
          keys {
             seat: Efl.Input.Device @optional @nullable; [[The seat to consider, if $null
-                     then the default seat will be used.]]
+                     then the default pointer will be used.]]
          }
          values {
             inside: bool; [[$true if the mouse pointer is inside the canvas,

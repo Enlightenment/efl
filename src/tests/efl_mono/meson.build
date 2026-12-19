@@ -94,6 +94,7 @@ efl_mono_src = [
       'Io.cs',
       'Observer.cs',
       'Core.cs',
+      'Seat.cs',
       'List.cs',
       'Array.cs',
 ]

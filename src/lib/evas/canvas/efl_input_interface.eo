@@ -24,6 +24,12 @@ interface Efl.Input.Interface
    c_prefix: efl_input;
    event_c_prefix: efl;
    methods {
+      /* Stays beta, as the description below is wrong twice. Only the focus
+       * of an object is filtered by seat, and the keys that follow it: the
+       * pointer events of a seat that is not enabled still reach the object.
+       * And what is reported is the events of the seats that were enabled,
+       * not of the seats that are not in the list. It needs a decision about
+       * what it filters, and which way, before it can be frozen. */
       @property seat_event_filter @beta {
           [[Whether input events from a given seat are enabled.
             If the filter list is empty (no seat is disabled) this object

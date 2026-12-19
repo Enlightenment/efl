@@ -344,7 +344,7 @@ Evas_Device *_evas_canvas_efl_canvas_scene_device_get(const Eo *obj, Evas_Public
 
 Eina_Iterator *_evas_canvas_efl_canvas_scene_seats(Eo *obj, Evas_Public_Data *pd);
 
-Evas_Device *_evas_canvas_efl_canvas_scene_seat_get(const Eo *obj, Evas_Public_Data *pd, int id);
+Evas_Device *_evas_canvas_efl_canvas_scene_seat_get(const Eo *obj, Evas_Public_Data *pd, unsigned int id);
 
 
 Evas_Device *_evas_canvas_efl_canvas_scene_seat_default_get(const Eo *obj, Evas_Public_Data *pd);

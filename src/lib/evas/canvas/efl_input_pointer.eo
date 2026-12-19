@@ -14,8 +14,11 @@ class Efl.Input.Pointer extends Efl.Object implements Efl.Input.Event, Efl.Input
             act: Efl.Pointer.Action; [[Event action]]
          }
       }
-      @property value_has @beta {
-         [[$true if this event carries a valid value for the specified $key.]]
+      @property value_has {
+         [[$true if this event carries a valid value for the specified $key.
+
+           @since 1.30
+         ]]
          get {}
          keys {
             key: Efl.Input.Value; [[Pressed $key]]
@@ -24,7 +27,7 @@ class Efl.Input.Pointer extends Efl.Object implements Efl.Input.Event, Efl.Input
             has: bool; [[$true if input value is valid, $false otherwise]]
          }
       }
-      @property value @beta  {
+      @property value  {
          [[Represents a generic value for this event.
 
            Refer to the documentation of @Efl.Input.Value for each value's
@@ -35,6 +38,8 @@ class Efl.Input.Pointer extends Efl.Object implements Efl.Input.Event, Efl.Input
            radians, or in a range of [-1, 1] or [0, 1]. Some values are
            discrete values (integers) and thus should preferably be queried
            with the other methods of this class.
+
+           @since 1.30
          ]]
          set {
             return: bool; [[$false if the value could not be set.]]
