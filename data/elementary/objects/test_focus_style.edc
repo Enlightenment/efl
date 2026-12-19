@@ -442,6 +442,7 @@ collections {
 
 // the elm styles below inherit their look from these shared bodies
 #include "../../../data/elementary/themes/edc/shared/button.edc"
+#include "../../../data/elementary/themes/edc/shared/check.edc"
 
 // to customize check default style
 #include "../../../data/elementary/themes/edc/elm/check.edc"

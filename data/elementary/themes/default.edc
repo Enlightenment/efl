@@ -21,6 +21,8 @@ collections {
 
 // shared bodies, inherited by both trees
 #include "edc/shared/button.edc"
+#include "edc/shared/radio.edc"
+#include "edc/shared/check.edc"
 
 // elm
 #include "edc/elm/bg.edc"
