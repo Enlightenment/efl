@@ -7,8 +7,8 @@
 
 static void _ecore_wl2_window_hide_send(Ecore_Wl2_Window *window);
 
-void
-_ecore_wl2_window_semi_free(Ecore_Wl2_Window *window)
+static void
+_ecore_wl2_window_shell_surface_destroy(Ecore_Wl2_Window *window)
 {
    if (window->xdg_popup) xdg_popup_destroy(window->xdg_popup);
    window->xdg_popup = NULL;
@@ -27,6 +27,12 @@ _ecore_wl2_window_semi_free(Ecore_Wl2_Window *window)
 
    if (window->zxdg_surface) zxdg_surface_v6_destroy(window->zxdg_surface);
    window->zxdg_surface = NULL;
+}
+
+void
+_ecore_wl2_window_semi_free(Ecore_Wl2_Window *window)
+{
+   _ecore_wl2_window_shell_surface_destroy(window);
 
    if (window->input_ack.obj) efl_input_ack_v1_destroy(window->input_ack.obj);
    memset(&window->input_ack, 0, sizeof(window->input_ack));
@@ -285,6 +291,10 @@ _window_shell_surface_create(Ecore_Wl2_Window *window)
 
    window->xdg_configure_ack = xdg_surface_ack_configure;
    window->pending.configure = EINA_TRUE;
+   /* The window geometry is state of the xdg_surface: a new one needs it */
+   if ((window->set_config.geometry.w > 0) &&
+       (window->set_config.geometry.h > 0))
+     window->pending.geom = EINA_TRUE;
    if (window->display->wl.efl_hints)
      {
         if (window->aspect.set)
@@ -619,6 +629,10 @@ ecore_wl2_window_hide(Ecore_Wl2_Window *window)
         ecore_wl2_window_commit(window, EINA_TRUE);
         window->commit_pending = EINA_FALSE;
      }
+
+   /* xdg-shell discards all the state of an unmapped toplevel: the next
+    * show maps the window as a new one, with new shell surfaces */
+   _ecore_wl2_window_shell_surface_destroy(window);
 
    /* The commit added a callback, disconnect it */
    if (window->callback)

@@ -57,6 +57,16 @@ _run_until(Eina_Bool (*done)(void *data), void *data)
    ck_assert_msg(!run.timed_out, "the compositor never got what was waited for");
 }
 
+/* A test fails on any error the libraries log, safety checks included */
+static unsigned int _errors;
+
+static void
+_log_cb(const Eina_Log_Domain *d, Eina_Log_Level level, const char *file, const char *fnc, int line, const char *fmt, void *data, va_list args)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) _errors++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, data, args);
+}
+
 static Eina_Bool
 _display_ready(void *data)
 {
@@ -78,6 +88,8 @@ _connect(void)
 {
    Ecore_Wl2_Display *disp;
 
+   _errors = 0;
+   eina_log_print_cb_set(_log_cb, NULL);
    mock_start(EINA_FALSE);
    disp = ecore_wl2_display_connect(mock.name);
    ck_assert(disp != NULL);
@@ -93,6 +105,8 @@ _disconnect(Ecore_Wl2_Display *disp)
    ecore_evas_shutdown();
    ecore_wl2_display_disconnect(disp);
    mock_stop();
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_uint_eq(_errors, 0);
 }
 
 /* A 100x100 canvas in a frame of fw x fh, not shown yet */
@@ -175,6 +189,29 @@ _max_set(Ecore_Evas *ee, const Mock_Surface *s, int w, int h)
 
    ecore_evas_size_max_set(ee, w, h);
    _run_until_count(&s->max_sizes, max_sizes + 1);
+}
+
+static Eina_Bool
+_buffer_committed_since(void *data)
+{
+   unsigned int *since = data;
+   unsigned int i;
+
+   for (i = *since; i < mock.ncommits; i++)
+     if (mock.commits[i].has_buffer) return EINA_TRUE;
+   return EINA_FALSE;
+}
+
+/* Hide the window, show it again, and wait for its next buffer */
+static void
+_window_reshow(Ecore_Evas *ee)
+{
+   unsigned int ncommits;
+
+   ecore_evas_hide(ee);
+   ncommits = mock.ncommits;
+   ecore_evas_show(ee);
+   _run_until(_buffer_committed_since, &ncommits);
 }
 
 static void
@@ -325,6 +362,29 @@ EFL_START_TEST(wl2_frame_change_keeps_unset_size_hints)
 }
 EFL_END_TEST
 
+/* xdg-shell discards the state of a hidden window: shown again, it is
+ * configured as a new one, and tells the compositor its geometry again */
+EFL_START_TEST(wl2_frame_reshow_maps_a_new_window)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _shadowed_window_new();
+   unsigned int acks, geometries;
+   Mock_Surface *s;
+
+   s = _window_show(ee);
+   acks = s->acks;
+   geometries = s->geometries;
+
+   _window_reshow(ee);
+   ck_assert_uint_gt(s->acks, acks);
+   ck_assert_uint_gt(s->geometries, geometries);
+   _assert_geometry(s, 4, 2, 100, 130);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -341,5 +401,6 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_test(tc, wl2_frame_size_hints_without_shadow);
    tcase_add_test(tc, wl2_frame_change_resends_size_hints);
    tcase_add_test(tc, wl2_frame_change_keeps_unset_size_hints);
+   tcase_add_test(tc, wl2_frame_reshow_maps_a_new_window);
    tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }

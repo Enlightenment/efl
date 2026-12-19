@@ -150,6 +150,10 @@ _window_v6_shell_surface_create(Ecore_Wl2_Window *window)
 
    window->zxdg_configure_ack = zxdg_surface_v6_ack_configure;
    window->pending.configure = EINA_TRUE;
+   /* The window geometry is state of the xdg_surface: a new one needs it */
+   if ((window->set_config.geometry.w > 0) &&
+       (window->set_config.geometry.h > 0))
+     window->pending.geom = EINA_TRUE;
 
    if (window->type == ECORE_WL2_WINDOW_TYPE_MENU)
      _window_v6_popup_create(window);

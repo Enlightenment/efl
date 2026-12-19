@@ -77,7 +77,8 @@ _ecore_evas_wl_common_animator_register(Ecore_Evas *ee)
 
    edata->frame =
      ecore_wl2_window_frame_callback_add(edata->win, _anim_cb_tick, ee);
-   if (!ecore_wl2_window_pending_get(edata->win) && !ee->in_async_render &&
+   if (!ecore_wl2_window_pending_get(edata->win) &&
+       !edata->win->pending.configure && !ee->in_async_render &&
        !ee->animator_ticked && !ee->animator_ran && !ee->draw_block)
      ecore_wl2_window_false_commit(edata->win);
    edata->ticking = EINA_TRUE;
@@ -103,7 +104,8 @@ _ecore_evas_wl_common_evas_changed(Ecore_Evas *ee, Eina_Bool changed)
    if (changed) return;
 
    edata = (Ecore_Evas_Engine_Wl_Data *)ee->engine.data;
-   if (edata->ticking && !ecore_wl2_window_pending_get(edata->win))
+   if (edata->ticking && !ecore_wl2_window_pending_get(edata->win) &&
+       !edata->win->pending.configure)
      ecore_wl2_window_false_commit(edata->win);
 }
 

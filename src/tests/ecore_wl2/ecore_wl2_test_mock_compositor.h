@@ -48,8 +48,11 @@ struct _Mock_Surface
    /* The last min and max sizes of the toplevel, and how many came */
    int min_w, min_h, max_w, max_h;
    unsigned int min_sizes, max_sizes;
-   /* The last window geometry of the xdg_surface */
+   /* The last window geometry of the xdg_surface, and how many came */
    int geom_x, geom_y, geom_w, geom_h;
+   unsigned int geometries;
+   /* The configures of its xdg_surfaces the client acked */
+   unsigned int acks;
    Eina_Bool time_set : 1;
    Eina_Bool configured : 1;
 };
@@ -452,6 +455,15 @@ _mock_xdg_surface_window_geometry(struct wl_client *client EINA_UNUSED, struct w
    s->geom_y = y;
    s->geom_w = w;
    s->geom_h = h;
+   s->geometries++;
+}
+
+static void
+_mock_xdg_surface_ack_configure(struct wl_client *client EINA_UNUSED, struct wl_resource *res, uint32_t serial EINA_UNUSED)
+{
+   Mock_Surface *s = wl_resource_get_user_data(res);
+
+   s->acks++;
 }
 
 static const struct xdg_surface_interface _mock_xdg_surface_impl =
@@ -460,7 +472,7 @@ static const struct xdg_surface_interface _mock_xdg_surface_impl =
    _mock_xdg_surface_get_toplevel,
    _mock_xdg_surface_get_popup,
    _mock_xdg_surface_window_geometry,
-   _mock_noop_u,
+   _mock_xdg_surface_ack_configure,
 };
 
 static void
@@ -476,6 +488,9 @@ _mock_wm_base_get_xdg_surface(struct wl_client *client, struct wl_resource *res,
 
    s->xdg_surface = wl_resource_create(client, &xdg_surface_interface,
                                        wl_resource_get_version(res), id);
+   /* A new xdg_surface is mapped as a new window: its first commit is the
+    * initial one, that the compositor answers with a configure */
+   s->configured = EINA_FALSE;
    wl_resource_set_implementation(s->xdg_surface, &_mock_xdg_surface_impl,
                                   s, NULL);
 }
