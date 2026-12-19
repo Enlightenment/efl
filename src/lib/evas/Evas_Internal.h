@@ -146,10 +146,10 @@ _efl_input_lock_to_string(Efl_Input_Lock lock)
      {
       default:
       case EFL_INPUT_LOCK_NONE:    return NULL;
-      case EFL_INPUT_LOCK_NUM:     return "Num";
-      case EFL_INPUT_LOCK_CAPS:    return "Caps";
-      case EFL_INPUT_LOCK_SCROLL:  return "Scroll";
-      case EFL_INPUT_LOCK_SHIFT:   return "Shift";
+      case EFL_INPUT_LOCK_NUM:     return "Num_Lock";
+      case EFL_INPUT_LOCK_CAPS:    return "Caps_Lock";
+      case EFL_INPUT_LOCK_SCROLL:  return "Scroll_Lock";
+      case EFL_INPUT_LOCK_SHIFT:   return "Shift_Lock";
      }
 }
 

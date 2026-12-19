@@ -738,6 +738,78 @@ EFL_START_TEST(evas_test_events_seat_event_filter)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Efl_Input_Device *seat[2];
+   Eina_Bool shift[3];
+   Eina_Bool caps[3];
+   unsigned int count;
+} Key_State;
+
+static void
+_key_state_cb(void *data, const Efl_Event *ev)
+{
+   Key_State *ks = data;
+
+   /* the seat of the event first, then the two seats asked for by name */
+   ks->shift[0] = efl_input_modifier_enabled_get(ev->info, EFL_INPUT_MODIFIER_SHIFT, NULL);
+   ks->shift[1] = efl_input_modifier_enabled_get(ev->info, EFL_INPUT_MODIFIER_SHIFT, ks->seat[0]);
+   ks->shift[2] = efl_input_modifier_enabled_get(ev->info, EFL_INPUT_MODIFIER_SHIFT, ks->seat[1]);
+   ks->caps[0] = efl_input_lock_enabled_get(ev->info, EFL_INPUT_LOCK_CAPS, NULL);
+   ks->caps[1] = efl_input_lock_enabled_get(ev->info, EFL_INPUT_LOCK_CAPS, ks->seat[0]);
+   ks->caps[2] = efl_input_lock_enabled_get(ev->info, EFL_INPUT_LOCK_CAPS, ks->seat[1]);
+   ks->count++;
+}
+
+/* Modifiers and locks are the state of one seat's keyboards. */
+EFL_START_TEST(evas_test_events_seat_modifiers)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *one, *two;
+   Key_State from_a, from_b;
+   Test_Seat a, b;
+
+   _test_seat_with_keyboard_add(evas, &a, "seat-a");
+   _test_seat_with_keyboard_add(evas, &b, "seat-b");
+   one = _seat_rect_add(evas, 0, 0, 100, 100);
+   two = _seat_rect_add(evas, 120, 0, 100, 100);
+   memset(&from_a, 0, sizeof(from_a));
+   memset(&from_b, 0, sizeof(from_b));
+   from_a.seat[0] = from_b.seat[0] = a.seat;
+   from_a.seat[1] = from_b.seat[1] = b.seat;
+   efl_event_callback_add(one, EFL_EVENT_KEY_DOWN, _key_state_cb, &from_a);
+   efl_event_callback_add(two, EFL_EVENT_KEY_DOWN, _key_state_cb, &from_b);
+   ck_assert(efl_canvas_object_seat_focus_add(one, a.seat));
+   ck_assert(efl_canvas_object_seat_focus_add(two, b.seat));
+
+   evas_seat_key_modifier_on(evas, "Shift", a.seat);
+   evas_seat_key_lock_on(evas, "Caps_Lock", b.seat);
+
+   _key_feed(evas, a.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(from_a.count, 1);
+   ck_assert(from_a.shift[0]);
+   ck_assert(from_a.shift[1]);
+   ck_assert(!from_a.shift[2]);
+   ck_assert(!from_a.caps[0]);
+   ck_assert(!from_a.caps[1]);
+   ck_assert(from_a.caps[2]);
+
+   _key_feed(evas, b.keyboard, "x", EINA_TRUE);
+   ck_assert_uint_eq(from_b.count, 1);
+   ck_assert(!from_b.shift[0]);
+   ck_assert(from_b.shift[1]);
+   ck_assert(!from_b.shift[2]);
+   ck_assert(from_b.caps[0]);
+   ck_assert(!from_b.caps[1]);
+   ck_assert(from_b.caps[2]);
+
+   _test_seat_del(&a);
+   _test_seat_del(&b);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
 void evas_test_events(TCase *tc)
 {
    tcase_add_test(tc, evas_test_events_frozen_mouse_up);
@@ -752,4 +824,5 @@ void evas_test_events(TCase *tc)
    tcase_add_test(tc, evas_test_events_seat_pointer_mode);
    tcase_add_test(tc, evas_test_events_seat_focus);
    tcase_add_test(tc, evas_test_events_seat_event_filter);
+   tcase_add_test(tc, evas_test_events_seat_modifiers);
 }
