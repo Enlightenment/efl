@@ -3806,9 +3806,15 @@ EAPI Eina_Bool   ecore_evas_draw_frame_get(const Ecore_Evas *ee) EINA_DEPRECATED
  * Note that the framespace contains both a shadow or glow around the window,
  * and the window borders (title bar, etc...).
  *
+ * @param ee The Ecore_Evas to set the shadow of.
+ * @param l The width of the shadow on the left of the window.
+ * @param r The width of the shadow on the right of the window.
+ * @param t The height of the shadow above the window.
+ * @param b The height of the shadow below the window.
+ *
  * @since 1.19
  */
-EAPI void        ecore_evas_shadow_geometry_set(Ecore_Evas *ee, int x, int y, int w, int h);
+EAPI void        ecore_evas_shadow_geometry_set(Ecore_Evas *ee, int l, int r, int t, int b);
 
 /**
  * @brief Gets shadow geometry for client-side decorations.
@@ -3816,9 +3822,19 @@ EAPI void        ecore_evas_shadow_geometry_set(Ecore_Evas *ee, int x, int y, in
  * Note that the framespace contains both a shadow or glow around the window,
  * and the window borders (title bar, etc...).
  *
+ * @param ee The Ecore_Evas to get the shadow of.
+ * @param l Where to return the width of the shadow on the left of the
+ *        window. May be @c NULL.
+ * @param r Where to return the width of the shadow on the right of the
+ *        window. May be @c NULL.
+ * @param t Where to return the height of the shadow above the window. May
+ *        be @c NULL.
+ * @param b Where to return the height of the shadow below the window. May
+ *        be @c NULL.
+ *
  * @since 1.19
  */
-EAPI void        ecore_evas_shadow_geometry_get(const Ecore_Evas *ee, int *x, int *y, int *w, int *h);
+EAPI void        ecore_evas_shadow_geometry_get(const Ecore_Evas *ee, int *l, int *r, int *t, int *b);
 
 /**
  * @brief Associates the given object to this ecore evas.
