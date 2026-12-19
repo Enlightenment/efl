@@ -20,9 +20,11 @@ collections {
 #include "colorclasses.edc"
 
 // shared bodies, inherited by both trees
+#include "edc/shared/variants.edc"
 #include "edc/shared/button.edc"
 #include "edc/shared/radio.edc"
 #include "edc/shared/check.edc"
+#include "edc/shared/tooltip.edc"
 
 // elm
 #include "edc/elm/bg.edc"

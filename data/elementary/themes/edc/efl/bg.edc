@@ -11,9 +11,16 @@ Group: efl/bg (@since 1.23)
       efl.content: Used for storing the main object for which this is the background
 */
 
+/* Also elm/bg/base/default: no programs and nothing inherits the legacy
+ * group, so one group under both names, with the legacy part names aliased
+ * onto the efl ones, serves both. */
 group { "efl/bg";
+   alias: "elm/bg/base/default";
    data.item: "version" "123";
    parts {
+      alias: "elm.swallow.rectangle"  "efl.rectangle";
+      alias: "elm.swallow.background" "efl.background";
+      alias: "elm.swallow.content"    "efl.content";
       part { name: "clipper"; type: RECT;
          description { state: "default" 0.0;
          }
