@@ -337,7 +337,7 @@ _inputs_timer2_cb(void *data)
    size_t cnt = 0;
    int i = 0;
 
-   it = efl_ui_win_pointer_iterate(win, 0);
+   it = efl_ui_win_pointer_iterate(win, NULL);
    EINA_ITERATOR_FOREACH(it, ptr)
      {
         double x, y;
@@ -400,7 +400,7 @@ _inputs_timer3_cb(void *data)
    size_t cnt = 0;
    int i = 0;
 
-   it = efl_ui_win_pointer_iterate(win, 0);
+   it = efl_ui_win_pointer_iterate(win, NULL);
    EINA_ITERATOR_FOREACH(it, ptr)
      {
         int tool, ok = 0;

@@ -469,6 +469,128 @@ EFL_START_TEST(efl_ui_win_test_device_added_removed)
 }
 EFL_END_TEST
 
+static void
+_touch_feed(Efl_Ui_Win *win, Efl_Input_Device *dev, Efl_Pointer_Action action,
+            int id, double x, double y)
+{
+   const Efl_Event_Description *desc;
+   Efl_Input_Pointer *ptr;
+
+   switch (action)
+     {
+      case EFL_POINTER_ACTION_IN: desc = EFL_EVENT_POINTER_IN; break;
+      case EFL_POINTER_ACTION_DOWN: desc = EFL_EVENT_POINTER_DOWN; break;
+      case EFL_POINTER_ACTION_UP: desc = EFL_EVENT_POINTER_UP; break;
+      default: desc = EFL_EVENT_POINTER_MOVE; break;
+     }
+
+   ptr = efl_add(EFL_INPUT_POINTER_CLASS, win);
+   efl_input_device_set(ptr, dev);
+   efl_input_pointer_touch_id_set(ptr, id);
+   efl_input_pointer_position_set(ptr, EINA_POSITION2D(x, y));
+   efl_input_pointer_action_set(ptr, action);
+   efl_event_callback_call(win, desc, ptr);
+   efl_del(ptr);
+}
+
+static Evas_Device *
+_touch_seat_add(Efl_Ui_Win *win, const char *name, Evas_Device **mouse)
+{
+   Evas *evas = evas_object_evas_get(win);
+   Evas_Device *seat;
+
+   seat = evas_device_add_full(evas, name, "a test seat", NULL, NULL,
+                               EVAS_DEVICE_CLASS_SEAT,
+                               EVAS_DEVICE_SUBCLASS_NONE);
+   ck_assert_ptr_ne(seat, NULL);
+   *mouse = evas_device_add_full(evas, name, "a test mouse", seat, NULL,
+                                 EVAS_DEVICE_CLASS_MOUSE,
+                                 EVAS_DEVICE_SUBCLASS_NONE);
+   ck_assert_ptr_ne(*mouse, NULL);
+   _touch_feed(win, *mouse, EFL_POINTER_ACTION_IN, 0, 0, 0);
+   return seat;
+}
+
+/* Returns how many fingers the seat has, and checks each one: the id it was
+ * fed with, where it is, and the seat as its device. */
+static unsigned int
+_touch_seat_check(Efl_Ui_Win *win, Efl_Input_Device *seat, Efl_Input_Device *expected,
+                  const int *ids, const Eina_Position2D *pos, unsigned int n)
+{
+   Efl_Input_Pointer *ptr;
+   Eina_Iterator *it;
+   unsigned int count = 0, i;
+
+   it = efl_ui_win_pointer_iterate(win, seat);
+   EINA_ITERATOR_FOREACH(it, ptr)
+     {
+        Eina_Position2D p = efl_input_pointer_position_get(ptr);
+        int id = efl_input_pointer_touch_id_get(ptr);
+
+        for (i = 0; i < n; i++)
+          if (ids[i] == id) break;
+        ck_assert_int_lt(i, n);
+        ck_assert_int_eq(p.x, pos[i].x);
+        ck_assert_int_eq(p.y, pos[i].y);
+        ck_assert_ptr_eq(efl_input_device_get(ptr), expected);
+        count++;
+     }
+   if (it) eina_iterator_free(it);
+   return count;
+}
+
+/* The fingers of two seats come out apart, even with the same touch ids. */
+EFL_START_TEST(efl_ui_win_test_pointer_iterate_seats)
+{
+   const int ids_a[] = { 1 }, ids_b[] = { 1, 2 };
+   const Eina_Position2D pos_a[] = { { 10, 10 } },
+                         pos_b[] = { { 50, 60 }, { 80, 90 } },
+                         pos_a2[] = { { 15, 25 } },
+                         pos_d[] = { { 30, 40 } };
+   Evas_Device *seat_a, *seat_b, *mouse_a, *mouse_b, *def;
+   Efl_Ui_Win *win;
+
+   win = efl_add(EFL_UI_WIN_CLASS, efl_main_loop_get());
+   def = efl_canvas_scene_seat_default_get(win);
+   seat_a = _touch_seat_add(win, "seat-a", &mouse_a);
+   seat_b = _touch_seat_add(win, "seat-b", &mouse_b);
+
+   /* nothing down yet */
+   ck_assert_ptr_eq(efl_ui_win_pointer_iterate(win, seat_a), NULL);
+   ck_assert_ptr_eq(efl_ui_win_pointer_iterate(win, NULL), NULL);
+
+   _touch_feed(win, mouse_a, EFL_POINTER_ACTION_DOWN, 1, 10, 10);
+   _touch_feed(win, mouse_b, EFL_POINTER_ACTION_DOWN, 1, 50, 60);
+   _touch_feed(win, mouse_b, EFL_POINTER_ACTION_DOWN, 2, 80, 90);
+   _touch_feed(win, NULL, EFL_POINTER_ACTION_DOWN, 1, 30, 40);
+
+   ck_assert_uint_eq(_touch_seat_check(win, seat_a, seat_a, ids_a, pos_a, 1), 1);
+   ck_assert_uint_eq(_touch_seat_check(win, seat_b, seat_b, ids_b, pos_b, 2), 2);
+   /* $null is the default seat, which is also what a device-less event is */
+   ck_assert_uint_eq(_touch_seat_check(win, NULL, def, ids_a, pos_d, 1), 1);
+   ck_assert_uint_eq(_touch_seat_check(win, def, def, ids_a, pos_d, 1), 1);
+
+   /* a finger moved on one seat is not moved on the other */
+   _touch_feed(win, mouse_a, EFL_POINTER_ACTION_MOVE, 1, 15, 25);
+   ck_assert_uint_eq(_touch_seat_check(win, seat_a, seat_a, ids_a, pos_a2, 1), 1);
+   ck_assert_uint_eq(_touch_seat_check(win, seat_b, seat_b, ids_b, pos_b, 2), 2);
+
+   /* and one that goes up leaves the other seats alone */
+   _touch_feed(win, mouse_a, EFL_POINTER_ACTION_UP, 1, 15, 25);
+   ck_assert_ptr_eq(efl_ui_win_pointer_iterate(win, seat_a), NULL);
+   ck_assert_uint_eq(_touch_seat_check(win, seat_b, seat_b, ids_b, pos_b, 2), 2);
+
+   /* a seat that goes away takes its fingers along */
+   evas_device_del(mouse_b);
+   evas_device_del(seat_b);
+   ck_assert_uint_eq(_touch_seat_check(win, NULL, def, ids_a, pos_d, 1), 1);
+
+   evas_device_del(mouse_a);
+   evas_device_del(seat_a);
+   efl_del(win);
+}
+EFL_END_TEST
+
 /* Any angle is taken, and kept as the same angle between 0 and 359. */
 EFL_START_TEST(efl_ui_win_test_rotation_normalized)
 {
@@ -917,6 +1039,7 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_efl_input_interface_pointer_cancel);
    tcase_add_test(tc, efl_ui_win_test_background_load);
    tcase_add_test(tc, efl_ui_win_test_device_added_removed);
+   tcase_add_test(tc, efl_ui_win_test_pointer_iterate_seats);
    tcase_add_test(tc, efl_ui_win_test_rotation_normalized);
    tcase_add_test(tc, efl_ui_win_test_type);
    tcase_add_test(tc, efl_ui_win_test_content_replaced);

@@ -2690,20 +2690,17 @@ _input_pointer_iterator_free(Input_Pointer_Iterator *it)
 
 EOLIAN static Eina_Iterator *
 _efl_ui_win_pointer_iterate(const Eo *obj, Efl_Ui_Win_Data *sd,
-                                       Eina_Bool hover EINA_UNUSED)
+                            Efl_Input_Device *seat)
 {
    Input_Pointer_Iterator *it;
    Eina_List *list = NULL;
-   int i, cnt;
-
-   // Note: "hover" is here as a possible extension to this API. At the moment
-   // I don't have any device that could track the position of hovering fingers
-   // and Evas also wouldn't track those.
+   unsigned int i, cnt;
 
    ELM_WIDGET_DATA_GET_OR_RETURN(obj, wd, NULL);
 
-   cnt = evas_touch_point_list_count(sd->evas);
+   cnt = evas_canvas_seat_touch_point_count(sd->evas, seat);
    if (!cnt) return NULL;
+   if (!seat) seat = efl_canvas_scene_seat_default_get(sd->evas);
 
    it = calloc(1, sizeof(*it));
    if (!it) return NULL;
@@ -2716,15 +2713,20 @@ _efl_ui_win_pointer_iterate(const Eo *obj, Efl_Ui_Win_Data *sd,
         Evas_Touch_Point_State state;
         Efl_Input_Pointer *ptr;
         double x, y;
+        int id;
+
+        if (!evas_canvas_seat_touch_point_nth_get(sd->evas, seat, i, &id,
+                                                  &state, &x, &y))
+          break;
 
         ptr = efl_input_pointer_instance_get( (Eo *) obj, (void **) &ptrdata);
         if (!ptrdata) break;
 
-        ptrdata->touch_id = evas_touch_point_list_nth_id_get(sd->evas, i);
+        efl_replace(&ptrdata->device, seat);
+        ptrdata->touch_id = id;
         _efl_input_value_mark(ptrdata, EFL_INPUT_VALUE_TOUCH_ID);
 
         // Note that "still" maps to "down" here.
-        state = evas_touch_point_list_nth_state_get(sd->evas, i);
         switch (state)
           {
            case EVAS_TOUCH_POINT_DOWN:   ptrdata->action = EFL_POINTER_ACTION_DOWN; break;
@@ -2735,7 +2737,6 @@ _efl_ui_win_pointer_iterate(const Eo *obj, Efl_Ui_Win_Data *sd,
            default:                      ptrdata->action = EFL_POINTER_ACTION_NONE; break;
           }
 
-        evas_canvas_touch_point_list_nth_xy_get(sd->evas, i, &x, &y);
         _efl_input_value_mark(ptrdata, EFL_INPUT_VALUE_X);
         _efl_input_value_mark(ptrdata, EFL_INPUT_VALUE_Y);
         ptrdata->cur.x = x;

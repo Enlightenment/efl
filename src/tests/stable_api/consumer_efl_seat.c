@@ -23,7 +23,7 @@ on_device(void *data EINA_UNUSED, const Efl_Event *ev)
 static void
 never_called(Eo *win, Eo *obj, Eo *event)
 {
-   Eina_Iterator *seats;
+   Eina_Iterator *seats, *fingers;
    Efl_Input_Device *seat, *dev;
    Eina_Position2D pos;
 
@@ -38,6 +38,10 @@ never_called(Eo *win, Eo *obj, Eo *event)
    efl_event_callback_add(win, EFL_CANVAS_SCENE_EVENT_DEVICE_ADDED, on_device, NULL);
    efl_event_callback_add(win, EFL_CANVAS_SCENE_EVENT_DEVICE_CHANGED, on_device, NULL);
    efl_event_callback_add(win, EFL_CANVAS_SCENE_EVENT_DEVICE_REMOVED, on_device, NULL);
+
+   /* the fingers on a window, one seat at a time */
+   fingers = efl_ui_win_pointer_iterate(win, seat);
+   eina_iterator_free(fingers);
 
    /* where a given seat's pointer is */
    efl_canvas_scene_pointer_position_get(win, seat, &pos);
