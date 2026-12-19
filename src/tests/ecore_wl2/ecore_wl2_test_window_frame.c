@@ -385,6 +385,30 @@ EFL_START_TEST(wl2_frame_reshow_maps_a_new_window)
 }
 EFL_END_TEST
 
+EFL_START_TEST(wl2_frame_reshow_resends_size_hints)
+{
+   Ecore_Wl2_Display *disp = _connect();
+   Ecore_Evas *ee = _window_new(42, 70);
+   unsigned int min_sizes, max_sizes;
+   Mock_Surface *s;
+
+   ecore_evas_size_min_set(ee, 50, 40);
+   ecore_evas_size_max_set(ee, 300, 200);
+   s = _window_show(ee);
+   min_sizes = s->min_sizes;
+   max_sizes = s->max_sizes;
+
+   _window_reshow(ee);
+   ck_assert_uint_gt(s->min_sizes, min_sizes);
+   ck_assert_uint_gt(s->max_sizes, max_sizes);
+   _assert_min(s, 92, 110);
+   _assert_max(s, 342, 270);
+
+   ecore_evas_free(ee);
+   _disconnect(disp);
+}
+EFL_END_TEST
+
 static void
 _teardown(void)
 {
@@ -402,5 +426,6 @@ ecore_wl2_test_window_frame(TCase *tc)
    tcase_add_test(tc, wl2_frame_change_resends_size_hints);
    tcase_add_test(tc, wl2_frame_change_keeps_unset_size_hints);
    tcase_add_test(tc, wl2_frame_reshow_maps_a_new_window);
+   tcase_add_test(tc, wl2_frame_reshow_resends_size_hints);
    tcase_add_test(tc, wl2_frame_size_hints_before_show);
 }

@@ -2144,6 +2144,9 @@ _ecore_evas_wl_common_show(Ecore_Evas *ee)
         _ecore_evas_wayland_window_update(ee, wdata, ee->alpha);
 
         ecore_wl2_window_show(wdata->win);
+        /* A window shown again has a new toplevel, told none of the sizes */
+        if (wdata->min_size_given) wdata->win->pending.min = 1;
+        if (wdata->max_size_given) wdata->win->pending.max = 1;
         _ecore_evas_wl_common_size_hints_send(ee, wdata);
         einfo = (Evas_Engine_Info_Wayland *)evas_engine_info_get(ee->evas);
         if (einfo)
