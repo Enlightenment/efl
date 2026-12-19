@@ -499,29 +499,17 @@ _evas_device_top_get(const Evas *eo_e)
 }
 
 EOLIAN Eina_Bool
-_evas_canvas_efl_canvas_scene_pointer_position_get(const Eo *eo_e, Evas_Public_Data *e, Efl_Input_Device *seat, Eina_Position2D *pos)
+_evas_canvas_efl_canvas_scene_pointer_position_get(const Eo *eo_e EINA_UNUSED, Evas_Public_Data *e, Efl_Input_Device *seat, Eina_Position2D *pos)
 {
-   Eina_Iterator *it;
-   Eo *child;
+   Evas_Pointer_Data *pdata;
 
    if (!pos) return EINA_FALSE;
 
    *pos = EINA_POSITION2D(0, 0);
    if (!e->default_seat) return EINA_FALSE;
-   if (!seat)
-     {
-        evas_pointer_canvas_xy_get(eo_e, &pos->x, &pos->y);
-        return EINA_TRUE;
-     }
-   it = efl_input_device_children_iterate(seat);
-   EINA_SAFETY_ON_NULL_RETURN_VAL(it, EINA_FALSE);
-
-   EINA_ITERATOR_FOREACH(it, child)
-     if (_is_pointer((Evas_Device_Class)efl_input_device_type_get(child)))
-       break;
-   if (child)
-     *pos = efl_input_pointer_position_get(child);
-
-   eina_iterator_free(it);
-   return !!child;
+   if (!seat) seat = e->default_seat;
+   pdata = _evas_pointer_data_by_device_get(e, seat);
+   if (!pdata) return EINA_FALSE;
+   *pos = EINA_POSITION2D(pdata->seat->x, pdata->seat->y);
+   return EINA_TRUE;
 }

@@ -442,6 +442,124 @@ EFL_START_TEST(evas_test_events_seat_device_events)
 }
 EFL_END_TEST
 
+/* Each seat has a pointer of its own: where it is, whether it is inside the
+ * canvas or an object, and which object it presses. */
+EFL_START_TEST(evas_test_events_seat_pointers)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *left, *right;
+   Eina_Position2D pos;
+   Efl_Input_Device *bare;
+   Test_Seat a, b;
+   Seat_Hits left_down, right_down;
+
+   _test_seat_add(evas, &a, "seat-a");
+   _test_seat_add(evas, &b, "seat-b");
+   left = _seat_rect_add(evas, 0, 0, 100, 100);
+   right = _seat_rect_add(evas, 120, 0, 100, 100);
+   left_down = (Seat_Hits) SEAT_HITS(a, b);
+   right_down = (Seat_Hits) SEAT_HITS(a, b);
+   efl_event_callback_add(left, EFL_EVENT_POINTER_DOWN, _seat_hit_cb, &left_down);
+   efl_event_callback_add(right, EFL_EVENT_POINTER_DOWN, _seat_hit_cb, &right_down);
+
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_MOVE, 0, 10, 20);
+   _touch_feed(evas, b.mouse, EFL_POINTER_ACTION_MOVE, 0, 150, 60);
+
+   ck_assert(efl_canvas_scene_pointer_position_get(evas, a.seat, &pos));
+   ck_assert_int_eq(pos.x, 10);
+   ck_assert_int_eq(pos.y, 20);
+   ck_assert(efl_canvas_scene_pointer_position_get(evas, b.seat, &pos));
+   ck_assert_int_eq(pos.x, 150);
+   ck_assert_int_eq(pos.y, 60);
+
+   /* a seat that has no pointer has no position */
+   bare = evas_device_add_full(evas, "seat-bare", "a seat without devices",
+                               NULL, NULL, EVAS_DEVICE_CLASS_SEAT,
+                               EVAS_DEVICE_SUBCLASS_NONE);
+   ck_assert_ptr_ne(bare, NULL);
+   ck_assert(!efl_canvas_scene_pointer_position_get(evas, bare, &pos));
+   ck_assert_int_eq(pos.x, 0);
+   ck_assert_int_eq(pos.y, 0);
+
+   /* each seat's pointer is inside the object under it, and only that one */
+   ck_assert(efl_canvas_pointer_inside_get(left, a.seat));
+   ck_assert(!efl_canvas_pointer_inside_get(left, b.seat));
+   ck_assert(!efl_canvas_pointer_inside_get(right, a.seat));
+   ck_assert(efl_canvas_pointer_inside_get(right, b.seat));
+
+   /* a press is delivered to the object under the pointer that pressed */
+   _button_feed(evas, a.mouse, EINA_TRUE, 10, 20);
+   ck_assert_uint_eq(left_down.count[0], 1);
+   ck_assert_uint_eq(left_down.count[1], 0);
+   ck_assert_uint_eq(right_down.count[0] + right_down.count[1], 0);
+   _button_feed(evas, b.mouse, EINA_TRUE, 150, 60);
+   ck_assert_uint_eq(right_down.count[1], 1);
+   ck_assert_uint_eq(right_down.count[0], 0);
+   ck_assert_uint_eq(left_down.count[0], 1);
+   ck_assert_uint_eq(left_down.count[1], 0);
+   ck_assert_uint_eq(left_down.other + right_down.other, 0);
+   _button_feed(evas, a.mouse, EINA_FALSE, 10, 20);
+   _button_feed(evas, b.mouse, EINA_FALSE, 150, 60);
+
+   /* one pointer leaving the canvas leaves the other seat's alone */
+   ck_assert(efl_canvas_pointer_inside_get(evas, a.seat));
+   ck_assert(efl_canvas_pointer_inside_get(evas, b.seat));
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_OUT, 0, 10, 20);
+   ck_assert(!efl_canvas_pointer_inside_get(evas, a.seat));
+   ck_assert(efl_canvas_pointer_inside_get(evas, b.seat));
+   ck_assert(!efl_canvas_pointer_inside_get(left, a.seat));
+   ck_assert(efl_canvas_pointer_inside_get(right, b.seat));
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_IN, 0, 10, 20);
+   ck_assert(efl_canvas_pointer_inside_get(evas, a.seat));
+
+   _test_seat_del(&a);
+   _test_seat_del(&b);
+   evas_device_del(bare);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
+/* $null stands for the default seat, also once its mouse is gone. */
+EFL_START_TEST(evas_test_events_seat_pointer_position_default)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Efl_Input_Device *seat_default, *mouse_default;
+   Eina_Position2D by_null, by_seat;
+   Eina_Bool got_null, got_seat;
+   Test_Seat a;
+
+   seat_default = efl_canvas_scene_seat_default_get(evas);
+   ck_assert_ptr_ne(seat_default, NULL);
+   mouse_default = efl_canvas_scene_device_get(evas, "Mouse");
+   ck_assert_ptr_ne(mouse_default, NULL);
+   _test_seat_add(evas, &a, "seat-a");
+   _touch_feed(evas, a.mouse, EFL_POINTER_ACTION_MOVE, 0, 10, 20);
+
+   got_null = efl_canvas_scene_pointer_position_get(evas, NULL, &by_null);
+   got_seat = efl_canvas_scene_pointer_position_get(evas, seat_default, &by_seat);
+   ck_assert(got_null);
+   ck_assert(got_seat);
+   ck_assert_int_eq(by_null.x, by_seat.x);
+   ck_assert_int_eq(by_null.y, by_seat.y);
+
+   evas_device_del(mouse_default);
+
+   by_null = EINA_POSITION2D(-1, -1);
+   by_seat = EINA_POSITION2D(-1, -1);
+   got_null = efl_canvas_scene_pointer_position_get(evas, NULL, &by_null);
+   got_seat = efl_canvas_scene_pointer_position_get(evas, seat_default, &by_seat);
+   ck_assert_int_eq(got_null, got_seat);
+   ck_assert_int_eq(by_null.x, by_seat.x);
+   ck_assert_int_eq(by_null.y, by_seat.y);
+   ck_assert(!((by_null.x == 10) && (by_null.y == 20)));
+
+   _test_seat_del(&a);
+
+   ecore_evas_free(ecore_evas_ecore_evas_get(evas));
+}
+EFL_END_TEST
+
 /* How a pointer grabs is set for one device and leaves the others alone. */
 EFL_START_TEST(evas_test_events_seat_pointer_mode)
 {
@@ -629,6 +747,8 @@ void evas_test_events(TCase *tc)
    tcase_add_test(tc, evas_test_events_touch_cancel_one_seat);
    tcase_add_test(tc, evas_test_events_seat_lookup);
    tcase_add_test(tc, evas_test_events_seat_device_events);
+   tcase_add_test(tc, evas_test_events_seat_pointers);
+   tcase_add_test(tc, evas_test_events_seat_pointer_position_default);
    tcase_add_test(tc, evas_test_events_seat_pointer_mode);
    tcase_add_test(tc, evas_test_events_seat_focus);
    tcase_add_test(tc, evas_test_events_seat_event_filter);
