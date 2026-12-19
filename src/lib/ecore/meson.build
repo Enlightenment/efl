@@ -126,6 +126,7 @@ ecore_src = files([
   'ecore_alloc.c',
   'ecore_anim.c',
   'ecore_app.c',
+  'ecore_app_scope.c',
   'ecore_events.c',
   'ecore_getopt.c',
   'ecore_glib.c',

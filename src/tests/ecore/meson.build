@@ -145,3 +145,20 @@ test('efl-app', efl_app_suite,
   env : test_env,
   timeout : master_timeout
 )
+
+# ecore_app_scope_attach() needs eldbus for a fake user manager, which the
+# ecore suite does not link. Without systemd, it moves nothing
+if get_option('systemd')
+  ecore_app_scope_suite = executable('ecore_app_scope_suite',
+    'ecore_app_scope_suite.c',
+    dependencies: [ecore, eldbus, check],
+    c_args : [
+    '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
+    '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
+  )
+
+  test('ecore-app-scope', ecore_app_scope_suite,
+    env : test_env,
+    timeout : master_timeout
+  )
+endif

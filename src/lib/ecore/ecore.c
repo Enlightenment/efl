@@ -411,6 +411,7 @@ ecore_shutdown(void)
        }
 #endif
 
+     _ecore_app_scope_shutdown();
      if (_ecore_fps_debug) _ecore_fps_debug_shutdown();
      _ecore_poller_shutdown();
      _ecore_animator_shutdown();

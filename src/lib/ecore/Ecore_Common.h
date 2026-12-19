@@ -2604,6 +2604,73 @@ EAPI void ecore_app_restart(void);
  */
 EAPI void ecore_app_no_system_modules(void);
 
+#ifdef EFL_BETA_API_SUPPORT
+/**
+ * @typedef Ecore_App_Scope
+ * A pending request to move a process into a systemd scope of its own.
+ * @since 1.30
+ */
+typedef struct _Ecore_App_Scope Ecore_App_Scope;
+
+/**
+ * @typedef Ecore_App_Scope_Cb
+ * Called once when a request of ecore_app_scope_attach() is over.
+ *
+ * @param data The data given to ecore_app_scope_attach().
+ * @param scope The request. It is freed when this returns.
+ * @param unit The name of the scope the process is in now, or @c NULL when
+ *        it could not be moved and stays where it was. Valid during the
+ *        call only.
+ * @since 1.30
+ */
+typedef void (*Ecore_App_Scope_Cb)(void *data, Ecore_App_Scope *scope, const char *unit);
+
+/**
+ * @brief Moves a process into a systemd scope of its own, as a desktop
+ * environment does with the applications it starts.
+ *
+ * @param pid The process to move, a child of the caller usually.
+ * @param launcher The program that starts it, such as "enlightenment" or
+ *        "terminology", or @c NULL.
+ * @param app_id What it is: the desktop file ID without ".desktop", or a
+ *        name of the launcher's own for what has no desktop file.
+ * @param slice The slice to put the scope in, or @c NULL for "app.slice".
+ *        "background.slice" gives it a lower share of the CPU and I/O.
+ * @param cb Called once, from the main loop, when the request is over. Never
+ *        called from within this function.
+ * @param data Passed to @p cb.
+ * @return The request, to give to ecore_app_scope_cancel(), or @c NULL when
+ *         @p pid, @p app_id or @p cb is invalid.
+ *
+ * The scope is named app-<launcher>-<app_id>-<random>.scope after
+ * https://systemd.io/DESKTOP_ENVIRONMENTS/ and created by the systemd user
+ * manager, which the process must belong to the user of. A process the
+ * caller starts then gets its own share of the CPU and of memory, rather
+ * than one it splits with the caller, and can be told apart, limited or
+ * stopped on its own.
+ *
+ * Only @p pid is moved. What it starts before @p cb is called stays where
+ * it was: to have everything a child runs in its scope, have the child wait
+ * before exec() until @p cb is called, on a pipe for instance.
+ *
+ * Without a systemd user manager, @p cb is called with a @c NULL unit.
+ * libsystemd is loaded when first needed: it is not a dependency.
+ *
+ * @since 1.30
+ */
+EAPI Ecore_App_Scope *ecore_app_scope_attach(pid_t pid, const char *launcher, const char *app_id, const char *slice, Ecore_App_Scope_Cb cb, const void *data);
+
+/**
+ * @brief Gives up a request of ecore_app_scope_attach().
+ *
+ * Its callback is not called. The process may still end up in the scope.
+ *
+ * @param scope The request, from ecore_app_scope_attach().
+ * @since 1.30
+ */
+EAPI void ecore_app_scope_cancel(Ecore_App_Scope *scope);
+#endif /* EFL_BETA_API_SUPPORT */
+
 /**
  * @}
  */

@@ -409,6 +409,7 @@ void _ecore_signal_pid_unregister(pid_t pid, int fd);
 
 void       _ecore_exe_init(void);
 void       _ecore_exe_shutdown(void);
+void       _ecore_app_scope_shutdown(void);
 #ifndef _WIN32
 Ecore_Exe *_ecore_exe_find(pid_t pid);
 void      *_ecore_exe_event_del_new(void);
