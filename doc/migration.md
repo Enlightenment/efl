@@ -134,6 +134,22 @@ could be created without a parent still can. The values of one option come toget
 giving `hintWeightX` without `hintWeightY` throws an `ArgumentException`. The C++ and
 TypeScript bindings are unchanged.
 
+**A directory is a stable model, and filters while it is read.** `Efl.Io.Model` is
+stable, together with `Efl.Io.Entry_Type`, `Efl.Io.Listing_Content` and
+`Efl.Io.Filter_Func`. Which entries become children is decided while the directory is read,
+before anything is built or stat()ed for them, and is said when the model is made (`path`,
+which is required, `filter_patterns`, `filter_content`, `hidden_files_visible` and
+`children_filter_set`, which are construction only and refused afterwards): several globs
+stand for one choice, as in "Images (`*.png` `*.jpg`)", and a directory is not refused by
+them, so the model can still be navigated. `children_filter_set` takes a path, a name and an
+entry type and may run on a worker thread, so it must not touch Eo or the main loop. It
+replaces the beta filter that was handed an `Eina_File_Direct_Info`, which no binding could
+express: a program that set the old one has to be rewritten. A file that appears while the
+directory is watched is told from a directory, so `directories_only` keeps a new folder and
+`files_only` refuses it. A model that was listing when its owner went away no longer reads
+what was freed. In C#, `Eio` is bound, and `Efl.Io.Model` takes these options as
+constructor arguments.
+
 **The eio memory burst limit has a default.** `eio_memory_burst_limit_get()` returns four
 megabytes until `eio_memory_burst_limit_set()` says otherwise, where it returned no limit. A
 thread listing a directory waits for the main loop once it holds that much, so the memory
