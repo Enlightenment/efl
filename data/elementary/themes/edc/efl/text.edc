@@ -592,6 +592,144 @@ group { "efl/text";
    }
 }
 
+/* Efl.Ui.Textbox's busy styles: the field the default style draws, and
+   something that moves in it while Efl.Ui.Busy.busy is set. Both are the
+   default group with parts added, so they follow it. */
+group { "efl/text:busy_spinner";
+   inherit: "efl/text";
+   IMAGE_RING("ringa", 160)
+   IMAGE_RING("ringb", 160)
+   IMAGE_RING("ringc", 160)
+   parts {
+      /* A square at the right end of the field, where the spinner turns. */
+      spacer { "busy_area";
+         scale: 1;
+         desc { "default";
+            rel1.offset: 2 2;
+            rel2.offset: -3 -3;
+            aspect: 1.0 1.0;
+            aspect_preference: VERTICAL;
+            align: 1.0 0.5;
+            max: 20 20;
+            offscale;
+         }
+      }
+      /* The text gives the spinner its room while it turns. */
+      part { name: "efl.text";
+         description { state: "busy" 0.0;
+            inherit: "default" 0.0;
+            rel2.to_x: "busy_area";
+            rel2.relative: 0.0 1.0;
+            rel2.offset: -3 -3;
+         }
+      }
+      part { name: "efl.text_guide";
+         description { state: "busy" 0.0;
+            inherit: "default" 0.0;
+            rel2.to_x: "busy_area";
+            rel2.relative: 0.0 1.0;
+            rel2.offset: -3 -3;
+         }
+      }
+      BUSY("busy_area", "efl,state,busy,on", "efl", "efl,state,busy,off", "efl")
+   }
+   programs {
+      program { signal: "efl,state,busy,on"; source: "efl";
+         action: STATE_SET "busy" 0.0;
+         target: "efl.text";
+         target: "efl.text_guide";
+      }
+      program { signal: "efl,state,busy,off"; source: "efl";
+         action: STATE_SET "default" 0.0;
+         target: "efl.text";
+         target: "efl.text_guide";
+      }
+   }
+}
+
+group { "efl/text:busy_bar";
+   inherit: "efl/text";
+   parts {
+      /* The bottom edge of the field, which the bar runs along. */
+      rect { "busy_track"; nomouse;
+         scale: 1;
+         desc { "default";
+            rel1.relative: 0.0 1.0;
+            rel1.offset: 0 -3;
+            rel2.offset: -1 -1;
+            color: 255 255 255 0; /* no cc */
+            hid;
+            offscale;
+         }
+         desc { "busy";
+            inherit: "default";
+            color: 255 255 255 255; /* no cc */
+            vis;
+         }
+      }
+      rect { "busy_bar"; nomouse;
+         clip_to: "busy_track";
+         desc { "default";
+            rel.to: "busy_track";
+            rel2.relative: 0.3 1.0;
+            color_class: "/fg/normal/progress/pulse";
+         }
+         desc { "right";
+            inherit: "default";
+            rel1.relative: 0.7 0.0;
+            rel2.relative: 1.0 1.0;
+         }
+         desc { "full";
+            inherit: "default";
+            rel2.relative: 1.0 1.0;
+         }
+      }
+   }
+   programs {
+      program { signal: "efl,state,busy,on"; source: "efl";
+         action: ACTION_STOP;
+         target: "busy-flash";
+         target: "busy-fade";
+         after: "busy-start";
+      }
+      program { name: "busy-start";
+         action: STATE_SET "busy";
+         target: "busy_track";
+         after: "busy-left";
+      }
+      program { name: "busy-left";
+         action: STATE_SET "default";
+         transition: SINUSOIDAL 0.8;
+         target: "busy_bar";
+         after: "busy-right";
+      }
+      program { name: "busy-right";
+         action: STATE_SET "right";
+         transition: SINUSOIDAL 0.8;
+         target: "busy_bar";
+         after: "busy-left";
+      }
+      /* Done: the bar fills the edge at once and fades away. */
+      program { signal: "efl,state,busy,off"; source: "efl";
+         action: ACTION_STOP;
+         target: "busy-left";
+         target: "busy-right";
+         after: "busy-flash";
+      }
+      program { name: "busy-flash";
+         action: STATE_SET "full";
+         transition: DECELERATE 0.15;
+         target: "busy_bar";
+         after: "busy-fade";
+      }
+      program { name: "busy-fade";
+         action: STATE_SET "default";
+         transition: SINUSOIDAL 0.4;
+         target: "busy_track";
+      }
+   }
+}
+
 group { "efl/text/magnifier";
    data.item: "version" "123";
    parts {

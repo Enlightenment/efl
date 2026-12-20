@@ -47,6 +47,8 @@ build_a_form(Eo *parent)
    efl_input_text_input_content_type_set(entry, EFL_INPUT_TEXT_CONTENT_TYPE_SENSITIVE_DATA);
    efl_ui_busy_set(entry, EINA_TRUE);
    (void) efl_ui_busy_get(entry);
+   (void) EFL_UI_TEXTBOX_STYLE_BUSY_SPINNER;
+   (void) EFL_UI_TEXTBOX_STYLE_BUSY_BAR;
 
    return box;
 }

@@ -456,6 +456,65 @@ EFL_START_TEST(busy_tells_a_file_opened_asynchronously)
 }
 EFL_END_TEST
 
+static Eo *
+_styled_textbox(Eo *win, const char *style)
+{
+   Eina_Error err = -1;
+   Eo *txt = efl_add(EFL_UI_TEXTBOX_CLASS, win,
+                     err = efl_ui_widget_style_set(efl_added, style));
+
+   ck_assert_int_eq(err, EFL_UI_THEME_APPLY_ERROR_NONE);
+   ck_assert_str_eq(efl_ui_widget_style_get(txt), style);
+   return txt;
+}
+
+static const char *
+_part_state(Eo *obj, const char *part)
+{
+   return edje_object_part_state_get(elm_layout_edje_get(obj), part, NULL);
+}
+
+/* The styles Efl.Ui.Textbox declares are in the default theme, and busy moves
+   what they draw: the spinner makes room for itself, the bar runs and is put
+   away again. The default style shows nothing. */
+EFL_START_TEST(busy_textbox_styles)
+{
+   Eo *win = win_add(NULL, "busy", EFL_UI_WIN_TYPE_BASIC);
+   Eo *spinner = _styled_textbox(win, EFL_UI_TEXTBOX_STYLE_BUSY_SPINNER);
+   Eo *bar = _styled_textbox(win, EFL_UI_TEXTBOX_STYLE_BUSY_BAR);
+   Eo *plain = efl_add(EFL_UI_TEXTBOX_CLASS, win);
+
+   get_me_to_those_events(win);
+   ck_assert_str_eq(_part_state(spinner, "efl.text"), "default");
+   ck_assert_str_eq(_part_state(bar, "busy_track"), "default");
+
+   efl_ui_busy_set(spinner, EINA_TRUE);
+   efl_ui_busy_set(bar, EINA_TRUE);
+   efl_ui_busy_set(plain, EINA_TRUE);
+   get_me_to_those_events(win);
+   ck_assert_str_eq(_part_state(spinner, "efl.text"), "busy");
+   ck_assert_str_eq(_part_state(spinner, "efl.text_guide"), "busy");
+   ck_assert_str_eq(_part_state(bar, "busy_track"), "busy");
+   ck_assert_ptr_eq(edje_object_part_object_get(elm_layout_edje_get(plain), "busy_track"), NULL);
+
+   /* the spinner survives a theme applied anew while busy */
+   efl_ui_widget_theme_apply(spinner);
+   get_me_to_those_events(win);
+   ck_assert_str_eq(_part_state(spinner, "efl.text"), "busy");
+
+   efl_ui_busy_set(spinner, EINA_FALSE);
+   get_me_to_those_events(win);
+   ck_assert_str_eq(_part_state(spinner, "efl.text"), "default");
+   ck_assert_str_eq(_part_state(spinner, "efl.text_guide"), "default");
+
+   /* the bar fills the edge and fades away: 0.15 s, then 0.4 s */
+   ck_assert_str_eq(_part_state(bar, "busy_track"), "busy");
+   efl_ui_busy_set(bar, EINA_FALSE);
+   _wait(1.0);
+   ck_assert_str_eq(_part_state(bar, "busy_track"), "default");
+}
+EFL_END_TEST
+
 void
 efl_ui_test_busy(TCase *tc)
 {
@@ -470,4 +529,5 @@ efl_ui_test_busy(TCase *tc)
    tcase_add_test(tc, busy_without_a_theme_object);
    tcase_add_test(tc, busy_on_a_zoomable_image);
    tcase_add_test(tc, busy_tells_a_file_opened_asynchronously);
+   tcase_add_test(tc, busy_textbox_styles);
 }

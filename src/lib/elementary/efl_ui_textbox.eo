@@ -127,6 +127,18 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
          [[This executes a "cut" action on the selected text in the widget.]]
       }
    }
+   styles {
+      busy_spinner; [[The default field, with a spinner inside it at the right end
+                      while @Efl.Ui.Busy.busy is set: a search running, a value
+                      being checked.
+
+                      @since 1.30]]
+      busy_bar; [[The default field, with a bar sliding back and forth along its
+                  bottom edge while @Efl.Ui.Busy.busy is set, which fills the edge
+                  and fades away when it is over.
+
+                  @since 1.30]]
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.finalize;
