@@ -264,6 +264,49 @@ EFL_START_TEST(eio_test_sentry_directory_file_created_notify)
 }
 EFL_END_TEST
 
+static void
+_sentry_event_count(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int *heard = data;
+
+   (*heard)++;
+}
+
+/* The monitors of the main loop all report through the same ecore events: a
+ * sentry hears those of its own paths only. */
+EFL_START_TEST(eio_test_sentry_two_sentries_own_events)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Tmpstr *other_dirname;
+   Eina_Stringshare *filename;
+   unsigned int heard_other = 0;
+   Eo *sentry;
+   Eo *other;
+
+   fail_if(!eina_file_mkdtemp("checkFileCreationXXXXXX", &other_dirname));
+   filename = eina_stringshare_printf("%s/eio_test_sentry_two_sentries_own_events", dirname);
+   sentry = efl_add_ref(EIO_SENTRY_CLASS, NULL);
+   other = efl_add_ref(EIO_SENTRY_CLASS, NULL);
+
+   fail_if(!eio_sentry_add(sentry, dirname));
+   fail_if(!eio_sentry_add(other, other_dirname));
+   efl_event_callback_add(sentry, EIO_SENTRY_EVENT_FILE_CREATED, (Efl_Event_Cb)_target_notified_cb, filename);
+   efl_event_callback_add(other, EIO_SENTRY_EVENT_FILE_CREATED, _sentry_event_count, &heard_other);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, filename);
+
+   ecore_main_loop_begin();
+
+   ck_assert_int_eq(heard_other, 0);
+   efl_unref(other);
+   efl_unref(sentry);
+
+   _delete_directory((void *)other_dirname);
+   eina_tmpstr_del(other_dirname);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eio_test_sentry_directory_file_deleted_notify)
 {
    Eina_Tmpstr *dirname = _common_init();
@@ -771,6 +814,7 @@ void eio_test_sentry(TCase *tc)
    tcase_add_test(tc, eio_test_sentry_add_add_remove_remove);
 
    tcase_add_test(tc, eio_test_sentry_directory_file_created_notify);
+   tcase_add_test(tc, eio_test_sentry_two_sentries_own_events);
    tcase_add_test(tc, eio_test_sentry_directory_file_deleted_notify);
    tcase_add_test(tc, eio_test_sentry_directory_file_modified_notify);
 #if !defined(__MACH__)

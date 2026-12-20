@@ -67,8 +67,14 @@ _handle_event(void *data, int type, void *event)
    const Efl_Event_Description* translated_event = _translate_event(type);
    Eio_Sentry_Data *pd = (Eio_Sentry_Data *)data;
    Eio_Monitor_Event *monitor_event = (Eio_Monitor_Event *)event;
+   const char *path = eio_monitor_path_get(monitor_event->monitor);
+   Eio_Sentry_Event *event_info;
 
-   Eio_Sentry_Event *event_info = malloc(sizeof(Eio_Sentry_Event));
+   /* every monitor of the process reports through these events */
+   if (eina_hash_find(pd->targets, path) != monitor_event->monitor)
+     return ECORE_CALLBACK_PASS_ON;
+
+   event_info = malloc(sizeof(Eio_Sentry_Event));
    EINA_SAFETY_ON_NULL_RETURN_VAL(event_info, ECORE_CALLBACK_PASS_ON);
 
    event_info->source = eio_monitor_path_get(monitor_event->monitor);
