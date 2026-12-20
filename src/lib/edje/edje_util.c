@@ -1492,9 +1492,14 @@ edje_file_text_class_del(const char *file, const char *text_class)
    if (!tc) goto end;
 
    eina_hash_del(edf->text_hash, text_class, tc);
-   eina_stringshare_del(tc->name);
-   eina_stringshare_del(tc->font);
-   free(tc);
+   /* A class the file defines is also in edf->text_classes, which frees it,
+      and its strings when they are the file's, together with the file. */
+   if (!eina_list_data_find(edf->text_classes, tc))
+     {
+        eina_stringshare_del(tc->name);
+        eina_stringshare_del(tc->font);
+        free(tc);
+     }
 
    /* Tell all members of the text class to recalc */
    EDJE_OBSERVERS_UPDATE(_edje_text_class_member, text_class, _edje_class_string_value(edf->path));

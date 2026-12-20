@@ -371,6 +371,39 @@ EFL_START_TEST(edje_test_text_part)
 }
 EFL_END_TEST
 
+/* A text class the file defines is held by the file's own list as well as
+   by its hash: deleting it must leave the file able to free it. */
+EFL_START_TEST(edje_test_text_file_class_del)
+{
+   Evas *evas;
+   Evas_Object *obj;
+   const char *file = test_layout_get("test_text_class.edj");
+   const char *font = NULL;
+   Evas_Font_Size size = 0;
+
+   evas = _setup_evas();
+
+   obj = edje_object_add(evas);
+   ck_assert(edje_object_file_set(obj, file, "test_group"));
+   ck_assert(edje_file_text_class_get(file, "test_text_class", &font, &size));
+   ck_assert_int_eq(size, 10);
+
+   ck_assert(edje_file_text_class_del(file, "test_text_class"));
+   ck_assert(!edje_file_text_class_get(file, "test_text_class", &font, &size));
+   ck_assert(!edje_file_text_class_del(file, "test_text_class"));
+
+   /* one that was only set on the file is freed by the delete itself */
+   ck_assert(edje_file_text_class_set(file, "added_text_class", "Sans", 20));
+   ck_assert(edje_file_text_class_get(file, "added_text_class", &font, &size));
+   ck_assert_int_eq(size, 20);
+   ck_assert(edje_file_text_class_del(file, "added_text_class"));
+   ck_assert(!edje_file_text_class_get(file, "added_text_class", &font, &size));
+
+   evas_object_del(obj);
+   edje_file_cache_flush();
+}
+EFL_END_TEST
+
 void edje_test_text(TCase *tc)
 {
    tcase_add_test(tc, edje_test_text_cursor);
@@ -380,4 +413,5 @@ void edje_test_text(TCase *tc)
    tcase_add_test(tc, edje_test_text_font);
    tcase_add_test(tc, edje_test_text_color);
    tcase_add_test(tc, edje_test_text_part);
+   tcase_add_test(tc, edje_test_text_file_class_del);
 }
