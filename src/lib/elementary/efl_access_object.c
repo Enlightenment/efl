@@ -137,12 +137,51 @@ typedef struct _Efl_Access_Object_Data Efl_Access_Object_Data;
 static Eina_List *global_callbacks;
 static Eo *root;
 
+/* Accepts all: the filter only exists to attach the callback that frees the list. */
+static Eina_Bool
+_access_iterator_accept_all(const void *container EINA_UNUSED, void *data EINA_UNUSED,
+                            void *fdata EINA_UNUSED)
+{
+   return EINA_TRUE;
+}
+
+/* Takes ownership of list (which may be NULL). Never returns NULL unless
+ * allocation fails, in which case list is freed. */
+Eina_Iterator *
+_elm_access_iterator_from_list(Eina_List *list)
+{
+   Eina_Iterator *it = eina_list_iterator_new(list);
+
+   if (!it)
+     {
+        eina_list_free(list);
+        return NULL;
+     }
+   return eina_iterator_filter_new(it, _access_iterator_accept_all,
+                                   EINA_FREE_CB(eina_list_free), list);
+}
+
+/* Drains and frees iter (which may be NULL) into a new list. */
+Eina_List *
+_elm_access_iterator_to_list(Eina_Iterator *iter)
+{
+   Eina_List *list = NULL;
+   void *data;
+
+   if (!iter) return NULL;
+   EINA_ITERATOR_FOREACH(iter, data)
+     list = eina_list_append(list, data);
+   eina_iterator_free(iter);
+   return list;
+}
+
 EOLIAN static int
 _efl_access_object_index_in_parent_get(const Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
 {
-   Eina_List *l, *children = NULL;
+   Eina_Iterator *children;
    Eo *chld, *parent = NULL;
    int ret = 0;
+   Eina_Bool found = EINA_FALSE;
 
    parent = efl_provider_find(efl_parent_get(obj), EFL_ACCESS_OBJECT_MIXIN);
    if (!parent) return -1;
@@ -150,18 +189,22 @@ _efl_access_object_index_in_parent_get(const Eo *obj, Efl_Access_Object_Data *pd
    children = efl_access_object_access_children_get(parent);
    if (!children) return -1;
 
-   EINA_LIST_FOREACH(children, l, chld)
+   EINA_ITERATOR_FOREACH(children, chld)
      {
-       if (obj == chld)
-         break;
-       ret++;
+        if (obj == chld)
+          {
+             found = EINA_TRUE;
+             break;
+          }
+        ret++;
      }
-   if (ret == (int)eina_list_count(children))
+   eina_iterator_free(children);
+   if (!found)
      {
-        ERR("Object %s not present in its AT-SPI parents (%s) children list! This should never happen.", efl_class_name_get(efl_class_get(obj)), efl_class_name_get(efl_class_get(parent)));
+        /* An empty list is not an error, only a missing entry in a non-empty one. */
+        if (ret) ERR("Object %s not present in its AT-SPI parents (%s) children list! This should never happen.", efl_class_name_get(efl_class_get(obj)), efl_class_name_get(efl_class_get(parent)));
         ret = -1;
      }
-   eina_list_free(children);
    return ret;
 }
 
@@ -377,7 +420,7 @@ _efl_access_object_localized_role_name_get(const Eo *obj, Efl_Access_Object_Data
    return ret;
 }
 
-EOLIAN static Eina_List *
+EOLIAN static Eina_Iterator *
 _efl_access_object_access_children_get(const Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
 {
    Eina_List *children = NULL;
@@ -387,7 +430,7 @@ _efl_access_object_access_children_get(const Eo *obj, Efl_Access_Object_Data *pd
    // By default use Efl_Object object hierarchy
    /* XXX const */
    iter = efl_children_iterator_new((Eo *)obj);
-   if (!iter) return NULL;
+   if (!iter) return _elm_access_iterator_from_list(NULL);
 
    EINA_ITERATOR_FOREACH(iter, chld)
      {
@@ -396,7 +439,7 @@ _efl_access_object_access_children_get(const Eo *obj, Efl_Access_Object_Data *pd
      }
    eina_iterator_free(iter);
 
-   return children;
+   return _elm_access_iterator_from_list(children);
 }
 
 EOLIAN static Efl_Access_State_Set

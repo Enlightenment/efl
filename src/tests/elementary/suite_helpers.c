@@ -1,6 +1,7 @@
 #ifdef HAVE_CONFIG_H
 # include "elementary_config.h"
 #endif
+#define EFL_ACCESS_OBJECT_PROTECTED
 #include <Elementary.h>
 #include <Efl_Ui.h>
 #include <check.h>
@@ -303,6 +304,20 @@ Eina_Bool
 is_buffer(void)
 {
    return buffer;
+}
+
+Eina_List *
+access_children_list_get(Eo *obj)
+{
+   Eina_Iterator *it = efl_access_object_access_children_get(obj);
+   Eina_List *l = NULL;
+   Eo *child;
+
+   if (!it) return NULL;
+   EINA_ITERATOR_FOREACH(it, child)
+     l = eina_list_append(l, child);
+   eina_iterator_free(it);
+   return l;
 }
 
 static void (*suite_setup_cb)(Eo*);

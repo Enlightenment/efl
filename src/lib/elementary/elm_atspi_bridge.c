@@ -555,7 +555,7 @@ _accessible_get_children(const Eldbus_Service_Interface *iface, const Eldbus_Mes
 
    ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_OBJECT_MIXIN, msg);
 
-   children_list = efl_access_object_access_children_get(obj);
+   children_list = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
 
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
@@ -793,7 +793,7 @@ _accessible_child_at_index(const Eldbus_Service_Interface *iface EINA_UNUSED, co
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
    iter = eldbus_message_iter_get(ret);
-   children = efl_access_object_access_children_get(obj);
+   children = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
 
    child = eina_list_nth(children, idx);
    _bridge_iter_object_reference_append(bridge, iter, child);
@@ -2525,7 +2525,7 @@ _accessible_property_get(const Eldbus_Service_Interface *interface, const char *
    else if (!strcmp(property, "ChildCount"))
      {
         Eina_List *l = NULL;
-        l = efl_access_object_access_children_get(obj);
+        l = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
         eldbus_message_iter_basic_append(iter, 'i', eina_list_count(l));
         eina_list_free(l);
         return EINA_TRUE;
@@ -3245,7 +3245,7 @@ _collection_sort_order_canonical(struct collection_match_rule *rule, Eina_List *
 {
    int i = index;
    Eina_List *children;
-   children = efl_access_object_access_children_get(obj);
+   children = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
    long acount = eina_list_count(children);
    Eina_Bool prev = pobj ? EINA_TRUE : EINA_FALSE;
 
@@ -3317,13 +3317,13 @@ _collection_sort_order_reverse_canonical(struct collection_match_rule *rule, Ein
        /* there are still some siblings to visit so get the previous sibling
           and get it's last descendant.
           First, get the previous sibling */
-       children = efl_access_object_access_children_get(parent);
+       children = _elm_access_iterator_to_list(efl_access_object_access_children_get(parent));
        nextobj = eina_list_nth(children, indexinparent - 1);
        eina_list_free(children);
 
        /* Now, drill down the right side to the last descendant */
        do {
-            children = efl_access_object_access_children_get(nextobj);
+            children = _elm_access_iterator_to_list(efl_access_object_access_children_get(nextobj));
             if (children) nextobj = eina_list_last_data_get(children);
             eina_list_free(children);
        } while (children);
@@ -3720,7 +3720,7 @@ _cache_item_reference_append_cb(Eo *bridge, Eo *data, Eldbus_Message_Iter *iter_
   Eina_List *children_list = NULL, *l;
   Eo *child;
 
-  children_list = efl_access_object_access_children_get(data);
+  children_list = _elm_access_iterator_to_list(efl_access_object_access_children_get(data));
   iter_sub_array = eldbus_message_iter_container_new(iter_struct, 'a', "(so)");
   EINA_SAFETY_ON_NULL_GOTO(iter_sub_array, fail);
 
@@ -3803,7 +3803,7 @@ _cache_get_items(const Eldbus_Service_Interface *iface, const Eldbus_Message *ms
         _bridge_object_register(bridge, obj);
 
         Eina_List *children;
-        children = efl_access_object_access_children_get(obj);
+        children = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
         to_process = eina_list_merge(to_process, children);
      }
 

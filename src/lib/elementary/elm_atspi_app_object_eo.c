@@ -14,7 +14,7 @@ const char *_elm_atspi_app_object_efl_access_object_description_get(const Eo *ob
 Efl_Access_Role _elm_atspi_app_object_efl_access_object_role_get(const Eo *obj, Elm_Atspi_App_Object_Data *pd);
 
 
-Eina_List *_elm_atspi_app_object_efl_access_object_access_children_get(const Eo *obj, Elm_Atspi_App_Object_Data *pd);
+Eina_Iterator *_elm_atspi_app_object_efl_access_object_access_children_get(const Eo *obj, Elm_Atspi_App_Object_Data *pd);
 
 
 static Eina_Bool

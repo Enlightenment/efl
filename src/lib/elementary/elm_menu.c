@@ -1343,18 +1343,18 @@ _elm_menu_class_constructor(Efl_Class *klass)
    evas_smart_legacy_type_register(MY_CLASS_NAME_LEGACY, klass);
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_menu_efl_access_object_access_children_get(const Eo *obj, Elm_Menu_Data *sd)
 {
    Eina_List *ret;
-   ret = efl_access_object_access_children_get(efl_super(obj, ELM_MENU_CLASS));
-   return eina_list_merge(eina_list_clone(sd->items), ret);
+   ret = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_MENU_CLASS)));
+   return _elm_access_iterator_from_list(eina_list_merge(eina_list_clone(sd->items), ret));
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_menu_item_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, Elm_Menu_Item_Data *sd)
 {
-   return eina_list_clone(sd->submenu.items);
+   return _elm_access_iterator_from_list(eina_list_clone(sd->submenu.items));
 }
 
 EOLIAN static Eo*

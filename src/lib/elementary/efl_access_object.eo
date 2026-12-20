@@ -325,17 +325,36 @@ mixin Efl.Access.Object requires Efl.Object
             role: Efl.Access.Role; [[Accessible role]]
          }
       }
-      /* Stays beta: it returns a list<>, which stable API cannot carry. A
-       * container whose accessible children are not its widget children
-       * does need to override it, so this is a gap; an iterator form would
-       * close it, at the cost of the fifteen in-tree overrides and the
-       * bridge's readers. */
-      @property access_children @protected @beta {
-         [[Gets object's accessible children.]]
+      @property access_children @protected {
+         [[Gets the accessible children of this object, in the order an
+           assistive technology presents them.
+
+           A container overrides this when the objects it exposes to
+           assistive technologies are not simply its widget children, for
+           example items that are not widgets, or children that live in
+           another container. The default implementation of this mixin
+           returns the children of the object that are accessible objects.
+           For a widget it returns the accessible sub-objects of the
+           widget instead: its widget children that are accessible
+           objects, skipping the ones whose access type is disabled and
+           descending into the ones whose access type is skipped. An
+           override that only adds to that set should call the super
+           implementation and chain its results.
+
+           The caller owns the returned iterator and must free it
+           (eina_iterator_free() in C), whether or not it was iterated to the end.
+           The iterator owns whatever storage it needs, but not the objects
+           it yields: those are borrowed, not referenced, and are only
+           valid while the container and its children are alive and
+           unchanged. Do not change the container's children while the
+           iterator is in use.
+
+           @since 1.30
+         ]]
          get {
          }
          values {
-            children: list<Efl.Access.Object> @move @nullable; [[List of widget's children. Can be $null.]]
+            children: iterator<Efl.Access.Object> @move @nullable; [[The accessible children of this object. Can be $null, which means there are none.]]
          }
       }
       @property role_name @protected {

@@ -5035,7 +5035,7 @@ _efl_ui_widget_efl_access_object_i18n_name_get(const Eo *obj, Elm_Widget_Smart_D
    return _elm_widget_accessible_plain_name_get(obj, ret);
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _efl_ui_widget_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, Elm_Widget_Smart_Data *pd)
 {
    Eina_List *accs = NULL;
@@ -5052,14 +5052,14 @@ _efl_ui_widget_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, 
         if (type == EFL_ACCESS_TYPE_DISABLED) continue;
         if (type == EFL_ACCESS_TYPE_SKIPPED)
           {
-             Eina_List *children;
+             Eina_Iterator *children;
              children = efl_access_object_access_children_get(widget);
-             accs = eina_list_merge(accs, children);
+             accs = eina_list_merge(accs, _elm_access_iterator_to_list(children));
              continue;
           }
         accs = eina_list_append(accs, widget);
      }
-   return accs;
+   return _elm_access_iterator_from_list(accs);
 }
 
 EOLIAN static Efl_Access_State_Set

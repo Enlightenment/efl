@@ -59,7 +59,7 @@ void _elm_menu_efl_ui_l10n_translation_update(Eo *obj, Elm_Menu_Data *pd);
 Efl_Ui_Focus_Manager *_elm_menu_efl_ui_widget_focus_manager_focus_manager_create(Eo *obj, Elm_Menu_Data *pd, Efl_Ui_Focus_Object *root);
 
 
-Eina_List *_elm_menu_efl_access_object_access_children_get(const Eo *obj, Elm_Menu_Data *pd);
+Eina_Iterator *_elm_menu_efl_access_object_access_children_get(const Eo *obj, Elm_Menu_Data *pd);
 
 
 int _elm_menu_efl_access_selection_selected_children_count_get(const Eo *obj, Elm_Menu_Data *pd);

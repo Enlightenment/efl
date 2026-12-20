@@ -245,7 +245,7 @@ void _elm_list_elm_interface_scrollable_policy_set(Eo *obj, Elm_List_Data *pd, E
 const Efl_Access_Action_Data *_elm_list_efl_access_widget_action_elm_actions_get(const Eo *obj, Elm_List_Data *pd);
 
 
-Eina_List *_elm_list_efl_access_object_access_children_get(const Eo *obj, Elm_List_Data *pd);
+Eina_Iterator *_elm_list_efl_access_object_access_children_get(const Eo *obj, Elm_List_Data *pd);
 
 
 int _elm_list_efl_access_selection_selected_children_count_get(const Eo *obj, Elm_List_Data *pd);

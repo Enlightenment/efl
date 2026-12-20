@@ -200,7 +200,7 @@ EFL_START_TEST(test_efl_access_children_and_parent)
 
    Eina_List *child_list = NULL;
 
-   child_list = efl_access_object_access_children_get(root);
+   child_list = access_children_list_get(root);
 
    //bg_child_list = efl_access_object_access_children_get(eina_list_nth(child_list, 0));
 
@@ -213,6 +213,7 @@ EFL_START_TEST(test_efl_access_children_and_parent)
    ck_assert_ptr_ne(win, NULL);
    ck_assert_ptr_eq(win, g_win);
 
+   eina_list_free(child_list);
    efl_unref(root);
 }
 EFL_END_TEST
@@ -225,11 +226,11 @@ EFL_START_TEST(test_efl_access_children_and_parent2)
    Eo *win = NULL;
 
    Eina_List *root_children;
-   root_children = efl_access_object_access_children_get(root);
+   root_children = access_children_list_get(root);
    win = eina_list_nth(root_children, 0);
 
    Eina_List *win_children;
-   win_children = efl_access_object_access_children_get(win);
+   win_children = access_children_list_get(win);
 
    ck_assert(eina_list_count(win_children) == 1);
 
@@ -239,6 +240,8 @@ EFL_START_TEST(test_efl_access_children_and_parent2)
    ck_assert(btn != NULL);
    ck_assert(btn == g_btn);
 
+   eina_list_free(win_children);
+   eina_list_free(root_children);
    efl_unref(root);
 }
 EFL_END_TEST

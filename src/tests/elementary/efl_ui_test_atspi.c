@@ -204,7 +204,7 @@ EFL_START_TEST(test_efl_access_children_and_parent)
 
    Eina_List *child_list = NULL;
 
-   child_list = efl_access_object_access_children_get(root);
+   child_list = access_children_list_get(root);
 
    //bg_child_list = efl_access_object_access_children_get(eina_list_nth(child_list, 0));
 
@@ -217,6 +217,7 @@ EFL_START_TEST(test_efl_access_children_and_parent)
    ck_assert_ptr_ne(win, NULL);
    ck_assert_ptr_eq(win, g_win);
 
+   eina_list_free(child_list);
    efl_unref(root);
 }
 EFL_END_TEST
@@ -229,11 +230,11 @@ EFL_START_TEST(test_efl_access_children_and_parent2)
    Eo *win = NULL;
 
    Eina_List *root_children;
-   root_children = efl_access_object_access_children_get(root);
+   root_children = access_children_list_get(root);
    win = eina_list_nth(root_children, 0);
 
    Eina_List *win_children;
-   win_children = efl_access_object_access_children_get(win);
+   win_children = access_children_list_get(win);
 
    ck_assert(eina_list_count(win_children) == 1);
 
@@ -243,6 +244,8 @@ EFL_START_TEST(test_efl_access_children_and_parent2)
    ck_assert(btn != NULL);
    ck_assert(btn == g_btn);
 
+   eina_list_free(win_children);
+   eina_list_free(root_children);
    efl_unref(root);
 }
 EFL_END_TEST
@@ -640,6 +643,8 @@ _access_notified(void *data, const Efl_Event *ev)
 typedef struct
 {
    Eina_Bool checked;
+   /* NULL terminated, so eina_carray_iterator_new() can walk it. */
+   Efl_Access_Object *exposed[3];
 } External_Widget_Data;
 
 static const Efl_Class *_external_widget_class_get(void);
@@ -654,11 +659,20 @@ _external_widget_state_set_get(const Eo *obj, External_Widget_Data *pd)
    return states;
 }
 
+/* The objects it exposes to a screen reader are not its widget children. */
+static Eina_Iterator *
+_external_widget_access_children_get(const Eo *obj EINA_UNUSED, External_Widget_Data *pd)
+{
+   if (!pd->exposed[0]) return NULL;
+   return eina_carray_iterator_new((void **)pd->exposed);
+}
+
 static Eina_Bool
 _external_widget_class_initializer(Efl_Class *klass)
 {
    EFL_OPS_DEFINE(ops,
       EFL_OBJECT_OP_FUNC(efl_access_object_state_set_get, _external_widget_state_set_get),
+      EFL_OBJECT_OP_FUNC(efl_access_object_access_children_get, _external_widget_access_children_get),
    );
 
    return efl_class_functions_set(klass, &ops, NULL);
@@ -849,6 +863,94 @@ EFL_START_TEST(test_efl_access_external_widget)
 }
 EFL_END_TEST
 
+/* A container outside elementary says which objects it exposes, in which
+ * order, by returning an iterator it does not have to drain. */
+EFL_START_TEST(test_efl_access_children_override)
+{
+   External_Widget_Data *pd;
+   Eina_Iterator *it;
+   Eina_List *l;
+   Eo *win, *ext, *a, *b, *other, *got;
+
+   win = win_add(NULL, "exposed", EFL_UI_WIN_TYPE_BASIC);
+   ext = efl_add(EXTERNAL_WIDGET_CLASS, win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, ext);
+   b = efl_add(EFL_UI_BUTTON_CLASS, ext);
+   other = efl_add(EFL_UI_BUTTON_CLASS, ext);
+   pd = efl_data_scope_get(ext, EXTERNAL_WIDGET_CLASS);
+
+   /* nothing exposed: no iterator, and no index either */
+   ck_assert_ptr_eq(efl_access_object_access_children_get(ext), NULL);
+   ck_assert_int_eq(efl_access_object_index_in_parent_get(a), -1);
+
+   pd->exposed[0] = b;
+   pd->exposed[1] = a;
+   l = access_children_list_get(ext);
+   ck_assert_int_eq(eina_list_count(l), 2);
+   ck_assert_ptr_eq(eina_list_nth(l, 0), b);
+   ck_assert_ptr_eq(eina_list_nth(l, 1), a);
+   eina_list_free(l);
+
+   /* freeing the iterator before its end is part of the contract */
+   it = efl_access_object_access_children_get(ext);
+   ck_assert(eina_iterator_next(it, (void **)&got));
+   ck_assert_ptr_eq(got, b);
+   eina_iterator_free(it);
+
+   /* what a child is in its parent follows what the parent exposes */
+   ck_assert_int_eq(efl_access_object_index_in_parent_get(b), 0);
+   ck_assert_int_eq(efl_access_object_index_in_parent_get(a), 1);
+   ck_assert_int_eq(efl_access_object_index_in_parent_get(other), -1);
+   efl_del(win);
+}
+EFL_END_TEST
+
+/* Without an override, the accessible children of a widget are its widget
+ * children: one that is disabled is left out with its subtree, one that is
+ * skipped is replaced by its own accessible children. */
+EFL_START_TEST(test_efl_access_children_default)
+{
+   Eina_Iterator *it;
+   Eina_List *l;
+   Eo *win, *box, *a, *b, *inner, *d, *got;
+
+   win = win_add(NULL, "default", EFL_UI_WIN_TYPE_BASIC);
+   box = efl_add(EFL_UI_BOX_CLASS, win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, box);
+   b = efl_add(EFL_UI_BUTTON_CLASS, box);
+   inner = efl_add(EFL_UI_BOX_CLASS, box);
+   d = efl_add(EFL_UI_BUTTON_CLASS, inner);
+   efl_pack_end(box, a);
+   efl_pack_end(box, b);
+   efl_pack_end(box, inner);
+   efl_pack_end(inner, d);
+   /* a box is skipped by default */
+   efl_access_object_access_type_set(inner, EFL_ACCESS_TYPE_REGULAR);
+
+   l = access_children_list_get(box);
+   ck_assert_int_eq(eina_list_count(l), 3);
+   ck_assert_ptr_eq(eina_list_nth(l, 0), a);
+   ck_assert_ptr_eq(eina_list_nth(l, 1), b);
+   ck_assert_ptr_eq(eina_list_nth(l, 2), inner);
+   eina_list_free(l);
+
+   /* the iterator owns what it walks: freeing it early leaks nothing */
+   it = efl_access_object_access_children_get(box);
+   ck_assert(eina_iterator_next(it, (void **)&got));
+   ck_assert_ptr_eq(got, a);
+   eina_iterator_free(it);
+
+   efl_access_object_access_type_set(b, EFL_ACCESS_TYPE_DISABLED);
+   efl_access_object_access_type_set(inner, EFL_ACCESS_TYPE_SKIPPED);
+   l = access_children_list_get(box);
+   ck_assert_int_eq(eina_list_count(l), 2);
+   ck_assert_ptr_eq(eina_list_nth(l, 0), a);
+   ck_assert_ptr_eq(eina_list_nth(l, 1), d);
+   eina_list_free(l);
+   efl_del(win);
+}
+EFL_END_TEST
+
 /* What a screen reader is told each unified widget is. These used to fall
  * through to the generic filler role of Efl.Ui.Layout_Base, which says
  * nothing about what can be done with the widget. */
@@ -960,6 +1062,8 @@ void efl_ui_test_atspi(TCase *tc)
    tcase_add_test(tc, test_efl_access_object_reading_info_type_get);
    tcase_add_test(tc, test_efl_access_object_notify);
    tcase_add_test(tc, test_efl_access_external_widget);
+   tcase_add_test(tc, test_efl_access_children_override);
+   tcase_add_test(tc, test_efl_access_children_default);
    tcase_add_test(tc, test_efl_ui_widget_roles);
    tcase_add_test(tc, test_efl_ui_value_announced);
 }

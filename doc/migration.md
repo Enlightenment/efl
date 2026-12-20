@@ -53,6 +53,13 @@ their own `;`, so the `;` after a call is the caller's. The property to announce
 `event_handler_add` and `event_handler_del` stay beta and leave Eo: they are plain C
 functions under the same names, declared with the beta API only.
 
+**A container says which accessible children it has with an iterator.**
+`Efl.Access.Object.access_children` returned an `Eina_List`, which stable API cannot carry,
+so it stayed beta and a container built outside EFL could not override it. It now returns an
+`iterator<Efl.Access.Object>` and is stable: the caller frees the iterator, which owns its
+storage, and the objects it yields are borrowed. Code that overrides it, or reads it, has to
+move from `Eina_List` to `Eina_Iterator`, as every override in EFL did.
+
 **An image reports a download with Eo events.** `Efl.Ui.Image` loads an `http://`,
 `https://` or `ftp://` file and, until now, said how it went only through smart callbacks.
 It declares `download,start`, `download,progress`, `download,done` and `download,error`

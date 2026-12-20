@@ -49,7 +49,7 @@ Efl_Canvas_Object *_elm_naviframe_item_elm_widget_item_part_content_unset(Eo *ob
 void _elm_naviframe_item_elm_widget_item_style_set(Eo *obj, Elm_Naviframe_Item_Data *pd, const char *style);
 
 
-Eina_List *_elm_naviframe_item_efl_access_object_access_children_get(const Eo *obj, Elm_Naviframe_Item_Data *pd);
+Eina_Iterator *_elm_naviframe_item_efl_access_object_access_children_get(const Eo *obj, Elm_Naviframe_Item_Data *pd);
 
 
 static Eina_Bool

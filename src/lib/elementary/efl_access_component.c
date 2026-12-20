@@ -44,7 +44,7 @@ _efl_access_component_accessible_at_point_get(Eo *obj, void *_pd EINA_UNUSED, Ei
    Eina_List *l, *children;
    Eo *ret = NULL, *child;
 
-   children = efl_access_object_access_children_get(obj);
+   children = _elm_access_iterator_to_list(efl_access_object_access_children_get(obj));
 
    EINA_LIST_FOREACH(children, l, child)
      {

@@ -980,6 +980,14 @@ Eina_Error _elm_widget_style_set(Eo *obj, const char *style);
 Eina_Error _elm_layout_theme_set(Eo *obj, const char *klass, const char *group, const char *style);
 /* Tells a layout the angle its window is turned to. */
 void _efl_ui_layout_theme_rotation_apply(Eo *obj, int orientation);
+
+/* Eina_Iterator <-> Eina_List glue for Efl.Access.Object.access_children.
+ * from_list() takes ownership of the list (NULL gives an empty iterator) and
+ * frees it together with the iterator. to_list() drains and frees the
+ * iterator (NULL is accepted) and returns a new list the caller must free. */
+Eina_Iterator *_elm_access_iterator_from_list(Eina_List *list);
+Eina_List *_elm_access_iterator_to_list(Eina_Iterator *iter);
+
 // elm_layout and elm_entry LEGACY signal API (returned the user data pointer)
 void _elm_layout_signal_callback_add_legacy(Eo *obj, Eo *edje, Eina_List **p_edje_signals, const char *emission, const char *source, Edje_Signal_Cb func, void *data);
 Eina_Bool _elm_layout_signal_proxy_add(Eo *obj, Eo *edje, Eina_List **proxies, const char *emission, const char *source, void *func_data, EflLayoutSignalCb func, Eina_Free_Cb func_free_cb);

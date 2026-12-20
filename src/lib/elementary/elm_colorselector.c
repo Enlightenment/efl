@@ -2596,18 +2596,18 @@ _elm_colorselector_efl_access_widget_action_elm_actions_get(const Eo *obj EINA_U
    return &atspi_actions[0];
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_colorselector_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, Elm_Colorselector_Data *sd)
 {
    Eina_List *ret = NULL;
 
-   ret = efl_access_object_access_children_get(efl_super(obj, ELM_COLORSELECTOR_CLASS));
+   ret = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_COLORSELECTOR_CLASS)));
    // filter - out box contiainer
    ret = eina_list_remove(ret, sd->palette_box);
    // append items as colorselector children
    ret = eina_list_merge(ret, eina_list_clone(sd->items));
 
-   return ret;
+   return _elm_access_iterator_from_list(ret);
 }
 
 EOLIAN static Efl_Access_State_Set

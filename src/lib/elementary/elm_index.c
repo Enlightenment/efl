@@ -1673,12 +1673,12 @@ _item_action_activate(Eo *obj, const char *params EINA_UNUSED EINA_UNUSED)
    return EINA_TRUE;
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_index_efl_access_object_access_children_get(const Eo *obj, Elm_Index_Data *data)
 {
    Eina_List *ret;
-   ret = efl_access_object_access_children_get(efl_super(obj, ELM_INDEX_CLASS));
-   return eina_list_merge(eina_list_clone(data->items), ret);
+   ret = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_INDEX_CLASS)));
+   return _elm_access_iterator_from_list(eina_list_merge(eina_list_clone(data->items), ret));
 }
 
 EOLIAN static const char*

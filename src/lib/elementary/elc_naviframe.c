@@ -1969,13 +1969,13 @@ _elm_naviframe_item_pop_cb_set(Eo *eo_item EINA_UNUSED,
    nit->pop_data = data;
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_naviframe_item_efl_access_object_access_children_get(const Eo *eo_item EINA_UNUSED, Elm_Naviframe_Item_Data *nit)
 {
    Eina_List *ret = NULL;
 
    ret = eina_list_append(ret, VIEW(nit));
-   return ret;
+   return _elm_access_iterator_from_list(ret);
 }
 
 EOLIAN static void

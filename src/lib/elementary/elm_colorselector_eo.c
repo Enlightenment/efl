@@ -89,7 +89,7 @@ Eina_Bool _elm_colorselector_efl_ui_widget_widget_input_event_handler(Eo *obj, E
 const Efl_Access_Action_Data *_elm_colorselector_efl_access_widget_action_elm_actions_get(const Eo *obj, Elm_Colorselector_Data *pd);
 
 
-Eina_List *_elm_colorselector_efl_access_object_access_children_get(const Eo *obj, Elm_Colorselector_Data *pd);
+Eina_Iterator *_elm_colorselector_efl_access_object_access_children_get(const Eo *obj, Elm_Colorselector_Data *pd);
 
 
 static Eina_Bool

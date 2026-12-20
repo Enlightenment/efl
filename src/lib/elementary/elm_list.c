@@ -3122,12 +3122,12 @@ _elm_list_efl_access_widget_action_elm_actions_get(const Eo *obj EINA_UNUSED, El
    return &atspi_actions[0];
 }
 
-EOLIAN Eina_List*
+EOLIAN Eina_Iterator *
 _elm_list_efl_access_object_access_children_get(const Eo *obj, Elm_List_Data *pd)
 {
    Eina_List *ret;
-   ret = efl_access_object_access_children_get(efl_super(obj, ELM_LIST_CLASS));
-   return eina_list_merge(eina_list_clone(pd->items), ret);
+   ret = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_LIST_CLASS)));
+   return _elm_access_iterator_from_list(eina_list_merge(eina_list_clone(pd->items), ret));
 }
 
 EOLIAN int

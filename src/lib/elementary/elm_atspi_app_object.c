@@ -23,7 +23,7 @@ _elm_atspi_app_object_efl_object_destructor(Eo *obj EINA_UNUSED, Elm_Atspi_App_O
    efl_destructor(efl_super(obj, ELM_ATSPI_APP_OBJECT_CLASS));
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_atspi_app_object_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, Elm_Atspi_App_Object_Data *_pd EINA_UNUSED)
 {
    Eina_List *l, *accs = NULL;
@@ -39,7 +39,7 @@ _elm_atspi_app_object_efl_access_object_access_children_get(const Eo *obj EINA_U
           accs = eina_list_append(accs, win);
      }
 
-   return accs;
+   return _elm_access_iterator_from_list(accs);
 }
 
 EOLIAN static const char*

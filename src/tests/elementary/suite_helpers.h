@@ -15,6 +15,8 @@ void fail_on_errors_teardown(void);
 void fail_on_errors_setup(void);
 Eina_Bool is_forked(void);
 Eina_Bool is_buffer(void);
+/* The accessible children of obj, in a list the caller frees. */
+Eina_List *access_children_list_get(Eo *obj);
 void suite_setup_cb_set(void (*cb)(Eo*));
 
 void get_me_to_those_events(Eo *obj);

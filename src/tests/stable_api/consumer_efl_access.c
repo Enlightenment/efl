@@ -55,6 +55,8 @@ static const void * volatile classes[] = {
 static void
 never_called(Eo *obj)
 {
+   Eina_Iterator *it;
+
    (void) efl_access_object_role_get(obj);
    (void) efl_access_object_i18n_name_get(obj);
    (void) efl_access_object_description_get(obj);
@@ -73,6 +75,10 @@ never_called(Eo *obj)
    efl_access_object_text_changed_notify(obj, EINA_TRUE, "text", 0, 4);
    efl_access_object_text_selection_notify(obj);
    efl_access_state_changed_signal_emit(obj, EFL_ACCESS_STATE_TYPE_FOCUSED, EINA_FALSE);
+
+   /* The children a container exposes: an iterator the caller frees. */
+   it = efl_access_object_access_children_get(obj);
+   if (it) eina_iterator_free(it);
 }
 
 int

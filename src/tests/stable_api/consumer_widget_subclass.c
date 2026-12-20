@@ -29,6 +29,8 @@
 typedef struct
 {
    Eina_Bool checked;
+   /* NULL terminated, so eina_carray_iterator_new() can walk it. */
+   Efl_Access_Object *exposed[2];
 } Consumer_Widget_Data;
 
 static const Efl_Class *consumer_widget_class_get(void);
@@ -115,6 +117,17 @@ _consumer_widget_state_set_get(const Eo *obj, Consumer_Widget_Data *pd)
    return states;
 }
 
+/* Efl.Access.Object.access_children: @protected. A container that exposes
+ * something that is not one of its widget children to assistive technologies
+ * hands back an iterator. The iterator owns nothing here, so the caller just
+ * frees it; the objects it yields are borrowed. */
+static Eina_Iterator *
+_consumer_widget_access_children_get(const Eo *obj EINA_UNUSED, Consumer_Widget_Data *pd)
+{
+   if (!pd->exposed[0]) return NULL;
+   return eina_carray_iterator_new((void **)pd->exposed);
+}
+
 static Eina_Bool
 _consumer_widget_action_do(Eo *obj, Consumer_Widget_Data *pd, int id)
 {
@@ -147,6 +160,7 @@ _consumer_widget_class_initializer(Efl_Class *klass)
       EFL_OBJECT_OP_FUNC(efl_access_action_do, _consumer_widget_action_do),
       EFL_OBJECT_OP_FUNC(efl_access_action_keybinding_get, _consumer_widget_action_keybinding_get),
       EFL_OBJECT_OP_FUNC(efl_access_object_state_set_get, _consumer_widget_state_set_get),
+      EFL_OBJECT_OP_FUNC(efl_access_object_access_children_get, _consumer_widget_access_children_get),
    );
 
    return efl_class_functions_set(klass, &ops, NULL);

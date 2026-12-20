@@ -5714,7 +5714,7 @@ _elm_gengrid_efl_access_widget_action_elm_actions_get(const Eo *obj EINA_UNUSED,
    return &atspi_actions[0];
 }
 
-EOLIAN Eina_List*
+EOLIAN Eina_Iterator *
 _elm_gengrid_efl_access_object_access_children_get(const Eo *obj, Elm_Gengrid_Data *sd)
 {
    Eina_List *ret = NULL, *ret2 = NULL;
@@ -5723,9 +5723,9 @@ _elm_gengrid_efl_access_object_access_children_get(const Eo *obj, Elm_Gengrid_Da
    EINA_INLIST_FOREACH(sd->items, it)
       ret = eina_list_append(ret, EO_OBJ(it));
 
-   ret2 = efl_access_object_access_children_get(efl_super(obj, ELM_GENGRID_CLASS));
+   ret2 = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_GENGRID_CLASS)));
 
-   return eina_list_merge(ret, ret2);
+   return _elm_access_iterator_from_list(eina_list_merge(ret, ret2));
 }
 
 EOLIAN Efl_Access_State_Set

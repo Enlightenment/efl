@@ -250,7 +250,7 @@ void _elm_index_efl_ui_layout_orientable_orientation_set(Eo *obj, Elm_Index_Data
 Efl_Ui_Layout_Orientation _elm_index_efl_ui_layout_orientable_orientation_get(const Eo *obj, Elm_Index_Data *pd);
 
 
-Eina_List *_elm_index_efl_access_object_access_children_get(const Eo *obj, Elm_Index_Data *pd);
+Eina_Iterator *_elm_index_efl_access_object_access_children_get(const Eo *obj, Elm_Index_Data *pd);
 
 
 static Eina_Bool

@@ -1057,10 +1057,10 @@ _elm_hoversel_efl_access_widget_action_elm_actions_get(const Eo *obj EINA_UNUSED
    return &atspi_actions[0];
 }
 
-EOLIAN Eina_List*
+EOLIAN Eina_Iterator *
 _elm_hoversel_efl_access_object_access_children_get(const Eo *obj EINA_UNUSED, Elm_Hoversel_Data *pd)
 {
-	return eina_list_clone(pd->items);
+   return _elm_access_iterator_from_list(eina_list_clone(pd->items));
 }
 
 EOLIAN void

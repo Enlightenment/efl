@@ -1929,12 +1929,12 @@ _elm_multibuttonentry_class_constructor(Efl_Class *klass)
       _elm_multibuttonentry_smart_focus_next_enable = EINA_TRUE;
 }
 
-EOLIAN static Eina_List*
+EOLIAN static Eina_Iterator *
 _elm_multibuttonentry_efl_access_object_access_children_get(const Eo *obj, Elm_Multibuttonentry_Data *sd)
 {
    Eina_List *ret;
-   ret = efl_access_object_access_children_get(efl_super(obj, ELM_MULTIBUTTONENTRY_CLASS));
-   return eina_list_merge(eina_list_clone(sd->items), ret);
+   ret = _elm_access_iterator_to_list(efl_access_object_access_children_get(efl_super(obj, ELM_MULTIBUTTONENTRY_CLASS)));
+   return _elm_access_iterator_from_list(eina_list_merge(eina_list_clone(sd->items), ret));
 }
 
 EOLIAN static const char*
