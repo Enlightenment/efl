@@ -215,8 +215,13 @@ _efl_net_server_unix_bind(Eo *o, Efl_Net_Server_Unix_Data *pd)
                {
                   DBG("bind(" SOCKET_FMT ", %s): failed with EADDRINUSE but connect also failed, so unlink socket file and try again", fd, address);
                   closesocket(fd);
-                  unlink(addr.sun_path);
                   fd = INVALID_SOCKET;
+                  if (unlink(addr.sun_path) != 0)
+                    {
+                       DBG("unlink(%s): %s", addr.sun_path, eina_error_msg_get(efl_net_socket_error_get()));
+                       err = EADDRINUSE;
+                       goto error;
+                    }
                   err = 0;
                   continue;
                }
@@ -225,9 +230,8 @@ _efl_net_server_unix_bind(Eo *o, Efl_Net_Server_Unix_Data *pd)
           }
         break;
      }
-   while (pd->unlink_before_bind);
+   while (fd == INVALID_SOCKET);
 
-   if (fd == INVALID_SOCKET) goto error;
    efl_loop_fd_set(o, fd);
 
    r = listen(fd, 0);

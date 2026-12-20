@@ -6,6 +6,12 @@
 
 #ifdef _WIN32
 # include <evil_private.h> /* setenv unsetenv */
+#else
+# include <signal.h>
+# include <unistd.h>
+# include <sys/socket.h>
+# include <sys/stat.h>
+# include <sys/un.h>
 #endif
 
 #include <Ecore.h>
@@ -523,6 +529,95 @@ EFL_START_TEST(ecore_test_ecore_con_dns_lookup)
 }
 EFL_END_TEST
 
+#ifdef EFL_NET_SERVER_UNIX_CLASS
+/* A socket file nobody listens on: bound, then closed without being removed. */
+static void
+_stale_socket_make(const char *path)
+{
+   struct sockaddr_un addr = { .sun_family = AF_UNIX };
+   int fd;
+
+   snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
+   fd = socket(AF_UNIX, SOCK_STREAM, 0);
+   ck_assert_int_ge(fd, 0);
+   ck_assert_int_eq(bind(fd, (struct sockaddr *)&addr, sizeof(addr)), 0);
+   close(fd);
+}
+
+/* A socket file left by a server that is gone is in the way of a new one:
+ * the new server removes it and serves at its path. */
+EFL_START_TEST(ecore_test_efl_net_server_unix_stale_socket)
+{
+   struct sockaddr_un addr = { .sun_family = AF_UNIX };
+   Eo *server;
+
+   snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/ecore_con_stale_%d",
+            eina_environment_tmp_get(), (int)getpid());
+   unlink(addr.sun_path);
+   _stale_socket_make(addr.sun_path);
+
+   server = efl_add(EFL_NET_SERVER_UNIX_CLASS, efl_main_loop_get());
+   ck_assert_int_eq(efl_net_server_serve(server, addr.sun_path), 0);
+   ck_assert(efl_net_server_serving_get(server));
+   efl_del(server);
+   unlink(addr.sun_path);
+}
+EFL_END_TEST
+
+/* What is in the way and cannot be removed makes serve() fail, without
+ * trying again and again: the alarm ends a test that hangs. ecore catches
+ * SIGALRM, so the test puts the default action back while it waits. */
+static void
+_serve_fails_in_the_way(const char *path)
+{
+   struct sigaction sa = { .sa_handler = SIG_DFL };
+   struct sigaction old_sa;
+   Eo *server;
+
+   server = efl_add(EFL_NET_SERVER_UNIX_CLASS, efl_main_loop_get());
+   sigemptyset(&sa.sa_mask);
+   ck_assert_int_eq(sigaction(SIGALRM, &sa, &old_sa), 0);
+   alarm(10);
+   ck_assert_int_ne(efl_net_server_serve(server, path), 0);
+   alarm(0);
+   sigaction(SIGALRM, &old_sa, NULL);
+   ck_assert(!efl_net_server_serving_get(server));
+   efl_del(server);
+}
+
+EFL_START_TEST(ecore_test_efl_net_server_unix_dir_in_the_way)
+{
+   char path[PATH_MAX];
+
+   snprintf(path, sizeof(path), "%s/ecore_con_dir_%d",
+            eina_environment_tmp_get(), (int)getpid());
+   ck_assert_int_eq(mkdir(path, 0700), 0);
+   _serve_fails_in_the_way(path);
+   ck_assert_int_eq(rmdir(path), 0);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_efl_net_server_unix_stale_socket_kept)
+{
+   char dir[PATH_MAX];
+   char path[PATH_MAX + 16];
+
+   /* root removes files from any dir */
+   if (geteuid() == 0) return;
+   snprintf(dir, sizeof(dir), "%s/ecore_con_ro_%d",
+            eina_environment_tmp_get(), (int)getpid());
+   ck_assert_int_eq(mkdir(dir, 0700), 0);
+   snprintf(path, sizeof(path), "%s/sock", dir);
+   _stale_socket_make(path);
+   ck_assert_int_eq(chmod(dir, 0500), 0);
+   _serve_fails_in_the_way(path);
+   chmod(dir, 0700);
+   ck_assert_int_eq(unlink(path), 0);
+   ck_assert_int_eq(rmdir(dir), 0);
+}
+EFL_END_TEST
+#endif
+
 void ecore_con_test_ecore_con(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_con_local_user);
@@ -534,6 +629,11 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_con_local_system_negport);
    tcase_add_test(tc, ecore_test_ecore_con_local_system_negport_fullpath);
    tcase_add_test(tc, ecore_test_ecore_con_local_abstract);
+#ifdef EFL_NET_SERVER_UNIX_CLASS
+   tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket);
+   tcase_add_test(tc, ecore_test_efl_net_server_unix_dir_in_the_way);
+   tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket_kept);
+#endif
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls_load_cert);
