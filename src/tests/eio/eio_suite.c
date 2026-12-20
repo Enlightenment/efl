@@ -27,6 +27,7 @@ static const Efl_Test_Case etc[] = {
   {"Efl Io Model", efl_io_model_test_file},
   {"Efl Io Model Monitor", efl_io_model_test_monitor_add},
   {"Efl Io Model Filter", efl_io_model_test_filter},
+  {"Efl Io Model Sort", efl_io_model_test_sort},
   {"Eio File", eio_test_file},
   {"Eio Job", eio_test_job},
 #ifdef XATTR_TEST_DIR

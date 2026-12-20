@@ -152,6 +152,43 @@ class TestIoModel
             System.IO.Directory.Delete(dir, true);
         }
     }
+
+    /// <summary>The model is an Efl.ISortableModel and orders its own listing:
+    /// the keys only describe the order, and UpdateSort applies it and says so
+    /// with a change of the children count, whether or not the count
+    /// changed.</summary>
+    public static void io_model_sorts_itself()
+    {
+        string dir = MakeTree(50);
+
+        try
+        {
+            var model = new Efl.Io.Model(Efl.App.AppMain, path: dir);
+
+            Test.Assert(model is Efl.ISortableModel);
+            Test.AssertEquals((uint)51, CountChildren(model, 51));
+
+            var changed = 0;
+            model.ChildrenCountChanged += (object sender, EventArgs e) => { changed++; };
+
+            model.AppendSortKey("filename", false, true);
+            Test.AssertEquals(0, changed);
+
+            model.UpdateSort();
+            Test.AssertEquals(1, changed);
+            Test.AssertEquals((uint)51, model.ChildrenCount);
+
+            model.ClearSortKeys();
+            model.UpdateSort();
+            Test.AssertEquals(2, changed);
+
+            model.Dispose();
+        }
+        finally
+        {
+            System.IO.Directory.Delete(dir, true);
+        }
+    }
 }
 
 }

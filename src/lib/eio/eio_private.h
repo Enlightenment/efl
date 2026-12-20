@@ -436,6 +436,8 @@ struct _Eio_Monitor
    Eina_Bool delete_me : 1;
 };
 
+void _eio_file_struct_2_eina(Eina_Stat *es, _eio_stat_t *st);
+
 /* Be aware that ecore_thread_run could call cancel_cb if something goes wrong. */
 Eina_Bool eio_file_set(Eio_File *common,
 		       Eio_Done_Cb done_cb,

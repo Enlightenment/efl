@@ -60,7 +60,7 @@ function Efl.Io.Filter_Func {
    return: bool; [[$true to keep the entry.]]
 };
 
-class Efl.Io.Model extends Efl.Loop_Model
+class Efl.Io.Model extends Efl.Loop_Model implements Efl.Sortable_Model
 {
     [[An @Efl.Model of the entries in a directory.
 
@@ -78,6 +78,21 @@ class Efl.Io.Model extends Efl.Loop_Model
       the listing they start cannot be reconfigured while it runs. Showing a
       different selection means making another model and binding the view to
       it.
+
+      The listing sorts itself, as @Efl.Sortable_Model: a key of $[filename],
+      $[path], $[extension], $[is_dir] or $[is_lnk] is answered from what the
+      listing already read, so ordering by it builds no child and does no I/O.
+      $[size], $[mtime], $[atime] and $[ctime] need a $[stat()] of each entry,
+      which one walk over the listing reads after the order was asked for: the
+      order is made again when it is done, and $[children,count,changed] says
+      so. A key that is none of these is a value no entry has. The keys apply
+      at @Efl.Sortable_Model.sort_update, and an entry that comes afterwards
+      is not put in order before the next one.
+
+      A symbolic link is ordered as itself, not as what it points to: it is
+      not a directory for $[is_dir] and its $[size] and times are its own, as
+      `ls -l` shows them. The $[is_dir] property of a child follows the link,
+      so the two differ for a link to a directory.
 
       @since 1.30
     ]]
@@ -181,6 +196,9 @@ class Efl.Io.Model extends Efl.Loop_Model
       .children_filter_set @optional @construct_only;
     }
     implements {
+      Efl.Sortable_Model.sort_key_append;
+      Efl.Sortable_Model.sort_keys_clear;
+      Efl.Sortable_Model.sort_update;
       Efl.Object.finalize;
       Efl.Object.invalidate;
       Efl.Object.destructor;

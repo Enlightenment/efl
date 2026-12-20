@@ -15,6 +15,7 @@
 
 #include "Eio.h"
 
+#include "ecore_internal.h"
 #include "eio_private.h"
 #include "efl_io_model_private.h"
 
@@ -428,6 +429,7 @@ _efl_io_model_info_free(Efl_Io_Model_Info *info, Eina_Bool model)
      return ;
 
    eina_stringshare_replace(&info->path, NULL);
+   free(info->st);
    free(info);
 }
 
@@ -764,6 +766,25 @@ _property_filename_cb(const Eo *obj, Efl_Io_Model_Data *pd)
    return eina_value_error_new(EAGAIN);
 }
 
+/* What is after the last dot in the name, or "" when there is none.
+ *
+ * A leading dot makes a hidden file rather than an extension: ".bashrc" has
+ * none, it is called that. Answered from the entry the listing already read,
+ * so ordering a directory by kind costs no I/O and builds nothing. */
+static Eina_Value *
+_property_extension_cb(const Eo *obj, Efl_Io_Model_Data *pd)
+{
+   const char *name, *dot;
+
+   _efl_io_model_info_build(obj, pd);
+   if (!pd->info) return eina_value_error_new(EAGAIN);
+
+   name = pd->info->path + pd->info->name_start;
+   dot = strrchr(name + (name[0] == '.' ? 1 : 0), '.');
+
+   return eina_value_string_new(dot ? dot + 1 : "");
+}
+
 static Eina_Value *
 _property_direct_info_cb(const Eo *obj, Efl_Io_Model_Data *pd)
 {
@@ -887,7 +908,8 @@ static struct {
   PP(direct_info),
   PP(mtime), PP(atime), PP(ctime), PP(is_dir), PP(is_lnk), PP(size),
   PP(stat),
-  PP(mime_type)
+  PP(mime_type),
+  PP(extension)
 };
 
 typedef struct _Efl_Io_Model_Iterator Efl_Io_Model_Iterator;
@@ -1028,6 +1050,8 @@ _monitor_has_context(Efl_Io_Model_Data *pd, const char *path)
    return eio_monitor_has_context(pd->monitor, path);
 }
 
+static void _efl_io_model_sort_apply(Eo *obj, Efl_Io_Model_Data *pd);
+
 static void
 _efl_io_model_children_list(void *data, Eina_Array *entries)
 {
@@ -1084,11 +1108,18 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
         efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
      }
 
+   /* What was ordered a moment ago is out of date as soon as this batch
+      lands, but nothing is looking at it yet. */
+   if (pd->sort_keys && eina_array_count(pd->sort_keys))
+     pd->sort_dirty = EINA_TRUE;
+
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 }
 
+static void _efl_io_model_sort_flush(Eo *obj, Efl_Io_Model_Data *pd);
+
 static void
-_efl_io_model_children_list_cleanup(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead_future EINA_UNUSED)
+_efl_io_model_children_list_cleanup(Eo *o, void *data, const Eina_Future *dead_future EINA_UNUSED)
 {
    Efl_Io_Model_Data *pd = data;
 
@@ -1098,6 +1129,509 @@ _efl_io_model_children_list_cleanup(Eo *o EINA_UNUSED, void *data, const Eina_Fu
    /* Nothing more will be read in bulk, so the index that made reading it in
       bulk cheap is not worth its memory. See _already_added. */
    _added_index_drop(pd);
+
+   /* The last batch is in, so this is the order the directory actually has.
+      Worth saying so even if nobody has asked for a slice yet: a view that
+      showed a partial listing is looking at a stale one. */
+   if (pd->sort_dirty)
+     {
+        _efl_io_model_sort_flush(o, pd);
+        efl_event_callback_call(o, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+     }
+}
+
+/* Ordering the listing without building it.
+ *
+ * This is the whole reason Efl.Sortable_Model is an interface rather than
+ * something only Efl.Sorted_Model does. Every entry read from the directory
+ * is an Efl_Io_Model_Info -- a path, where the name starts in it, and what
+ * kind of thing it is -- and none of them is an Eo object until somebody asks
+ * for that slice. Sorting from outside has to ask for all of them first,
+ * which for a directory of a hundred thousand entries means a hundred
+ * thousand objects built to be compared and then thrown away. Sorting here
+ * reorders a list of structs.
+ *
+ * The keys that can be answered from an entry are answered from it.
+ * Everything else -- a size, a time -- lives behind a stat, and those are
+ * read by one walk over the listing rather than by building a child per
+ * entry to ask it a question.
+ *
+ * Nothing in the comparison allocates. A sort of a hundred thousand entries
+ * asks about two million pairs, and a pair of Eina_Values built and thrown
+ * away for each of them costs more than the sort itself.
+ */
+typedef enum
+{
+   EFL_IO_MODEL_SORT_FIELD_UNKNOWN,
+   EFL_IO_MODEL_SORT_FIELD_FILENAME,
+   EFL_IO_MODEL_SORT_FIELD_PATH,
+   EFL_IO_MODEL_SORT_FIELD_EXTENSION,
+   EFL_IO_MODEL_SORT_FIELD_IS_DIR,
+   EFL_IO_MODEL_SORT_FIELD_IS_LNK,
+   EFL_IO_MODEL_SORT_FIELD_SIZE,
+   EFL_IO_MODEL_SORT_FIELD_MTIME,
+   EFL_IO_MODEL_SORT_FIELD_ATIME,
+   EFL_IO_MODEL_SORT_FIELD_CTIME
+} Efl_Io_Model_Sort_Field;
+
+typedef struct _Efl_Io_Model_Sort_Field_Key Efl_Io_Model_Sort_Field_Key;
+struct _Efl_Io_Model_Sort_Field_Key
+{
+   Efl_Io_Model_Sort_Field field;
+   Eina_Bool descending : 1;
+   Eina_Bool natural : 1;
+};
+
+static Efl_Io_Model_Sort_Field
+_sort_field_of(const char *property)
+{
+   if (eina_streq(property, "filename")) return EFL_IO_MODEL_SORT_FIELD_FILENAME;
+   if (eina_streq(property, "path")) return EFL_IO_MODEL_SORT_FIELD_PATH;
+   if (eina_streq(property, "extension")) return EFL_IO_MODEL_SORT_FIELD_EXTENSION;
+   if (eina_streq(property, "is_dir")) return EFL_IO_MODEL_SORT_FIELD_IS_DIR;
+   if (eina_streq(property, "is_lnk")) return EFL_IO_MODEL_SORT_FIELD_IS_LNK;
+   if (eina_streq(property, "size")) return EFL_IO_MODEL_SORT_FIELD_SIZE;
+   if (eina_streq(property, "mtime")) return EFL_IO_MODEL_SORT_FIELD_MTIME;
+   if (eina_streq(property, "atime")) return EFL_IO_MODEL_SORT_FIELD_ATIME;
+   if (eina_streq(property, "ctime")) return EFL_IO_MODEL_SORT_FIELD_CTIME;
+
+   /* A key an entry knows nothing about. It leaves the order to the keys
+      after it rather than scrambling it, which is what a missing value does
+      everywhere else. */
+   return EFL_IO_MODEL_SORT_FIELD_UNKNOWN;
+}
+
+/* The text a key reads, pointing into the entry: no copy, no allocation. */
+static const char *
+_info_text(const Efl_Io_Model_Info *info, Efl_Io_Model_Sort_Field field)
+{
+   const char *name = info->path + info->name_start;
+   const char *dot;
+
+   switch (field)
+     {
+      case EFL_IO_MODEL_SORT_FIELD_FILENAME:
+         return name;
+      case EFL_IO_MODEL_SORT_FIELD_PATH:
+         return info->path;
+      case EFL_IO_MODEL_SORT_FIELD_EXTENSION:
+         /* A name that starts with a dot is hidden, not an extension. */
+         dot = strrchr(name + (name[0] == '.' ? 1 : 0), '.');
+         return dot ? dot + 1 : "";
+      default:
+         return NULL;
+     }
+}
+
+/* The number a key reads. FALSE when the entry cannot say -- which for a size
+ * or a time means the walk has not reached it yet. */
+static Eina_Bool
+_info_number(const Efl_Io_Model_Info *info, Efl_Io_Model_Sort_Field field,
+             long long *out)
+{
+   switch (field)
+     {
+      case EFL_IO_MODEL_SORT_FIELD_IS_DIR:
+         if (info->type != EINA_FILE_UNKNOWN)
+           *out = (info->type == EINA_FILE_DIR);
+         else if (info->st)
+           *out = !!eio_file_is_dir(info->st);
+         else return EINA_FALSE;
+         return EINA_TRUE;
+      case EFL_IO_MODEL_SORT_FIELD_IS_LNK:
+         if (info->type != EINA_FILE_UNKNOWN)
+           *out = (info->type == EINA_FILE_LNK);
+         else if (info->st)
+           *out = !!eio_file_is_lnk(info->st);
+         else return EINA_FALSE;
+         return EINA_TRUE;
+      case EFL_IO_MODEL_SORT_FIELD_SIZE:
+         if (!info->st) return EINA_FALSE;
+         *out = (long long) info->st->size;
+         return EINA_TRUE;
+      case EFL_IO_MODEL_SORT_FIELD_MTIME:
+         if (!info->st) return EINA_FALSE;
+         *out = (long long) info->st->mtime;
+         return EINA_TRUE;
+      case EFL_IO_MODEL_SORT_FIELD_ATIME:
+         if (!info->st) return EINA_FALSE;
+         *out = (long long) info->st->atime;
+         return EINA_TRUE;
+      case EFL_IO_MODEL_SORT_FIELD_CTIME:
+         if (!info->st) return EINA_FALSE;
+         *out = (long long) info->st->ctime;
+         return EINA_TRUE;
+      default:
+         return EINA_FALSE;
+     }
+}
+
+/* Whether a key has to wait on a stat, given what the listing already said.
+ * On a filesystem that reports a type from readdir -- which is most of them --
+ * asking for folders first costs nothing. */
+static Eina_Bool
+_sort_field_needs_stat(Efl_Io_Model_Sort_Field field)
+{
+   switch (field)
+     {
+      case EFL_IO_MODEL_SORT_FIELD_SIZE:
+      case EFL_IO_MODEL_SORT_FIELD_MTIME:
+      case EFL_IO_MODEL_SORT_FIELD_ATIME:
+      case EFL_IO_MODEL_SORT_FIELD_CTIME:
+         return EINA_TRUE;
+      default:
+         return EINA_FALSE;
+     }
+}
+
+static Efl_Io_Model_Sort_Field_Key *_sorting_keys;
+static unsigned int _sorting_key_count;
+
+/* qsort_r is not portable enough to lean on, and eina_list_sort takes no
+ * context either, so the resolved keys travel in a file-scope pointer around
+ * a call that cannot yield. */
+static int
+_efl_io_model_sort_cb(const void *a, const void *b)
+{
+   const Efl_Io_Model_Info *ia = a;
+   const Efl_Io_Model_Info *ib = b;
+   unsigned int i;
+
+   for (i = 0; i < _sorting_key_count; i++)
+     {
+        const Efl_Io_Model_Sort_Field_Key *key = &_sorting_keys[i];
+        const char *sa;
+        int r;
+
+        sa = _info_text(ia, key->field);
+        if (sa)
+          {
+             const char *sb = _info_text(ib, key->field);
+
+             r = key->natural ? eina_str_natural_cmp(sa, sb) : strcmp(sa, sb);
+          }
+        else
+          {
+             long long na = 0, nb = 0;
+             Eina_Bool ha = _info_number(ia, key->field, &na);
+             Eina_Bool hb = _info_number(ib, key->field, &nb);
+
+             /* An entry that cannot answer sorts after one that can, whichever
+                way round the key reads: the rule a missing value follows in
+                Efl.Sorted_Model (efl_model_sort_values_compare in Ecore), so
+                the two orders agree. */
+             if (!ha || !hb)
+               {
+                  if (ha == hb) continue;
+                  return ha ? -1 : 1;
+               }
+
+             r = (na < nb) ? -1 : (na > nb) ? 1 : 0;
+          }
+
+        if (r) return key->descending ? -r : r;
+     }
+
+   return 0;
+}
+
+/* The keys as the comparison wants them: looked up once per sort rather than
+ * once per comparison. */
+static Eina_Bool
+_efl_io_model_sort_keys_resolve(Efl_Io_Model_Data *pd)
+{
+   unsigned int i, count = eina_array_count(pd->sort_keys);
+
+   free(_sorting_keys);
+   _sorting_keys = NULL;
+   _sorting_key_count = 0;
+
+   if (!count) return EINA_FALSE;
+
+   _sorting_keys = calloc(count, sizeof (Efl_Io_Model_Sort_Field_Key));
+   if (!_sorting_keys) return EINA_FALSE;
+
+   for (i = 0; i < count; i++)
+     {
+        Efl_Model_Sort_Key *key = eina_array_data_get(pd->sort_keys, i);
+
+        _sorting_keys[i].field = _sort_field_of(key->property);
+        _sorting_keys[i].descending = key->descending;
+        _sorting_keys[i].natural = key->natural;
+     }
+   _sorting_key_count = count;
+
+   return EINA_TRUE;
+}
+
+static void _efl_io_model_stat_walk_start(Eo *obj, Efl_Io_Model_Data *pd);
+
+/* Reading what readdir did not say.
+ *
+ * One thread walks the whole listing and stats every entry it has not been
+ * asked about yet, rather than a request per file: a directory of a hundred
+ * thousand files is a hundred thousand stat calls either way, but only one
+ * thread and one round trip through the loop.
+ *
+ * The thread reads nothing the main loop can change. It is handed its own
+ * array of paths -- stringshares it holds a reference on -- and writes only
+ * into that array. Entries can be added and removed while it runs, which is
+ * why the results go back by path and not by position.
+ */
+typedef struct _Efl_Io_Model_Stat_Entry Efl_Io_Model_Stat_Entry;
+struct _Efl_Io_Model_Stat_Entry
+{
+   Eina_Stringshare *path;
+   Eina_Stat st;
+   Eina_Bool found;
+};
+
+typedef struct _Efl_Io_Model_Stat_Walk Efl_Io_Model_Stat_Walk;
+struct _Efl_Io_Model_Stat_Walk
+{
+   Eo *model;
+   Efl_Io_Model_Stat_Entry *entries;
+   unsigned int count;
+};
+
+static void
+_efl_io_model_stat_walk_free(Efl_Io_Model_Stat_Walk *walk)
+{
+   unsigned int i;
+
+   for (i = 0; i < walk->count; i++)
+     eina_stringshare_del(walk->entries[i].path);
+   free(walk->entries);
+   if (walk->model) efl_unref(walk->model);
+   free(walk);
+}
+
+static void
+_efl_io_model_stat_walk_thread(void *data, Ecore_Thread *thread)
+{
+   Efl_Io_Model_Stat_Walk *walk = data;
+   unsigned int i;
+
+   for (i = 0; i < walk->count; i++)
+     {
+        _eio_stat_t buf;
+
+        if (ecore_thread_check(thread)) return;
+        /* A link is looked at, not followed: the same entry is a link when
+           the listing says what it is, and the walk must not disagree. */
+        if (_eio_lstat(walk->entries[i].path, &buf) != 0) continue;
+
+        _eio_file_struct_2_eina(&walk->entries[i].st, &buf);
+        walk->entries[i].found = EINA_TRUE;
+     }
+}
+
+static void
+_efl_io_model_stat_walk_end(void *data, Ecore_Thread *thread EINA_UNUSED)
+{
+   Efl_Io_Model_Stat_Walk *walk = data;
+   Efl_Io_Model_Data *pd;
+   Efl_Io_Model_Info *info;
+   Eina_Hash *by_path;
+   Eina_List *l;
+   unsigned int i;
+
+   pd = efl_data_scope_get(walk->model, EFL_IO_MODEL_CLASS);
+   if (!pd) goto done;
+   pd->request.stat_walk = NULL;
+
+   by_path = eina_hash_pointer_new(NULL);
+   for (i = 0; i < walk->count; i++)
+     eina_hash_add(by_path, &walk->entries[i].path, &walk->entries[i]);
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     {
+        Efl_Io_Model_Stat_Entry *entry;
+
+        if (info->st) continue;
+
+        entry = eina_hash_find(by_path, &info->path);
+        if (!entry) continue;
+
+        /* Asked about, answer or not: an entry that could not be read is not
+           asked about again, or every sort would start another walk for it. */
+        info->stat_tried = EINA_TRUE;
+        if (!entry->found) continue;
+
+        info->st = malloc(sizeof (Eina_Stat));
+        if (info->st) memcpy(info->st, &entry->st, sizeof (Eina_Stat));
+     }
+   eina_hash_free(by_path);
+
+   _efl_io_model_sort_apply(walk->model, pd);
+
+   /* Say the count changed although it has not: it is the only thing a view
+      listens to that means "read the children again", and the order is not
+      the one it was shown before the walk. */
+   efl_event_callback_call(walk->model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+
+ done:
+   _efl_io_model_stat_walk_free(walk);
+}
+
+static void
+_efl_io_model_stat_walk_cancel(void *data, Ecore_Thread *thread EINA_UNUSED)
+{
+   Efl_Io_Model_Stat_Walk *walk = data;
+   Efl_Io_Model_Data *pd = efl_data_scope_get(walk->model, EFL_IO_MODEL_CLASS);
+
+   if (pd) pd->request.stat_walk = NULL;
+   _efl_io_model_stat_walk_free(walk);
+}
+
+static void
+_efl_io_model_stat_walk_start(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Stat_Walk *walk;
+   Efl_Io_Model_Info *info;
+   Eina_List *l;
+   unsigned int count = 0, i = 0;
+
+   /* One at a time. Whatever the running one does not cover is picked up by
+      the walk the next batch of the listing starts. */
+   if (pd->request.stat_walk) return;
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     if (!info->st && !info->stat_tried) count++;
+   if (!count) return;
+
+   walk = calloc(1, sizeof (Efl_Io_Model_Stat_Walk));
+   if (!walk) return;
+   walk->entries = calloc(count, sizeof (Efl_Io_Model_Stat_Entry));
+   if (!walk->entries)
+     {
+        free(walk);
+        return;
+     }
+   walk->count = count;
+   walk->model = efl_ref(obj);
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     {
+        if (info->st || info->stat_tried) continue;
+        if (i == count) break;
+        walk->entries[i++].path = eina_stringshare_ref(info->path);
+     }
+
+   /* ecore_thread_run calls the cancel callback itself when it cannot start,
+      so the walk is already gone by the time this returns NULL. */
+   pd->request.stat_walk = ecore_thread_run(_efl_io_model_stat_walk_thread,
+                                            _efl_io_model_stat_walk_end,
+                                            _efl_io_model_stat_walk_cancel,
+                                            walk);
+}
+
+
+/* Whether the order asked for needs more than the listing found out, and
+ * there is at least one entry still to find it out for. Reads the keys the
+ * comparison will use, so it must run after they are resolved. */
+static Eina_Bool
+_efl_io_model_sort_wants_stat(Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Info *info;
+   Eina_List *l;
+   unsigned int i;
+   Eina_Bool needs = EINA_FALSE;
+
+   for (i = 0; i < _sorting_key_count && !needs; i++)
+     {
+        Efl_Io_Model_Sort_Field field = _sorting_keys[i].field;
+
+        if (_sort_field_needs_stat(field))
+          needs = EINA_TRUE;
+        else if ((field == EFL_IO_MODEL_SORT_FIELD_IS_DIR) ||
+                 (field == EFL_IO_MODEL_SORT_FIELD_IS_LNK))
+          {
+             /* Only worth a stat where readdir would not say. */
+             EINA_LIST_FOREACH(pd->files, l, info)
+               if (info->type == EINA_FILE_UNKNOWN)
+                 {
+                    needs = EINA_TRUE;
+                    break;
+                 }
+          }
+     }
+   if (!needs) return EINA_FALSE;
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     if (!info->st && !info->stat_tried) return EINA_TRUE;
+
+   return EINA_FALSE;
+}
+
+/* Sorted in place.
+ *
+ * eina_list_sort rearranges the nodes and every node keeps the entry it was
+ * holding, which matters: a child model remembers the node its entry lives in
+ * and would be left pointing at freed memory if this rebuilt the list
+ * instead. */
+static void
+_efl_io_model_sort_apply(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   pd->sort_dirty = EINA_FALSE;
+
+   if (!pd->sort_keys || !_efl_io_model_sort_keys_resolve(pd)) return;
+
+   /* Started before the sort rather than after it, so the reading overlaps
+      with the ordering of what is already known. The order arrived at here
+      stands in the meantime: the keys that need nothing are still applied,
+      and this is the order a view would have shown anyway. */
+   if (_efl_io_model_sort_wants_stat(pd))
+     _efl_io_model_stat_walk_start(obj, pd);
+
+   if (eina_list_count(pd->files) >= 2)
+     pd->files = eina_list_sort(pd->files, 0, _efl_io_model_sort_cb);
+
+   free(_sorting_keys);
+   _sorting_keys = NULL;
+   _sorting_key_count = 0;
+}
+
+/* A listing arrives in pieces, and ordering each piece as it lands means
+ * sorting the whole directory once per batch -- for a big one, most of the
+ * time spent reading it. The order is put off instead until something wants
+ * to look at it, which is a slice, and once more when the listing ends. */
+static void
+_efl_io_model_sort_flush(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   if (!pd->sort_dirty) return;
+   _efl_io_model_sort_apply(obj, pd);
+}
+
+static void
+_efl_io_model_efl_sortable_model_sort_key_append(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd,
+                                                 const char *property,
+                                                 Eina_Bool descending, Eina_Bool natural)
+{
+   if (!pd->sort_keys_described) pd->sort_keys_described = _efl_model_sort_keys_new();
+   _efl_model_sort_keys_append(pd->sort_keys_described, property, descending, natural);
+}
+
+static void
+_efl_io_model_efl_sortable_model_sort_keys_clear(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd)
+{
+   _efl_model_sort_keys_clear(pd->sort_keys_described);
+}
+
+static void
+_efl_io_model_efl_sortable_model_sort_update(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   /* The keys are only described until now, so that a listing arriving in
+      the meantime is not ordered by half of a description. */
+   _efl_model_sort_keys_free(pd->sort_keys);
+   pd->sort_keys = _efl_model_sort_keys_copy(pd->sort_keys_described);
+
+   _efl_io_model_sort_apply(obj, pd);
+
+   /* Say the count changed although it has not: it is the only thing a view
+      listens to that means "read the children again", and after a re-sort
+      every index means a different entry. */
+   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 }
 
 /**
@@ -1351,6 +1885,11 @@ _efl_io_model_efl_model_children_slice_get(Eo *obj, Efl_Io_Model_Data *pd,
    scheduler = efl_loop_future_scheduler_get(obj);
    if (!scheduler) return NULL;
 
+   /* Somebody is about to look at the order, so this is where it has to be
+      right. Any ordering put off while the listing was arriving is done now,
+      once, rather than once for every batch that landed. */
+   _efl_io_model_sort_flush(obj, pd);
+
    if (count == 0)
      {
         count = eina_list_count(pd->files);
@@ -1445,6 +1984,11 @@ _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
    _efl_io_model_filter_unref(priv->filter);
    priv->filter = NULL;
 
+   _efl_model_sort_keys_free(priv->sort_keys);
+   priv->sort_keys = NULL;
+   _efl_model_sort_keys_free(priv->sort_keys_described);
+   priv->sort_keys_described = NULL;
+
    free(priv->st);
    priv->st = NULL;
 
@@ -1479,6 +2023,16 @@ _efl_io_model_efl_object_invalidate(Eo *obj , Efl_Io_Model_Data *priv)
           {
              ecore_thread_cancel(priv->request.stat->thread);
              ecore_thread_wait(priv->request.stat->thread, 0.1);
+          }
+     }
+   if (priv->request.stat_walk)
+     {
+        Ecore_Thread *walk = priv->request.stat_walk;
+
+        if (!ecore_thread_wait(walk, 0.1))
+          {
+             ecore_thread_cancel(walk);
+             ecore_thread_wait(walk, 0.1);
           }
      }
 

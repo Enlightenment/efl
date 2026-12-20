@@ -55,8 +55,15 @@ struct _Efl_Io_Model_Info
 
    Eina_File_Type type;
 
+   /* What readdir could not say, filled in by the stat walk a sort starts
+      when one of its keys needs it. NULL until then, and still NULL after
+      it if the entry went away or could not be read -- which is what
+      stat_tried is for, so the walk is not run again for it. */
+   Eina_Stat *st;
+
    Eina_Bool parent_ref : 1;
    Eina_Bool child_ref : 1;
+   Eina_Bool stat_tried : 1;
 };
 
 struct _Efl_Io_Model_Data
@@ -64,6 +71,8 @@ struct _Efl_Io_Model_Data
    Eina_Stringshare *path;
 
    Efl_Io_Model_Info *info;
+   Eina_Array *sort_keys;   /* Efl_Model_Sort_Key *, most significant first: the order in use */
+   Eina_Array *sort_keys_described; /* what sort_key_append said, in use after sort_update */
    Eina_Stat *st;
    const char *mime_type;
 
@@ -73,6 +82,7 @@ struct _Efl_Io_Model_Data
       Eio_File *move;
       Eio_File *del;
       Eina_Future *mime;
+      Ecore_Thread *stat_walk;
    } request;
 
    /* Shared, not copied: a child model reads the same filter its parent
@@ -91,6 +101,7 @@ struct _Efl_Io_Model_Data
    Eina_Error error;
 
    Eina_Bool listed : 1;
+   Eina_Bool sort_dirty : 1; /**< entries arrived since the last ordering */
 };
 
 #endif

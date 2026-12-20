@@ -5,8 +5,9 @@
  * in this directory.
  *
  * Efl.Io.Model decides which entries become children while the directory is
- * read. What an application writes to say so is here, so that one of the
- * pieces going back to beta fails to build.
+ * read, and puts the listing in order itself, through Efl.Sortable_Model. What
+ * an application writes to use both is here, so that one of them going back to
+ * beta fails to build.
  */
 #ifdef EFL_BETA_API_SUPPORT
 # error "this consumer must be built with -UEFL_BETA_API_SUPPORT"
@@ -21,6 +22,7 @@
  */
 static const void * volatile classes[] = {
    (const void *) efl_io_model_class_get,
+   (const void *) efl_sortable_model_interface_get,
 };
 
 /* May run on a worker thread: it reads its arguments and nothing else. */
@@ -66,12 +68,26 @@ what_was_asked_for(Efl_Io_Model *model)
    (void) path;
 }
 
+/* Folders first, then names the way a reader reads them, and again whenever
+ * what is looked at changed: the order is described, then applied. */
+static void
+order_it(Efl_Io_Model *model)
+{
+   Efl_Sortable_Model *sortable = model;
+
+   efl_sortable_model_sort_keys_clear(sortable);
+   efl_sortable_model_sort_key_append(sortable, "is_dir", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_key_append(sortable, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(sortable);
+}
+
 int
 main(void)
 {
    (void) classes;
    (void) list_pictures;
    (void) what_was_asked_for;
+   (void) order_it;
 
    return 0;
 }

@@ -4,8 +4,8 @@
  *
  * A directory of ENTRIES empty files is made (20000 by default) and listed
  * with eio_file_direct_ls(), then through an Efl.Io.Model that counts its
- * children; "legacy" or "model" measures only one of them, which is what to
- * do to compare peak memory. BURST_LIMIT, in bytes, is handed to
+ * children and puts them in order by name; "legacy" or "model" measures only
+ * one of them, which is what to do to compare peak memory. BURST_LIMIT, in bytes, is handed to
  * eio_memory_burst_limit_set() first, 0 meaning no limit; without it the
  * default of the library is measured. The time of the best of BENCH_RUNS
  * listings is printed, since the slower ones measure whatever else the
@@ -29,6 +29,7 @@
 
 static unsigned int _listed;
 static unsigned int _expected;
+static double _sort_time = -1.0;
 static Eina_Bool _timed_out;
 static Eina_List *_paths;
 static Eina_Bool _failed;
@@ -159,6 +160,11 @@ _list_model(const char *dir)
    listed = ecore_time_get() - start;
    if (_timed_out) listed = -1.0;
 
+   start = ecore_time_get();
+   efl_sortable_model_sort_key_append(model, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(model);
+   _sort_time = ecore_time_get() - start;
+
    efl_del(model);
    return listed;
 }
@@ -168,7 +174,7 @@ _measure(const char *name, double (*list)(const char *dir), const char *dir,
          unsigned int entries)
 {
    struct rusage usage;
-   double best = -1.0;
+   double best = -1.0, best_sort = -1.0;
    int run;
 
    for (run = 0; run < BENCH_RUNS; run++)
@@ -176,6 +182,7 @@ _measure(const char *name, double (*list)(const char *dir), const char *dir,
         double listed;
 
         _failed = EINA_FALSE;
+        _sort_time = -1.0;
         listed = list(dir);
         if ((listed < 0) || _failed)
           {
@@ -183,12 +190,15 @@ _measure(const char *name, double (*list)(const char *dir), const char *dir,
              return 1;
           }
         if ((best < 0) || (listed < best)) best = listed;
+        if ((_sort_time >= 0) && ((best_sort < 0) || (_sort_time < best_sort)))
+          best_sort = _sort_time;
      }
 
    getrusage(RUSAGE_SELF, &usage);
-   printf("eio_bench: %s, %u entries, burst limit %zu, list %.3fs, peak %ld MB (best of %d)\n",
-          name, entries, eio_memory_burst_limit_get(), best, usage.ru_maxrss / 1024,
-          BENCH_RUNS);
+   printf("eio_bench: %s, %u entries, burst limit %zu, list %.3fs, ",
+          name, entries, eio_memory_burst_limit_get(), best);
+   if (best_sort >= 0) printf("sort by name %.3fs, ", best_sort);
+   printf("peak %ld MB (best of %d)\n", usage.ru_maxrss / 1024, BENCH_RUNS);
 
    return 0;
 }
