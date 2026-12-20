@@ -1,4 +1,4 @@
-interface @beta Efl.Sortable_Model
+interface Efl.Sortable_Model
 {
    [[A model that presents its children in an order of your choosing.
 
@@ -18,9 +18,9 @@ interface @beta Efl.Sortable_Model
      Nothing is ordered until @.sort_update is called, so that a whole order
      can be described before the model does the work once.
 
-     This interface is in beta: a view that keeps one entry per index, as
-     @Efl.Boolean_Model does, cannot follow a child that a changed key moves,
-     and what it takes to make that stable is not settled.
+     A view that keeps one entry per index, as @Efl.Boolean_Model does, keeps
+     it on the index: it does not follow a child that a changed key moves to
+     another.
 
      @since 1.30
    ]]
@@ -39,6 +39,9 @@ interface @beta Efl.Sortable_Model
            leaves the order to the keys after it rather than scrambling it. A
            number that is not one (NaN) is such a value. A property that a
            child answers with error:EAGAIN is not: the order waits for it.
+           A model that has to read the value first may put those children
+           last, order them again when the answers are in and say so with
+           $[children,count,changed].
 
            The key only describes the order: it applies at the next
            @.sort_update.
