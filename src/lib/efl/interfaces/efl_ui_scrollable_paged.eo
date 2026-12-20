@@ -1,3 +1,5 @@
+import eina_types;
+
 interface Efl.Ui.Scrollable_Paged extends Efl.Ui.Scrollable
 {
    [[A scrollable whose content is divided into pages.
