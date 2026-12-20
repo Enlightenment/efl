@@ -74,7 +74,7 @@ struct _Efl_Io_Model_Data
    Eina_Array *sort_keys;   /* Efl_Model_Sort_Key *, most significant first: the order in use */
    Eina_Array *sort_keys_described; /* what sort_key_append said, in use after sort_update */
    Eina_Stat *st;
-   const char *mime_type;
+   Eina_Stringshare *mime_type;
 
    struct {
       Eio_File *stat; // Move to use efl.io.manager.stat
