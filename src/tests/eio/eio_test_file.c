@@ -3,10 +3,14 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#ifdef __GLIBC__
+# include <malloc.h>
+#endif
 
 #include <Ecore.h>
 #include <Ecore_File.h>
@@ -525,6 +529,140 @@ EFL_START_TEST(eio_test_memory_burst_limit_below_what_pools_keep)
 }
 EFL_END_TEST
 
+#define CANCELED_LISTING_RUNS 40
+
+typedef struct _Canceled_Listing Canceled_Listing;
+struct _Canceled_Listing
+{
+   Eio_File *handler;
+   volatile Eina_Bool blocked;
+   volatile Eina_Bool released;
+};
+
+/* Worker thread: holds the listing on its first entry until the main loop
+   has canceled it, so that the cancel always finds the thread in the middle
+   of its walk. */
+static Eina_Bool
+_block_filter_cb(void *data, Eio_File *handler EINA_UNUSED,
+                 const Eina_File_Direct_Info *info EINA_UNUSED)
+{
+   Canceled_Listing *listing = data;
+
+   listing->blocked = EINA_TRUE;
+   while (!listing->released) usleep(100);
+
+   return EINA_TRUE;
+}
+
+static void
+_canceled_entry_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED,
+                   const Eina_File_Direct_Info *info EINA_UNUSED)
+{
+}
+
+static void
+_canceled_end_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED)
+{
+}
+
+static void
+_canceled_error_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED, int error EINA_UNUSED)
+{
+}
+
+/* eio_file_cancel() takes the callbacks away, so the end of a canceled
+   listing is only seen by the thread pool going quiet. */
+static Eina_Bool
+_wait_workers_cb(void *data EINA_UNUSED)
+{
+   if (ecore_thread_active_get() || ecore_thread_pending_get())
+     return ECORE_CALLBACK_RENEW;
+
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static Eina_Bool
+_cancel_when_blocked_cb(void *data)
+{
+   Canceled_Listing *listing = data;
+
+   if (!listing->blocked) return ECORE_CALLBACK_RENEW;
+
+   eio_file_cancel(listing->handler);
+   listing->released = EINA_TRUE;
+   ecore_timer_add(0.002, _wait_workers_cb, NULL);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_listing_canceled_once(const char *dir, Canceled_Listing *listing)
+{
+   listing->blocked = EINA_FALSE;
+   listing->released = EINA_FALSE;
+   listing->handler = eio_file_direct_ls(dir, _block_filter_cb, _canceled_entry_cb,
+                                         _canceled_end_cb, _canceled_error_cb, listing);
+   fail_if(!listing->handler);
+   ecore_timer_add(0.001, _cancel_when_blocked_cb, listing);
+   ecore_main_loop_begin();
+   fail_if(!listing->blocked);
+}
+
+static void
+_removed_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+}
+
+static size_t
+_heap_in_use_get(void)
+{
+#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+# if __GLIBC_PREREQ(2, 33)
+   struct mallinfo2 info = mallinfo2();
+
+   return info.uordblks + info.hblkhd;
+# endif
+#endif
+   return 0;
+}
+
+/* A listing canceled while its thread is still walking the directory ends
+ * in the error callback, which has to free the iterator the thread walked
+ * with: some 40 KB each time. The heap is measured because nothing else
+ * sees it; without the glibc counters the test only checks that every
+ * listing ends as canceled. */
+EFL_START_TEST(eio_file_test_ls_canceled_frees_iterator)
+{
+   Eina_Tmpstr *test_dirname = get_eio_test_file_tmp_dir();
+   Eina_Tmpstr *nested_dirname = create_test_dirs(test_dirname);
+   Canceled_Listing listing = { NULL, EINA_FALSE, EINA_FALSE };
+   size_t before, after;
+   int removed = 0;
+   unsigned int i;
+
+   /* Once for what the first listing sets up for good. */
+   _listing_canceled_once(test_dirname, &listing);
+
+   before = _heap_in_use_get();
+   for (i = 0; i < CANCELED_LISTING_RUNS; i++)
+     _listing_canceled_once(test_dirname, &listing);
+   after = _heap_in_use_get();
+
+   /* A leak is 40 KB for each of the runs; what is left is what the pools
+      of eio keep for reuse. */
+   ck_assert_uint_lt((after > before) ? (after - before) : 0,
+                     (CANCELED_LISTING_RUNS * 40 * 1024) / 8);
+
+   eio_dir_unlink(test_dirname, _delete_filter_cb, _progress_cb, _removed_cb,
+                  _error_cb, &removed);
+   ecore_main_loop_begin();
+
+   eina_tmpstr_del(nested_dirname);
+   eina_tmpstr_del(test_dirname);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eio_test_memory_burst_limit_default)
 {
    ck_assert_uint_eq(eio_memory_burst_limit_get(), 4 * 1024 * 1024);
@@ -537,6 +675,7 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_file_test_ls);
     tcase_add_test(tc, eio_file_test_file);
     tcase_add_test(tc, eio_file_test_open);
+    tcase_add_test(tc, eio_file_test_ls_canceled_frees_iterator);
     tcase_add_test(tc, eio_test_memory_burst_limit_removed_while_waiting);
     tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);
     tcase_add_test(tc, eio_test_memory_burst_limit_below_what_pools_keep);

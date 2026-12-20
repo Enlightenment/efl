@@ -518,6 +518,7 @@ eio_async_error(void *data, Ecore_Thread *thread EINA_UNUSED)
    Eio_File_Ls *async = data;
 
    eio_file_error(&async->common);
+   eina_iterator_free(async->ls);
 
    eio_async_free(async);
 }
