@@ -16,6 +16,9 @@ static int _commits_accepted = 0;
 static int _commit_result = 0;
 static int _test_commit_result = 0;
 static char _fake_atomic_req;
+static uint32_t _conn_crtc_object_id = 0;
+static uint32_t _conn_crtc_property_id = 0;
+static uint64_t _conn_crtc_requested = 0;
 
 static int
 _fake_atomic_commit(int fd EINA_UNUSED, drmModeAtomicReqPtr req EINA_UNUSED, uint32_t flags,
@@ -41,9 +44,12 @@ _fake_atomic_free(drmModeAtomicReqPtr req EINA_UNUSED)
 }
 
 static int
-_fake_atomic_add_property(drmModeAtomicReqPtr req EINA_UNUSED, uint32_t object_id EINA_UNUSED,
-                          uint32_t property_id EINA_UNUSED, uint64_t value EINA_UNUSED)
+_fake_atomic_add_property(drmModeAtomicReqPtr req EINA_UNUSED, uint32_t object_id,
+                          uint32_t property_id, uint64_t value)
 {
+   if ((object_id == _conn_crtc_object_id) &&
+       (property_id == _conn_crtc_property_id))
+     _conn_crtc_requested = value;
    return 1;
 }
 
@@ -332,6 +338,63 @@ EFL_START_TEST(ecore_test_drm2_fb_timeout_after_completion_is_ignored)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_fb_flip_binds_connector_of_active_crtc)
+{
+   Ecore_Drm2_Output output;
+   Ecore_Drm2_Crtc_State crtc_state;
+   Ecore_Drm2_Connector_State conn_state;
+   Ecore_Drm2_Output_Mode mode;
+   Ecore_Drm2_Fb *fb;
+   int event_fds[2];
+
+   ecore_init();
+   _ecore_drm2_log_dom = EINA_LOG_DOMAIN_GLOBAL;
+   _commits_accepted = 0;
+   _commit_result = 0;
+   _test_commit_result = 0;
+   ck_assert_int_eq(pipe(event_fds), 0);
+
+   /* A mode set the kernel refused, as amdgpu refuses to light a CRTC
+    * without its primary plane, leaves the connector detached: the CRTC
+    * is active in this state, not in the kernel's. */
+   memset(&output, 0, sizeof(output));
+   memset(&crtc_state, 0, sizeof(crtc_state));
+   memset(&conn_state, 0, sizeof(conn_state));
+   memset(&mode, 0, sizeof(mode));
+   crtc_state.obj_id = 85;
+   crtc_state.active.value = 1;
+   conn_state.obj_id = 140;
+   conn_state.crtc.id = 7;
+   output.fd = event_fds[0];
+   output.enabled = EINA_TRUE;
+   output.crtc_id = 85;
+   output.current_mode = &mode;
+   output.crtc_state = &crtc_state;
+   output.conn_state = &conn_state;
+   _conn_crtc_object_id = conn_state.obj_id;
+   _conn_crtc_property_id = conn_state.crtc.id;
+   _conn_crtc_requested = 0;
+
+   fb = calloc(1, sizeof(Ecore_Drm2_Fb));
+   ck_assert_ptr_nonnull(fb);
+   fb->ref = 1;
+   fb->gbm = EINA_TRUE;
+
+   ck_assert_int_eq(ecore_drm2_fb_flip(fb, &output), 0);
+   ck_assert_int_eq(_commits_accepted, 1);
+   ck_assert_int_eq(_conn_crtc_requested, output.crtc_id);
+
+   _conn_crtc_object_id = 0;
+   _conn_crtc_property_id = 0;
+   if (output.flip_timeout) ecore_timer_del(output.flip_timeout);
+   _ecore_drm2_fb_buffer_release(&output, &output.pending);
+   ecore_drm2_fb_discard(fb);
+   close(event_fds[0]);
+   close(event_fds[1]);
+   ecore_shutdown();
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_fb(TCase *tc)
 {
@@ -344,4 +407,5 @@ ecore_test_ecore_drm2_fb(TCase *tc)
    tcase_add_test(tc, ecore_test_drm2_fb_timeout_leaves_queued_event);
    tcase_add_test(tc, ecore_test_drm2_fb_timeout_recovers_lost_event);
    tcase_add_test(tc, ecore_test_drm2_fb_timeout_after_completion_is_ignored);
+   tcase_add_test(tc, ecore_test_drm2_fb_flip_binds_connector_of_active_crtc);
 }

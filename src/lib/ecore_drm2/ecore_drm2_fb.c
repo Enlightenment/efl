@@ -390,6 +390,19 @@ _fb_atomic_flip_test(Ecore_Drm2_Output *output)
         if (ret < 0) goto err;
      }
 
+   /* The mode set may have been refused, as amdgpu refuses to light a
+    * CRTC without its primary plane, which leaves the connector detached
+    * in the kernel: the first flip carrying a plane has to attach it. */
+   if (cstate->active.value)
+     {
+        output->conn_state->crtc.value = output->crtc_id;
+        ret =
+          sym_drmModeAtomicAddProperty(req, output->conn_state->obj_id,
+                                       output->conn_state->crtc.id,
+                                       output->conn_state->crtc.value);
+        if (ret < 0) goto err;
+     }
+
    EINA_LIST_FOREACH(output->planes, l, plane)
      {
         pstate = plane->state;
