@@ -710,9 +710,9 @@ static void
 _editable_signal(void *data, Eo *obj EINA_UNUSED, const char *emission,
                  const char *source EINA_UNUSED)
 {
-   const char **last = data;
+   Eina_Stringshare **last = data;
 
-   *last = emission;
+   eina_stringshare_replace(last, emission);
 }
 
 /* The theme paints a field only while the textbox is editable, and learns
@@ -720,7 +720,7 @@ _editable_signal(void *data, Eo *obj EINA_UNUSED, const char *emission,
  * every change. */
 EFL_START_TEST(text_editable_signal)
 {
-   const char *last = NULL;
+   Eina_Stringshare *last = NULL;
    Eo *txt;
    Eo *win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
 
@@ -737,7 +737,7 @@ EFL_START_TEST(text_editable_signal)
    efl_layout_signal_process(txt, EINA_FALSE);
    ck_assert_str_eq(last, "efl,state,editable,on");
 
-   last = NULL;
+   eina_stringshare_replace(&last, NULL);
    txt = efl_add(EFL_UI_TEXTBOX_CLASS, win,
                  efl_layout_signal_callback_add(efl_added, "efl,state,editable,*", "efl",
                                                 &last, _editable_signal, NULL));
@@ -745,7 +745,7 @@ EFL_START_TEST(text_editable_signal)
    ck_assert_ptr_ne(last, NULL);
    ck_assert_str_eq(last, "efl,state,editable,on");
 
-   last = NULL;
+   eina_stringshare_replace(&last, NULL);
    txt = efl_add(EFL_UI_TEXTBOX_CLASS, win,
                  efl_layout_signal_callback_add(efl_added, "efl,state,editable,*", "efl",
                                                 &last, _editable_signal, NULL),
@@ -753,6 +753,10 @@ EFL_START_TEST(text_editable_signal)
    efl_layout_signal_process(txt, EINA_FALSE);
    ck_assert_ptr_ne(last, NULL);
    ck_assert_str_eq(last, "efl,state,editable,off");
+
+   /* the callbacks hold the address of last: they go before it does */
+   efl_del(win);
+   eina_stringshare_del(last);
 }
 EFL_END_TEST
 
