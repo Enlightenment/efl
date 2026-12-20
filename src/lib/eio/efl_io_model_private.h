@@ -39,7 +39,7 @@ struct _Efl_Io_Model_Data
 
    Efl_Io_Model_Info *info;
    Eina_Stat *st;
-   const char *mime_type;
+   Eina_Stringshare *mime_type;
 
    struct {
       Eio_File *stat; // Move to use efl.io.manager.stat

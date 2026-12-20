@@ -9,6 +9,9 @@
 #include <Ecore.h>
 #include <Efl.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <Ecore_File.h>
+#include <Efreet.h>
 
 #include "eio_suite.h"
 #define EFL_MODEL_TEST_FILENAME_PATH "/tmp"
@@ -214,9 +217,148 @@ EFL_START_TEST(efl_io_model_test_del)
 }
 EFL_END_TEST
 
+/* efreet_private.h is not reachable from here; this is what efreet calls when
+ * efreetd says the mime cache changed */
+EAPI extern void (*_efreet_mime_update_func) (void);
+
+#define MIME_REMAP_TYPE "application/x-eio-remap"
+
+/* A mime cache in efreet's format that maps the "txt" extension to
+ * MIME_REMAP_TYPE, followed by pad zero bytes. */
+static void
+_mime_cache_write(const char *path, size_t pad)
+{
+   static const char strings[] = MIME_REMAP_TYPE "\0" "txt";
+   unsigned int str_start = 16 + (6 * sizeof(unsigned int));
+   unsigned int header[6] = {
+      1, str_start,
+      1, str_start + sizeof(MIME_REMAP_TYPE), str_start,
+      0
+   };
+   char tmp[PATH_MAX + 8];
+   FILE *f;
+   size_t i;
+
+   snprintf(tmp, sizeof(tmp), "%s.new", path);
+   f = fopen(tmp, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_eq(fwrite("EfrEeT-MiMeS-001", 16, 1, f), 1);
+   ck_assert_int_eq(fwrite(header, sizeof(header), 1, f), 1);
+   ck_assert_int_eq(fwrite(strings, sizeof(strings), 1, f), 1);
+   for (i = 0; i < pad; i++)
+     fputc(0, f);
+   fclose(f);
+   ck_assert_int_eq(rename(tmp, path), 0);
+}
+
+static void
+_mime_type_changed(void *data, const Efl_Event *event)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   Eina_Bool *changed = data;
+   Eina_Iterator *it;
+   const char *property;
+
+   it = eina_array_iterator_new(ev->changed_properties);
+   EINA_ITERATOR_FOREACH(it, property)
+     {
+        if (!strcmp(property, "mime_type"))
+          {
+             *changed = EINA_TRUE;
+             ecore_main_loop_quit();
+          }
+     }
+   eina_iterator_free(it);
+}
+
+static Eina_Bool
+_mime_type_timeout(void *data EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* The model keeps the type it reported: a new cache from efreetd remaps the
+ * file, and the type must not point into the old map. The cache is written
+ * in a private XDG_CACHE_HOME, away from the one of the user and of the
+ * tests running meanwhile. */
+EFL_START_TEST(efl_io_model_test_mime_remap)
+{
+   Eina_Bool changed = EINA_FALSE;
+   Eina_Tmpstr *cache_home;
+   Eina_Tmpstr *file_path;
+   char *saved_cache_home;
+   char cache[PATH_MAX];
+   Ecore_Timer *timer;
+   Eina_Value *result;
+   Eo *model;
+   char *type;
+   int fd;
+
+   fail_if(!eina_file_mkdtemp("eio_model_cache_XXXXXX", &cache_home));
+   saved_cache_home = getenv("XDG_CACHE_HOME");
+   if (saved_cache_home) saved_cache_home = strdup(saved_cache_home);
+   ck_assert_int_eq(eio_shutdown(), 0);
+   setenv("XDG_CACHE_HOME", cache_home, 1);
+   ck_assert_int_eq(eio_init(), 1);
+
+   snprintf(cache, sizeof(cache), "%s/efreet", efreet_cache_home_get());
+   ck_assert(ecore_file_mkpath(cache));
+   snprintf(cache, sizeof(cache), "%s/efreet/mime_cache_%s.%s.dat",
+            efreet_cache_home_get(), efreet_hostname_get(),
+#ifdef WORDS_BIGENDIAN
+            "be"
+#else
+            "le"
+#endif
+           );
+   _mime_cache_write(cache, 0);
+   _efreet_mime_update_func();
+
+   fd = eina_file_mkstemp("eio_model_mime_XXXXXX.txt", &file_path);
+   fail_if(fd < 0);
+   close(fd);
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, file_path));
+   efl_event_callback_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _mime_type_changed, &changed);
+   result = efl_model_property_get(model, "mime_type");
+   eina_value_free(result);
+   timer = ecore_timer_add(10.0, _mime_type_timeout, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(timer);
+   ck_assert(changed);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _mime_type_changed, &changed);
+
+   /* padded, so that the new map cannot land where the old one was */
+   _mime_cache_write(cache, 1 << 20);
+   _efreet_mime_update_func();
+
+   result = efl_model_property_get(model, "mime_type");
+   type = eina_value_to_string(result);
+   ck_assert_str_eq(type, MIME_REMAP_TYPE);
+   free(type);
+   eina_value_free(result);
+
+   efl_del(model);
+   unlink(file_path);
+   eina_tmpstr_del(file_path);
+
+   ck_assert_int_eq(eio_shutdown(), 0);
+   if (saved_cache_home) setenv("XDG_CACHE_HOME", saved_cache_home, 1);
+   else unsetenv("XDG_CACHE_HOME");
+   free(saved_cache_home);
+   ck_assert_int_eq(eio_init(), 1);
+   ck_assert(ecore_file_recursive_rm(cache_home));
+   eina_tmpstr_del(cache_home);
+}
+EFL_END_TEST
+
 void
 efl_io_model_test_file(TCase *tc)
 {
     tcase_add_test(tc, efl_io_model_test_test_file);
     tcase_add_test(tc, efl_io_model_test_del);
+    tcase_add_test(tc, efl_io_model_test_mime_remap);
 }

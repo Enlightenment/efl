@@ -484,7 +484,7 @@ _eio_build_mime_now(Eo *model, void *data, const Eina_Value v)
         return eina_future_as_value(efl_future_then(model, f));
      }
 
-   pd->mime_type = efreet_mime_type_get(pd->path);
+   pd->mime_type = eina_stringshare_add(efreet_mime_type_get(pd->path));
 
    efl_model_properties_changed(model, "mime_type");
    delayed_one = EINA_TRUE;
@@ -1099,6 +1099,7 @@ _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
      _efl_io_model_info_free(info, EINA_FALSE);
 
    eina_stringshare_replace(&priv->path, NULL);
+   eina_stringshare_replace(&priv->mime_type, NULL);
 
    efl_destructor(efl_super(obj, MY_CLASS));
 }
