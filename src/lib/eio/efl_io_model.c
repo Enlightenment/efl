@@ -64,18 +64,59 @@ _eio_file_error_cb(void *data, Eio_File *handler, int error)
 }
 
 
+/* Whether an entry is one the listing already has.
+ *
+ * Asked once per entry read from the directory, because the monitor is
+ * turned on before the walk finishes and the two can report the same file.
+ * Walking the list to answer it costs a string comparison against everything
+ * gathered so far, which over a whole directory is quadratic: fifty thousand
+ * files came to more than a billion comparisons, and took half a minute of
+ * the time spent reading the directory.
+ *
+ * The same paths, in a hash beside the list. The list stays the order, which
+ * is what everything else here works on.
+ *
+ * Only while the listing is being built, which is the only time the question
+ * is asked often enough to matter. Afterwards the index is dropped -- it is a
+ * hundred bytes an entry, five megabytes of the twenty-one a fifty-thousand
+ * entry listing costs -- and the question is only asked again when the
+ * monitor reports a new file, one at a time. That is answered by the walk
+ * over the children in _efl_model_evt_added_ecore_cb, which is there
+ * regardless and is the check that actually decides; this one is an early
+ * out.
+ *
+ * Keyed on the stringshare's pointer, so what is passed in has to be one. */
 static Eina_Bool
 _already_added(Efl_Io_Model_Data *pd, const char *path)
 {
-   Efl_Io_Model_Info *mi;
-   Eina_List *node;
+   if (!pd->by_path) return EINA_FALSE;
+   return !!eina_hash_find(pd->by_path, path);
+}
 
-   EINA_LIST_FOREACH(pd->files, node, mi)
+static void
+_added_index_drop(Efl_Io_Model_Data *pd)
+{
+   if (!pd->by_path) return;
+   eina_hash_free(pd->by_path);
+   pd->by_path = NULL;
+}
+
+static void
+_added_remember(Efl_Io_Model_Data *pd, Efl_Io_Model_Info *mi)
+{
+   if (!pd->by_path)
      {
-        if (eina_streq(mi->path, path))
-          return EINA_TRUE;
+        pd->by_path = eina_hash_stringshared_new(NULL);
+        if (!pd->by_path) return;
      }
-   return EINA_FALSE;
+   eina_hash_add(pd->by_path, mi->path, mi);
+}
+
+static void
+_added_forget(Efl_Io_Model_Data *pd, Efl_Io_Model_Info *mi)
+{
+   if (!pd->by_path) return;
+   eina_hash_del(pd->by_path, mi->path, mi);
 }
 
 /**
@@ -145,6 +186,7 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
 
    cevt.index = eina_list_count(pd->files);
    pd->files = eina_list_append(pd->files, mi);
+   _added_remember(pd, mi);
 
    // Notify of the new child being added
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
@@ -232,6 +274,7 @@ _model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *
     * walks past the end of it. Announcing a removal that has already happened
     * is the only order in which the model is consistent while it speaks. */
    pd->files = eina_list_remove_list(pd->files, l);
+   _added_forget(pd, mi);
 
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_REMOVED, &cevt);
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
@@ -938,19 +981,30 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
    EINA_ARRAY_ITER_NEXT(entries, i, info, iterator)
      {
         Efl_Io_Model_Info *mi;
+        Eina_Stringshare *path;
 
         if (!_monitor_has_context(pd, info->path)) continue;
-        if (_already_added(pd, info->path)) continue;
+
+        path = eina_stringshare_add(info->path);
+        if (_already_added(pd, path))
+          {
+             eina_stringshare_del(path);
+             continue;
+          }
 
         /* Already decided in the listing thread by
            _efl_io_model_listing_filter; nothing refused there ever reaches
            here. */
 
         mi = calloc(1, sizeof (Efl_Io_Model_Info));
-        if (!mi) continue ;
+        if (!mi)
+          {
+             eina_stringshare_del(path);
+             continue;
+          }
 
         mi->path_length = info->path_length;
-        mi->path = eina_stringshare_add(info->path);
+        mi->path = path;
 
         mi->name_start = info->name_start;
         mi->name_length = info->name_length;
@@ -962,6 +1016,7 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
         cevt.child = NULL;
 
         pd->files = eina_list_append(pd->files, mi);
+        _added_remember(pd, mi);
 
         efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
      }
@@ -976,6 +1031,10 @@ _efl_io_model_children_list_cleanup(Eo *o EINA_UNUSED, void *data, const Eina_Fu
 
    pd->request.listing = NULL;
    pd->listed = EINA_TRUE;
+
+   /* Nothing more will be read in bulk, so the index that made reading it in
+      bulk cheap is not worth its memory. See _already_added. */
+   _added_index_drop(pd);
 }
 
 /**
@@ -1353,6 +1412,8 @@ _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
 
    _efl_io_model_info_free(priv->info, EINA_TRUE);
    priv->info = NULL;
+
+   _added_index_drop(priv);
 
    EINA_LIST_FREE(priv->files, info)
      _efl_io_model_info_free(info, EINA_FALSE);

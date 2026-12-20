@@ -10,6 +10,8 @@
 #include <Efl.h>
 #include <Ecore_File.h>
 #include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 #include "eio_suite.h"
 #include "eio_test_common.h"
@@ -247,8 +249,200 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
 }
 EFL_END_TEST
 
+/* The monitor is on before the listing is over, so a file created while the
+ * directory is being read can be reported by both. The listing has to
+ * recognise what the monitor already added, or the same file is two
+ * children.
+ *
+ * Whether a listing that has started sees a file made after it, and in which
+ * order, is up to the file system: tmpfs, ext4 and the others do not hand a
+ * directory out the same way, and a test that waits for the right order
+ * passes on one of them for the wrong reason. So the order is made here.
+ *
+ * The model stats its path, watches it and lists it in that order, all from
+ * the main loop once the stat is in. All the threads of the pool but the one
+ * the stat needs are held from the start. When the stat result is announced
+ * and the thread that made it is gone, the last one is held as well, so that
+ * the listing waits for a thread; the late files are made then, the main loop
+ * takes the monitor's report of every one of them, and only then is the
+ * listing let go to read a directory that holds them all. */
+#define LISTING_BASE_FILES 500
+#define LISTING_LATE_FILES 500
+
+static Ecore_Timer *listing_quiet = NULL;
+static Ecore_Timer *listing_gate_poll = NULL;
+static volatile Eina_Bool listing_gate_open = EINA_FALSE;
+static Eina_Bool listing_pool_full = EINA_FALSE;
+static unsigned int listing_count_at_release = 0;
+
+/* Runs on a worker thread, and keeps it until the gate is opened, or until
+   whoever is shutting ecore down cancels it: a test that fails before it
+   opens the gate must not leave the thread spinning behind it. */
+static void
+_gate_hold_cb(void *data EINA_UNUSED, Ecore_Thread *thread)
+{
+   while (!listing_gate_open && !ecore_thread_check(thread)) usleep(100);
+}
+
+static Eina_Bool
+_listing_quiet_cb(void *data EINA_UNUSED)
+{
+   listing_quiet = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static Eina_Bool
+_gate_poll_cb(void *data)
+{
+   Eo *filemodel = data;
+   unsigned int count = efl_model_children_count_get(filemodel);
+
+   if (count < LISTING_LATE_FILES) return ECORE_CALLBACK_RENEW;
+
+   /* Nothing the listing found can be in the count yet. */
+   listing_count_at_release = count;
+   listing_gate_open = EINA_TRUE;
+   listing_gate_poll = NULL;
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_listing_files_make(const char *prefix, unsigned int count)
+{
+   unsigned int i;
+
+   for (i = 0; i < count; i++)
+     {
+        char path[PATH_MAX];
+        FILE *f;
+
+        snprintf(path, sizeof(path), "%s/%s_%04u.txt", (const char *) test_dirname, prefix, i);
+        f = fopen(path, "w");
+        fail_if(!f);
+        fclose(f);
+     }
+}
+
+/* A job, so that it runs once the model has gone on to watch and list. */
+static void
+_late_files_job_cb(void *data)
+{
+   _listing_files_make("late", LISTING_LATE_FILES);
+   listing_gate_poll = ecore_timer_add(0.005, _gate_poll_cb, data);
+}
+
+/* Whoever did the stat is still on its way out when the result is announced,
+ * and until it is gone it may take the listing the moment it is queued. */
+static void
+_listing_stat_thread_wait(void)
+{
+   int tries;
+
+   for (tries = 0; tries < 50000; tries++)
+     {
+        if (!ecore_thread_pending_get() &&
+            (ecore_thread_active_get() < ecore_thread_max_get()))
+          return;
+        usleep(100);
+     }
+   ck_abort_msg("the thread of the stat did not leave");
+}
+
+static void
+_listing_properties_changed_cb(void *data, const Efl_Event *event)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   Eina_Array_Iterator iterator;
+   const char *property;
+   unsigned int i;
+   int threads;
+
+   if (listing_pool_full) return;
+
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
+     {
+        if (strcmp(property, "stat")) continue;
+
+        listing_pool_full = EINA_TRUE;
+        _listing_stat_thread_wait();
+        /* More than there are threads to run them: a thread that finds one
+           waiting takes it rather than the listing. */
+        for (threads = 2 * ecore_thread_max_get(); threads > 0; threads--)
+          fail_if(!ecore_thread_run(_gate_hold_cb, NULL, NULL, NULL));
+        ecore_job_add(_late_files_job_cb, data);
+        return;
+     }
+}
+
+static void
+_listing_count_changed_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   /* What the monitor reports before the gate opens says nothing about the
+      listing. After it, the listing is over when the changes stop coming. */
+   if (!listing_gate_open) return;
+
+   if (listing_quiet) ecore_timer_del(listing_quiet);
+   listing_quiet = ecore_timer_add(0.5, _listing_quiet_cb, NULL);
+}
+
+EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
+{
+   Eo *filemodel;
+   int threads;
+
+   test_dirname = get_eio_test_file_tmp_dir();
+   fail_if(test_dirname == NULL);
+
+   _listing_files_make("base", LISTING_BASE_FILES);
+
+   listing_gate_open = EINA_FALSE;
+   listing_pool_full = EINA_FALSE;
+   listing_count_at_release = 0;
+
+   /* One thread is left free, for the stat. */
+   for (threads = ecore_thread_max_get() - 1; threads > 0; threads--)
+     fail_if(!ecore_thread_run(_gate_hold_cb, NULL, NULL, NULL));
+
+   filemodel = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                       efl_io_model_path_set(efl_added, test_dirname),
+                       efl_event_callback_add(efl_added, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                                              _listing_properties_changed_cb, efl_added),
+                       efl_event_callback_add(efl_added, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                                              _listing_count_changed_cb, NULL));
+   fail_if(!filemodel);
+
+   efl_model_children_count_get(filemodel);
+
+   give_up = ecore_timer_add(60.0, _give_up_cb, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(give_up);
+   give_up = NULL;
+   if (listing_gate_poll) ecore_timer_del(listing_gate_poll);
+   listing_gate_poll = NULL;
+   if (listing_quiet) ecore_timer_del(listing_quiet);
+   listing_quiet = NULL;
+
+   /* Let the threads go whatever happened, so that they cannot outlive it. */
+   listing_gate_open = EINA_TRUE;
+
+   ck_assert_msg(listing_pool_full, "the model never said it had its stat");
+   ck_assert_msg(listing_count_at_release == LISTING_LATE_FILES,
+                 "the monitor reported %u of the %u late files",
+                 listing_count_at_release, LISTING_LATE_FILES);
+   ck_assert_uint_eq(efl_model_children_count_get(filemodel),
+                     LISTING_BASE_FILES + LISTING_LATE_FILES);
+
+   efl_del(filemodel);
+   ecore_file_recursive_rm(test_dirname);
+   eina_tmpstr_del(test_dirname);
+   test_dirname = NULL;
+}
+EFL_END_TEST
+
 void
 efl_io_model_test_monitor_add(TCase *tc)
 {
    tcase_add_test(tc, efl_io_model_test_test_monitor_add);
+   tcase_add_test(tc, efl_io_model_test_listing_while_files_appear);
 }

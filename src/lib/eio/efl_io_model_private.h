@@ -68,6 +68,7 @@ struct _Efl_Io_Model_Data
    // FIXME: would be interesting to figure a more efficient structure for holding files
    Eina_List *parent;
    Eina_List *files; // Efl_Io_Model_Info
+   Eina_Hash *by_path; // the same entries, to answer "have I got this one already"
 
    Eina_Error error;
 

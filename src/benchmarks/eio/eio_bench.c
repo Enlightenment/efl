@@ -1,9 +1,11 @@
 /* Listing a big directory through eio, and what it costs in time and memory.
  *
- * Usage: eio_bench [entries [burst_limit]]
+ * Usage: eio_bench [entries [burst_limit [legacy|model]]]
  *
  * A directory of ENTRIES empty files is made (20000 by default) and listed
- * with eio_file_direct_ls(). BURST_LIMIT, in bytes, is handed to
+ * with eio_file_direct_ls(), then through an Efl.Io.Model that counts its
+ * children; "legacy" or "model" measures only one of them, which is what to
+ * do to compare peak memory. BURST_LIMIT, in bytes, is handed to
  * eio_memory_burst_limit_set() first, 0 meaning no limit; without it the
  * default of the library is measured. The time of the best of BENCH_RUNS
  * listings is printed, since the slower ones measure whatever else the
@@ -23,8 +25,11 @@
 
 #define BENCH_ENTRIES 20000
 #define BENCH_RUNS 4
+#define BENCH_TIMEOUT 120.0
 
 static unsigned int _listed;
+static unsigned int _expected;
+static Eina_Bool _timed_out;
 static Eina_List *_paths;
 static Eina_Bool _failed;
 
@@ -98,7 +103,7 @@ _directory_remove(char *dir, unsigned int count)
 }
 
 static double
-_list(const char *dir)
+_list_legacy(const char *dir)
 {
    double start = ecore_time_get();
    const char *path;
@@ -112,19 +117,92 @@ _list(const char *dir)
    EINA_LIST_FREE(_paths, path)
      eina_stringshare_del(path);
 
+   if (_failed || (_listed != _expected)) return -1.0;
    return listed;
+}
+
+static void
+_count_changed_cb(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   if (efl_model_children_count_get(event->object) >= _expected)
+     ecore_main_loop_quit();
+}
+
+static Eina_Bool
+_give_up_cb(void *data EINA_UNUSED)
+{
+   _timed_out = EINA_TRUE;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static double
+_list_model(const char *dir)
+{
+   Efl_Io_Model *model;
+   Ecore_Timer *bail;
+   double start = ecore_time_get();
+   double listed;
+
+   _timed_out = EINA_FALSE;
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, dir),
+                   efl_event_callback_add(efl_added, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                                          _count_changed_cb, NULL));
+   efl_model_children_count_get(model);
+
+   bail = ecore_timer_add(BENCH_TIMEOUT, _give_up_cb, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(bail);
+
+   listed = ecore_time_get() - start;
+   if (_timed_out) listed = -1.0;
+
+   efl_del(model);
+   return listed;
+}
+
+static int
+_measure(const char *name, double (*list)(const char *dir), const char *dir,
+         unsigned int entries)
+{
+   struct rusage usage;
+   double best = -1.0;
+   int run;
+
+   for (run = 0; run < BENCH_RUNS; run++)
+     {
+        double listed;
+
+        _failed = EINA_FALSE;
+        listed = list(dir);
+        if ((listed < 0) || _failed)
+          {
+             fprintf(stderr, "%s: listing did not finish\n", name);
+             return 1;
+          }
+        if ((best < 0) || (listed < best)) best = listed;
+     }
+
+   getrusage(RUSAGE_SELF, &usage);
+   printf("eio_bench: %s, %u entries, burst limit %zu, list %.3fs, peak %ld MB (best of %d)\n",
+          name, entries, eio_memory_burst_limit_get(), best, usage.ru_maxrss / 1024,
+          BENCH_RUNS);
+
+   return 0;
 }
 
 int
 main(int argc, char **argv)
 {
-   struct rusage usage;
    unsigned int entries = BENCH_ENTRIES;
-   double best = -1.0;
+   const char *what = (argc > 3) ? argv[3] : "";
+   int ret = 0;
    char *dir;
-   int run;
 
    if (argc > 1) entries = strtoul(argv[1], NULL, 10);
+   _expected = entries;
 
    eina_init();
    ecore_init();
@@ -139,27 +217,15 @@ main(int argc, char **argv)
         return 1;
      }
 
-   for (run = 0; run < BENCH_RUNS; run++)
-     {
-        double listed = _list(dir);
-
-        if (_failed || (_listed != entries))
-          {
-             fprintf(stderr, "listed %u entries of %u\n", _listed, entries);
-             _directory_remove(dir, entries);
-             return 1;
-          }
-        if ((best < 0) || (listed < best)) best = listed;
-     }
-
-   getrusage(RUSAGE_SELF, &usage);
-   printf("eio_bench: %u entries, burst limit %zu, list %.3fs, peak %ld MB (best of %d)\n",
-          entries, eio_memory_burst_limit_get(), best, usage.ru_maxrss / 1024, BENCH_RUNS);
+   if (strcmp(what, "model"))
+     ret |= _measure("eio_file_direct_ls", _list_legacy, dir, entries);
+   if (strcmp(what, "legacy"))
+     ret |= _measure("Efl.Io.Model", _list_model, dir, entries);
 
    _directory_remove(dir, entries);
    eio_shutdown();
    ecore_shutdown();
    eina_shutdown();
 
-   return 0;
+   return ret;
 }
