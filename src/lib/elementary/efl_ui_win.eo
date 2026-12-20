@@ -458,6 +458,11 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
                            $false otherwise.]]
          }
       }
+      /* The stack_* family stays beta: window stacks are an Enlightenment
+       * protocol (E's stack atoms on X11, aux hints on Wayland) and do
+       * nothing on other window managers or on DRM, Windows and macOS.
+       * There is no legacy API for them, so they stay here rather than
+       * leaving Eo. */
       @property stack_id @beta {
          [[Get the stack ID string of the window as an opaque string.
 
