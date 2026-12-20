@@ -1,4 +1,5 @@
 abstract Efl.Ui.Default_Item extends Efl.Ui.Item implements
+                                Efl.Ui.Busy,
                                 Efl.Text,
                                 Efl.Text_Markup,
                                 Efl.Ui.L10n,

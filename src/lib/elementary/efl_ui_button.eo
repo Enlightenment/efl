@@ -1,5 +1,5 @@
 class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Input.Clickable, Efl.Ui.Autorepeat,
-                     Efl.Text, Efl.Content,
+                     Efl.Ui.Busy, Efl.Text, Efl.Content,
                      Efl.Access.Widget.Action
 {
    [[Push-button widget

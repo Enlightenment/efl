@@ -35,6 +35,7 @@ static const Efl_Test_Case etc[] = {
   { "efl_ui_parts", efl_ui_test_parts },
   { "efl_ui_popup", efl_ui_test_popup },
   { "efl_ui_button", efl_ui_test_button },
+  { "efl_ui_busy", efl_ui_test_busy },
   { "efl_ui_progressbar", efl_ui_test_progressbar },
   { "efl_ui_calendar", efl_ui_test_calendar },
   { "efl_ui_tags", efl_ui_test_tags },

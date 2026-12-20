@@ -162,6 +162,7 @@ efl_ui_suite_src = [
   'efl_ui_test_parts.c',
   'efl_ui_test_radio_group.c',
   'efl_ui_test_button.c',
+  'efl_ui_test_busy.c',
   'efl_ui_test_progressbar.c',
   'efl_ui_test_calendar.c',
   'efl_ui_test_tags.c',

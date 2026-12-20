@@ -108,6 +108,20 @@ content: the call still returned true, logged errors, and left the part holding 
 object. It is now taken out of the old content first and becomes the content of the part;
 the rest of the old content is deleted.
 
+**A widget can say it is busy.** `Efl.Ui.Busy` is a mixin with one property, `busy`, and
+its event `busy,changed`, for a search running behind a field, rows loading in a list, an
+image being fetched. A busy widget reports the busy state to screen readers, and tells its
+theme with the signals `efl,state,busy,on` and `efl,state,busy,off` when it has a theme
+object: a `Layout`, a `Button`, a `Textbox`, a `Collection_View` and the items of the list
+and grid views, and an `Image` that shows an edje file. A `Win`, an `Image` that shows any
+other file and an `Image_Zoomable` have no theme to tell: they only have the state and the
+event. `busy` is what the application says, and does not follow a widget's own loading. It
+is a hint: a busy widget keeps working and taking input, and busy is independent of
+`disabled`. `Efl.Ui.Button`, `Collection_View` (so `List_View` and `Grid_View`),
+`Default_Item` (so the list and grid items), `Image` (so `Image_Zoomable`), `Layout`,
+`Textbox` and `Win` have it now. Nothing is removed; in C#, C++ and TypeScript these
+classes gain the property and the event.
+
 **A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
 checks that a stable class does not implement, composite or require a beta interface,
 mixin or class, as it already refused a stable class with a beta parent. EFL's own build

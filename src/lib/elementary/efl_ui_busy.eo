@@ -1,0 +1,49 @@
+mixin Efl.Ui.Busy requires Efl.Ui.Widget
+{
+   [[Something the user is waiting for is going on behind a widget: a search
+     running, rows loading, a page or an image being fetched, an action in
+     flight.
+
+     While it is, the widget reports itself busy to assistive technologies and
+     tells its theme with "efl,state,busy,on", and with "efl,state,busy,off" once
+     it is over. It tells it again to a theme or an edje file that replaces the
+     one it told. Only a widget that has a theme object can tell it: the layouts and the
+     widgets built on them (buttons, textboxes, collection views and their items),
+     and an @Efl.Ui.Image showing an edje file. An @Efl.Ui.Win, an
+     @Efl.Ui.Image showing any other file and an @Efl.Ui.Image_Zoomable have
+     nothing to tell: they have the accessibility state and the event, and
+     nothing else.
+
+     What the user sees is the style's business: the default styles show nothing,
+     and the styles that do say so, such as the @Efl.Ui.Textbox styles
+     $busy_spinner and $busy_bar. An application's own theme can react to the
+     signal in any widget that tells it. @.busy is what the application says: it
+     does not follow a widget's own loading, such as the tiles of an
+     @Efl.Ui.Image_Zoomable.
+
+     It is a hint about the widget, not a lock: a busy widget keeps working and
+     keeps taking input. It is also independent of @Efl.Ui.Widget.disabled: a
+     disabled widget can be busy, and neither changes the other.
+
+     @since 1.30
+   ]]
+   c_prefix: efl_ui;
+   event_c_prefix: efl_ui_busy;
+   methods {
+      @property busy {
+         [[Whether something the user is waiting for is going on.]]
+         set {}
+         get {}
+         values {
+            busy: bool(false); [[$true while it is.]]
+         }
+      }
+   }
+   implements {
+      Efl.Ui.Widget.theme_apply;
+      Efl.Access.Object.state_set { get; }
+   }
+   events {
+      busy,changed @notify(busy): bool; [[@.busy changed. Carries its new value.]]
+   }
+}

@@ -1203,6 +1203,7 @@ _efl_ui_layout_efl_file_load(Eo *obj, void *_pd EINA_UNUSED)
      {
         sd->file_set = EINA_TRUE;
         _visuals_refresh(obj, sd);
+        _efl_ui_busy_signal_resend(obj);
      }
    else
      ERR("failed to set edje file '%s', group '%s': %s",

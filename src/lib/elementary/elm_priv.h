@@ -978,6 +978,9 @@ void _elm_layout_legacy_icon_signal_emit(Evas_Object *obj);
  * refuse it on a unified one. */
 Eina_Error _elm_widget_style_set(Eo *obj, const char *style);
 Eina_Error _elm_layout_theme_set(Eo *obj, const char *klass, const char *group, const char *style);
+/* Tells the theme of a busy widget that it is, again. For a widget that has
+ * Efl.Ui.Busy and has just got a new edje object. */
+void _efl_ui_busy_signal_resend(Eo *obj);
 /* Tells a layout the angle its window is turned to. */
 void _efl_ui_layout_theme_rotation_apply(Eo *obj, int orientation);
 

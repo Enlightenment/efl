@@ -1,4 +1,5 @@
 class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
+                Efl.Ui.Busy,
                 Efl.Ui.Layout_Orientable,
                 Efl.Ui.Focus.Manager_Sub,
                 Efl.Ui.Widget_Focus_Manager,

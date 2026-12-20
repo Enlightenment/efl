@@ -468,6 +468,7 @@ _efl_ui_image_async_open_done(void *data, Ecore_Thread *thread)
                     {
                        evas_object_smart_callback_call(sd->self, SIG_LOAD_OPEN, NULL);
                        if (sd->autoplay) efl_player_playing_set(sd->self, EINA_TRUE);
+                       if (sd->edje) _efl_ui_busy_signal_resend(sd->self);
                     }
                   else evas_object_smart_callback_call(sd->self, SIG_LOAD_ERROR, NULL);
                }
@@ -561,6 +562,7 @@ _efl_ui_image_edje_file_set(Evas_Object *obj)
    else
      return _efl_ui_image_async_file_set(obj, sd);
    if (sd->autoplay) efl_player_playing_set(sd->self, EINA_TRUE);
+   _efl_ui_busy_signal_resend(obj);
 
    /* FIXME: do i want to update icon on file change ? */
    efl_canvas_group_change(obj);

@@ -45,6 +45,8 @@ build_a_form(Eo *parent)
                                           on_committed, NULL),
                    efl_pack_end(box, efl_added));
    efl_input_text_input_content_type_set(entry, EFL_INPUT_TEXT_CONTENT_TYPE_SENSITIVE_DATA);
+   efl_ui_busy_set(entry, EINA_TRUE);
+   (void) efl_ui_busy_get(entry);
 
    return box;
 }
@@ -111,6 +113,28 @@ hold_the_scrollers(Eo *widget)
    efl_ui_widget_scroll_freeze_pop(widget);
 }
 
+static void
+busy_changed_cb(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   Eina_Bool *busy = ev->info;
+
+   (void) *busy;
+}
+
+/* A search running behind a field, a page loading in a window: the widget
+ * says so, its theme and screen readers show it. */
+static void
+say_it_is_busy(Eo *widget)
+{
+   const void * volatile mixin = (const void *) efl_ui_busy_mixin_get;
+
+   (void) mixin;
+   efl_event_callback_add(widget, EFL_UI_BUSY_EVENT_BUSY_CHANGED, busy_changed_cb, NULL);
+   efl_ui_busy_set(widget, EINA_TRUE);
+   (void) efl_ui_busy_get(widget);
+   efl_ui_busy_set(widget, EINA_FALSE);
+}
+
 /* An application that wants screen readers to see it. */
 static void
 serve_screen_readers(void)
@@ -137,6 +161,7 @@ main(void)
       (const void *) page_a_scrollable,
       (const void *) hold_the_scrollers,
       (const void *) serve_screen_readers,
+      (const void *) say_it_is_busy,
    };
 
    (void) syms;

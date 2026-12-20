@@ -13,6 +13,7 @@ enum Efl.Ui.Textbox_Cnp_Content {
 }
 
 class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
+                 Efl.Ui.Busy,
                  Efl.Access.Text, Efl.Access.Editable.Text, Efl.Ui.Scrollable
    composites
                  Efl.Text_Interactive, Efl.Text_Markup, Efl.Input_Text.Entity
