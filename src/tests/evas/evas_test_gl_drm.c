@@ -44,6 +44,9 @@
 #ifndef DRM_FORMAT_MOD_LINEAR
 # define DRM_FORMAT_MOD_LINEAR 0ULL
 #endif
+#ifndef DRM_FORMAT_MOD_INVALID
+# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
+#endif
 
 #define CANVAS_W 128
 #define CANVAS_H 96
@@ -2112,6 +2115,176 @@ EFL_START_TEST(evas_test_gl_drm_image_orient_new_data)
 }
 EFL_END_TEST
 
+/* What Enlightenment hands the engine for a client's dmabuf, as
+ * evas_native_common.h has it at EVAS_DMABUF_ATTRIBUTE_VERSION 1. */
+typedef struct _Test_Dmabuf_Attributes
+{
+   int version;
+   int32_t width;
+   int32_t height;
+   uint32_t format;
+   uint32_t flags;
+   int n_planes;
+   int fd[4];
+   uint32_t offset[4];
+   uint32_t stride[4];
+   uint64_t modifier[4];
+} Test_Dmabuf_Attributes;
+
+/* NV12 colors of about red and green, as Y, U, V. */
+static const unsigned char nv12_red[3] = { 81, 90, 240 };
+static const unsigned char nv12_green[3] = { 145, 54, 34 };
+
+/* The RGB of an NV12 color by the default of EGL_EXT_image_dma_buf_import:
+ * ITU-R BT.601, narrow range. */
+static unsigned int
+_nv12_rgb(const unsigned char *yuv)
+{
+   double y = 1.164 * (yuv[0] - 16), u = yuv[1] - 128, v = yuv[2] - 128;
+   double rgb[3] = { y + (1.596 * v), y - (0.813 * v) - (0.391 * u), y + (2.018 * u) };
+   unsigned int pixel = 0;
+   int i;
+
+   for (i = 0; i < 3; i++)
+     {
+        int c = (int)(rgb[i] + 0.5);
+
+        if (c < 0) c = 0;
+        if (c > 255) c = 255;
+        pixel |= (unsigned int)c << (16 - (8 * i));
+     }
+   return pixel;
+}
+
+#ifdef HAVE_DMABUF_SYNC
+/* Within 2 per channel: drivers round the conversion their own way. */
+static Eina_Bool
+_pixel_near(Evas_Engine_GL_Drm_Frame *frame, int x, int y, unsigned int rgb)
+{
+   unsigned int got = _pixel_get(frame, x, y);
+   int shift;
+
+   for (shift = 0; shift < 24; shift += 8)
+     {
+        int a = (got >> shift) & 0xff, b = (rgb >> shift) & 0xff;
+
+        if (abs(a - b) > 2)
+          {
+             fprintf(stderr, "pixel %d,%d is %06x, expected about %06x\n", x, y, got, rgb);
+             return EINA_FALSE;
+          }
+     }
+   return EINA_TRUE;
+}
+#endif
+
+/* A linear NV12 buffer of IMAGE_W x IMAGE_H, nv12_red on the left and
+ * nv12_green on the right: the Y plane, then the interleaved UV plane, in a
+ * single R8 allocation, as a video decoder lays them out. */
+static struct gbm_bo *
+_nv12_bo_new(struct gbm_device *gbm)
+{
+   struct gbm_bo *bo;
+   unsigned char *map;
+   void *map_data = NULL;
+   uint32_t stride = 0;
+   int x, y;
+
+   bo = gbm_bo_create(gbm, IMAGE_W, IMAGE_H * 3 / 2, GBM_FORMAT_R8,
+                      GBM_BO_USE_LINEAR | GBM_BO_USE_RENDERING);
+   if (!bo) return NULL;
+   map = gbm_bo_map(bo, 0, 0, IMAGE_W, IMAGE_H * 3 / 2, GBM_BO_TRANSFER_WRITE,
+                    &stride, &map_data);
+   ck_assert_ptr_nonnull(map);
+   for (y = 0; y < IMAGE_H; y++)
+     for (x = 0; x < IMAGE_W; x++)
+       map[(y * stride) + x] = ((x < (IMAGE_W / 2)) ? nv12_red : nv12_green)[0];
+   for (y = 0; y < (IMAGE_H / 2); y++)
+     for (x = 0; x < IMAGE_W; x += 2)
+       {
+          const unsigned char *yuv = (x < (IMAGE_W / 2)) ? nv12_red : nv12_green;
+          unsigned char *uv = map + ((IMAGE_H + y) * stride) + x;
+
+          uv[0] = yuv[1];
+          uv[1] = yuv[2];
+       }
+   gbm_bo_unmap(bo, map_data);
+   return bo;
+}
+
+/* A YUV dmabuf is drawn in the RGB it stands for, not as its bare planes. */
+EFL_START_TEST(evas_test_gl_drm_dmabuf_nv12)
+{
+   Test_Canvas *c = _canvas_new();
+   Test_Dmabuf_Attributes attr = { 0 };
+   Evas_Native_Surface ns = { 0 };
+   struct gbm_device *gbm;
+   struct gbm_bo *bo;
+   Evas_Object *image;
+   int resource;
+
+   if (!c) return;
+
+   gbm = gbm_create_device(c->fd);
+   ck_assert_ptr_nonnull(gbm);
+   bo = _nv12_bo_new(gbm);
+   if (!bo)
+     {
+        fprintf(stderr, "gl_drm: skipped, the driver cannot allocate a linear R8 buffer\n");
+        gbm_device_destroy(gbm);
+        _canvas_free(c);
+        return;
+     }
+
+   attr.version = 1;
+   attr.width = IMAGE_W;
+   attr.height = IMAGE_H;
+   attr.format = DRM_FORMAT_NV12;
+   attr.n_planes = 2;
+   attr.fd[0] = attr.fd[1] = gbm_bo_get_fd(bo);
+   attr.offset[1] = gbm_bo_get_stride(bo) * IMAGE_H;
+   attr.stride[0] = attr.stride[1] = gbm_bo_get_stride(bo);
+   attr.modifier[0] = attr.modifier[1] = DRM_FORMAT_MOD_INVALID;
+   ns.version = EVAS_NATIVE_SURFACE_VERSION;
+   ns.type = EVAS_NATIVE_SURFACE_WL_DMABUF;
+   ns.data.wl_dmabuf.attr = &attr;
+   /* Only told apart from other buffers, never used as a wl_resource */
+   ns.data.wl_dmabuf.resource = &resource;
+
+   c->hold = EINA_TRUE;
+   image = evas_object_image_filled_add(c->evas);
+   evas_object_image_size_set(image, IMAGE_W, IMAGE_H);
+   evas_object_image_native_surface_set(image, &ns);
+   ck_assert_int_eq(evas_object_image_load_error_get(image), EVAS_LOAD_ERROR_NONE);
+   evas_object_move(image, 0, IMAGE_Y);
+   evas_object_resize(image, IMAGE_W, IMAGE_H);
+   evas_object_show(image);
+   _render(c);
+   ck_assert_uint_ge(c->held_count, 1);
+#ifdef HAVE_DMABUF_SYNC
+   {
+      Evas_Engine_GL_Drm_Frame *frame = c->held[c->held_count - 1];
+
+      ck_assert(_pixel_near(frame, 2, IMAGE_Y + 2, _nv12_rgb(nv12_red)));
+      ck_assert(_pixel_near(frame, (IMAGE_W / 2) - 3, IMAGE_Y + IMAGE_H - 3,
+                            _nv12_rgb(nv12_red)));
+      ck_assert(_pixel_near(frame, (IMAGE_W / 2) + 2, IMAGE_Y + 2, _nv12_rgb(nv12_green)));
+      ck_assert(_pixel_near(frame, IMAGE_W - 3, IMAGE_Y + IMAGE_H - 3,
+                            _nv12_rgb(nv12_green)));
+   }
+#endif
+   _held_release_all(c);
+
+   evas_object_del(image);
+   _render(c);
+   _held_release_all(c);
+   close(attr.fd[0]);
+   gbm_bo_destroy(bo);
+   gbm_device_destroy(gbm);
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST(evas_test_gl_drm_no_node)
 {
    Test_Canvas c = { 0 };
@@ -2162,5 +2335,6 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
+   tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
 }

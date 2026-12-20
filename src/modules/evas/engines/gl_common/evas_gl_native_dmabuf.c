@@ -51,6 +51,49 @@
 #  define EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT 0x344A
 # endif
 
+# define DMABUF_FOURCC(a, b, c, d) \
+   ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
+
+/* The YUV formats of drm_fourcc.h. An EGLImage of one is converted to RGB
+ * only when it is sampled through GL_TEXTURE_EXTERNAL_OES: bound to
+ * GL_TEXTURE_2D, Mesa gives the bare luma plane in red. A driver that lists
+ * no modifier for a format (AMD GFX8 and older, for one) cannot say that the
+ * format is external only, so the format has to tell. */
+static const uint32_t _dmabuf_yuv_formats[] =
+{
+   DMABUF_FOURCC('Y', 'U', 'Y', 'V'), DMABUF_FOURCC('Y', 'V', 'Y', 'U'),
+   DMABUF_FOURCC('U', 'Y', 'V', 'Y'), DMABUF_FOURCC('V', 'Y', 'U', 'Y'),
+   DMABUF_FOURCC('A', 'Y', 'U', 'V'), DMABUF_FOURCC('X', 'Y', 'U', 'V'),
+   DMABUF_FOURCC('V', 'U', 'Y', '4'), DMABUF_FOURCC('Y', '2', '1', '0'),
+   DMABUF_FOURCC('Y', '2', '1', '2'), DMABUF_FOURCC('Y', '2', '1', '6'),
+   DMABUF_FOURCC('Y', '4', '1', '0'), DMABUF_FOURCC('Y', '4', '1', '2'),
+   DMABUF_FOURCC('Y', '4', '1', '6'), DMABUF_FOURCC('X', 'V', '3', '0'),
+   DMABUF_FOURCC('X', 'V', '3', '6'), DMABUF_FOURCC('X', 'V', '4', '8'),
+   DMABUF_FOURCC('N', 'V', '1', '2'), DMABUF_FOURCC('N', 'V', '2', '1'),
+   DMABUF_FOURCC('N', 'V', '1', '6'), DMABUF_FOURCC('N', 'V', '6', '1'),
+   DMABUF_FOURCC('N', 'V', '2', '4'), DMABUF_FOURCC('N', 'V', '4', '2'),
+   DMABUF_FOURCC('N', 'V', '1', '5'), DMABUF_FOURCC('N', 'V', '2', '0'),
+   DMABUF_FOURCC('N', 'V', '3', '0'), DMABUF_FOURCC('P', '2', '1', '0'),
+   DMABUF_FOURCC('P', '0', '1', '0'), DMABUF_FOURCC('P', '0', '1', '2'),
+   DMABUF_FOURCC('P', '0', '1', '6'), DMABUF_FOURCC('P', '0', '3', '0'),
+   DMABUF_FOURCC('Q', '4', '1', '0'), DMABUF_FOURCC('Q', '4', '0', '1'),
+   DMABUF_FOURCC('Y', 'U', 'V', '9'), DMABUF_FOURCC('Y', 'V', 'U', '9'),
+   DMABUF_FOURCC('Y', 'U', '1', '1'), DMABUF_FOURCC('Y', 'V', '1', '1'),
+   DMABUF_FOURCC('Y', 'U', '1', '2'), DMABUF_FOURCC('Y', 'V', '1', '2'),
+   DMABUF_FOURCC('Y', 'U', '1', '6'), DMABUF_FOURCC('Y', 'V', '1', '6'),
+   DMABUF_FOURCC('Y', 'U', '2', '4'), DMABUF_FOURCC('Y', 'V', '2', '4'),
+};
+
+static Eina_Bool
+_dmabuf_format_is_yuv(uint32_t format)
+{
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(_dmabuf_yuv_formats); i++)
+     if (_dmabuf_yuv_formats[i] == format) return EINA_TRUE;
+   return EINA_FALSE;
+}
+
 /* What the driver supports is a property of the EGLDisplay, so the answer
  * is cached for the display it was asked about. */
 static EGLDisplay _dmabuf_disp = NULL;
@@ -196,7 +239,7 @@ _dmabuf_native_bind_cb(void *image)
      }
    im->native.invalid = EINA_FALSE;
    if (secsym_glEGLImageTargetTexture2DOES)
-     secsym_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D,
+     secsym_glEGLImageTargetTexture2DOES(im->native.target,
                                          n->ns_data.wl_surface_dmabuf.image);
 }
 
@@ -294,19 +337,31 @@ evas_gl_common_dmabuf_native_lookup(Evas_Engine_GL_Context *gc, Evas_GL_Image *i
 }
 
 /* Returns EINA_FALSE, leaving im untouched, when the attributes cannot be
- * used. */
+ * used. The GL context of gc must be current. */
 EMODAPI Eina_Bool
 evas_gl_common_dmabuf_native_attach(Evas_Engine_GL_Context *gc, Evas_GL_Image *im,
                                     const Evas_Native_Surface *ns,
                                     EGLDisplay disp)
 {
    struct dmabuf_attributes *attr;
+   GLenum target = GL_TEXTURE_2D;
    Native *n;
 
    if ((!gc) || (!im) || (!ns)) return EINA_FALSE;
    attr = ns->data.wl_dmabuf.attr;
    if (!attr) return EINA_FALSE;
    if (attr->version != EVAS_DMABUF_ATTRIBUTE_VERSION) return EINA_FALSE;
+   if (_dmabuf_format_is_yuv(attr->format))
+     {
+        if (!evas_gl_extension_string_check((const char *)glGetString(GL_EXTENSIONS),
+                                            "GL_OES_EGL_image_external"))
+          {
+             ERR("no GL_OES_EGL_image_external, cannot draw a %.4s dmabuf",
+                 (const char *)&attr->format);
+             return EINA_FALSE;
+          }
+        target = GL_TEXTURE_EXTERNAL_OES;
+     }
 
    n = calloc(1, sizeof(Native));
    if (!n) return EINA_FALSE;
@@ -323,7 +378,7 @@ evas_gl_common_dmabuf_native_attach(Evas_Engine_GL_Context *gc, Evas_GL_Image *i
    im->native.func.bind = _dmabuf_native_bind_cb;
    im->native.func.unbind = _dmabuf_native_unbind_cb;
    im->native.func.free = _dmabuf_native_free_cb;
-   im->native.target = GL_TEXTURE_2D;
+   im->native.target = target;
    im->native.mipmap = 0;
 
    evas_gl_common_image_native_enable(im);
