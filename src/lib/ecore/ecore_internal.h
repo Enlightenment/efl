@@ -178,12 +178,17 @@ struct _Efl_Model_Sort_Key
    Eina_Bool         natural : 1;
 };
 
-Eina_Array *efl_model_sort_keys_new(void);
-void efl_model_sort_keys_append(Eina_Array *keys, const char *property,
-                                Eina_Bool descending, Eina_Bool natural);
-Eina_Array *efl_model_sort_keys_copy(const Eina_Array *keys);
-void efl_model_sort_keys_clear(Eina_Array *keys);
-void efl_model_sort_keys_free(Eina_Array *keys);
+/* The first five are exported for the models of other EFL libraries that sort
+ * their own children, Efl.Io.Model in Eio first of all. They carry a leading
+ * underscore as _efl_model_properties_changed_internal() does: efl_model_* is
+ * the namespace of the Efl.Model class and what Eolian generates in it. The
+ * comparisons stay inside Ecore. */
+EAPI Eina_Array *_efl_model_sort_keys_new(void);
+EAPI void _efl_model_sort_keys_append(Eina_Array *keys, const char *property,
+                                      Eina_Bool descending, Eina_Bool natural);
+EAPI Eina_Array *_efl_model_sort_keys_copy(const Eina_Array *keys);
+EAPI void _efl_model_sort_keys_clear(Eina_Array *keys);
+EAPI void _efl_model_sort_keys_free(Eina_Array *keys);
 int efl_model_sort_keys_compare_values(Eina_Array *keys, Eina_Value * const *a,
                                        Eina_Value * const *b);
 int efl_model_sort_values_compare(const Efl_Model_Sort_Key *key,

@@ -38,6 +38,7 @@ static const Efl_Test_Case etc[] = {
   { "Ecore_Args", ecore_test_ecore_args },
   { "Ecore_Pipe", ecore_test_ecore_pipe },
   { "Ecore_Evas_Selection", ecore_test_ecore_evas_selection },
+  { "Ecore_Model_Sort_Keys", ecore_test_model_sort_keys },
   { NULL, NULL }
 };
 

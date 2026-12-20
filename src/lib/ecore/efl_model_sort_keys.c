@@ -17,8 +17,8 @@
  */
 
 void
-efl_model_sort_keys_append(Eina_Array *keys, const char *property,
-                           Eina_Bool descending, Eina_Bool natural)
+_efl_model_sort_keys_append(Eina_Array *keys, const char *property,
+                            Eina_Bool descending, Eina_Bool natural)
 {
    Efl_Model_Sort_Key *key;
 
@@ -35,7 +35,7 @@ efl_model_sort_keys_append(Eina_Array *keys, const char *property,
 }
 
 Eina_Array *
-efl_model_sort_keys_new(void)
+_efl_model_sort_keys_new(void)
 {
    return eina_array_new(4);
 }
@@ -43,7 +43,7 @@ efl_model_sort_keys_new(void)
 /* A copy that can be changed or freed without touching the original, or NULL
  * for NULL. */
 Eina_Array *
-efl_model_sort_keys_copy(const Eina_Array *keys)
+_efl_model_sort_keys_copy(const Eina_Array *keys)
 {
    Eina_Array *copy;
    Efl_Model_Sort_Key *key;
@@ -52,17 +52,17 @@ efl_model_sort_keys_copy(const Eina_Array *keys)
 
    if (!keys) return NULL;
 
-   copy = efl_model_sort_keys_new();
+   copy = _efl_model_sort_keys_new();
    EINA_ARRAY_ITER_NEXT(keys, i, key, it)
      {
-        efl_model_sort_keys_append(copy, key->property, key->descending, key->natural);
+        _efl_model_sort_keys_append(copy, key->property, key->descending, key->natural);
      }
 
    return copy;
 }
 
 void
-efl_model_sort_keys_clear(Eina_Array *keys)
+_efl_model_sort_keys_clear(Eina_Array *keys)
 {
    Efl_Model_Sort_Key *key;
 
@@ -76,10 +76,10 @@ efl_model_sort_keys_clear(Eina_Array *keys)
 }
 
 void
-efl_model_sort_keys_free(Eina_Array *keys)
+_efl_model_sort_keys_free(Eina_Array *keys)
 {
    if (!keys) return;
-   efl_model_sort_keys_clear(keys);
+   _efl_model_sort_keys_clear(keys);
    eina_array_free(keys);
 }
 

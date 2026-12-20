@@ -504,22 +504,22 @@ _efl_sorted_model_efl_sortable_model_sort_key_append(Eo *obj EINA_UNUSED,
                                                      Eina_Bool descending,
                                                      Eina_Bool natural)
 {
-   if (!pd->described) pd->described = efl_model_sort_keys_new();
-   efl_model_sort_keys_append(pd->described, property, descending, natural);
+   if (!pd->described) pd->described = _efl_model_sort_keys_new();
+   _efl_model_sort_keys_append(pd->described, property, descending, natural);
 }
 
 static void
 _efl_sorted_model_efl_sortable_model_sort_keys_clear(Eo *obj EINA_UNUSED,
                                                      Efl_Sorted_Model_Data *pd)
 {
-   efl_model_sort_keys_clear(pd->described);
+   _efl_model_sort_keys_clear(pd->described);
 }
 
 static void
 _efl_sorted_model_efl_sortable_model_sort_update(Eo *obj, Efl_Sorted_Model_Data *pd)
 {
-   efl_model_sort_keys_free(pd->keys);
-   pd->keys = efl_model_sort_keys_copy(pd->described);
+   _efl_model_sort_keys_free(pd->keys);
+   pd->keys = _efl_model_sort_keys_copy(pd->described);
 
    _order_stale(pd);
    if (_keys_count(pd))
@@ -583,9 +583,9 @@ _efl_sorted_model_efl_object_destructor(Eo *obj, Efl_Sorted_Model_Data *pd)
    if (pd->watching)
      efl_event_callback_array_del(obj, sorted_callbacks(), pd);
 
-   efl_model_sort_keys_free(pd->keys);
+   _efl_model_sort_keys_free(pd->keys);
    pd->keys = NULL;
-   efl_model_sort_keys_free(pd->described);
+   _efl_model_sort_keys_free(pd->described);
    pd->described = NULL;
 
    _rows_free(pd);
