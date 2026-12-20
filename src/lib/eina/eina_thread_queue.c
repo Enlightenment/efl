@@ -72,7 +72,7 @@ struct _Eina_Thread_Queue_Msg_Block
    Eina_Spinlock                 lock_ref; // lock for ref field
    Eina_Spinlock                 lock_first; // lock for first field
 #endif
-   int                           ref; // the number of open reads/writes
+   int                           ref; // open reads, plus 1 while read from
    int                           size; // the total allocated bytes of data[]
    int                           first; // the byte pos of the first msg
    int                           last; // the byte pos just after the last msg
@@ -339,6 +339,24 @@ _eina_thread_queue_msg_alloc_done(Eina_Thread_Queue_Msg_Block *blk)
      eina_lock_release(&(blk->lock_non_0_ref));
 }
 
+/* Gives up one reference on a block being read, and returns what is left.
+ * Whoever gets 0 is the only one left and owns the block. */
+static int
+_eina_thread_queue_msg_block_unref(Eina_Thread_Queue_Msg_Block *blk)
+{
+   int ref;
+
+#ifdef ATOMIC
+   ref = __atomic_sub_fetch(&(blk->ref), 1, __ATOMIC_ACQ_REL);
+#else
+   eina_spinlock_take(&(blk->lock_ref));
+   blk->ref--;
+   ref = blk->ref;
+   eina_spinlock_release(&(blk->lock_ref));
+#endif
+   return ref;
+}
+
 static Eina_Thread_Queue_Msg *
 _eina_thread_queue_msg_fetch(Eina_Thread_Queue *thq, Eina_Thread_Queue_Msg_Block **blkret)
 {
@@ -370,6 +388,16 @@ _eina_thread_queue_msg_fetch(Eina_Thread_Queue *thq, Eina_Thread_Queue_Msg_Block
 #endif
           eina_lock_take(&(blk->lock_non_0_ref));
         thq->read = blk;
+        /* The queue itself holds the block while it is read from, so that
+         * the readers releasing their messages cannot see it unused and
+         * free it between two fetches. */
+#ifdef ATOMIC
+        __atomic_add_fetch(&(blk->ref), 1, __ATOMIC_RELAXED);
+#else
+        eina_spinlock_take(&(blk->lock_ref));
+        blk->ref++;
+        eina_spinlock_release(&(blk->lock_ref));
+#endif
         if (thq->last == blk) thq->last = blk->next;
         thq->data = blk->next;
         blk->next = NULL;
@@ -390,7 +418,6 @@ _eina_thread_queue_msg_fetch(Eina_Thread_Queue *thq, Eina_Thread_Queue_Msg_Block
    first = blk->first += msg->size;
    eina_spinlock_release(&blk->lock_first);
 #endif
-   if (first >= blk->last) thq->read = NULL;
    *blkret = blk;
 #ifdef ATOMIC
    __atomic_add_fetch(&(blk->ref), 1, __ATOMIC_RELAXED);
@@ -399,27 +426,18 @@ _eina_thread_queue_msg_fetch(Eina_Thread_Queue *thq, Eina_Thread_Queue_Msg_Block
    blk->ref++;
    eina_spinlock_release(&(blk->lock_ref));
 #endif
+   if (first >= blk->last)
+     {
+        thq->read = NULL;
+        _eina_thread_queue_msg_block_unref(blk);
+     }
    return msg;
 }
 
 static void
 _eina_thread_queue_msg_fetch_done(Eina_Thread_Queue_Msg_Block *blk)
 {
-   int ref, first;
-
-#ifdef ATOMIC
-   ref = __atomic_sub_fetch(&(blk->ref), 1, __ATOMIC_RELAXED);
-   __atomic_load(&blk->first, &first, __ATOMIC_RELAXED);
-#else
-   eina_spinlock_take(&(blk->lock_ref));
-   blk->ref--;
-   ref = blk->ref;
-   eina_spinlock_release(&(blk->lock_ref));
-   eina_spinlock_take(&blk->lock_first);
-   first = blk->first;
-   eina_spinlock_release(&blk->lock_first);
-#endif
-   if ((first >= blk->last) && (ref == 0))
+   if (!_eina_thread_queue_msg_block_unref(blk))
      _eina_thread_queue_msg_block_free(blk);
 }
 
@@ -484,7 +502,8 @@ eina_thread_queue_free(Eina_Thread_Queue *thq)
 
    if (!thq) return;
 
-   if (thq->read) _eina_thread_queue_msg_block_free_unused(thq->read);
+   if ((thq->read) && (!_eina_thread_queue_msg_block_unref(thq->read)))
+     _eina_thread_queue_msg_block_free_unused(thq->read);
    for (blk = thq->data; blk; blk = next)
      {
         next = blk->next;

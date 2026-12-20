@@ -680,6 +680,103 @@ EFL_START_TEST(ecore_test_ecore_thread_eina_thread_queue_t7)
 }
 EFL_END_TEST
 
+/* Two readers drain a queue whose blocks hold three messages each, so that
+ * one reader releases a message of a block while the other fetches the next
+ * one. A message of about 1 KB keeps several in a block even when the
+ * debug-threads locks make the block header larger. The queue is filled
+ * first: the readers then only compete with each other, and the test does
+ * not depend on how the threads are scheduled.
+ *
+ * The block must go back to the pool once, whoever finishes last. Back
+ * twice, it is handed to two queues at once, which is what the end of the
+ * test looks for. */
+typedef struct
+{
+   Eina_Thread_Queue_Msg  head;
+   int                    value;
+   char                   pad[1000];
+} Msg8;
+
+#define MSG8_COUNT 20000
+#define MSG8_POOL_PROBE 32
+
+static Eina_Semaphore th8_sem;
+static volatile int msg8_received = 0;
+
+static void
+th8_reader_do(void *data EINA_UNUSED, Ecore_Thread *th EINA_UNUSED)
+{
+   for (;;)
+     {
+        Msg8 *msg;
+        void *ref;
+        int value;
+
+        msg = eina_thread_queue_wait(thq1, &ref);
+        value = msg->value;
+        eina_thread_queue_wait_done(thq1, ref);
+        if (value == EXIT_MESSAGE) break;
+        __atomic_add_fetch(&msg8_received, 1, __ATOMIC_RELAXED);
+     }
+   eina_semaphore_release(&th8_sem, 1);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_eina_thread_queue_t8)
+{
+   Eina_Thread_Queue *probe[MSG8_POOL_PROBE];
+   Msg8 *probe_msg[MSG8_POOL_PROBE];
+   Ecore_Thread *eth1, *eth2;
+   Msg8 *msg;
+   void *ref;
+   int i, j;
+
+   fail_if(!eina_semaphore_new(&th8_sem, 0));
+   thq1 = eina_thread_queue_new();
+   fail_if(!thq1);
+   msg8_received = 0;
+   for (i = 0; i < MSG8_COUNT; i++)
+     {
+        msg = eina_thread_queue_send(thq1, sizeof(Msg8), &ref);
+        fail_if(!msg);
+        msg->value = i;
+        eina_thread_queue_send_done(thq1, ref);
+     }
+   for (i = 0; i < 2; i++)
+     {
+        msg = eina_thread_queue_send(thq1, sizeof(Msg8), &ref);
+        fail_if(!msg);
+        msg->value = EXIT_MESSAGE;
+        eina_thread_queue_send_done(thq1, ref);
+     }
+
+   eth1 = ecore_thread_feedback_run(th8_reader_do, NULL, NULL, NULL, NULL, EINA_TRUE);
+   eth2 = ecore_thread_feedback_run(th8_reader_do, NULL, NULL, NULL, NULL, EINA_TRUE);
+
+   fail_if(!eina_semaphore_lock(&th8_sem));
+   fail_if(!eina_semaphore_lock(&th8_sem));
+   ecore_thread_wait(eth1, 0.1);
+   ecore_thread_wait(eth2, 0.1);
+   ck_assert_int_eq(msg8_received, MSG8_COUNT);
+   eina_thread_queue_free(thq1);
+   eina_semaphore_free(&th8_sem);
+
+   /* Take more blocks than the pool holds, each from its own queue: none
+    * of them may be a block another queue already has. */
+   for (i = 0; i < MSG8_POOL_PROBE; i++)
+     {
+        probe[i] = eina_thread_queue_new();
+        fail_if(!probe[i]);
+        probe_msg[i] = eina_thread_queue_send(probe[i], sizeof(Msg8), &ref);
+        fail_if(!probe_msg[i]);
+        eina_thread_queue_send_done(probe[i], ref);
+        for (j = 0; j < i; j++)
+          fail_if(probe_msg[i] == probe_msg[j]);
+     }
+   for (i = 0; i < MSG8_POOL_PROBE; i++)
+     eina_thread_queue_free(probe[i]);
+}
+EFL_END_TEST
+
 /* A queue freed with messages in it, across several blocks and half read.
  * Nothing to observe but a clean run; valgrind is what shows the blocks
  * going back. */
@@ -753,6 +850,7 @@ void ecore_test_ecore_thread_eina_thread_queue(TCase *tc EINA_UNUSED)
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t1);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t2);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t3);
+   tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t8);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_free_unread);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_free_while_held);
 }
