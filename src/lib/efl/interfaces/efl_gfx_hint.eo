@@ -229,7 +229,13 @@ interface Efl.Gfx.Hint
            use this hint as a boolean, but some others might consider it as a
            proportion, see documentation of each container.
 
-           Note: Default weight hint values are 1.0, for both axis.
+           Note: Default weight hint values are 1.0, for both axis, for
+           objects created with efl_add(). Objects created by a legacy
+           constructor (evas_object_*_add(), elm_*_add()) default to 0.0.
+           A container gives each child space according to its weight, see
+           its documentation: set a weight of 0.0 on an axis for a child that
+           should keep to its minimum size on it, such as a label above a
+           list.
          ]]
          values {
             x: double; [[Non-negative double value to use as horizontal weight hint.]]

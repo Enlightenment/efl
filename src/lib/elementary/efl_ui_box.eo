@@ -23,6 +23,13 @@ class Efl.Ui.Box extends Efl.Ui.Widget implements Efl.Pack_Linear, Efl.Pack_Layo
      Precise layout can be further customized through the @Efl.Gfx.Arrangement interface on
      the Box itself, or through the @Efl.Gfx.Hint interface on each of the children widgets.
 
+     Unless the Box is @.homogeneous, it divides its length between the children in proportion
+     to their @Efl.Gfx.Hint.hint_weight, which is 1.0 by default. A child whose share would be
+     smaller than its minimum size keeps its minimum, and the others divide what is left. In a
+     vertical Box of a label and a list, the label is as tall as the list. Give a weight of 0.0
+     on the Box's axis to each child that should keep to its minimum size. A
+     @Efl.Gfx.Arrangement.content_align below 0 (fill) gives every child the same weight.
+
      @since 1.23
    ]]
    methods {
