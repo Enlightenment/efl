@@ -21,7 +21,7 @@ Group: efl/scroller:noclip (@since 1.23)
 	 Signal: efl,horizontal_bar,visible,on
 	 Signal: efl,vertical_bar,visible,off
 	 Signal: efl,vertical_bar,visible,on
-Group: efl/scroller:popup/no_inset_shadow (@since 1.23)
+Group: efl/scroller:flush (@since 1.30, was efl/scroller:popup/no_inset_shadow)
 	 Part Rectangle: efl.draggable.horizontal_bar (required)
 	 Part Rectangle: efl.draggable.vertical_bar (required)
 	 Part Swallow: efl.background (required)
@@ -798,8 +798,20 @@ group { name: "efl/scroller:noclip";
    }
 }
 
-group { name: "efl/scroller:popup/no_inset_shadow";
+/* A scroller with nothing of its own along the edges.
+ *
+ * The default group insets its content to leave room for the shading that
+ * says where the scrolled area begins. Inside something that already draws
+ * its own edge -- a popup, a menu, a dropdown -- that shading is a second
+ * border just inside the first, so this one runs the content flush to the
+ * edge instead.
+ *
+ * Named for that rather than for the shadow it leaves out. The old name is
+ * kept so themes and callers written against it go on working.
+ */
+group { name: "efl/scroller:flush";
    inherit: "efl/scroller";
+   alias: "efl/scroller:popup/no_inset_shadow";
    parts {
       part { name: "efl.content"; type: SWALLOW;
          description { state: "default" 0.0;

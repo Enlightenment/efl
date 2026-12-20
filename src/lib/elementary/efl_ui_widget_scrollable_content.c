@@ -168,7 +168,7 @@ static void
 _scroller_setup(Eo *obj, Efl_Ui_Widget_Scrollable_Content_Data *pd)
 {
    pd->scroller = efl_add(EFL_UI_SCROLLER_CLASS, obj,
-     efl_ui_widget_style_set(efl_added, "popup/no_inset_shadow")
+     efl_ui_widget_style_set(efl_added, "flush")
      );
    efl_wref_add(pd->scroller, &pd->scroller);
    efl_content_set(obj, pd->scroller);

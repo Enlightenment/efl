@@ -24,6 +24,9 @@ class Efl.Ui.Scroller extends Efl.Ui.Layout_Base implements
    styles {
       noclip; [[Its content is not cut at its edges: what is scrolled out of the
                 scroller stays visible around it.]]
+      flush; [[No inset shading at the edges, for a scroller inside something
+               that already draws its own edge -- a popup, a menu, a dropdown
+               -- where the default's shading reads as a second border.]]
    }
    implements {
       Efl.Object.constructor;

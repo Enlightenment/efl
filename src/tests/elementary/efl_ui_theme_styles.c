@@ -44,7 +44,8 @@ static const struct
    const char *user;
 } _internal[] = {
    { "efl/button:video", "Efl.Ui.Video, for its play button" },
-   { "efl/scroller:popup/no_inset_shadow", "Efl.Ui.Widget_Scrollable_Content, for its scroller" },
+   { "efl/scroller:popup/no_inset_shadow",
+     "nothing, kept as the old name of efl/scroller:flush" },
    { NULL, NULL }
 };
 

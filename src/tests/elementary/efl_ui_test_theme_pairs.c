@@ -198,10 +198,31 @@ EFL_START_TEST(theme_anchor_icon_not_scaled)
 }
 EFL_END_TEST
 
+/* efl/scroller:flush used to be efl/scroller:popup/no_inset_shadow, which
+ * themes and applications written against it still ask for. */
+EFL_START_TEST(theme_pairs_renamed_scroller_style)
+{
+   Evas_Object *flush = _theme_group_load("efl/scroller:flush");
+   Evas_Object *old = _theme_group_load("efl/scroller:popup/no_inset_shadow");
+   unsigned int k;
+
+   for (k = 0; k < EINA_C_ARRAY_LENGTH(_scales); k++)
+     {
+        _layout_at(flush, _scales[k], _sizes[0]);
+        _layout_at(old, _scales[k], _sizes[0]);
+        _part_same(old, "efl.content", flush, "efl.content",
+                   "the old and the new scroller style");
+     }
+   evas_object_del(flush);
+   evas_object_del(old);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_theme_pairs(TCase *tc)
 {
    tcase_add_checked_fixture(tc, theme_pairs_setup, NULL);
    tcase_add_test(tc, theme_pairs_same_geometry);
    tcase_add_test(tc, theme_anchor_icon_not_scaled);
+   tcase_add_test(tc, theme_pairs_renamed_scroller_style);
 }
