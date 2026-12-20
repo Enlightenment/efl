@@ -930,8 +930,7 @@ evas_gl_common_shader_flags_get(Evas_GL_Shared *shared, Shader_Type type,
      {
         if (tex->im && tex->im->native.target == GL_TEXTURE_EXTERNAL_OES)
           flags |= SHADER_FLAG_EXTERNAL;
-        else
-          bgra = 1;
+        bgra = 1;
      }
    else
      bgra = shared->info.bgra;
