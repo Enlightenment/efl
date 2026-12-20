@@ -503,6 +503,10 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
    }
    constructors {
         Efl.Object.parent;
+        Efl.Gfx.Hint.hint_weight @optional @since(1.30);
+        Efl.Gfx.Hint.hint_size_min @optional @since(1.30);
+        Efl.Gfx.Hint.hint_align @optional @since(1.30);
+        Efl.Gfx.Hint.hint_fill @optional @since(1.30);
    }
    implements {
       Efl.Object.constructor;

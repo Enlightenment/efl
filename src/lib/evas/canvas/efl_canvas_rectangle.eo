@@ -10,6 +10,9 @@ class Efl.Canvas.Rectangle extends Efl.Canvas.Object
 
      @since 1.30
    ]]
+   constructors {
+      Efl.Gfx.Color.color @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
    }

@@ -90,6 +90,19 @@ recolor(Eo *obj)
    efl_gfx_color_class_clear(obj);
 }
 
+/* An object given its colour and the hints of the container that places it
+ * in the one expression that creates it. */
+static Eo *
+place_a_rectangle(Eo *scene)
+{
+   return efl_add(EFL_CANVAS_RECTANGLE_CLASS, scene,
+                  efl_gfx_color_set(efl_added, 255, 0, 0, 255),
+                  efl_gfx_hint_weight_set(efl_added, 1.0, 0.0),
+                  efl_gfx_hint_size_min_set(efl_added, EINA_SIZE2D(10, 20)),
+                  efl_gfx_hint_align_set(efl_added, 0.0, 0.5),
+                  efl_gfx_hint_fill_set(efl_added, EINA_TRUE, EINA_FALSE));
+}
+
 int
 main(void)
 {
@@ -124,6 +137,7 @@ main(void)
    (void) show_images;
    (void) draw_vector;
    (void) recolor;
+   (void) place_a_rectangle;
 
    return 0;
 }

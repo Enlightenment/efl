@@ -99,6 +99,7 @@ efl_mono_src = [
       'Seat.cs',
       'ThemeConstructors.cs',
       'CtorOptions.cs',
+      'CanvasConstruction.cs',
       'List.cs',
       'Array.cs',
 ]

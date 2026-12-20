@@ -122,6 +122,18 @@ is a hint: a busy widget keeps working and taking input, and busy is independent
 `Textbox` and `Win` have it now. Nothing is removed; in C#, C++ and TypeScript these
 classes gain the property and the event.
 
+**A canvas object can be given its hints, and a rectangle its colour, when it is created.**
+`hint_weight`, `hint_size_min`, `hint_align` and `hint_fill` of `Efl.Gfx.Hint`, and the
+`color` of `Efl.Canvas.Rectangle`, are constructor options now, and every widget inherits
+the hints. In C nothing changes: they could always be set from the arguments of
+`efl_add()`. In C# they are optional constructor parameters (`hintWeightX`,
+`hintWeightY`, `hintSizeMin`, `hintAlignX`, `hintAlignY`, `hintFillX`, `hintFillY` and
+`colorR`, `colorG`, `colorB`, `colorA`) placed after the ones 1.29 shipped, so a call
+that passes a style by position compiles as before, and the classes that
+could be created without a parent still can. The values of one option come together:
+giving `hintWeightX` without `hintWeightY` throws an `ArgumentException`. The C++ and
+TypeScript bindings are unchanged.
+
 **A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
 checks that a stable class does not implement, composite or require a beta interface,
 mixin or class, as it already refused a stable class with a beta parent. EFL's own build
