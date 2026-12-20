@@ -7,8 +7,8 @@ API itself before it froze.
 
 ## Changes inside the unified API, 1.30
 
-Only relevant if you already write `Efl.Ui` code. Nothing here is a legacy break; these
-are shapes that were finalized before they froze.
+Only relevant if you already write `Efl.Ui` code. Nothing here is a legacy break, except
+the window content change below; these are shapes that were finalized before they froze.
 
 **A widget can be used, and subclassed, without `EFL_BETA_API_SUPPORT`.**
 `Efl.Ui.Widget` implemented mirroring and translation (`Efl.Ui.I18n`, `Efl.Ui.L10n`),
@@ -62,6 +62,20 @@ a screen reader sees (that is `Efl.Access.Object.i18n_name` and `description`), 
 left Eo; `elm_object_access_info_set()` and the `"access,changed"` smart callback work as
 before. `Efl.Ui.Image`'s `drop` event is `Efl.Ui.Dnd`'s `drop,dropped`; the legacy
 `"drop"` smart callback keeps its name and its payload.
+
+**A window deletes the content it replaces.** A window follows `Efl.Content` like every
+other container. `content_unset` on `Efl.Ui.Win` (and `elm_object_content_unset()` on a
+window) gives the content back alive, as `Efl.Ui.Layout` does: it comes with no extra
+reference to drop, it is no longer a child of the window, and its parent is the canvas, so
+deleting it frees it. The background part does the same. Setting a content over another
+one removes the old one first and deletes it: a page swapped out of a long-lived window no
+longer piles up hidden until the window ends. An application that means to keep the old
+content, to show it again later, must `content_unset` it before it sets the new one.
+Setting nothing (`NULL`) deletes the content too; only `content_unset` hands it back
+alive. A new content that is packed inside the current one is taken out of it first and
+survives, also when it is packed in a legacy `elm_box`, `elm_table` or `elm_grid`; the
+rest of the old content is deleted. This also applies to `elm_object_content_set()` on a
+window.
 
 **A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
 checks that a stable class does not implement, composite or require a beta interface,
