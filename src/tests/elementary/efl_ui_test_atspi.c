@@ -1036,6 +1036,304 @@ EFL_START_TEST(test_efl_ui_value_announced)
 }
 EFL_END_TEST
 
+static int _selected_changes;
+static int _selection_changes;
+static Eo *_selection_changed_object;
+
+static void
+_count_selected_change(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   const Efl_Access_Event_State_Changed_Data *info = ev->info;
+
+   if ((ev->desc == EFL_ACCESS_OBJECT_EVENT_STATE_CHANGED) &&
+       (info->type == EFL_ACCESS_STATE_TYPE_SELECTED))
+     _selected_changes++;
+   else if (ev->desc == EFL_ACCESS_SELECTION_EVENT_ACCESS_SELECTION_CHANGED)
+     {
+        _selection_changes++;
+        _selection_changed_object = ev->object;
+     }
+}
+
+/* A container raises selection_changed once the main loop is idle again, and
+ * announces it as it does. */
+static void
+_selection_settle(void)
+{
+   int i;
+
+   for (i = 0; i < 5; i++) ecore_main_loop_iterate();
+}
+
+static int
+_access_action_id_get(Eo *obj, const char *action)
+{
+   int i;
+
+   for (i = 0; i < efl_access_action_count_get(obj); i++)
+     {
+        if (!strcmp(efl_access_action_name_get(obj, i), action)) return i;
+     }
+   return -1;
+}
+
+static void
+_count_event(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   (*(int *) data)++;
+}
+
+/* An item in a list says it can be selected and whether it is, announces
+ * the change, and a screen reader can select or activate it. */
+EFL_START_TEST(test_efl_ui_item_accessible)
+{
+   Efl_Access_Event_Handler *hdl;
+   Eina_Bool atspi = elm_config_atspi_mode_get();
+   Eo *win, *list, *item;
+   int clicked = 0, select_id, activate_id;
+
+   win = win_add(NULL, "items", EFL_UI_WIN_TYPE_BASIC);
+   list = efl_add(EFL_UI_LIST_CLASS, win);
+   item = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, list);
+   efl_pack_end(list, item);
+   efl_event_callback_add(item, EFL_INPUT_EVENT_CLICKED, _count_event, &clicked);
+
+   ck_assert(STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTABLE));
+   ck_assert(!STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTED));
+
+   elm_config_atspi_mode_set(EINA_TRUE);
+   _selected_changes = 0;
+   _selection_changes = 0;
+   hdl = efl_access_object_event_handler_add(_count_selected_change, NULL);
+   efl_ui_selectable_selected_set(item, EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(_selected_changes, 1);
+   /* the list says that its selection changed too */
+   ck_assert_int_eq(_selection_changes, 1);
+   ck_assert_ptr_eq(_selection_changed_object, list);
+   ck_assert(STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTED));
+   efl_ui_selectable_selected_set(item, EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(_selection_changes, 1);
+   efl_ui_selectable_selected_set(item, EINA_FALSE);
+   _selection_settle();
+   ck_assert_int_eq(_selected_changes, 2);
+   ck_assert_int_eq(_selection_changes, 2);
+   efl_access_object_event_handler_del(hdl);
+   elm_config_atspi_mode_set(atspi);
+
+   select_id = _access_action_id_get(item, "select");
+   activate_id = _access_action_id_get(item, "activate");
+   ck_assert_int_ge(select_id, 0);
+   ck_assert_int_ge(activate_id, 0);
+
+   ck_assert(efl_access_action_do(item, select_id));
+   ck_assert_int_eq(efl_ui_selectable_selected_get(item), EINA_TRUE);
+   ck_assert(efl_access_action_do(item, activate_id));
+   ck_assert_int_eq(clicked, 1);
+}
+EFL_END_TEST
+
+/* A list announces one change of its selection for each one it raises
+ * selection_changed for, whatever the number of items that changed state. */
+static void
+_list_selection_check(Eo *list, Eo **items, Efl_Ui_Select_Mode mode)
+{
+   int changes = 0;
+
+   efl_ui_multi_selectable_select_mode_set(list, mode);
+   _selection_settle();
+   efl_event_callback_add(list, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                          _count_event, &changes);
+   _selected_changes = 0;
+   _selection_changes = 0;
+
+   efl_ui_selectable_selected_set(items[0], EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(_selection_changes, 1);
+   ck_assert_int_eq(changes, 1);
+
+   /* in single mode this deselects the first one: still one change */
+   efl_ui_selectable_selected_set(items[1], EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(_selection_changes, 2);
+   ck_assert_int_eq(changes, 2);
+   ck_assert_int_eq(_selected_changes, (mode == EFL_UI_SELECT_MODE_SINGLE) ? 3 : 2);
+
+   efl_ui_selectable_selected_set(items[1], EINA_FALSE);
+   _selection_settle();
+   ck_assert_int_eq(_selection_changes, 3);
+   ck_assert_int_eq(changes, 3);
+
+   /* one change, whatever the number of items it takes */
+   if (mode == EFL_UI_SELECT_MODE_MULTI)
+     {
+        efl_ui_multi_selectable_all_select(list);
+        _selection_settle();
+        ck_assert_int_eq(_selection_changes, 4);
+        ck_assert_int_eq(changes, 4);
+        efl_ui_multi_selectable_all_unselect(list);
+        _selection_settle();
+        ck_assert_int_eq(_selection_changes, 5);
+        ck_assert_int_eq(changes, 5);
+     }
+   efl_event_callback_del(list, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                          _count_event, &changes);
+}
+
+EFL_START_TEST(test_efl_ui_item_selection_announced)
+{
+   Efl_Access_Event_Handler *hdl;
+   Eina_Bool atspi = elm_config_atspi_mode_get();
+   Eo *win, *list, *items[3];
+   int i;
+
+   win = win_add(NULL, "announced", EFL_UI_WIN_TYPE_BASIC);
+   list = efl_add(EFL_UI_LIST_CLASS, win);
+   for (i = 0; i < 3; i++)
+     {
+        items[i] = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, list);
+        efl_pack_end(list, items[i]);
+     }
+   elm_config_atspi_mode_set(EINA_TRUE);
+   hdl = efl_access_object_event_handler_add(_count_selected_change, NULL);
+
+   _list_selection_check(list, items, EFL_UI_SELECT_MODE_SINGLE);
+   efl_ui_multi_selectable_all_unselect(list);
+   _selection_settle();
+   _list_selection_check(list, items, EFL_UI_SELECT_MODE_MULTI);
+
+   efl_access_object_event_handler_del(hdl);
+   elm_config_atspi_mode_set(atspi);
+   efl_del(win);
+}
+EFL_END_TEST
+
+/* A handler of selection_changed that adds an item to the list does not make
+ * the list miss the announcement of the change it is called for. */
+static void
+_pack_on_selection_changed(void *data, const Efl_Event *ev)
+{
+   Eo **extra = data;
+
+   if (*extra) return;
+   *extra = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, ev->object);
+   efl_pack_end(ev->object, *extra);
+}
+
+EFL_START_TEST(test_efl_ui_item_selection_announced_while_packing)
+{
+   Efl_Access_Event_Handler *hdl;
+   Eina_Bool atspi = elm_config_atspi_mode_get();
+   Eo *win, *list, *item, *extra = NULL;
+
+   win = win_add(NULL, "packing", EFL_UI_WIN_TYPE_BASIC);
+   list = efl_add(EFL_UI_LIST_CLASS, win);
+   item = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, list);
+   efl_pack_end(list, item);
+   efl_event_callback_add(list, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                          _pack_on_selection_changed, &extra);
+   elm_config_atspi_mode_set(EINA_TRUE);
+   hdl = efl_access_object_event_handler_add(_count_selected_change, NULL);
+   _selection_changes = 0;
+
+   efl_ui_selectable_selected_set(item, EINA_TRUE);
+   _selection_settle();
+   ck_assert_ptr_ne(extra, NULL);
+   ck_assert_int_eq(_selection_changes, 1);
+   efl_ui_selectable_selected_set(extra, EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(_selection_changes, 2);
+
+   efl_access_object_event_handler_del(hdl);
+   elm_config_atspi_mode_set(atspi);
+   efl_del(win);
+}
+EFL_END_TEST
+
+/* A tab bar announces its selection for each selection_changed it raises,
+ * as a list does. When the selected tab is unselected and the fallback tab
+ * takes over, it raises it twice, once for the fallback tab being selected
+ * and once more as the unselection that triggered it ends, and so there are
+ * two announcements. */
+EFL_START_TEST(test_efl_ui_tab_bar_selection_announced)
+{
+   Efl_Access_Event_Handler *hdl;
+   Eina_Bool atspi = elm_config_atspi_mode_get();
+   Eo *win, *bar, *tabs[3];
+   int i, changes = 0;
+
+   win = win_add(NULL, "tabs", EFL_UI_WIN_TYPE_BASIC);
+   bar = efl_add(EFL_UI_TAB_BAR_CLASS, win);
+   for (i = 0; i < 3; i++)
+     {
+        tabs[i] = efl_add(EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS, bar);
+        efl_pack_end(bar, tabs[i]);
+     }
+   efl_ui_selectable_fallback_selection_set(bar, tabs[0]);
+   efl_event_callback_add(bar, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                          _count_event, &changes);
+   elm_config_atspi_mode_set(EINA_TRUE);
+   hdl = efl_access_object_event_handler_add(_count_selected_change, NULL);
+   _selection_changes = 0;
+
+   efl_ui_selectable_selected_set(tabs[1], EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(changes, 1);
+   ck_assert_int_eq(_selection_changes, 1);
+   ck_assert_ptr_eq(_selection_changed_object, bar);
+
+   /* the first tab is deselected as the second is selected: one change */
+   efl_ui_selectable_selected_set(tabs[2], EINA_TRUE);
+   _selection_settle();
+   ck_assert_int_eq(changes, 2);
+   ck_assert_int_eq(_selection_changes, 2);
+
+   efl_ui_selectable_selected_set(tabs[2], EINA_FALSE);
+   _selection_settle();
+   ck_assert(efl_ui_selectable_selected_get(tabs[0]));
+   ck_assert_int_eq(changes, 4);
+   ck_assert_int_eq(_selection_changes, 4);
+
+   efl_access_object_event_handler_del(hdl);
+   elm_config_atspi_mode_set(atspi);
+   efl_del(win);
+}
+EFL_END_TEST
+
+/* An item that cannot be selected does not say it can, and the actions that
+ * would select it report that nothing happened. */
+EFL_START_TEST(test_efl_ui_item_accessible_unavailable)
+{
+   Eo *win, *list, *item;
+   int select_id, activate_id;
+
+   win = win_add(NULL, "unavailable", EFL_UI_WIN_TYPE_BASIC);
+   list = efl_add(EFL_UI_LIST_CLASS, win);
+   item = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, list);
+   efl_pack_end(list, item);
+   select_id = _access_action_id_get(item, "select");
+   activate_id = _access_action_id_get(item, "activate");
+
+   efl_ui_widget_disabled_set(item, EINA_TRUE);
+   ck_assert(!STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTABLE));
+   ck_assert(!efl_access_action_do(item, select_id));
+   ck_assert(!efl_ui_selectable_selected_get(item));
+   ck_assert(!efl_access_action_do(item, activate_id));
+   efl_ui_widget_disabled_set(item, EINA_FALSE);
+   ck_assert(STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTABLE));
+
+   efl_ui_multi_selectable_select_mode_set(list, EFL_UI_SELECT_MODE_NONE);
+   ck_assert(!STATE_TYPE_GET(efl_access_object_state_set_get(item), EFL_ACCESS_STATE_TYPE_SELECTABLE));
+   ck_assert(!efl_access_action_do(item, select_id));
+   ck_assert(!efl_ui_selectable_selected_get(item));
+   efl_ui_multi_selectable_select_mode_set(list, EFL_UI_SELECT_MODE_SINGLE);
+   ck_assert(efl_access_action_do(item, select_id));
+   ck_assert(efl_ui_selectable_selected_get(item));
+   efl_del(win);
+}
+EFL_END_TEST
+
 void efl_ui_test_atspi(TCase *tc)
 {
    tcase_add_test(tc, test_efl_access_app_obj_name_get);
@@ -1066,4 +1364,9 @@ void efl_ui_test_atspi(TCase *tc)
    tcase_add_test(tc, test_efl_access_children_default);
    tcase_add_test(tc, test_efl_ui_widget_roles);
    tcase_add_test(tc, test_efl_ui_value_announced);
+   tcase_add_test(tc, test_efl_ui_item_accessible);
+   tcase_add_test(tc, test_efl_ui_item_selection_announced);
+   tcase_add_test(tc, test_efl_ui_item_selection_announced_while_packing);
+   tcase_add_test(tc, test_efl_ui_tab_bar_selection_announced);
+   tcase_add_test(tc, test_efl_ui_item_accessible_unavailable);
 }

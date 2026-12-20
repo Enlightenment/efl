@@ -2,6 +2,10 @@
 # include "elementary_config.h"
 #endif
 
+#define EFL_ACCESS_OBJECT_PROTECTED
+#define EFL_ACCESS_WIDGET_ACTION_PROTECTED
+#define EFL_INPUT_CLICKABLE_PROTECTED
+
 #include <Elementary.h>
 
 #include "elm_priv.h"
@@ -37,6 +41,16 @@ _fetch_state(Eo *obj)
    return EFL_UI_SELECT_MODE_NONE;
 }
 
+/* The item says that it was selected or unselected. The selection of its
+ * container is announced by the container, once for each time it raises
+ * selection_changed. */
+static void
+_item_selection_announce(Eo *obj, Eina_Bool selected)
+{
+   if (!_elm_config->atspi_mode) return;
+   efl_access_state_changed_signal_emit(obj, EFL_ACCESS_STATE_TYPE_SELECTED, selected);
+}
+
 static void
 _item_select(Eo *obj, Efl_Ui_Item_Data *pd)
 {
@@ -58,6 +72,7 @@ _item_select(Eo *obj, Efl_Ui_Item_Data *pd)
    Eina_Bool tmp = pd->selected = EINA_TRUE;
    edje_object_signal_emit(wd->resize_obj, "efl,state,selected", "efl");
    efl_event_callback_call(obj, EFL_UI_EVENT_SELECTED_CHANGED, &tmp);
+   _item_selection_announce(obj, EINA_TRUE);
 }
 
 static void
@@ -69,6 +84,48 @@ _item_unselect(Eo *obj, Efl_Ui_Item_Data *pd)
    Eina_Bool tmp = pd->selected =EINA_FALSE;
    edje_object_signal_emit(wd->resize_obj, "efl,state,unselected", "efl");
    efl_event_callback_call(obj, EFL_UI_EVENT_SELECTED_CHANGED, &tmp);
+   _item_selection_announce(obj, EINA_FALSE);
+}
+
+/* Accessibility: an item can be selected and says whether it is, and a
+ * screen reader can select it or activate it as a click would. */
+static Eina_Bool
+_access_action_select(Evas_Object *obj, const char *params EINA_UNUSED)
+{
+   efl_ui_selectable_selected_set(obj, EINA_TRUE);
+   return efl_ui_selectable_selected_get(obj);
+}
+
+static Eina_Bool
+_access_action_activate(Evas_Object *obj, const char *params EINA_UNUSED)
+{
+   if (efl_ui_widget_disabled_get(obj)) return EINA_FALSE;
+   efl_input_clickable_press(obj, 1);
+   efl_input_clickable_unpress(obj, 1);
+   return EINA_TRUE;
+}
+
+EOLIAN static const Efl_Access_Action_Data *
+_efl_ui_item_efl_access_widget_action_elm_actions_get(const Eo *obj EINA_UNUSED, Efl_Ui_Item_Data *pd EINA_UNUSED)
+{
+   static Efl_Access_Action_Data atspi_actions[] = {
+      { "select", "select", NULL, _access_action_select },
+      { "activate", "activate", NULL, _access_action_activate },
+      { NULL, NULL, NULL, NULL }
+   };
+   return &atspi_actions[0];
+}
+
+EOLIAN static Efl_Access_State_Set
+_efl_ui_item_efl_access_object_state_set_get(const Eo *obj, Efl_Ui_Item_Data *pd)
+{
+   Efl_Access_State_Set states = efl_access_object_state_set_get(efl_super(obj, MY_CLASS));
+
+   if (!efl_ui_widget_disabled_get(obj) &&
+       (!pd->container || (_fetch_state(pd->container) != EFL_UI_SELECT_MODE_NONE)))
+     STATE_TYPE_SET(states, EFL_ACCESS_STATE_TYPE_SELECTABLE);
+   if (pd->selected) STATE_TYPE_SET(states, EFL_ACCESS_STATE_TYPE_SELECTED);
+   return states;
 }
 
 /* Mouse Controls */
@@ -189,6 +246,7 @@ _efl_ui_item_container_set(Eo *obj EINA_UNUSED, Efl_Ui_Item_Data *pd, Efl_Ui_Wid
    if (!pd->container)
      {
         pd->parent = NULL;
+        return;
      }
 }
 

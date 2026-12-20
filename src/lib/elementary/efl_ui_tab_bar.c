@@ -2,6 +2,7 @@
 # include "elementary_config.h"
 #endif
 
+#define EFL_ACCESS_OBJECT_PROTECTED
 
 #include <Efl_Ui.h>
 #include "elm_priv.h"
@@ -86,6 +87,8 @@ _selelction_change_cb(void *data, const Efl_Event *ev)
      }
    if (!pd->in_value_change)
      {
+        /* a screen reader hears one change for each one raised */
+        if (_elm_config->atspi_mode) efl_access_object_selection_notify(data);
         efl_event_callback_call(data, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, NULL);
      }
 }

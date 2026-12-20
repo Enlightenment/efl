@@ -4,6 +4,7 @@
 # include "elementary_config.h"
 #endif
 
+#define EFL_ACCESS_OBJECT_PROTECTED
 #define ELM_LAYOUT_PROTECTED
 #define EFL_UI_SCROLL_MANAGER_PROTECTED
 #define EFL_UI_SCROLLBAR_PROTECTED
@@ -2746,12 +2747,23 @@ _efl_ui_collection_view_efl_object_finalize(Eo *obj, Efl_Ui_Collection_View_Data
    return efl_finalize(efl_super(obj, EFL_UI_COLLECTION_VIEW_CLASS));
 }
 
+/* The view serves the Selection interface, so it announces each
+   selection_changed it forwards from its selection model. */
+static void
+_selection_changed_announce(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   if (!_elm_config->atspi_mode) return;
+   efl_access_object_selection_notify(ev->object);
+}
+
 EOLIAN static Efl_Object *
 _efl_ui_collection_view_efl_object_constructor(Eo *obj, Efl_Ui_Collection_View_Data *pd)
 {
    pd->direction = EFL_UI_LAYOUT_ORIENTATION_VERTICAL;
    obj = efl_constructor(efl_super(obj, EFL_UI_COLLECTION_VIEW_CLASS));
    efl_access_object_role_set(obj, EFL_ACCESS_ROLE_LIST);
+   efl_event_callback_add(obj, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                          _selection_changed_announce, NULL);
 
    if (!elm_widget_theme_klass_get(obj))
      elm_widget_theme_klass_set(obj, "collection");

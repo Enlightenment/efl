@@ -2,6 +2,7 @@
 #include "elementary_config.h"
 #endif
 
+#define EFL_ACCESS_OBJECT_PROTECTED
 #define ELM_LAYOUT_PROTECTED
 #define EFL_UI_SCROLL_MANAGER_PROTECTED
 #define EFL_UI_SCROLLBAR_PROTECTED
@@ -527,6 +528,8 @@ _schedule_selection_job_cb(Eo *o, void *data EINA_UNUSED, const Eina_Value value
 
    pd->selection_changed_job = NULL;
 
+   /* a screen reader hears one change for each one raised */
+   if (_elm_config->atspi_mode) efl_access_object_selection_notify(o);
    efl_event_callback_call(o, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, NULL);
 
    return EINA_VALUE_EMPTY;
