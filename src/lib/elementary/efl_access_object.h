@@ -35,99 +35,78 @@ EAPI void
 efl_access_attribute_free(Efl_Access_Attribute *attr);
 #endif
 
-/* Efl.Access.Object.event_emit is beta, and so is every macro built on it. */
-#ifdef EFL_BETA_API_SUPPORT
-/**
- * Emits Accessible 'StateChanged' signal.
- */
+/* Notifying assistive technologies.
+ *
+ * These are shorthands for the @protected notification methods of
+ * Efl.Access.Object (efl_access_object_state_notify() and the rest), so a
+ * file using them defines EFL_ACCESS_OBJECT_PROTECTED before including any
+ * EFL header, as any implementation of a protected member does. */
+
+/** Emits Accessible 'StateChanged' signal. */
 #define efl_access_state_changed_signal_emit(obj, tp, nvl) \
-   { do { \
-      Efl_Access_Event_State_Changed_Data evinfo; \
-      evinfo.type = (tp); \
-      evinfo.new_value = (nvl); \
-      efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_STATE_CHANGED, (void*)&evinfo); \
-   } while(0); }
+   efl_access_object_state_notify((obj), (tp), (nvl))
 
-/**
- * Emits Accessible 'BoundsChanged' signal.
- */
+/** Emits Accessible 'BoundsChanged' signal. */
 #define efl_access_bounds_changed_signal_emit(obj, x, y, width, height) \
-   do { \
-         Efl_Access_Event_Geometry_Changed_Data evinfo = { x, y, width, height }; \
-         efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_BOUNDS_CHANGED, (void*)&evinfo); \
-   } while(0);
+   efl_access_object_bounds_notify((obj), EINA_RECT((x), (y), (width), (height)))
 
-/**
- * Emits Accessible 'PropertyChanged' signal for 'Name' property.
- */
+/** Emits Accessible 'PropertyChanged' signal for 'Name' property. */
 #define efl_access_i18n_name_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED, "i18n_name");
+   efl_access_object_property_notify((obj), EFL_ACCESS_PROPERTY_NAME)
 
-/**
- * Emits Accessible 'PropertyChanged' signal for 'Description' property.
- */
+/** Emits Accessible 'PropertyChanged' signal for 'Description' property. */
 #define efl_access_description_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED, "description");
+   efl_access_object_property_notify((obj), EFL_ACCESS_PROPERTY_DESCRIPTION)
 
-/**
- * Emits Accessible 'PropertyChanged' signal for 'Parent' property.
- */
+/** Emits Accessible 'PropertyChanged' signal for 'Parent' property. */
 #define efl_access_parent_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED, "parent");
+   efl_access_object_property_notify((obj), EFL_ACCESS_PROPERTY_PARENT)
 
-/**
- * Emits Accessible 'PropertyChanged' signal for 'Role' property.
- */
+/** Emits Accessible 'PropertyChanged' signal for 'Role' property. */
 #define efl_access_role_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED, "role");
+   efl_access_object_property_notify((obj), EFL_ACCESS_PROPERTY_ROLE)
 
-/**
- * Emits Accessible 'PropertyChanged' signal for 'Value' property.
- */
+/** Emits Accessible 'PropertyChanged' signal for 'Value' property. */
 #define efl_access_value_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED, "value");
+   efl_access_object_property_notify((obj), EFL_ACCESS_PROPERTY_VALUE)
 
-/**
- * Emits Accessible 'ChildrenChanged' signal with added child as argument.
- */
+/** Emits Accessible 'ChildrenChanged' signal with added child as argument. */
 #define efl_access_children_changed_added_signal_emit(obj, child) \
-   do { \
-      Efl_Access_Event_Children_Changed_Data atspi_data = { EINA_TRUE, child }; \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_CHILDREN_CHANGED, &atspi_data); \
-   } while(0);
+   efl_access_object_children_notify((obj), EINA_TRUE, (child))
 
-/**
- * Emits Accessible 'ChildrenChanged' signal with deleted child as argument.
- */
+/** Emits Accessible 'ChildrenChanged' signal with deleted child as argument. */
 #define efl_access_children_changed_del_signal_emit(obj, child) \
-   do { \
-      Efl_Access_Event_Children_Changed_Data atspi_data = { EINA_FALSE, child }; \
-      efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_CHILDREN_CHANGED, &atspi_data); \
-   } while(0);
+   efl_access_object_children_notify((obj), EINA_FALSE, (child))
 
-/**
- * Emits Accessible 'ActiveDescendantChanged' signal.
- */
+/** Emits Accessible 'ActiveDescendantChanged' signal. */
 #define efl_access_active_descendant_changed_signal_emit(obj, child) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_ACTIVE_DESCENDANT_CHANGED, child);
+   efl_access_object_active_descendant_notify((obj), (child))
 
-/**
- * Emits Accessible 'VisibleDataChanged' signal.
- */
+/** Emits Accessible 'VisibleDataChanged' signal. */
 #define efl_access_visible_data_changed_signal_emit(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_VISIBLE_DATA_CHANGED, NULL);
+   efl_access_object_visible_data_notify((obj))
 
-/**
- * Emits Accessible 'AddAccessible' signal.
- */
+/** Emits Accessible 'AddAccessible' signal. */
 #define efl_access_added(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_ADDED, NULL);
+   efl_access_object_added_notify((obj))
 
-/**
- * Emits Accessible 'RemoveAccessible' signal.
- */
+/** Emits Accessible 'RemoveAccessible' signal. */
 #define efl_access_removed(obj) \
-   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_REMOVED, NULL);
+   efl_access_object_removed_notify((obj))
+
+#ifdef EFL_BETA_API_SUPPORT
+/* The untyped machinery under the notifications, kept out of Eo and of the
+ * stable API: emitting any accessibility event by descriptor, and listening
+ * to all of them, which is what an AT-SPI bridge does. */
+
+/** Emits an accessibility event on @p accessible to every listener. */
+EAPI void efl_access_object_event_emit(Eo *accessible, const Efl_Event_Description *event, void *event_info);
+
+/** Registers a listener for every accessibility event of every object. */
+EAPI Efl_Access_Event_Handler *efl_access_object_event_handler_add(Efl_Event_Cb cb, void *data);
+
+/** Removes a listener added with efl_access_object_event_handler_add(). */
+EAPI void efl_access_object_event_handler_del(Efl_Access_Event_Handler *handler);
 #endif
 
 #endif

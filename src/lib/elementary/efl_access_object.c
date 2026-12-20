@@ -428,8 +428,8 @@ EAPI void efl_access_attributes_list_free(Eina_List *list)
      }
 }
 
-EOLIAN void
-_efl_access_object_event_emit(Eo *accessible, const Efl_Event_Description *event, void *event_info)
+EAPI void
+efl_access_object_event_emit(Eo *accessible, const Efl_Event_Description *event, void *event_info)
 {
    Eina_List *l;
    Efl_Access_Event_Handler *hdl;
@@ -464,8 +464,8 @@ _efl_access_object_event_emit(Eo *accessible, const Efl_Event_Description *event
      }
 }
 
-EOLIAN Efl_Access_Event_Handler *
-_efl_access_object_event_handler_add(Efl_Event_Cb cb, void *data)
+EAPI Efl_Access_Event_Handler *
+efl_access_object_event_handler_add(Efl_Event_Cb cb, void *data)
 {
    Efl_Access_Event_Handler *ret = calloc(1, sizeof(Efl_Access_Event_Handler));
    if (!ret) return NULL;
@@ -478,8 +478,8 @@ _efl_access_object_event_handler_add(Efl_Event_Cb cb, void *data)
    return ret;
 }
 
-EOLIAN void
-_efl_access_object_event_handler_del(Efl_Access_Event_Handler *handler)
+EAPI void
+efl_access_object_event_handler_del(Efl_Access_Event_Handler *handler)
 {
    Eina_List *l, *l2;
    Efl_Access_Event_Handler *hdl;
@@ -492,6 +492,97 @@ _efl_access_object_event_handler_del(Efl_Access_Event_Handler *handler)
              break;
           }
      }
+}
+
+static const char * const _property_names[] = {
+   "i18n_name", "description", "role", "parent", "value"
+};
+
+EOLIAN static void
+_efl_access_object_state_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Efl_Access_State_Type state, Eina_Bool value)
+{
+   Efl_Access_Event_State_Changed_Data info = { state, !!value };
+
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_STATE_CHANGED, &info);
+}
+
+EOLIAN static void
+_efl_access_object_property_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Efl_Access_Property property)
+{
+   if ((unsigned int)property >= EINA_C_ARRAY_LENGTH(_property_names)) return;
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED,
+                                (void *)_property_names[property]);
+}
+
+EOLIAN static void
+_efl_access_object_bounds_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Eina_Rect bounds)
+{
+   Efl_Access_Event_Geometry_Changed_Data info = { bounds.x, bounds.y, bounds.w, bounds.h };
+
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_BOUNDS_CHANGED, &info);
+}
+
+EOLIAN static void
+_efl_access_object_children_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Eina_Bool added, Efl_Access_Object *child)
+{
+   Efl_Access_Event_Children_Changed_Data info = { !!added, child };
+
+   if (!child || !efl_isa(child, EFL_ACCESS_OBJECT_MIXIN)) return;
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_CHILDREN_CHANGED, &info);
+}
+
+EOLIAN static void
+_efl_access_object_active_descendant_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Efl_Access_Object *descendant)
+{
+   if (!efl_isa(descendant, EFL_ACCESS_OBJECT_MIXIN)) return;
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_ACTIVE_DESCENDANT_CHANGED, descendant);
+}
+
+EOLIAN static void
+_efl_access_object_selection_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_SELECTION_EVENT_ACCESS_SELECTION_CHANGED, NULL);
+}
+
+EOLIAN static void
+_efl_access_object_visible_data_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_VISIBLE_DATA_CHANGED, NULL);
+}
+
+EOLIAN static void
+_efl_access_object_added_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_ADDED, NULL);
+}
+
+EOLIAN static void
+_efl_access_object_removed_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_OBJECT_EVENT_REMOVED, NULL);
+}
+
+EOLIAN static void
+_efl_access_object_text_caret_moved_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_CARET_MOVED, NULL);
+}
+
+EOLIAN static void
+_efl_access_object_text_changed_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED, Eina_Bool inserted, const char *content, size_t pos, size_t len)
+{
+   Efl_Access_Text_Change_Info change = { content, !!inserted, pos, len };
+
+   efl_access_object_event_emit(obj, inserted ?
+                                EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_INSERTED :
+                                EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_REMOVED,
+                                &change);
+}
+
+EOLIAN static void
+_efl_access_object_text_selection_notify(Eo *obj, Efl_Access_Object_Data *pd EINA_UNUSED)
+{
+   efl_access_object_event_emit(obj, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_SELECTION_CHANGED, NULL);
 }
 
 EOLIAN void

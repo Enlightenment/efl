@@ -588,6 +588,267 @@ EFL_START_TEST(test_efl_access_object_reading_info_type_get)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   const Efl_Event_Description *desc;
+   Eo *object;
+   int count;
+   Efl_Access_Event_State_Changed_Data state;
+   Efl_Access_Event_Geometry_Changed_Data geometry;
+   Efl_Access_Event_Children_Changed_Data children;
+   Eo *descendant;
+   char property[32];
+   char content[16];
+   Eina_Bool inserted;
+   size_t pos, len;
+} Access_Notified;
+
+/* Keeps a copy of what the last accessibility event said: the payload of an
+ * event only lives for the duration of the callback. */
+static void
+_access_notified(void *data, const Efl_Event *ev)
+{
+   Access_Notified *got = data;
+
+   got->count++;
+   got->desc = ev->desc;
+   got->object = ev->object;
+   if (ev->desc == EFL_ACCESS_OBJECT_EVENT_STATE_CHANGED)
+     got->state = *(Efl_Access_Event_State_Changed_Data *)ev->info;
+   else if (ev->desc == EFL_ACCESS_OBJECT_EVENT_BOUNDS_CHANGED)
+     got->geometry = *(Efl_Access_Event_Geometry_Changed_Data *)ev->info;
+   else if (ev->desc == EFL_ACCESS_OBJECT_EVENT_CHILDREN_CHANGED)
+     got->children = *(Efl_Access_Event_Children_Changed_Data *)ev->info;
+   else if (ev->desc == EFL_ACCESS_OBJECT_EVENT_ACTIVE_DESCENDANT_CHANGED)
+     got->descendant = ev->info;
+   else if (ev->desc == EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED)
+     eina_strlcpy(got->property, ev->info, sizeof(got->property));
+   else if ((ev->desc == EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_INSERTED) ||
+            (ev->desc == EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_REMOVED))
+     {
+        const Efl_Access_Text_Change_Info *change = ev->info;
+
+        eina_strlcpy(got->content, change->content, sizeof(got->content));
+        got->inserted = change->inserted;
+        got->pos = change->pos;
+        got->len = change->len;
+     }
+}
+
+/* A widget outside elementary: a box that is also a checkable thing. It uses
+ * nothing but the protected members of Efl.Access.Object. */
+typedef struct
+{
+   Eina_Bool checked;
+} External_Widget_Data;
+
+static const Efl_Class *_external_widget_class_get(void);
+#define EXTERNAL_WIDGET_CLASS _external_widget_class_get()
+
+static Efl_Access_State_Set
+_external_widget_state_set_get(const Eo *obj, External_Widget_Data *pd)
+{
+   Efl_Access_State_Set states = efl_access_object_state_set_get(efl_super(obj, EXTERNAL_WIDGET_CLASS));
+
+   if (pd->checked) STATE_TYPE_SET(states, EFL_ACCESS_STATE_TYPE_CHECKED);
+   return states;
+}
+
+static Eina_Bool
+_external_widget_class_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+      EFL_OBJECT_OP_FUNC(efl_access_object_state_set_get, _external_widget_state_set_get),
+   );
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class_Description _external_widget_class_desc = {
+   EO_VERSION,
+   "External_Widget",
+   EFL_CLASS_TYPE_REGULAR,
+   sizeof(External_Widget_Data),
+   _external_widget_class_initializer,
+   NULL,
+   NULL
+};
+
+EFL_DEFINE_CLASS(_external_widget_class_get, &_external_widget_class_desc,
+                 EFL_UI_BOX_CLASS, NULL);
+
+/* Every notification builds the payload its event carries from plain
+ * arguments, and says nothing about an object that is not part of the
+ * accessibility tree. */
+EFL_START_TEST(test_efl_access_object_notify)
+{
+   Access_Notified got;
+   Efl_Access_Event_Handler *hdl;
+   Eo *win, *obj, *child, *plain;
+   int count;
+
+   win = win_add(NULL, "notify", EFL_UI_WIN_TYPE_BASIC);
+   obj = efl_add(EFL_UI_BUTTON_CLASS, win);
+   child = efl_add(EFL_UI_BUTTON_CLASS, win);
+   memset(&got, 0, sizeof(got));
+   hdl = efl_access_object_event_handler_add(_access_notified, &got);
+
+   efl_access_object_state_notify(obj, EFL_ACCESS_STATE_TYPE_CHECKED, EINA_TRUE);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_STATE_CHANGED);
+   ck_assert_ptr_eq(got.object, obj);
+   ck_assert_int_eq(got.state.type, EFL_ACCESS_STATE_TYPE_CHECKED);
+   ck_assert_int_eq(got.state.new_value, EINA_TRUE);
+   efl_access_object_state_notify(obj, EFL_ACCESS_STATE_TYPE_CHECKED, EINA_FALSE);
+   ck_assert_int_eq(got.state.new_value, EINA_FALSE);
+   ck_assert_int_eq(got.count, 2);
+
+   efl_access_object_property_notify(obj, EFL_ACCESS_PROPERTY_DESCRIPTION);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_PROPERTY_CHANGED);
+   ck_assert_str_eq(got.property, "description");
+   ck_assert_int_eq(got.count, 3);
+   /* not a property, nothing to announce */
+   efl_access_object_property_notify(obj, (Efl_Access_Property)99);
+   ck_assert_int_eq(got.count, 3);
+
+   efl_access_object_bounds_notify(obj, EINA_RECT(1, 2, 30, 40));
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_BOUNDS_CHANGED);
+   ck_assert_int_eq(got.geometry.x, 1);
+   ck_assert_int_eq(got.geometry.y, 2);
+   ck_assert_int_eq(got.geometry.width, 30);
+   ck_assert_int_eq(got.geometry.height, 40);
+
+   efl_access_object_children_notify(obj, EINA_TRUE, child);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_CHILDREN_CHANGED);
+   ck_assert_int_eq(got.children.is_added, EINA_TRUE);
+   ck_assert_ptr_eq(got.children.child, child);
+   efl_access_object_children_notify(obj, EINA_FALSE, child);
+   ck_assert_int_eq(got.children.is_added, EINA_FALSE);
+   ck_assert_int_eq(got.count, 6);
+   /* a child that is not there cannot come or go; one that is out of the tree neither */
+   efl_access_object_children_notify(obj, EINA_TRUE, NULL);
+   ck_assert_int_eq(got.count, 6);
+   /* changing the access type is announced by itself */
+   efl_access_object_access_type_set(child, EFL_ACCESS_TYPE_DISABLED);
+   count = got.count;
+   efl_access_object_children_notify(obj, EINA_TRUE, child);
+   ck_assert_int_eq(got.count, count);
+   efl_access_object_access_type_set(child, EFL_ACCESS_TYPE_REGULAR);
+   /* an object that is no access object is neither a child nor a descendant */
+   plain = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   ck_assert_ptr_nonnull(plain);
+   efl_access_object_children_notify(obj, EINA_TRUE, plain);
+   efl_access_object_active_descendant_notify(obj, plain);
+   ck_assert_int_eq(got.count, count);
+   /* forget those announcements, the counts below start again from the notifications */
+   got.count = 6;
+
+   efl_access_object_active_descendant_notify(obj, child);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_ACTIVE_DESCENDANT_CHANGED);
+   ck_assert_ptr_eq(got.descendant, child);
+
+   efl_access_object_selection_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_SELECTION_EVENT_ACCESS_SELECTION_CHANGED);
+   ck_assert_ptr_eq(got.object, obj);
+   efl_access_object_visible_data_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_VISIBLE_DATA_CHANGED);
+   efl_access_object_added_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_ADDED);
+   efl_access_object_removed_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_REMOVED);
+   ck_assert_int_eq(got.count, 11);
+
+   efl_access_object_text_caret_moved_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_CARET_MOVED);
+   efl_access_object_text_selection_notify(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_SELECTION_CHANGED);
+   efl_access_object_text_changed_notify(obj, EINA_TRUE, "abc", 5, 3);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_INSERTED);
+   ck_assert_str_eq(got.content, "abc");
+   ck_assert_int_eq(got.inserted, EINA_TRUE);
+   ck_assert_int_eq(got.pos, 5);
+   ck_assert_int_eq(got.len, 3);
+   efl_access_object_text_changed_notify(obj, EINA_FALSE, "bc", 6, 2);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_TEXT_EVENT_ACCESS_TEXT_REMOVED);
+   ck_assert_str_eq(got.content, "bc");
+   ck_assert_int_eq(got.inserted, EINA_FALSE);
+   ck_assert_int_eq(got.pos, 6);
+   ck_assert_int_eq(got.len, 2);
+   ck_assert_int_eq(got.count, 15);
+
+   /* the installed shorthands are the same notifications */
+   efl_access_state_changed_signal_emit(obj, EFL_ACCESS_STATE_TYPE_SELECTED, EINA_TRUE);
+   ck_assert_int_eq(got.state.type, EFL_ACCESS_STATE_TYPE_SELECTED);
+   efl_access_bounds_changed_signal_emit(obj, 7, 8, 9, 10);
+   ck_assert_int_eq(got.geometry.height, 10);
+   efl_access_value_changed_signal_emit(obj);
+   ck_assert_str_eq(got.property, "value");
+   efl_access_i18n_name_changed_signal_emit(obj);
+   ck_assert_str_eq(got.property, "i18n_name");
+   efl_access_role_changed_signal_emit(obj);
+   ck_assert_str_eq(got.property, "role");
+   efl_access_parent_changed_signal_emit(obj);
+   ck_assert_str_eq(got.property, "parent");
+   efl_access_children_changed_added_signal_emit(obj, child);
+   ck_assert_int_eq(got.children.is_added, EINA_TRUE);
+   efl_access_children_changed_del_signal_emit(obj, child);
+   ck_assert_int_eq(got.children.is_added, EINA_FALSE);
+   efl_access_removed(obj);
+   ck_assert_ptr_eq(got.desc, EFL_ACCESS_OBJECT_EVENT_REMOVED);
+   ck_assert_int_eq(got.count, 24);
+
+   /* an object outside the accessibility tree announces nothing */
+   efl_access_object_access_type_set(obj, EFL_ACCESS_TYPE_SKIPPED);
+   count = got.count;
+   efl_access_object_state_notify(obj, EFL_ACCESS_STATE_TYPE_CHECKED, EINA_TRUE);
+   efl_access_object_property_notify(obj, EFL_ACCESS_PROPERTY_ROLE);
+   efl_access_object_bounds_notify(obj, EINA_RECT(0, 0, 1, 1));
+   efl_access_object_visible_data_notify(obj);
+   efl_access_object_selection_notify(obj);
+   efl_access_object_text_changed_notify(obj, EINA_TRUE, "x", 0, 1);
+   ck_assert_int_eq(got.count, count);
+
+   efl_access_object_event_handler_del(hdl);
+   efl_del(win);
+}
+EFL_END_TEST
+
+/* What a widget written outside elementary does with the protected API: say
+ * which states it has, and announce each change as it happens. */
+EFL_START_TEST(test_efl_access_external_widget)
+{
+   Access_Notified got;
+   Efl_Access_Event_Handler *hdl;
+   External_Widget_Data *pd;
+   Eo *win, *obj;
+
+   win = win_add(NULL, "external", EFL_UI_WIN_TYPE_BASIC);
+   obj = efl_add(EXTERNAL_WIDGET_CLASS, win);
+   ck_assert_ptr_ne(obj, NULL);
+   /* a box is skipped by default; this one is something a screen reader reads */
+   efl_access_object_access_type_set(obj, EFL_ACCESS_TYPE_REGULAR);
+   ck_assert(!STATE_TYPE_GET(efl_access_object_state_set_get(obj), EFL_ACCESS_STATE_TYPE_CHECKED));
+
+   memset(&got, 0, sizeof(got));
+   hdl = efl_access_object_event_handler_add(_access_notified, &got);
+
+   pd = efl_data_scope_get(obj, EXTERNAL_WIDGET_CLASS);
+   pd->checked = EINA_TRUE;
+   efl_access_object_state_notify(obj, EFL_ACCESS_STATE_TYPE_CHECKED, EINA_TRUE);
+   ck_assert_ptr_eq(got.object, obj);
+   ck_assert_int_eq(got.state.type, EFL_ACCESS_STATE_TYPE_CHECKED);
+   ck_assert_int_eq(got.state.new_value, EINA_TRUE);
+   ck_assert(STATE_TYPE_GET(efl_access_object_state_set_get(obj), EFL_ACCESS_STATE_TYPE_CHECKED));
+
+   efl_access_object_i18n_name_set(obj, "toggle");
+   efl_access_object_property_notify(obj, EFL_ACCESS_PROPERTY_NAME);
+   ck_assert_str_eq(got.property, "i18n_name");
+   ck_assert_str_eq(efl_access_object_i18n_name_get(obj), "toggle");
+
+   efl_access_object_event_handler_del(hdl);
+   efl_del(win);
+}
+EFL_END_TEST
+
 /* What a screen reader is told each unified widget is. These used to fall
  * through to the generic filler role of Efl.Ui.Layout_Base, which says
  * nothing about what can be done with the widget. */
@@ -697,6 +958,8 @@ void efl_ui_test_atspi(TCase *tc)
    tcase_add_test(tc, test_efl_access_object_attributes_clear);
    tcase_add_test(tc, test_efl_access_object_reading_info_type_set);
    tcase_add_test(tc, test_efl_access_object_reading_info_type_get);
+   tcase_add_test(tc, test_efl_access_object_notify);
+   tcase_add_test(tc, test_efl_access_external_widget);
    tcase_add_test(tc, test_efl_ui_widget_roles);
    tcase_add_test(tc, test_efl_ui_value_announced);
 }

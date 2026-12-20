@@ -38,6 +38,21 @@ binding.
 is the typed spelling of `efl_config_bool_set(cfg, "atspi_mode", EINA_TRUE)`. The string
 key still works and is the same setting.
 
+**A widget written outside EFL can tell a screen reader what changed.** The only way to
+reach assistive technologies was `Efl.Access.Object.event_emit`, a beta static method taking
+an event descriptor and an untyped pointer, which no binding could call. `Efl.Access.Object`
+now has protected, typed notifications: `state_notify`, `property_notify`, `bounds_notify`,
+`children_notify`, `active_descendant_notify`, `selection_notify`, `visible_data_notify`,
+`added_notify` and `removed_notify`, and for text objects `text_caret_moved_notify`,
+`text_changed_notify` and `text_selection_notify`. The `efl_access_*_signal_emit` macros of
+`efl_access_object.h` are shorthands for them. Under the beta API they needed `EFL_BETA_API_SUPPORT`; they are
+stable now, and as the methods are protected they need `EFL_ACCESS_OBJECT_PROTECTED`
+defined before the EFL headers instead. They are expressions now, not statements carrying
+their own `;`, so the `;` after a call is the caller's. The property to announce is an
+`Efl.Access.Property` (`name`, `description`, `role`, `parent`, `value`). `event_emit`,
+`event_handler_add` and `event_handler_del` stay beta and leave Eo: they are plain C
+functions under the same names, declared with the beta API only.
+
 **An image reports a download with Eo events.** `Efl.Ui.Image` loads an `http://`,
 `https://` or `ftp://` file and, until now, said how it went only through smart callbacks.
 It declares `download,start`, `download,progress`, `download,done` and `download,error`

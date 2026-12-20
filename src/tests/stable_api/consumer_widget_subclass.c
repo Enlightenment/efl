@@ -22,12 +22,13 @@
 #define EFL_UI_FOCUS_OBJECT_PROTECTED 1
 #define EFL_UI_WIDGET_FOCUS_MANAGER_PROTECTED 1
 #define EFL_ACCESS_ACTION_PROTECTED 1
+#define EFL_ACCESS_OBJECT_PROTECTED 1
 
 #include <Efl_Ui.h>
 
 typedef struct
 {
-   int dummy;
+   Eina_Bool checked;
 } Consumer_Widget_Data;
 
 static const Efl_Class *consumer_widget_class_get(void);
@@ -101,10 +102,27 @@ _consumer_widget_action_description_set(Eo *obj EINA_UNUSED, Consumer_Widget_Dat
    return EINA_FALSE;
 }
 
-static Eina_Bool
-_consumer_widget_action_do(Eo *obj EINA_UNUSED, Consumer_Widget_Data *pd EINA_UNUSED, int id)
+/* Efl.Access.Object.state_set: @protected, needs EFL_ACCESS_OBJECT_PROTECTED.
+ * A toggle reports whether it is checked, and says so when it changes. */
+static Efl_Access_State_Set
+_consumer_widget_state_set_get(const Eo *obj, Consumer_Widget_Data *pd)
 {
-   return (id == 0);
+   Efl_Access_State_Set states = efl_access_object_state_set_get(efl_super(obj, CONSUMER_WIDGET_CLASS));
+
+   /* A state set is a bit set indexed by Efl_Access_State_Type; the STATE_TYPE_*
+    * helpers that spell this are beta. */
+   if (pd->checked) states |= (1ULL << EFL_ACCESS_STATE_TYPE_CHECKED);
+   return states;
+}
+
+static Eina_Bool
+_consumer_widget_action_do(Eo *obj, Consumer_Widget_Data *pd, int id)
+{
+   if (id != 0) return EINA_FALSE;
+   pd->checked = !pd->checked;
+   efl_access_state_changed_signal_emit(obj, EFL_ACCESS_STATE_TYPE_CHECKED, pd->checked);
+   efl_access_object_property_notify(obj, EFL_ACCESS_PROPERTY_NAME);
+   return EINA_TRUE;
 }
 
 static char *
@@ -128,6 +146,7 @@ _consumer_widget_class_initializer(Efl_Class *klass)
       EFL_OBJECT_OP_FUNC(efl_access_action_description_set, _consumer_widget_action_description_set),
       EFL_OBJECT_OP_FUNC(efl_access_action_do, _consumer_widget_action_do),
       EFL_OBJECT_OP_FUNC(efl_access_action_keybinding_get, _consumer_widget_action_keybinding_get),
+      EFL_OBJECT_OP_FUNC(efl_access_object_state_set_get, _consumer_widget_state_set_get),
    );
 
    return efl_class_functions_set(klass, &ops, NULL);

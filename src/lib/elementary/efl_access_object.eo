@@ -175,6 +175,21 @@ enum Efl.Access.State_Type
                     contract: it grows with every state that gets added.]]
 }
 
+enum Efl.Access.Property
+{
+   [[The accessible properties of an object that assistive technologies
+     hear about when they change, see @Efl.Access.Object.property_notify.
+
+     @since 1.30
+   ]]
+   name, [[The accessible name, @Efl.Access.Object.i18n_name]]
+   description, [[The description, @Efl.Access.Object.description]]
+   role, [[The role, @Efl.Access.Object.role]]
+   parent, [[The accessible parent]]
+   value [[The value a screen reader reads out, for a slider or a spin button
+           for example]]
+}
+
 enum Efl.Access.Relation_Type
 {
    [[Describes the relationship between two objects.
@@ -402,27 +417,137 @@ mixin Efl.Access.Object requires Efl.Object
             states: Efl.Access.State_Set; [[Accessible state set]]
          }
       }
-      event_handler_add @static @protected @beta {
-         [[Register accessibility event listener]]
+      state_notify @protected {
+         [[Tell assistive technologies that one of this object's states changed.
+
+           Call it after the change, for every state a screen reader would
+           announce: checked, selected, expanded, focused, enabled and the
+           like. What @.state_set answers must already reflect it.
+
+           This and the other notification methods are how a widget written
+           outside EFL keeps a screen reader up to date; EFL's own widgets
+           use them too. They do nothing for an object whose @.access_type
+           is not @Efl.Access.Type.regular.
+
+           @since 1.30
+         ]]
          params {
-              @in cb: Efl.Event_Cb; [[Callback]]
-              @in data: void_ptr; [[Data]]
+            @in state: Efl.Access.State_Type; [[The state that changed.]]
+            @in value: bool; [[Its new value.]]
          }
-         return: ptr(Efl.Access.Event.Handler); [[Event handler]]
       }
-      event_handler_del @static @protected @beta {
-         [[Deregister accessibility event listener]]
+      property_notify @protected {
+         [[Tell assistive technologies that one of this object's accessible
+           properties changed.
+
+           A $property that is not one of @Efl.Access.Property is ignored.
+
+           @since 1.30
+         ]]
          params {
-              @in handler: ptr(Efl.Access.Event.Handler); [[Event handler]]
+            @in property: Efl.Access.Property; [[The property that changed.]]
          }
       }
-      event_emit @static @protected @beta {
-          [[Emit event]]
+      bounds_notify @protected {
+         [[Tell assistive technologies that this object moved or was resized.
+
+           @since 1.30
+         ]]
          params {
-            @in accessible: Efl.Access.Object; [[Accessibility object.]]
-            @in event: ptr(const(Efl.Event_Description)); [[Accessibility event type.]]
-            @in event_info: void_ptr; [[Accessibility event details.]]
+            @in bounds: Eina.Rect; [[The new geometry, in screen coordinates.]]
          }
+      }
+      children_notify @protected {
+         [[Tell assistive technologies that an accessible child was added to
+           or removed from this object.
+
+           Nothing is announced for a $null $child, for an object that is
+           not an @Efl.Access.Object, or for one whose @.access_type is not
+           @Efl.Access.Type.regular.
+
+           @since 1.30
+         ]]
+         params {
+            @in added: bool; [[$true if $child was added, $false if removed.]]
+            @in child: Efl.Access.Object @nullable; [[The child, or $null for none.]]
+         }
+      }
+      active_descendant_notify @protected {
+         [[Tell assistive technologies which descendant is now the active one,
+           for containers that manage a current item themselves, such as a
+           list. Nothing is announced for an object that is not an
+           @Efl.Access.Object.
+
+           @since 1.30
+         ]]
+         params {
+            @in descendant: Efl.Access.Object; [[The descendant that became active.]]
+         }
+      }
+      selection_notify @protected {
+         [[Tell assistive technologies that the selection of this object
+           changed, for containers whose children can be selected, such as a
+           list. Call it once for a change of the selection, however many of
+           the children took part in it: selecting another child of a
+           container that holds one selection deselects the first, and a
+           screen reader expects one announcement for that.
+
+           @since 1.30
+         ]]
+      }
+      visible_data_notify @protected {
+         [[Tell assistive technologies that what this object shows changed
+           without any of its properties changing, so it should be read again.
+
+           @since 1.30
+         ]]
+      }
+      added_notify @protected {
+         [[Tell assistive technologies that this object appeared in the
+           accessibility tree.
+
+           @since 1.30
+         ]]
+      }
+      removed_notify @protected {
+         [[Tell assistive technologies that this object left the
+           accessibility tree.
+
+           @since 1.30
+         ]]
+      }
+      text_caret_moved_notify @protected {
+         [[Tell assistive technologies that the caret of this text object
+           moved.
+
+           For objects implementing @Efl.Access.Text.
+
+           @since 1.30
+         ]]
+      }
+      text_changed_notify @protected {
+         [[Tell assistive technologies that text was inserted into or removed
+           from this text object.
+
+           For objects implementing @Efl.Access.Text.
+
+           @since 1.30
+         ]]
+         params {
+            @in inserted: bool; [[$true if text was inserted, $false if removed.]]
+            @in content: string; [[The text inserted or removed.]]
+            @in pos: size; [[Where, in characters from the start.]]
+            @in len: size; [[How many characters.]]
+         }
+      }
+      text_selection_notify @protected {
+         [[Tell assistive technologies that the text selection of this text
+           object changed.
+
+           For objects implementing @Efl.Access.Text.
+
+           @since 1.30
+         ]]
       }
       @property translation_domain {
          [[The translation domain of "name" and "description"
