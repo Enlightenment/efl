@@ -331,7 +331,10 @@ _elput_input_init_end(void *data, Ecore_Thread *eth EINA_UNUSED)
                                manager, NULL, NULL);
 
    if (manager->input.hdlr)
-      _process_events(manager);
+     {
+        if (manager->input.suspended) libinput_suspend(manager->input.lib);
+        _process_events(manager);
+     }
    else
      {
         ERR("Could not create input fd handler");
@@ -386,12 +389,20 @@ _elput_input_init_thread(void *data, Ecore_Thread *eth EINA_UNUSED)
 void
 _elput_input_enable(Elput_Manager *manager)
 {
+   /* libinput belongs to the init thread until it ends: the end adds the
+    * handler and applies the state the session asked for meanwhile */
+   if (manager->input.thread)
+     {
+        manager->input.suspended = EINA_FALSE;
+        return;
+     }
+
    if (!manager->input.hdlr)
      {
         manager->input.hdlr =
           ecore_main_fd_handler_add(libinput_get_fd(manager->input.lib),
                                     ECORE_FD_READ, _cb_input_dispatch,
-                                    &manager->input, NULL, NULL);
+                                    manager, NULL, NULL);
      }
 
    if (manager->input.suspended)
@@ -410,6 +421,11 @@ _elput_input_disable(Elput_Manager *manager)
 
    EINA_LIST_FOREACH(manager->input.seats, l, seat)
      seat->pending_motion = 1;
+   if (manager->input.thread)
+     {
+        manager->input.suspended = EINA_TRUE;
+        return;
+     }
    if (manager->input.lib) libinput_suspend(manager->input.lib);
    _process_events(manager);
    manager->input.suspended = EINA_TRUE;
