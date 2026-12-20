@@ -864,6 +864,160 @@ static const Eldbus_Method accessible_methods[] = {
    { NULL, NULL, NULL, NULL, 0 }
 };
 
+/* The Selection interface is served for legacy widgets implementing
+ * Efl.Access.Selection, and for unified containers, which are selectable
+ * through the stable Efl.Ui.Single_Selectable or Multi_Selectable. */
+static Eina_Bool
+_bridge_selection_capable(const Eo *obj)
+{
+   return obj && (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE) ||
+                  efl_isa(obj, EFL_UI_SINGLE_SELECTABLE_INTERFACE));
+}
+
+#define ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg) \
+   do { \
+      if (!_bridge_selection_capable(obj)) \
+        return _dbus_invalid_ref_error_new(msg); \
+   } while (0)
+
+/* A child is found by its index among the access children, the one
+ * GetChildAtIndex uses, or, for selected_only, among the selected ones. */
+static Eo *
+_bridge_selection_nth(const Eo *obj, int idx, Eina_Bool selected_only)
+{
+   Eina_Iterator *children;
+   Eo *child, *found = NULL;
+   int n = 0;
+
+   if (idx < 0) return NULL;
+   children = efl_access_object_access_children_get(obj);
+   if (!children) return NULL;
+   EINA_ITERATOR_FOREACH(children, child)
+     {
+        if (selected_only &&
+            (!efl_isa(child, EFL_UI_SELECTABLE_INTERFACE) ||
+             !efl_ui_selectable_selected_get(child)))
+          continue;
+        if (n++ == idx)
+          {
+             found = child;
+             break;
+          }
+     }
+   eina_iterator_free(children);
+   return found;
+}
+
+static int
+_bridge_selection_count(const Eo *obj)
+{
+   Eina_Iterator *children;
+   Eo *child;
+   int n = 0;
+
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_selected_children_count_get(obj);
+   children = efl_access_object_access_children_get(obj);
+   if (!children) return 0;
+   EINA_ITERATOR_FOREACH(children, child)
+     {
+        if (efl_isa(child, EFL_UI_SELECTABLE_INTERFACE) &&
+            efl_ui_selectable_selected_get(child))
+          n++;
+     }
+   eina_iterator_free(children);
+   return n;
+}
+
+static Eo *
+_bridge_selection_selected_child_get(const Eo *obj, int idx)
+{
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_selected_child_get(obj, idx);
+   return _bridge_selection_nth(obj, idx, EINA_TRUE);
+}
+
+static Eina_Bool
+_bridge_selection_child_selected_set(Eo *obj, int idx, Eina_Bool selected_only, Eina_Bool select)
+{
+   Eo *child = _bridge_selection_nth(obj, idx, selected_only);
+
+   if (!child || !efl_isa(child, EFL_UI_SELECTABLE_INTERFACE)) return EINA_FALSE;
+   efl_ui_selectable_selected_set(child, select);
+   return efl_ui_selectable_selected_get(child) == select;
+}
+
+static Eina_Bool
+_bridge_selection_child_select(Eo *obj, int idx)
+{
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_child_select(obj, idx);
+   return _bridge_selection_child_selected_set(obj, idx, EINA_FALSE, EINA_TRUE);
+}
+
+static Eina_Bool
+_bridge_selection_selected_child_deselect(Eo *obj, int idx)
+{
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_selected_child_deselect(obj, idx);
+   return _bridge_selection_child_selected_set(obj, idx, EINA_TRUE, EINA_FALSE);
+}
+
+static Eina_Bool
+_bridge_selection_child_deselect(Eo *obj, int idx)
+{
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_child_deselect(obj, idx);
+   return _bridge_selection_child_selected_set(obj, idx, EINA_FALSE, EINA_FALSE);
+}
+
+static Eina_Bool
+_bridge_selection_is_child_selected(Eo *obj, int idx)
+{
+   Eo *child;
+
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_is_child_selected(obj, idx);
+   child = _bridge_selection_nth(obj, idx, EINA_FALSE);
+   return child && efl_isa(child, EFL_UI_SELECTABLE_INTERFACE) &&
+          efl_ui_selectable_selected_get(child);
+}
+
+static Eina_Bool
+_bridge_selection_all_children_select(Eo *obj)
+{
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_all_children_select(obj);
+   if (!efl_isa(obj, EFL_UI_MULTI_SELECTABLE_INTERFACE)) return EINA_FALSE;
+   if (efl_ui_multi_selectable_select_mode_get(obj) != EFL_UI_SELECT_MODE_MULTI)
+     return EINA_FALSE;
+   efl_ui_multi_selectable_all_select(obj);
+   return EINA_TRUE;
+}
+
+/* Whether the selection is clear once asked to be, which a container that
+ * does not select is never asked for. */
+static Eina_Bool
+_bridge_selection_clear(Eo *obj)
+{
+   Eo *last;
+
+   if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+     return efl_access_selection_clear(obj);
+   if (efl_isa(obj, EFL_UI_MULTI_SELECTABLE_INTERFACE))
+     {
+        if (efl_ui_multi_selectable_select_mode_get(obj) == EFL_UI_SELECT_MODE_NONE)
+          return EINA_FALSE;
+        efl_ui_multi_selectable_all_unselect(obj);
+     }
+   else
+     {
+        last = efl_ui_selectable_last_selected_get(obj);
+        if (last) efl_ui_selectable_selected_set(last, EINA_FALSE);
+     }
+   return !_bridge_selection_count(obj);
+}
+
 static Eldbus_Message *
 _selection_selected_child_get(const Eldbus_Service_Interface *iface EINA_UNUSED, const Eldbus_Message *msg)
 {
@@ -876,7 +1030,7 @@ _selection_selected_child_get(const Eldbus_Service_Interface *iface EINA_UNUSED,
    Eldbus_Message *ret;
    Eldbus_Message_Iter *iter;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    if (!eldbus_message_arguments_get(msg, "i", &idx))
      return eldbus_message_error_new(msg, "org.freedesktop.DBus.Error.InvalidArgs", "Invalid index type.");
@@ -885,7 +1039,7 @@ _selection_selected_child_get(const Eldbus_Service_Interface *iface EINA_UNUSED,
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
    iter = eldbus_message_iter_get(ret);
-   child = efl_access_selection_selected_child_get(obj, idx);
+   child = _bridge_selection_selected_child_get(obj, idx);
 
    _bridge_iter_object_reference_append(bridge, iter, child);
    _bridge_object_register(bridge, child);
@@ -903,7 +1057,7 @@ _selection_child_select(const Eldbus_Service_Interface *iface, const Eldbus_Mess
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    if (!eldbus_message_arguments_get(msg, "i", &idx))
      return eldbus_message_error_new(msg, "org.freedesktop.DBus.Error.InvalidArgs", "Invalid index type.");
@@ -911,7 +1065,7 @@ _selection_child_select(const Eldbus_Service_Interface *iface, const Eldbus_Mess
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_child_select(obj, idx);
+   result = _bridge_selection_child_select(obj, idx);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -927,7 +1081,7 @@ _selection_selected_child_deselect(const Eldbus_Service_Interface *iface, const 
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    if (!eldbus_message_arguments_get(msg, "i", &idx))
      return eldbus_message_error_new(msg, "org.freedesktop.DBus.Error.InvalidArgs", "Invalid index type.");
@@ -935,7 +1089,7 @@ _selection_selected_child_deselect(const Eldbus_Service_Interface *iface, const 
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_selected_child_deselect(obj, idx);
+   result = _bridge_selection_selected_child_deselect(obj, idx);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -951,7 +1105,7 @@ _selection_is_child_selected(const Eldbus_Service_Interface *iface, const Eldbus
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    if (!eldbus_message_arguments_get(msg, "i", &idx))
      return eldbus_message_error_new(msg, "org.freedesktop.DBus.Error.InvalidArgs", "Invalid index type.");
@@ -959,7 +1113,7 @@ _selection_is_child_selected(const Eldbus_Service_Interface *iface, const Eldbus
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_is_child_selected(obj, idx);
+   result = _bridge_selection_is_child_selected(obj, idx);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -974,12 +1128,12 @@ _selection_all_children_select(const Eldbus_Service_Interface *iface, const Eldb
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_all_children_select(obj);
+   result = _bridge_selection_all_children_select(obj);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -994,12 +1148,12 @@ _selection_clear(const Eldbus_Service_Interface *iface, const Eldbus_Message *ms
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_clear(obj);
+   result = _bridge_selection_clear(obj);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -1015,7 +1169,7 @@ _selection_child_deselect(const Eldbus_Service_Interface *iface, const Eldbus_Me
    Eldbus_Message *ret;
    Eina_Bool result;
 
-   ELM_ATSPI_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, msg);
+   ELM_ATSPI_SELECTION_CHECK_OR_RETURN_DBUS_ERROR(obj, msg);
 
    if (!eldbus_message_arguments_get(msg, "i", &idx))
      return eldbus_message_error_new(msg, "org.freedesktop.DBus.Error.InvalidArgs", "Invalid index type.");
@@ -1023,7 +1177,7 @@ _selection_child_deselect(const Eldbus_Service_Interface *iface, const Eldbus_Me
    ret = eldbus_message_method_return_new(msg);
    EINA_SAFETY_ON_NULL_RETURN_VAL(ret, NULL);
 
-   result = efl_access_selection_child_deselect(obj, idx);
+   result = _bridge_selection_child_deselect(obj, idx);
    eldbus_message_arguments_append(ret, "b", result);
 
    return ret;
@@ -2543,11 +2697,15 @@ _selection_property_get(const Eldbus_Service_Interface *interface, const char *p
    Eo *bridge = eldbus_service_object_data_get(interface, ELM_ATSPI_BRIDGE_CLASS_NAME);
    Eo *obj = _bridge_object_from_path(bridge, obj_path);
 
-   ELM_ATSPI_PROPERTY_OBJ_CHECK_OR_RETURN_DBUS_ERROR(obj, EFL_ACCESS_SELECTION_INTERFACE, request_msg, error);
+   if (!_bridge_selection_capable(obj))
+     {
+        *error = _dbus_invalid_ref_error_new(request_msg);
+        return EINA_FALSE;
+     }
 
    if (!strcmp(property, "NSelectedChildren"))
      {
-        n = efl_access_selection_selected_children_count_get(obj);
+        n = _bridge_selection_count(obj);
         eldbus_message_iter_basic_append(iter, 'i', n);
         return EINA_TRUE;
      }
@@ -2896,7 +3054,7 @@ _bridge_object_has_interface(const Eo *obj, const char *name)
    if (!strcmp(name, "image"))
      return efl_isa(obj, EFL_ACCESS_OBJECT_MIXIN);
    if (!strcmp(name, "selection"))
-     return efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE);
+     return _bridge_selection_capable(obj);
    if (!strcmp(name, "value"))
      return efl_isa(obj, EFL_ACCESS_VALUE_INTERFACE) ||
             efl_isa(obj, EFL_UI_RANGE_DISPLAY_INTERFACE);
@@ -3673,7 +3831,7 @@ _iter_interfaces_append(Eldbus_Message_Iter *iter, const Eo *obj)
     eldbus_message_iter_basic_append(iter_array, 's', ATSPI_DBUS_INTERFACE_EDITABLE_TEXT);
   if (efl_isa(obj, EFL_ACCESS_OBJECT_MIXIN))
     eldbus_message_iter_basic_append(iter_array, 's', ATSPI_DBUS_INTERFACE_IMAGE);
-  if (efl_isa(obj, EFL_ACCESS_SELECTION_INTERFACE))
+  if (_bridge_selection_capable(obj))
     eldbus_message_iter_basic_append(iter_array, 's', ATSPI_DBUS_INTERFACE_SELECTION);
   if (efl_isa(obj, EFL_ACCESS_TEXT_INTERFACE))
     eldbus_message_iter_basic_append(iter_array, 's', ATSPI_DBUS_INTERFACE_TEXT);
