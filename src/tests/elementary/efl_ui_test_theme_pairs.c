@@ -33,6 +33,8 @@ typedef struct
 static const Theme_Pair _groups[] = {
    { "elm/button/base/default", "efl/button" },
    { "elm/button/base/anchor", "efl/button:anchor", EINA_TRUE },
+   { "elm/button/base/blank", "efl/button:blank" },
+   { "elm/button/base/overlay", "efl/button:overlay" },
    { "elm/check/base/default", "efl/check" },
    { "elm/check/base/toggle", "efl/check:toggle" },
    { "elm/radio/base/default", "efl/radio" },
@@ -40,6 +42,18 @@ static const Theme_Pair _groups[] = {
    { "elm/tooltip/base/transparent", "efl/tooltip:transparent" }, /* one group */
    { "elm/bg/base/default", "efl/bg" }, /* one group */
    { "elm/frame/base/default", "efl/frame" },
+   { "elm/frame/base/icon", "efl/frame:icon" },
+   { "elm/frame/base/border", "efl/frame:border" },
+   { "elm/frame/base/overlay", "efl/frame:overlay" },
+   { "elm/frame/base/icon_overlay", "efl/frame:icon_overlay" },
+   { "elm/frame/base/border_overlay", "efl/frame:border_overlay" },
+   { "elm/frame/base/pad_small", "efl/frame:pad_small" }, /* one group */
+   { "elm/frame/base/pad_medium", "efl/frame:pad_medium" }, /* one group */
+   { "elm/frame/base/pad_large", "efl/frame:pad_large" }, /* one group */
+   { "elm/frame/base/pad_huge", "efl/frame:pad_huge" }, /* one group */
+   { "elm/frame/base/outdent_top", "efl/frame:outdent_top" }, /* one group */
+   { "elm/frame/base/outdent_bottom", "efl/frame:outdent_bottom" }, /* one group */
+   { "elm/frame/base/outline", "efl/frame:outline" }, /* one group */
 };
 
 typedef struct
@@ -198,6 +212,55 @@ EFL_START_TEST(theme_anchor_icon_not_scaled)
 }
 EFL_END_TEST
 
+static void
+_close_signal_cb(void *data, Evas_Object *obj EINA_UNUSED,
+                 const char *emission EINA_UNUSED, const char *source EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+/* The close button of the border styles tells whoever put the frame there,
+ * with the signal documented in efl_ui_frame.eo. */
+EFL_START_TEST(theme_frame_border_close_signal)
+{
+   static const char *groups[] = { "efl/frame:border", "efl/frame:border_overlay" };
+   unsigned int i;
+
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(400, 300));
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(groups); i++)
+     {
+        Evas_Object *edje = _theme_group_load(groups[i]);
+        Evas *e = evas_object_evas_get(edje);
+        Eina_Rect close;
+        unsigned int count = 0;
+
+        evas_object_move(edje, 0, 0);
+        _layout_at(edje, 1.0, _sizes[1]);
+        evas_object_show(edje);
+        edje_object_signal_callback_add(edje, "efl,action,close", "efl",
+                                        _close_signal_cb, &count);
+        close = _part_geometry(edje, "close");
+        ck_assert_msg(!eina_rectangle_is_empty(&close.rect), "%s has no close button", groups[i]);
+
+        evas_event_feed_mouse_move(e, close.x + (close.w / 2), close.y + (close.h / 2), 0, NULL);
+        evas_event_feed_mouse_down(e, 1, EVAS_BUTTON_NONE, 0, NULL);
+        edje_object_message_signal_process(edje);
+        ck_assert_msg(count == 0, "%s closes when the button is pressed, not released", groups[i]);
+        evas_event_feed_mouse_up(e, 1, EVAS_BUTTON_NONE, 0, NULL);
+        /* The click is one round of signals and the program that answers it
+         * emits the close signal in the next. */
+        edje_object_message_signal_process(edje);
+        edje_object_message_signal_process(edje);
+        ck_assert_msg(count == 1, "%s emitted efl,action,close %u times for one click",
+                      groups[i], count);
+
+        evas_object_del(edje);
+     }
+}
+EFL_END_TEST
+
 /* efl/scroller:flush used to be efl/scroller:popup/no_inset_shadow, which
  * themes and applications written against it still ask for. */
 EFL_START_TEST(theme_pairs_renamed_scroller_style)
@@ -225,4 +288,5 @@ efl_ui_test_theme_pairs(TCase *tc)
    tcase_add_test(tc, theme_pairs_same_geometry);
    tcase_add_test(tc, theme_anchor_icon_not_scaled);
    tcase_add_test(tc, theme_pairs_renamed_scroller_style);
+   tcase_add_test(tc, theme_frame_border_close_signal);
 }

@@ -45,3 +45,59 @@ group { name: "efl/frame";
          action: SIGNAL_EMIT "efl,anim,done" "efl";
       }
    }}
+
+/* A frame with something small beside its title.
+ *
+ * The icon goes in efl.icon, reached the way any other part of a layout is:
+ * efl_content_set(efl_part(frame, "efl.icon"), obj).
+ */
+group { name: "efl/frame:icon";
+   inherit: "efl/frame";
+   data.item: "version" "123";
+   parts {
+      FRAME_ICON_PARTS("efl.icon", "efl.text")
+   }
+}
+
+/* A frame drawn as a window of its own: a title bar in the selected colour
+ * with an icon on the left and a close button on the right.
+ *
+ * Pressing the close button emits "efl,action,close" from source "efl".
+ * The widget does nothing with it -- what closing means belongs to whoever
+ * put the frame there -- so listen for it with
+ * efl_layout_signal_callback_add(frame, "efl,action,close", "efl", ...).
+ */
+group { name: "efl/frame:border";
+   inherit: "efl/frame:icon";
+   data.item: "version" "123";
+   parts {
+      FRAME_BORDER_PARTS("efl.text", "efl,action,close", "efl")
+   }
+}
+
+/* The three above, dimmed rather than filled, for putting over content that
+ * should go on showing through. */
+group { name: "efl/frame:overlay";
+   inherit: "efl/frame";
+   data.item: "version" "123";
+   parts { FRAME_OVERLAY_PARTS }
+}
+
+group { name: "efl/frame:icon_overlay";
+   inherit: "efl/frame:icon";
+   data.item: "version" "123";
+   parts { FRAME_OVERLAY_PARTS }
+}
+
+group { name: "efl/frame:border_overlay";
+   inherit: "efl/frame:border";
+   data.item: "version" "123";
+   parts { FRAME_OVERLAY_PARTS }
+}
+
+/* efl/frame:pad_small, :pad_medium, :pad_large, :pad_huge, :outdent_top,
+   :outdent_bottom and :outline are not here. They are the legacy groups in
+   edc/elm/frame.edc, which carry both names: those styles draw no title and
+   run no programs, so the only difference between the two namespaces was the
+   name of the content swallow, and a part alias settles that without a second
+   copy of the group. */

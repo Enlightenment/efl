@@ -53,117 +53,40 @@ group { name: "elm/frame/base/default";
 group { name: "elm/frame/base/icon";
    inherit: "elm/frame/base/default";
    parts {
-      part { name: "elm.swallow.icon"; type: SWALLOW;
-         insert_after: "top_bg";
-         scale: 1;
-         description { state: "default" 0.0;
-            rel.to: "base";
-            rel1.to_y: "elm.text";
-            rel2.to_y: "elm.text";
-            rel1.offset: 4 0;
-            rel2.relative: 0.0 0.0;
-            rel2.offset: 4 -1;
-            align: 0.0 0.5;
-            min: 15 15;
-            offscale;
-         }
-      }
-      part { name: "efl.text";
-         description { state: "default" 0.0;
-            rel1.to_x: "elm.swallow.icon";
-            rel1.relative: 1.0 0.0;
-            min: 0 15;
-         }
-      }
+      FRAME_ICON_PARTS("elm.swallow.icon", "efl.text")
    }
 }
 
 group { name: "elm/frame/base/border";
    inherit: "elm/frame/base/icon";
    parts {
-      part { name: "top_bg";
-         description { state: "default" 0.0;
-            color_class: "/bg/selected/titlebar";
-         }
-      }
-      part { name: "efl.text";
-         description { state: "default" 0.0;
-            rel2.to_x: "close";
-            rel2.relative: 0.0 0.0;
-            min: 0 15;
-            color_class: "/fg/selected/titlebar";
-         }
-      }
-      part { name: "close";
-         scale: 1;
-         description { state: "default" 0.0;
-            rel.to: "base";
-            rel1.to_y: "elm.text";
-            rel2.to_y: "elm.text";
-            rel1.offset: -5 0;
-            rel1.relative: 1.0 0.0;
-            rel2.offset: -5 -1;
-            align: 1.0 0.5;
-            min: 15 15;
-            max: 15 15;
-            offscale;
-            image.normal: "i-close";
-            color_class: "/fg/selected/titlebar/buttons/close";
-         }
-         description { state: "clicked" 0.0;
-            inherit: "default" 0.0;
-            color_class: "/fg/pressed/titlebar/buttons/close";
-         }
-      }
-      program { signal:  "mouse,down,1"; source:  "close";
-         action:  STATE_SET "clicked" 0.0;
-         target: "close";
-      }
-      program { signal:  "mouse,up,1"; source:  "close";
-         action:  STATE_SET "default" 0.0;
-         target: "close";
-      }
-      program { signal:  "mouse,clicked,1"; source:  "close";
-         action: SIGNAL_EMIT "elm,action,close" "elm";
-      }
+      FRAME_BORDER_PARTS("efl.text", "elm,action,close", "elm")
    }
 }
 
 group { name: "elm/frame/base/overlay";
    inherit: "elm/frame/base/default";
-   parts {
-      part { name: "bg";
-         description { state: "default" 0.0;
-            color_class: "/dim/normal/frame-overlay";
-         }
-      }
-   }
+   parts { FRAME_OVERLAY_PARTS }
 }
 
 group { name: "elm/frame/base/icon_overlay";
    inherit: "elm/frame/base/icon";
-   parts {
-      part { name: "bg";
-         description { state: "default" 0.0;
-            color_class: "/dim/normal/frame-overlay";
-         }
-      }
-   }
+   parts { FRAME_OVERLAY_PARTS }
 }
 
 group { name: "elm/frame/base/border_overlay";
    inherit: "elm/frame/base/border";
-   parts {
-      part { name: "bg";
-         description { state: "default" 0.0;
-            color_class: "/dim/normal/frame-overlay";
-         }
-      }
-   }
+   parts { FRAME_OVERLAY_PARTS }
 }
 
 group { name: "elm/frame/base/pad_small";
+   /* Also efl/frame:pad_small. These styles have one named part and no programs,
+      so the only difference between the two namespaces is the name of
+      the content swallow, which a part alias settles. */
+   alias: "efl/frame:pad_small";
+   data.item: "version" "123";
    parts {
+      alias: "efl.content" "elm.swallow.content";
       part { name: "b0"; type: SPACER;
          scale: 1;
          description { state: "default" 0.0;
@@ -191,6 +114,8 @@ group { name: "elm/frame/base/pad_small";
 
 group { name: "elm/frame/base/pad_medium";
    inherit: "elm/frame/base/pad_small";
+   alias: "efl/frame:pad_medium";
+   data.item: "version" "123";
    parts {
       part { name: "b0";
          scale: 1;
@@ -209,6 +134,8 @@ group { name: "elm/frame/base/pad_medium";
 
 group { name: "elm/frame/base/pad_large";
    inherit: "elm/frame/base/pad_small";
+   alias: "efl/frame:pad_large";
+   data.item: "version" "123";
    parts {
       part { name: "b0";
          scale: 1;
@@ -227,6 +154,8 @@ group { name: "elm/frame/base/pad_large";
 
 group { name: "elm/frame/base/pad_huge";
    inherit: "elm/frame/base/pad_small";
+   alias: "efl/frame:pad_huge";
+   data.item: "version" "123";
    parts {
       part { name: "b0";
          scale: 1;
@@ -244,7 +173,10 @@ group { name: "elm/frame/base/pad_huge";
 }
 
 group { name: "elm/frame/base/outdent_top";
+   alias: "efl/frame:outdent_top";
+   data.item: "version" "123";
    parts {
+      alias: "efl.content" "elm.swallow.content";
       part { name: "elm.swallow.content"; type: SWALLOW;
          scale: 1;
          description { state: "default" 0.0;
@@ -271,7 +203,10 @@ group { name: "elm/frame/base/outdent_top";
 }
 
 group { name: "elm/frame/base/outdent_bottom";
+   alias: "efl/frame:outdent_bottom";
+   data.item: "version" "123";
    parts {
+      alias: "efl.content" "elm.swallow.content";
       part { name: "elm.swallow.content"; type: SWALLOW;
          scale: 1;
          description { state: "default" 0.0;
@@ -298,7 +233,10 @@ group { name: "elm/frame/base/outdent_bottom";
 }
 
 group { name: "elm/frame/base/outline";
+   alias: "efl/frame:outline";
+   data.item: "version" "123";
    parts {
+      alias: "efl.content" "elm.swallow.content";
       part { name: "shadow"; type: RECT;
          description { state: "default" 0.0;
             rel.to: "_sh1";

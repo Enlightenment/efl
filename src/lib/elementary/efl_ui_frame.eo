@@ -6,6 +6,8 @@ class @beta Efl.Ui.Frame extends Efl.Ui.Layout_Base implements Efl.Input.Clickab
    The Frame widget allows for collapsing and expanding the content widget
    by clicking on the frame label.
    the label and content can be set using text_set and content_set api.
+
+   Its styles, chosen with @Efl.Ui.Widget.style, are listed below.
    ]]
    methods {
       @property collapse {
@@ -42,6 +44,27 @@ class @beta Efl.Ui.Frame extends Efl.Ui.Layout_Base implements Efl.Input.Clickab
             @in collapse: bool; [[$true to collapse, $false to expand.]]
          }
       }
+   }
+   styles {
+      icon; [[Something small beside the title, in the $[efl.icon] part.]]
+      border; [[Drawn as a window of its own: a title bar with an icon on the
+                left and a close button on the right. Pressing the close button
+                emits the signal "efl,action,close" from "efl"; what closing
+                means is up to whoever put the frame there, who listens with
+                @Efl.Layout.Signal.signal_callback_add.]]
+      overlay; [[The default frame, dimmed rather than filled, to put over
+                 content that should go on showing through.]]
+      icon_overlay; [[The $icon style, dimmed like $overlay.]]
+      border_overlay; [[The $border style, dimmed like $overlay.]]
+      pad_small; [[No title nor border, only a small margin around the content.
+                   The padding styles do not collapse.]]
+      pad_medium; [[As $pad_small, with a medium margin.]]
+      pad_large; [[As $pad_small, with a large margin.]]
+      pad_huge; [[As $pad_small, with a huge margin.]]
+      outdent_top; [[No title nor border: a separating line above the content.]]
+      outdent_bottom; [[No title nor border: a separating line below the
+                        content.]]
+      outline; [[No title: a plain outline around the content.]]
    }
    implements {
       Efl.Object.constructor;

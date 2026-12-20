@@ -33,6 +33,31 @@
          } \
       }
 
+/* Room beside the frame's title for something small. */
+#define FRAME_ICON_PARTS(ICONPART, TEXTPART) \
+      part { name: ICONPART; type: SWALLOW; \
+         insert_after: "top_bg"; \
+         scale: 1; \
+         description { state: "default" 0.0; \
+            rel.to: "base"; \
+            rel1.to_y: TEXTPART; \
+            rel2.to_y: TEXTPART; \
+            rel1.offset: 4 0; \
+            rel2.relative: 0.0 0.0; \
+            rel2.offset: 4 -1; \
+            align: 0.0 0.5; \
+            min: 15 15; \
+            offscale; \
+         } \
+      } \
+      part { name: TEXTPART; \
+         description { state: "default" 0.0; \
+            rel1.to_x: ICONPART; \
+            rel1.relative: 1.0 0.0; \
+            min: 0 15; \
+         } \
+      }
+
 /* The spinner an image shows while it is still loading, and the corner it
    sits in. The signals are passed in because the two widgets do not send
    the same ones. */
@@ -49,6 +74,65 @@
             max: 40 40; \
             offscale; \
          } \
+      }
+
+/* The frame's overlay tint: the body dimmed instead of filled. */
+#define FRAME_OVERLAY_PARTS \
+      part { name: "bg"; \
+         description { state: "default" 0.0; \
+            color_class: "/dim/normal/frame-overlay"; \
+         } \
+      }
+
+/* The frame drawn as a window of its own: a coloured title bar with a
+   close button. The text part is named because the body carries the efl
+   spelling and an override has to use the real name; the signal is named
+   because the two namespaces do not send the same one. */
+#define FRAME_BORDER_PARTS(TEXTPART, CLOSE_SIG, CLOSE_SRC) \
+      part { name: "top_bg"; \
+         description { state: "default" 0.0; \
+            color_class: "/bg/selected/titlebar"; \
+         } \
+      } \
+      part { name: TEXTPART; \
+         description { state: "default" 0.0; \
+            rel2.to_x: "close"; \
+            rel2.relative: 0.0 0.0; \
+            min: 0 15; \
+            color_class: "/fg/selected/titlebar"; \
+         } \
+      } \
+      part { name: "close"; \
+         scale: 1; \
+         description { state: "default" 0.0; \
+            rel.to: "base"; \
+            rel1.to_y: TEXTPART; \
+            rel2.to_y: TEXTPART; \
+            rel1.offset: -5 0; \
+            rel1.relative: 1.0 0.0; \
+            rel2.offset: -5 -1; \
+            align: 1.0 0.5; \
+            min: 15 15; \
+            max: 15 15; \
+            offscale; \
+            image.normal: "i-close"; \
+            color_class: "/fg/selected/titlebar/buttons/close"; \
+         } \
+         description { state: "clicked" 0.0; \
+            inherit: "default" 0.0; \
+            color_class: "/fg/pressed/titlebar/buttons/close"; \
+         } \
+      } \
+      program { signal: "mouse,down,1"; source: "close"; \
+         action: STATE_SET "clicked" 0.0; \
+         target: "close"; \
+      } \
+      program { signal: "mouse,up,1"; source: "close"; \
+         action: STATE_SET "default" 0.0; \
+         target: "close"; \
+      } \
+      program { signal: "mouse,clicked,1"; source: "close"; \
+         action: SIGNAL_EMIT CLOSE_SIG CLOSE_SRC; \
       }
 
 /* The frame's overlay tint: the body dimmed instead of filled. */

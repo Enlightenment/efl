@@ -11,11 +11,18 @@ class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Input.Clickable, E
 
      The events of @Efl.Input.Clickable can be used to listen to a click event from the user.
 
+     Its styles, chosen with @Efl.Ui.Widget.style, are listed below.
+
      @since 1.23
    ]]
    styles {
       anchor; [[Drawn as a link: underlined text and no frame, for an action
                 inside a line of text.]]
+      blank; [[No plate of its own, for a button sitting on a surface
+               something else has already drawn: a row, a toolbar, a
+               picture.]]
+      overlay; [[A plate that lets the content under it go on showing
+                 through, for a button put over a picture or a video.]]
    }
    implements {
       class.constructor;

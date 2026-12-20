@@ -74,6 +74,24 @@ test_ui_button(void *data EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *event
            efl_content_set(btn, efl_added)
           );
 
+   /* The styles the default theme carries. Style is a construction
+      property in this API -- it is chosen when the object is made and not
+      changed afterwards -- so each of these is a button of its own. */
+   {
+      const char *styles[] = { "default", "anchor", "blank", "overlay" };
+      unsigned int i;
+
+      for (i = 0; i < EINA_C_ARRAY_LENGTH(styles); i++)
+        {
+           efl_add(EFL_UI_BUTTON_CLASS, bx,
+                   efl_ui_widget_style_set(efl_added, styles[i]),
+                   efl_text_set(efl_added, styles[i]),
+                   efl_pack(bx, efl_added),
+                   efl_event_callback_add(efl_added, EFL_INPUT_EVENT_CLICKED,
+                                          _clicked, NULL));
+        }
+   }
+
    efl_gfx_entity_size_set(win, EINA_SIZE2D(320,  400));
 }
 

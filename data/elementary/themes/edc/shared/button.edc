@@ -1,3 +1,40 @@
+/* The two styles that only take the plate away.
+
+   Neither has programs of its own and both sit on top of whichever
+   namespace group is underneath, so they cannot inherit a shared parent --
+   single inheritance is already spent on that group. What they share is
+   the override itself, so it is written here once and named.
+
+   blank: no plate at all. The pressed state is drawn, and transparent. */
+#define BUTTON_BLANK_PARTS \
+      part { name: "shadow"; \
+         description { state: "default" 0.0; visible: 0; } \
+         description { state: "pressed" 0.0; visible: 0; } \
+         description { state: "disabled" 0.0; visible: 0; } \
+      } \
+      part { name: "base"; \
+         description { state: "default" 0.0; color: 0 0 0 0; visible: 0; } \
+         description { state: "pressed" 0.0; color: 0 0 0 0; visible: 1; } \
+         description { state: "disabled" 0.0; color: 0 0 0 0; visible: 0; } \
+      }
+
+/* overlay: dimmed instead of filled, and no shadow, for putting over a
+   picture that should go on showing through. */
+#define BUTTON_OVERLAY_PARTS \
+      part { name: "shadow"; \
+         description { state: "default" 0.0; visible: 0; } \
+         description { state: "pressed" 0.0; visible: 0; } \
+         description { state: "disabled" 0.0; visible: 0; } \
+      } \
+      part { name: "base"; \
+         description { state: "default" 0.0; \
+            color_class: "/dim/normal/button-overlay"; visible: 1; } \
+         description { state: "pressed" 0.0; \
+            color_class: "/dim/pressed/button-overlay"; visible: 1; } \
+         description { state: "disabled" 0.0; \
+            color_class: "/dim/disabled/button-overlay"; visible: 0; } \
+      }
+
 /* The button, without the wiring.
  *
  * Not a group of the theme: inherit_only keeps the body out of default.edj
