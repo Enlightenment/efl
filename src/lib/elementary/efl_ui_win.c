@@ -25,7 +25,6 @@
 #endif
 
 #include "../evas/canvas/evas_box_eo.h"
-#include "../evas/canvas/evas_table_eo.h"
 
 #include "elm_part_helper.h"
 #include "efl_ui_win_part.eo.h"
@@ -7817,35 +7816,6 @@ _win_content_drop(Efl_Ui_Win_Data *sd, Eo *obj)
    evas_object_del(prev);
 }
 
-// A legacy box or table keeps what is packed in it as a member of its canvas
-// group, and deletes it with the group: take the new content out of it.
-static void
-_win_content_unpack(Eo *content)
-{
-   Eo *smart = evas_object_smart_parent_get(content);
-
-   if (!smart) return;
-   if (efl_isa(smart, EVAS_BOX_CLASS)) evas_object_box_remove(smart, content);
-   else if (efl_isa(smart, EVAS_TABLE_CLASS)) evas_object_table_unpack(smart, content);
-   else if (evas_object_smart_type_check(smart, "Evas_Object_Grid"))
-     evas_object_grid_unpack(smart, content);
-}
-
-// A content inside the previous one leaves it as a widget when the window
-// takes it, but is still owned by it as an object: it would die with it.
-static void
-_win_content_rescue(Eo *obj, Eo *content, Eo *prev)
-{
-   Eo *parent;
-
-   for (parent = efl_parent_get(content); parent; parent = efl_parent_get(parent))
-     {
-        if (parent != prev) continue;
-        efl_parent_set(content, obj);
-        return;
-     }
-}
-
 // Takes the background out of the window, and gives it back: still alive, no
 // longer the window's, as the content is.
 static Eo *
@@ -7880,10 +7850,7 @@ _efl_ui_win_content_set(Eo *obj, Efl_Ui_Win_Data *sd, const char *part, Eo *cont
              goto err;
           }
         if (content && sd->content)
-          {
-             _win_content_unpack(content);
-             _win_content_rescue(obj, content, sd->content);
-          }
+          _elm_widget_content_leave(obj, content, sd->content);
         _win_content_drop(sd, obj);
         // (a callback of the deleted content may have set another one, or this
         // one: whatever it set goes too, so that one content is held at the end)

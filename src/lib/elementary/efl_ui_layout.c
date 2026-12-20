@@ -1387,6 +1387,7 @@ _efl_ui_layout_content_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part, Ev
 {
    Efl_Ui_Layout_Sub_Object_Data *sub_d;
    Eina_List *l;
+   Eina_Bool refused = EINA_FALSE;
 
    ELM_WIDGET_DATA_GET_OR_RETURN(obj, wd, EINA_FALSE);
 
@@ -1399,6 +1400,16 @@ _efl_ui_layout_content_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part, Ev
                   Evas_Object *old = sub_d->obj;
 
                   if (content == old) goto end;
+                  /* The new content is taken first: one packed inside the old
+                     content leaves it, and so survives it. A content that is
+                     refused leaves the part empty, as Efl.Content says. */
+                  if (content && efl_alive_get(old))
+                    {
+                       if (elm_widget_sub_object_add(obj, content))
+                         _elm_widget_content_leave(obj, content, old);
+                       else
+                         refused = EINA_TRUE;
+                    }
                   /* The part is forgotten here, not when the old content is
                      freed: deleting it only frees it if nothing else holds a
                      reference, and a binding always does. Left in the list,
@@ -1433,7 +1444,7 @@ _efl_ui_layout_content_set(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part, Ev
 
    if (content)
      {
-        if (!elm_widget_sub_object_add(obj, content))
+        if (refused || !elm_widget_sub_object_add(obj, content))
           return EINA_FALSE;
 
         if (!edje_object_part_swallow

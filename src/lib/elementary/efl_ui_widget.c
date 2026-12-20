@@ -21,6 +21,9 @@
 #include "elm_part_helper.h"
 #include "elm_widget_combobox.h"
 
+#include "../evas/canvas/evas_box_eo.h"
+#include "../evas/canvas/evas_table_eo.h"
+
 #define MY_CLASS EFL_UI_WIDGET_CLASS
 
 #define MY_CLASS_NAME "Efl_Ui_Widget"
@@ -1606,6 +1609,33 @@ _efl_ui_widget_widget_sub_object_del(Eo *obj, Elm_Widget_Smart_Data *sd, Evas_Ob
    _widget_del_sub(obj, sd, sobj);
 
    return EINA_TRUE;
+}
+
+// A legacy box, table or grid keeps what is packed in it as a member of its
+// canvas group, and deletes it with the group; an object is also deleted with
+// its parent. A container that replaces its content by one packed inside the
+// previous one calls this first, so that the new content leaves the previous
+// content and survives it.
+void
+_elm_widget_content_leave(Eo *obj, Eo *content, Eo *prev)
+{
+   Eo *smart = evas_object_smart_parent_get(content);
+   Eo *parent;
+
+   if (smart)
+     {
+        if (efl_isa(smart, EVAS_BOX_CLASS)) evas_object_box_remove(smart, content);
+        else if (efl_isa(smart, EVAS_TABLE_CLASS)) evas_object_table_unpack(smart, content);
+        else if (evas_object_smart_type_check(smart, "Evas_Object_Grid"))
+          evas_object_grid_unpack(smart, content);
+     }
+
+   for (parent = efl_parent_get(content); parent; parent = efl_parent_get(parent))
+     {
+        if (parent != prev) continue;
+        efl_parent_set(content, obj);
+        return;
+     }
 }
 
 /* protected function - for widget developers only */

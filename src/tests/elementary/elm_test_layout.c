@@ -87,6 +87,98 @@ EFL_START_TEST(elm_layout_test_swallows)
 }
 EFL_END_TEST
 
+/* A content packed inside the one it replaces survives it: the legacy box
+   and table keep what is packed in them as members of their canvas group,
+   and delete it with the group, whoever its parent is. */
+static void
+_swallow_replaced_by_its_packed_child(const char *container, Eina_Bool parent_is_layout)
+{
+   char buf[PATH_MAX];
+   Evas_Object *win, *ly, *old, *x;
+   Evas_Object *old_gone = NULL, *x_alive = NULL;
+
+   win = win_add(NULL, "layout", ELM_WIN_BASIC);
+   ly = elm_layout_add(win);
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   elm_layout_file_set(ly, buf, "layout");
+
+   if (!strcmp(container, "table")) old = elm_table_add(ly);
+   else if (!strcmp(container, "grid")) old = elm_grid_add(ly);
+   else old = elm_box_add(ly);
+   x = elm_button_add(parent_is_layout ? ly : old);
+   efl_wref_add(old, &old_gone);
+   efl_wref_add(x, &x_alive);
+   if (!strcmp(container, "table")) elm_table_pack(old, x, 0, 0, 1, 1);
+   else if (!strcmp(container, "grid")) elm_grid_pack(old, x, 0, 0, 10, 10);
+   else elm_box_pack_end(old, x);
+   ck_assert(elm_layout_content_set(ly, "element1", old));
+
+   ck_assert(elm_layout_content_set(ly, "element1", x));
+   ck_assert_ptr_eq(elm_layout_content_get(ly, "element1"), x);
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert(efl_alive_get(x));
+   ck_assert_ptr_eq(old_gone, NULL);
+   ck_assert_ptr_eq(efl_parent_get(x), ly);
+
+   /* the weak references point into this frame: they go before it does */
+   efl_del(win);
+}
+
+EFL_START_TEST(elm_layout_test_swallow_replaced_by_its_box_child)
+{
+   _swallow_replaced_by_its_packed_child("box", EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(elm_layout_test_swallow_replaced_by_its_box_child_layout_parent)
+{
+   _swallow_replaced_by_its_packed_child("box", EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(elm_layout_test_swallow_replaced_by_its_table_child)
+{
+   _swallow_replaced_by_its_packed_child("table", EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(elm_layout_test_swallow_replaced_by_its_grid_child)
+{
+   _swallow_replaced_by_its_packed_child("grid", EINA_FALSE);
+}
+EFL_END_TEST
+
+/* A content swallowed in a layout that is itself the content being replaced
+   is taken out of it as well. */
+EFL_START_TEST(elm_layout_test_swallow_replaced_by_its_nested_layout_child)
+{
+   char buf[PATH_MAX];
+   Evas_Object *win, *ly, *old, *x;
+   Evas_Object *old_gone = NULL, *x_alive = NULL;
+
+   win = win_add(NULL, "layout", ELM_WIN_BASIC);
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ly = elm_layout_add(win);
+   elm_layout_file_set(ly, buf, "layout");
+   old = elm_layout_add(ly);
+   elm_layout_file_set(old, buf, "layout");
+   x = elm_button_add(old);
+   efl_wref_add(old, &old_gone);
+   efl_wref_add(x, &x_alive);
+   ck_assert(elm_layout_content_set(old, "element1", x));
+   ck_assert(elm_layout_content_set(ly, "element1", old));
+
+   ck_assert(elm_layout_content_set(ly, "element1", x));
+   ck_assert_ptr_eq(elm_layout_content_get(ly, "element1"), x);
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert(efl_alive_get(x));
+   ck_assert_ptr_eq(old_gone, NULL);
+   ck_assert_ptr_eq(efl_parent_get(x), ly);
+
+   efl_del(win);
+}
+EFL_END_TEST
+
 EFL_START_TEST(elm_layout_test_sizing)
 {
    Evas_Object *win, *ly, *rect;
@@ -152,6 +244,11 @@ void elm_test_layout(TCase *tc)
    tcase_add_test(tc, elm_layout_test_legacy_type_check);
    tcase_add_test(tc, elm_atspi_role_get);
    tcase_add_test(tc, elm_layout_test_swallows);
+   tcase_add_test(tc, elm_layout_test_swallow_replaced_by_its_box_child);
+   tcase_add_test(tc, elm_layout_test_swallow_replaced_by_its_box_child_layout_parent);
+   tcase_add_test(tc, elm_layout_test_swallow_replaced_by_its_table_child);
+   tcase_add_test(tc, elm_layout_test_swallow_replaced_by_its_grid_child);
+   tcase_add_test(tc, elm_layout_test_swallow_replaced_by_its_nested_layout_child);
    tcase_add_test(tc, elm_layout_test_orientation_mode);
    tcase_add_test(tc, elm_layout_test_sizing);
    tcase_add_test(tc, elm_layout_test_theme_changed_callback);

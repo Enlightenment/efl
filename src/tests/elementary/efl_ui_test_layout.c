@@ -551,6 +551,50 @@ EFL_START_TEST(efl_ui_layout_content_replaced_while_held)
 }
 EFL_END_TEST
 
+/* A content packed inside the one it replaces is taken out of it before the
+   old content goes: it survives as the content of the part, and only what
+   remains of the old content is deleted. */
+EFL_START_TEST(efl_ui_layout_content_replaced_by_its_child)
+{
+   Eo *win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   Eo *item, *box, *inner, *x, *y;
+   Eo *box_gone = NULL, *x_alive = NULL, *y_gone = NULL;
+
+   item = efl_add(EFL_UI_LIST_DEFAULT_ITEM_CLASS, win);
+   box = efl_add(EFL_UI_BOX_CLASS, item);
+   x = efl_add(EFL_UI_BUTTON_CLASS, box);
+   y = efl_add(EFL_UI_BUTTON_CLASS, box);
+   efl_wref_add(box, &box_gone);
+   efl_wref_add(x, &x_alive);
+   efl_wref_add(y, &y_gone);
+   efl_pack_end(box, x);
+   efl_pack_end(box, y);
+   ck_assert(efl_content_set(efl_part(item, "extra"), box));
+
+   ck_assert(efl_content_set(efl_part(item, "extra"), x));
+   ck_assert_ptr_eq(efl_content_get(efl_part(item, "extra")), x);
+   ck_assert_ptr_ne(x_alive, NULL);
+   ck_assert(efl_alive_get(x));
+   ck_assert_ptr_eq(box_gone, NULL);
+   ck_assert_ptr_eq(y_gone, NULL);
+   ck_assert_ptr_eq(efl_ui_widget_parent_get(x), item);
+
+   /* the same from deeper in the old content */
+   box = efl_add(EFL_UI_BOX_CLASS, item);
+   inner = efl_add(EFL_UI_BOX_CLASS, box);
+   y = efl_add(EFL_UI_BUTTON_CLASS, inner);
+   efl_pack_end(box, inner);
+   efl_pack_end(inner, y);
+   ck_assert(efl_content_set(efl_part(item, "extra"), box));
+   ck_assert(efl_content_set(efl_part(item, "extra"), y));
+   ck_assert_ptr_eq(efl_content_get(efl_part(item, "extra")), y);
+   ck_assert(efl_alive_get(y));
+
+   efl_del(item);
+   efl_del(win);
+}
+EFL_END_TEST
+
 static void
 _count_errors(const Eina_Log_Domain *d, Eina_Log_Level level,
               const char *file, const char *fnc, int line,
@@ -1134,6 +1178,7 @@ void efl_ui_test_layout(TCase *tc)
    tcase_add_test(tc, efl_ui_layout_calc_subobjs_without_calc);
    tcase_add_test(tc, efl_ui_layout_test_box_part_indices);
    tcase_add_test(tc, efl_ui_layout_content_replaced_while_held);
+   tcase_add_test(tc, efl_ui_layout_content_replaced_by_its_child);
    tcase_add_test(tc, efl_ui_layout_part_without_widget);
    tcase_add_test(tc, efl_ui_layout_text_set_while_building);
    tcase_add_test(tc, efl_ui_layout_content_set_while_building);

@@ -77,6 +77,15 @@ survives, also when it is packed in a legacy `elm_box`, `elm_table` or `elm_grid
 rest of the old content is deleted. This also applies to `elm_object_content_set()` on a
 window.
 
+**A layout part keeps a content that was packed in the one it replaces.** Setting the
+content of a part of an `Efl.Ui.Layout` (also `elm_layout_content_set()` and
+`elm_object_part_content_set()`) deletes the content it replaces, as before. When the new
+content is packed inside the old one (held by any Eo container, at any depth, or by a
+legacy `elm_box`, `elm_table` or `elm_grid`), it used to be deleted together with the old
+content: the call still returned true, logged errors, and left the part holding a deleted
+object. It is now taken out of the old content first and becomes the content of the part;
+the rest of the old content is deleted.
+
 **A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
 checks that a stable class does not implement, composite or require a beta interface,
 mixin or class, as it already refused a stable class with a beta parent. EFL's own build
