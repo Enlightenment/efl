@@ -151,7 +151,13 @@ class Efl.Io.Model extends Efl.Loop_Model
           }
        }
        @property path {
-          [[The directory this model lists.]]
+          [[The directory this model lists.
+
+            Not to be confused with the $[path] model property read through
+            @Efl.Model.property, which names an entry and which, set on a
+            model that is already finalized, asks to move that entry on
+            disk.
+          ]]
           set { [[ Only possible during construction. ]] }
           get { }
           values {
@@ -165,12 +171,14 @@ class Efl.Io.Model extends Efl.Loop_Model
          a generated constructor takes only a parent, and a binding user has
          no way to say any of it at the moment it is allowed to be said. The
          path is required, as there is nothing to list without it; the rest
-         is optional, a model with no filtering being the common case. */
+         is optional, a model with no filtering being the common case. The
+         listing worker and every child model read these, so nothing may swap
+         them once the object is finalized. */
       .path @construct_only;
-      .filter_patterns @optional;
-      .filter_content @optional;
-      .hidden_files_visible @optional;
-      .children_filter_set @optional;
+      .filter_patterns @optional @construct_only;
+      .filter_content @optional @construct_only;
+      .hidden_files_visible @optional @construct_only;
+      .children_filter_set @optional @construct_only;
     }
     implements {
       Efl.Object.finalize;

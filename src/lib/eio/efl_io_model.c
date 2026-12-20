@@ -1193,15 +1193,10 @@ _efl_io_model_efl_model_monitor_del(Efl_Io_Model_Data *priv)
  *  Children Load
  */
 static void
-_efl_io_model_children_filter_set(Eo *obj, Efl_Io_Model_Data *pd,
+_efl_io_model_children_filter_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd,
                                   void *filter_data, Efl_Io_Filter_Func filter, Eina_Free_Cb filter_free_cb)
 {
    Efl_Io_Model_Filter *model_filter;
-
-   /* Refused after construction. What reads this is not only the main loop:
-      the listing worker calls it, and so does every child model, and none of
-      them would notice it being swapped underneath. */
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
    model_filter = _efl_io_model_filter_writable(pd);
    EINA_SAFETY_ON_NULL_RETURN(model_filter);
@@ -1216,14 +1211,12 @@ _efl_io_model_children_filter_set(Eo *obj, Efl_Io_Model_Data *pd,
 }
 
 EOLIAN static void
-_efl_io_model_filter_patterns_set(Eo *obj, Efl_Io_Model_Data *pd, const Eina_Array *patterns)
+_efl_io_model_filter_patterns_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, const Eina_Array *patterns)
 {
    Efl_Io_Model_Filter *filter;
    Eina_Array_Iterator it;
    const char *pattern;
    unsigned int i;
-
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
    filter = _efl_io_model_filter_writable(pd);
    EINA_SAFETY_ON_NULL_RETURN(filter);
@@ -1256,11 +1249,9 @@ _efl_io_model_filter_patterns_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *
 }
 
 EOLIAN static void
-_efl_io_model_filter_content_set(Eo *obj, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
+_efl_io_model_filter_content_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Efl_Io_Listing_Content content)
 {
    Efl_Io_Model_Filter *filter;
-
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
    filter = _efl_io_model_filter_writable(pd);
    EINA_SAFETY_ON_NULL_RETURN(filter);
@@ -1275,11 +1266,9 @@ _efl_io_model_filter_content_get(const Eo *obj EINA_UNUSED, Efl_Io_Model_Data *p
 }
 
 EOLIAN static void
-_efl_io_model_hidden_files_visible_set(Eo *obj, Efl_Io_Model_Data *pd, Eina_Bool visible)
+_efl_io_model_hidden_files_visible_set(Eo *obj EINA_UNUSED, Efl_Io_Model_Data *pd, Eina_Bool visible)
 {
    Efl_Io_Model_Filter *filter;
-
-   EINA_SAFETY_ON_TRUE_RETURN(efl_finalized_get(obj));
 
    filter = _efl_io_model_filter_writable(pd);
    EINA_SAFETY_ON_NULL_RETURN(filter);
