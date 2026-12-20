@@ -525,6 +525,12 @@ EFL_START_TEST(eio_test_memory_burst_limit_below_what_pools_keep)
 }
 EFL_END_TEST
 
+EFL_START_TEST(eio_test_memory_burst_limit_default)
+{
+   ck_assert_uint_eq(eio_memory_burst_limit_get(), 4 * 1024 * 1024);
+}
+EFL_END_TEST
+
 void
 eio_test_file(TCase *tc)
 {
@@ -534,4 +540,5 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_test_memory_burst_limit_removed_while_waiting);
     tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);
     tcase_add_test(tc, eio_test_memory_burst_limit_below_what_pools_keep);
+    tcase_add_test(tc, eio_test_memory_burst_limit_default);
 }

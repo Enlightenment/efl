@@ -792,10 +792,17 @@ EIO_API int eio_shutdown(void);
  * thread. By setting this limit, the thread will block until
  * enough memory has been freed to be below the limit again.
  *
- * By default no limit is set and any value < 0 will mean no limit.
+ * The default is four megabytes: a thread that runs ahead of the main loop
+ * is not doing useful work, it is building a backlog. Pass @c 0 for no limit
+ * at all.
  *
- * @note You should give at least a reasonable amount of memory or
- * the thread might stall.
+ * @note Before 1.30 the default was no limit, and a small limit could stop a
+ * listing for good: the thread waited while still holding results the main
+ * loop had to consume, or on memory that eio keeps for reuse and counted as
+ * in flight, or it was not woken when the limit was taken away. A limit that
+ * is too small now only makes a listing slow, as the results go one at a
+ * time.
+ *
  * @since 1.10
  */
 EIO_API void eio_memory_burst_limit_set(size_t limit);

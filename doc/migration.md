@@ -134,6 +134,12 @@ could be created without a parent still can. The values of one option come toget
 giving `hintWeightX` without `hintWeightY` throws an `ArgumentException`. The C++ and
 TypeScript bindings are unchanged.
 
+**The eio memory burst limit has a default.** `eio_memory_burst_limit_get()` returns four
+megabytes until `eio_memory_burst_limit_set()` says otherwise, where it returned no limit. A
+thread listing a directory waits for the main loop once it holds that much, so the memory
+of a big listing stays flat instead of growing with the directory, and a listing is no
+slower for it. A program that wants the old behaviour calls `eio_memory_burst_limit_set(0)`.
+
 **A stable class does not inherit anything beta.** If you write `.eo` files, `eolian` now
 checks that a stable class does not implement, composite or require a beta interface,
 mixin or class, as it already refused a stable class with a beta parent. EFL's own build

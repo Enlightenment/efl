@@ -50,7 +50,13 @@ static Eio_Alloc_Pool direct_info_pool;
 static Eio_Alloc_Pool char_pool;
 static Eio_Alloc_Pool associate_pool;
 
-static size_t memory_pool_limit = -1;
+/* How much memory eio may have in flight between its threads and the main
+   loop before a thread waits for the main loop to catch up. A thread that
+   runs ahead of the main loop is not doing useful work, it is building a
+   backlog. Set it to 0 for no limit at all. */
+#define EIO_MEMORY_BURST_LIMIT_DEFAULT (4 * 1024 * 1024)
+
+static size_t memory_pool_limit = EIO_MEMORY_BURST_LIMIT_DEFAULT;
 static size_t memory_pool_usage = 0;
 static Eina_Spinlock memory_pool_lock;
 static Eina_Lock memory_pool_mutex;
