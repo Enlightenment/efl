@@ -126,6 +126,9 @@ _eio_monitor_fallback_heavy_cb(void *data, Ecore_Thread *thread)
         if (!S_ISDIR(est->mode))
           /* regular file: eina_file_direct_ls will return NULL */
           event = EIO_MONITOR_FILE_MODIFIED;
+        /* est is on the stack once initialised: keep the new stat as the
+         * baseline, or the change is reported again on every tick */
+        if (backend->initialised) memcpy(&backend->self, est, sizeof (Eina_Stat));
         ecore_thread_main_loop_begin();
         deleted = backend->delete_me;
         if (!deleted)

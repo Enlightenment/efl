@@ -3,11 +3,14 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 #include <string.h>
 #ifndef _WIN32
 # include <fcntl.h>
 # include <sys/resource.h>
+# include <sys/stat.h>
 # include <sys/wait.h>
 #endif
 
@@ -785,6 +788,90 @@ EFL_START_TEST(eio_test_monitor_two_files_in_same_directory_one_removed)
 EFL_END_TEST
 
 #ifndef _WIN32
+/////// poll backend
+
+/* An arbitrary whole second: the tests only use the nanoseconds past it */
+#define POLL_TEST_SECOND 1000000000
+
+static int poll_modified_count;
+
+static Eina_Bool
+_poll_file_modified_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   Eio_Monitor_Event *ev = event;
+
+   if (!strcmp(ev->filename, (const char *)data)) poll_modified_count++;
+   return ECORE_CALLBACK_RENEW;
+}
+
+/* Runs the loop for the given time, then ends it as the other tests do */
+static void
+_poll_loop_run(double seconds)
+{
+   ecore_timer_add(seconds, _test_timeout_expected, NULL);
+   ecore_main_loop_begin();
+}
+
+/* Replaces the file with a new one holding the content and the atime and
+ * mtime sec.nsec. The scan sees the old file or the new one, never a
+ * truncated one with the wrong times. */
+static void
+_poll_file_replace(const char *path, const char *content, time_t sec, long nsec)
+{
+   struct timespec times[2];
+   Eina_Stringshare *tmp = eina_stringshare_printf("%s.new", path);
+   FILE *fd = fopen(tmp, "wb");
+
+   ck_assert_ptr_ne(fd, NULL);
+   fprintf(fd, "%s", content);
+   fclose(fd);
+
+   times[0].tv_sec = sec;
+   times[0].tv_nsec = nsec;
+   times[1] = times[0];
+   ck_assert_int_eq(utimensat(AT_FDCWD, tmp, times, 0), 0);
+   ck_assert_int_eq(rename(tmp, path), 0);
+   eina_stringshare_del(tmp);
+}
+
+/* Two changes in one second, told apart only by their nanoseconds: the
+ * poll backend must report each one exactly once. */
+EFL_START_TEST(eio_test_monitor_poll_subsecond_change)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Stringshare *filename;
+   Eio_Monitor *monitor;
+   Ecore_Event_Handler *handler;
+
+   filename = eina_stringshare_printf("%s/eio_test_monitor_poll_subsecond_change", dirname);
+   _poll_file_replace(filename, "aaaa", POLL_TEST_SECOND, 0);
+
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   eio_monitoring_interval_set(0.1);
+   monitor = eio_monitor_add(filename);
+   ck_assert(eio_monitor_fallback_check(monitor));
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_MODIFIED, _poll_file_modified_cb, (void *)filename);
+
+   _poll_loop_run(0.3);
+   ck_assert_int_eq(poll_modified_count, 0);
+
+   _poll_file_replace(filename, "bbbb", POLL_TEST_SECOND, 500000000);
+   _poll_loop_run(0.3);
+   ck_assert_int_eq(poll_modified_count, 1);
+
+   _poll_file_replace(filename, "cccc", POLL_TEST_SECOND, 700000000);
+   _poll_loop_run(0.3);
+   ck_assert_int_eq(poll_modified_count, 2);
+
+   ecore_event_handler_del(handler);
+   eio_monitor_del(monitor);
+   /* the interval eio_suite.c sets for the run */
+   eio_monitoring_interval_set(0.05);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /////// fork
 
 typedef struct
@@ -979,6 +1066,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory_one_removed);
 #ifndef _WIN32
+   tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
 #endif
