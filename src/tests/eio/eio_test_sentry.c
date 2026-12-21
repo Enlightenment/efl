@@ -24,6 +24,7 @@
 #define TEST_OPERATION_DELAY 0.05
 
 static Ecore_Timer *test_timeout_timer;
+static Eina_Bool test_timeout_wanted;
 
 static Eina_Bool _test_timeout_cb(void *data EINA_UNUSED)
 {
@@ -34,11 +35,25 @@ static Eina_Bool _test_timeout_cb(void *data EINA_UNUSED)
 
 static void _cancel_timeout()
 {
+   test_timeout_wanted = EINA_FALSE;
    if (test_timeout_timer != NULL)
      {
         ecore_timer_del (test_timeout_timer);
         test_timeout_timer = NULL;
      }
+}
+
+/* The timeout counts from the last change the test made, not from its
+ * start: under I/O pressure the kernel can hold a file creation or a
+ * mkdtemp() for more than a second, and the event can only follow it. */
+static void
+_test_timeout_restart(void)
+{
+   if (!test_timeout_wanted) return;
+   if (test_timeout_timer)
+     ecore_timer_reset(test_timeout_timer);
+   else
+     test_timeout_timer = ecore_timer_add(TEST_TIMEOUT_SEC, _test_timeout_cb, NULL);
 }
 
 static Eina_Bool _test_timeout_expected(void *data EINA_UNUSED)
@@ -65,6 +80,7 @@ static Eina_Bool _delete_directory(void *data)
      {
         ecore_file_recursive_rm(dirname);
      }
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -72,6 +88,7 @@ static Eina_Bool _create_directory(void *data)
 {
    const char *dirname = (const char*)data;
    ecore_file_mkpath(dirname);
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -82,6 +99,7 @@ static Eina_Bool _create_file(void *data)
    ck_assert_ptr_ne(fd, NULL);
    fprintf(fd, "test test");
    fclose(fd);
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -89,6 +107,7 @@ static Eina_Bool _delete_file(void *data)
 {
    Eina_Bool file_removed = ecore_file_remove((const char*)data);
    ck_assert(file_removed);
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -98,6 +117,7 @@ static Eina_Bool _modify_file(void *data)
    ck_assert_ptr_ne(fd, NULL);
    fprintf(fd, "appened");
    fclose(fd);
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -105,6 +125,7 @@ static Eina_Bool _modify_attrib_file(void *data)
 {
    int ret = chmod((const char*)data, 0666);
    ck_assert_int_eq(ret, 0);
+   _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
 }
 
@@ -123,8 +144,8 @@ static Eina_Tmpstr *_common_init()
    Eina_Tmpstr *dirname;
    ecore_file_init();
 
-   //test timeout
-   test_timeout_timer = ecore_timer_add(TEST_TIMEOUT_SEC, _test_timeout_cb, NULL);
+   //test timeout, started by the first change
+   test_timeout_wanted = EINA_TRUE;
 
    eina_file_mkdtemp("checkFileCreationXXXXXX", &dirname);
    return dirname;
