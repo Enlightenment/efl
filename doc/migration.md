@@ -140,6 +140,23 @@ mixin or class, as it already refused a stable class with a beta parent. EFL's o
 fails on it; for your `.eo` files it is a warning in this release, and will be an error in
 a later one. Mark the class `@beta` as well, or stabilize what it depends on.
 
+**What a widget needs right after it is created can be given to the call that creates
+it.** The text of a button, label, check, textbox and list item; the orientation of a box,
+slider and spin button; the limits, value and step of a range; `selected` of a check;
+`state_value` of a radio; the file and key of an image, background, layout and vector
+animation, and the icon of an image; the model, factory and selection mode of a
+collection view and a collection; `disabled` of any widget; the content of a scroller,
+popup, button, check, list or grid item; and the children of a box and a table are
+constructor options now. In C nothing changes: all of these could always be set from the
+arguments of `efl_add()`, and still are, but a factory now gives the style and theme it
+was told to inside `efl_add()` too, where a unified widget accepts them. A scroller whose
+content was given before it was finalized used to keep it outside its pan: it is inside
+now. In C# the options are optional constructor parameters, placed after the ones 1.29
+shipped (the style, after the orientation of a separator or the name of a window;
+`themeKlass`, `themeGroup` and `themeStyle` come after it), so a call that passes a
+style by position compiles as before; pass the new ones by name. The
+C++ and TypeScript bindings are unchanged.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;
