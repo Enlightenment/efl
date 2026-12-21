@@ -71,34 +71,26 @@ _eio_pool_malloc(Eio_Alloc_Pool *pool)
         eina_lock_release(&(pool->lock));
      }
 
-   if (!result)
+   if (!result) result = malloc(pool->mem_size);
+
+   if (result)
      {
-        result = malloc(pool->mem_size);
         eina_spinlock_take(&memory_pool_lock);
-        if (result) memory_pool_usage += pool->mem_size;
+        memory_pool_usage += pool->mem_size;
         eina_spinlock_release(&memory_pool_lock);
      }
    return result;
 }
 
+/* An entry kept by the pool is not in flight: it leaves the usage here and
+   comes back in _eio_pool_malloc(). Counted, it would keep the usage above
+   any limit smaller than what the pools hold, and a waiting thread asleep. */
 static void
 _eio_pool_free(Eio_Alloc_Pool *pool, void *data)
 {
    if (pool->count >= EIO_PROGRESS_LIMIT)
      {
-        eina_spinlock_take(&memory_pool_lock);
-        memory_pool_usage -= pool->mem_size;
-        eina_spinlock_release(&memory_pool_lock);
         free(data);
-
-        if (!memory_pool_limit ||
-            (memory_pool_usage < memory_pool_limit))
-          {
-             eina_lock_take(&(memory_pool_mutex));
-             if (memory_pool_waiters)
-               eina_condition_broadcast(&(memory_pool_cond));
-             eina_lock_release(&(memory_pool_mutex));
-          }
      }
    else
      {
@@ -106,6 +98,19 @@ _eio_pool_free(Eio_Alloc_Pool *pool, void *data)
         eina_trash_push(&pool->trash, data);
         pool->count++;
         eina_lock_release(&(pool->lock));
+     }
+
+   eina_spinlock_take(&memory_pool_lock);
+   memory_pool_usage -= pool->mem_size;
+   eina_spinlock_release(&memory_pool_lock);
+
+   if (!memory_pool_limit ||
+       (memory_pool_usage < memory_pool_limit))
+     {
+        eina_lock_take(&(memory_pool_mutex));
+        if (memory_pool_waiters)
+          eina_condition_broadcast(&(memory_pool_cond));
+        eina_lock_release(&(memory_pool_mutex));
      }
 }
 

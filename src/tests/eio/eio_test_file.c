@@ -487,6 +487,44 @@ EFL_START_TEST(eio_test_memory_burst_limit_concurrent_listings)
 }
 EFL_END_TEST
 
+/* The pools keep a few freed entries for the next allocation. They were
+ * still counted as memory in flight, and a limit under what they keep was
+ * never reached again: the thread that waited on it stopped for good. A
+ * limit of one byte is the extreme case, and 8192 and 65536 stand for the
+ * ones in between that are smaller than a few entries. */
+EFL_START_TEST(eio_test_memory_burst_limit_below_what_pools_keep)
+{
+   static const size_t limits[] = { 1, 8192, 65536 };
+   Eina_Tmpstr *test_dirname = get_eio_test_file_tmp_dir();
+   size_t previous_limit = eio_memory_burst_limit_get();
+   unsigned int i;
+
+   fail_if(ecore_file_init() < 1);
+   fail_if(!test_dirname);
+
+   _burst_make_files(test_dirname, BURST_LISTING_FILES);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(limits); i++)
+     {
+        Burst_Listing listing = { 0 };
+
+        eio_memory_burst_limit_set(limits[i]);
+        _burst_list(&listing, test_dirname, 1, _burst_count_cb);
+
+        ck_assert_msg(!listing.stalled,
+                      "a limit of %zu stopped the listing after %u of %u",
+                      limits[i], listing.listed, BURST_LISTING_FILES);
+        ck_assert_uint_eq(listing.ended, 1);
+        ck_assert_uint_eq(listing.listed, BURST_LISTING_FILES);
+     }
+
+   eio_memory_burst_limit_set(previous_limit);
+   fail_if(!ecore_file_recursive_rm(test_dirname));
+   eina_tmpstr_del(test_dirname);
+   ecore_file_shutdown();
+}
+EFL_END_TEST
+
 void
 eio_test_file(TCase *tc)
 {
@@ -495,4 +533,5 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_file_test_open);
     tcase_add_test(tc, eio_test_memory_burst_limit_removed_while_waiting);
     tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);
+    tcase_add_test(tc, eio_test_memory_burst_limit_below_what_pools_keep);
 }
