@@ -19,6 +19,7 @@
 #include <Eio.h>
 
 #include "eio_suite.h"
+#include "eio_test_common.h"
 
 /////////////////timeout function
 
@@ -788,6 +789,139 @@ EFL_START_TEST(eio_test_monitor_two_files_in_same_directory_one_removed)
 EFL_END_TEST
 
 #ifndef _WIN32
+/////// monitors of one inode
+
+typedef struct
+{
+   Eio_Monitor *expected;
+   int seen_expected;
+} Monitor_Pair;
+
+static Eina_Bool
+_monitor_pair_created(void *data, int type EINA_UNUSED, void *event)
+{
+   Eio_Monitor_Event *ev = event;
+   Monitor_Pair *pair = data;
+
+   if (ev->monitor == pair->expected) pair->seen_expected++;
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+/* Two monitors of one directory, one deleted: the other keeps hearing it. */
+EFL_START_TEST(eio_test_monitor_second_survives_first_del)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Stringshare *filename;
+   Ecore_Event_Handler *handler;
+   Monitor_Pair pair = { 0 };
+   Eio_Monitor *first;
+   Eio_Monitor *second;
+
+   filename = eina_stringshare_printf("%s/eio_test_monitor_second_survives_first_del", dirname);
+   first = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(first, NULL);
+   eio_test_dir_mtime_bump(dirname);
+   second = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(second, NULL);
+   ck_assert_ptr_ne(first, second);
+
+   eio_monitor_del(first);
+   pair.expected = second;
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _monitor_pair_created, &pair);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, filename);
+   ecore_timer_add(0.3, _test_timeout_expected, NULL);
+
+   ecore_main_loop_begin();
+
+   ck_assert_int_ge(pair.seen_expected, 1);
+
+   ecore_event_handler_del(handler);
+   eio_monitor_del(second);
+   eina_stringshare_del(filename);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
+/* The newer of two monitors of a directory goes first: the watch stays for
+ * the older, and for a monitor made after. */
+EFL_START_TEST(eio_test_monitor_first_survives_second_del)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Stringshare *filename;
+   Ecore_Event_Handler *handler;
+   Monitor_Pair pair = { 0 };
+   Eio_Monitor *first;
+   Eio_Monitor *second;
+   Eio_Monitor *third;
+
+   filename = eina_stringshare_printf("%s/eio_test_monitor_first_survives_second_del", dirname);
+   first = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(first, NULL);
+   eio_test_dir_mtime_bump(dirname);
+   second = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(second, NULL);
+   ck_assert_ptr_ne(first, second);
+
+   eio_monitor_del(second);
+   eio_test_dir_mtime_bump(dirname);
+   third = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(third, NULL);
+
+   pair.expected = third;
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _monitor_pair_created, &pair);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, filename);
+   ecore_timer_add(0.3, _test_timeout_expected, NULL);
+
+   ecore_main_loop_begin();
+
+   ck_assert_int_ge(pair.seen_expected, 1);
+
+   ecore_event_handler_del(handler);
+   eio_monitor_del(first);
+   eio_monitor_del(third);
+   eina_stringshare_del(filename);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
+/* Two monitors of one directory, both alive: the newer one hears too. */
+EFL_START_TEST(eio_test_monitor_both_hear)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Stringshare *filename;
+   Ecore_Event_Handler *handler;
+   Monitor_Pair pair = { 0 };
+   Eio_Monitor *first;
+   Eio_Monitor *second;
+
+   filename = eina_stringshare_printf("%s/eio_test_monitor_both_hear", dirname);
+   first = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(first, NULL);
+   eio_test_dir_mtime_bump(dirname);
+   second = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(second, NULL);
+   ck_assert_ptr_ne(first, second);
+
+   pair.expected = second;
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _monitor_pair_created, &pair);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, filename);
+   ecore_timer_add(0.3, _test_timeout_expected, NULL);
+
+   ecore_main_loop_begin();
+
+   ck_assert_int_ge(pair.seen_expected, 1);
+
+   ecore_event_handler_del(handler);
+   eio_monitor_del(first);
+   eio_monitor_del(second);
+   eina_stringshare_del(filename);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /////// poll backend
 
 /* An arbitrary whole second: the tests only use the nanoseconds past it */
@@ -1136,6 +1270,51 @@ EFL_START_TEST(eio_test_monitor_fork_reset_keeps_watches)
 }
 EFL_END_TEST
 
+/* The watch the two monitors of a directory share moves to the instance of
+ * the child as a whole: both are reattached, not only the first. */
+EFL_START_TEST(eio_test_monitor_fork_reset_keeps_shared_watch)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Ecore_Event_Handler *handler;
+   Monitor_Pair pair = { 0 };
+   Eina_Stringshare *filename;
+   Eio_Monitor *first;
+   Eio_Monitor *second;
+   int result_pipe[2];
+   pid_t child;
+
+   _cancel_timeout();
+   filename = eina_stringshare_printf("%s/child", dirname);
+   first = eio_monitor_add(dirname);
+   eio_test_dir_mtime_bump(dirname);
+   second = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(first, second);
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   if (child == 0)
+     {
+        ecore_fork_reset();
+        pair.expected = second;
+        handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _monitor_pair_created, &pair);
+        ecore_timer_add(TEST_OPERATION_DELAY, _create_file, (void *)filename);
+        ecore_timer_add(0.3, _test_timeout_expected, NULL);
+        ecore_main_loop_begin();
+        ecore_event_handler_del(handler);
+        _fork_child_exit(result_pipe[1], pair.seen_expected);
+     }
+   ck_assert_int_gt(child, 0);
+   close(result_pipe[1]);
+   ck_assert(_fork_child_ok(child, result_pipe[0]));
+   close(result_pipe[0]);
+
+   eio_monitor_del(first);
+   eio_monitor_del(second);
+   eina_stringshare_del(filename);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /* eio starts again with no inotify instance to have, the descriptors being
  * all taken: a child that resets, then shuts down, has nothing of the
  * previous start to undo. */
@@ -1220,5 +1399,9 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_poll_has_context);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
+   tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_shared_watch);
+   tcase_add_test(tc, eio_test_monitor_second_survives_first_del);
+   tcase_add_test(tc, eio_test_monitor_both_hear);
+   tcase_add_test(tc, eio_test_monitor_first_survives_second_del);
 #endif
 }

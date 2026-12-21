@@ -41,11 +41,17 @@ struct _Eio_Inotify_Table
    int *ev_dir_code;
 };
 
+/* One inode has one watch descriptor, however many monitors watch it: the
+ * hash maps a descriptor to the first backend of the watch, and shared_next
+ * links the others. */
 struct _Eio_Monitor_Backend
 {
    Eio_Monitor *parent;
+   Eio_Monitor_Backend *shared_next;
 
    int hwnd;
+
+   Eina_Bool keep_watch : 1;
 };
 
 static Ecore_Fd_Handler *_inotify_fdh = NULL;
@@ -68,22 +74,29 @@ static const Eio_Inotify_Table match[] = {
   EIO_INOTIFY_LINE(IN_UNMOUNT, SELF_DELETED, SELF_DELETED)
 };
 
+/* Frees a whole watch: the backend and the ones that share it. Not its
+ * kernel watch when keep_watch is set, as another backend inherits it. */
 static void
 _eio_inotify_del(void *data)
 {
    Eio_Monitor_Backend *emb = data;
+   Eio_Monitor_Backend *next;
    int fd;
 
    /* the watches a fork reset drops were made on an instance that is closed
     * by then, and the number of its descriptor may be the new one's */
-   if ((emb->hwnd) && (!reseting))
+   if ((emb->hwnd) && (!emb->keep_watch) && (!reseting))
      {
         fd = ecore_main_fd_handler_fd_get(_inotify_fdh);
         inotify_rm_watch(fd, emb->hwnd);
-        emb->hwnd = 0;
      }
 
-   free(emb);
+   while (emb)
+     {
+        next = emb->shared_next;
+        free(emb);
+        emb = next;
+     }
 }
 
 static void
@@ -147,11 +160,15 @@ _eio_inotify_handler(void *data EINA_UNUSED, Ecore_Fd_Handler *fdh)
         // No need to waste time looking up for just destroyed handler
         if ((event->mask & IN_IGNORED)) continue ;
 
-        backend = eina_hash_find(_inotify_monitors, &event->wd);
-        if (!backend) continue ;
-        if (!backend->parent) continue ;
+        /* every monitor of the watch hears the event: they only queue it,
+         * so none of them goes away meanwhile */
+        for (backend = eina_hash_find(_inotify_monitors, &event->wd);
+             backend; backend = backend->shared_next)
+          {
+             if (!backend->parent) continue ;
 
-        _eio_inotify_events(backend, (event->len ? event->name : NULL), event->mask);
+             _eio_inotify_events(backend, (event->len ? event->name : NULL), event->mask);
+          }
      }
 
    return ECORE_CALLBACK_RENEW;
@@ -166,6 +183,7 @@ _eio_monitor_reset(void *data EINA_UNUSED)
 {
    Eina_Hash *h = _inotify_monitors;
    Eina_Iterator *it;
+   Eio_Monitor_Backend *head;
    Eio_Monitor_Backend *backend;
 
    _inotify_monitors = NULL;
@@ -175,8 +193,13 @@ _eio_monitor_reset(void *data EINA_UNUSED)
    if (h)
      {
         it = eina_hash_iterator_data_new(h);
-        EINA_ITERATOR_FOREACH(it, backend)
-          eio_monitor_backend_add(backend->parent);
+        EINA_ITERATOR_FOREACH(it, head)
+          {
+             for (backend = head; backend; backend = backend->shared_next)
+               {
+                  eio_monitor_backend_add(backend->parent);
+               }
+          }
         eina_iterator_free(it);
      }
    eina_hash_free(h);
@@ -249,6 +272,7 @@ void eio_monitor_backend_shutdown(void)
 void eio_monitor_backend_add(Eio_Monitor *monitor)
 {
    Eio_Monitor_Backend *backend;
+   Eio_Monitor_Backend *head;
    int mask =
      IN_ATTRIB |
      IN_CLOSE_WRITE |
@@ -287,12 +311,23 @@ void eio_monitor_backend_add(Eio_Monitor *monitor)
 
    monitor->backend = backend;
 
+   head = eina_hash_find(_inotify_monitors, &backend->hwnd);
+   if (head)
+     {
+        backend->shared_next = head->shared_next;
+        head->shared_next = backend;
+        return;
+     }
+
    eina_hash_direct_add(_inotify_monitors, &backend->hwnd, backend);
 }
 
 void eio_monitor_backend_del(Eio_Monitor *monitor)
 {
    Eio_Monitor_Backend *backend;
+   Eio_Monitor_Backend *head;
+   Eio_Monitor_Backend *previous;
+   Eio_Monitor_Backend *next;
 
    if (!_inotify_fdh)
      eio_monitor_fallback_del(monitor);
@@ -303,7 +338,28 @@ void eio_monitor_backend_del(Eio_Monitor *monitor)
 
    backend->parent = NULL;
 
-   eina_hash_del(_inotify_monitors, &backend->hwnd, backend);
+   /* The kernel watch goes with its last backend. */
+   head = eina_hash_find(_inotify_monitors, &backend->hwnd);
+   if ((head) && (head != backend))
+     {
+        previous = head;
+        while (previous->shared_next != backend)
+          {
+             previous = previous->shared_next;
+          }
+        previous->shared_next = backend->shared_next;
+        free(backend);
+     }
+   else if ((head) && (head->shared_next))
+     {
+        next = head->shared_next;
+        head->shared_next = NULL;
+        head->keep_watch = EINA_TRUE;
+        eina_hash_del(_inotify_monitors, &head->hwnd, head);
+        eina_hash_direct_add(_inotify_monitors, &next->hwnd, next);
+     }
+   else
+     eina_hash_del(_inotify_monitors, &backend->hwnd, backend);
 }
 
 Eina_Bool eio_monitor_context_check(const Eio_Monitor *monitor EINA_UNUSED, const char *path EINA_UNUSED)

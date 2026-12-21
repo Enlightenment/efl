@@ -91,3 +91,20 @@ create_test_dirs(Eina_Tmpstr *test_dirname)
      }
    return nested_dirname;
 }
+
+void
+eio_test_dir_mtime_bump(const char *dir)
+{
+#ifndef _WIN32
+   struct stat st;
+   struct timespec times[2];
+
+   ck_assert_int_eq(stat(dir, &st), 0);
+   times[0] = st.st_atim;
+   times[1] = st.st_mtim;
+   times[1].tv_sec += 10;
+   ck_assert_int_eq(utimensat(AT_FDCWD, dir, times, 0), 0);
+#else
+   (void)dir;
+#endif
+}

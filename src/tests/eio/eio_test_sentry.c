@@ -17,6 +17,7 @@
 #include "eio_sentry.eo.h"
 
 #include "eio_suite.h"
+#include "eio_test_common.h"
 
 /////////////////timeout function
 
@@ -689,6 +690,79 @@ EFL_START_TEST(eio_test_sentry_two_files_in_same_directory_one_removed)
 }
 EFL_END_TEST
 
+/////// a sentry replaced while events of its monitor are queued
+
+typedef struct
+{
+   Eina_Tmpstr *dirname;
+   Eo *sentry;
+   int created;
+   Eina_Bool replaced;
+} Sentry_Reset_Run;
+
+static void
+_sentry_reset_created(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Sentry_Reset_Run *run = data;
+
+   if (run->replaced) run->created++;
+}
+
+static Eina_Bool
+_sentry_reset_first_created(void *data, int type EINA_UNUSED, void *event EINA_UNUSED)
+{
+   Sentry_Reset_Run *run = data;
+
+   /* The other events of the batch are still queued and hold the old
+    * monitor. */
+   if (run->replaced) return ECORE_CALLBACK_PASS_ON;
+
+   eio_test_dir_mtime_bump(run->dirname);
+   efl_del(run->sentry);
+   run->sentry = efl_add(EIO_SENTRY_CLASS, efl_main_loop_get());
+   efl_event_callback_add(run->sentry, EIO_SENTRY_EVENT_FILE_CREATED,
+                          _sentry_reset_created, run);
+   fail_if(!eio_sentry_add(run->sentry, run->dirname));
+   run->replaced = EINA_TRUE;
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+/* efreetd resets its watch from a monitor event: the new sentry hears what
+ * follows, whatever the old monitor still has queued. */
+EFL_START_TEST(eio_test_sentry_reset_with_queued_events)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Sentry_Reset_Run run = { 0 };
+   Ecore_Event_Handler *handler;
+   Eina_Stringshare *first;
+   Eina_Stringshare *second;
+
+   first = eina_stringshare_printf("%s/first", dirname);
+   second = eina_stringshare_printf("%s/second", dirname);
+   run.dirname = dirname;
+   run.sentry = efl_add(EIO_SENTRY_CLASS, efl_main_loop_get());
+   efl_event_callback_add(run.sentry, EIO_SENTRY_EVENT_FILE_CREATED,
+                          _sentry_reset_created, &run);
+   fail_if(!eio_sentry_add(run.sentry, dirname));
+   handler = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED,
+                                     _sentry_reset_first_created, &run);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _create_file, first);
+   ecore_timer_add(0.3, _create_file, second);
+   ecore_timer_add(0.8, _test_timeout_expected, NULL);
+
+   ecore_main_loop_begin();
+
+   ck_assert_int_ge(run.created, 1);
+
+   ecore_event_handler_del(handler);
+   efl_del(run.sentry);
+   eina_stringshare_del(first);
+   eina_stringshare_del(second);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 
 void eio_test_sentry(TCase *tc)
 {
@@ -723,4 +797,5 @@ void eio_test_sentry(TCase *tc)
    tcase_add_test(tc, eio_test_sentry_two_monitors_one_removed_no_event);
    tcase_add_test(tc, eio_test_sentry_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_sentry_two_files_in_same_directory_one_removed);
+   tcase_add_test(tc, eio_test_sentry_reset_with_queued_events);
 }
