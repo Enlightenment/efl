@@ -567,6 +567,7 @@ _efl_loop_messages_filter(Eo *obj EINA_UNUSED, Efl_Loop_Data *pd, void *handler_
 void
 _efl_loop_messages_call(Eo *obj EINA_UNUSED, Efl_Loop_Data *pd, void *func, void *data)
 {
+   Eina_Inlist *next;
    Message *msg;
 
    pd->message_walking++;
@@ -587,6 +588,16 @@ _efl_loop_messages_call(Eo *obj EINA_UNUSED, Efl_Loop_Data *pd, void *func, void
           }
      }
    pd->message_walking--;
+   if (pd->message_walking > 0) return;
+
+   /* The loop frees them when it processes its queue, which a loop about to
+    * go away never does again. */
+   EINA_INLIST_FOREACH_SAFE(pd->message_queue, next, msg)
+     {
+        if ((!msg->delete_me) || (msg->message)) continue;
+        pd->message_queue = eina_inlist_remove(pd->message_queue, EINA_INLIST_GET(msg));
+        free(msg);
+     }
 }
 
 EOLIAN static Eina_Bool

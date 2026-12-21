@@ -668,6 +668,32 @@ _filter_end(void *user_data, void *func_data EINA_UNUSED)
    (*fdid)++;
 }
 
+static void
+_dropped_event_free(void *user_data, void *func_data)
+{
+   int *freed = user_data;
+
+   (*freed)++;
+   free(func_data);
+}
+
+/* The loop goes away without iterating again: what a flushed or deleted
+ * event leaves on its queue is lost, which valgrind reports. */
+EFL_START_TEST(ecore_test_ecore_main_loop_event_flush_before_delivery)
+{
+   int freed = 0;
+   int type;
+
+   type = ecore_event_type_new();
+   fail_if(type < 1);
+
+   fail_if(!ecore_event_add(type, malloc(1), _dropped_event_free, &freed));
+   ecore_event_type_flush(type);
+
+   ck_assert_int_eq(freed, 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(ecore_test_ecore_main_loop_event)
 {
    Ecore_Event_Handler *handler, *handler2, *handler3;
@@ -904,6 +930,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_prepare_del_next);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_prepare_nested);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_event_flush_before_delivery);
 #if 0
    tcase_add_test(tc, ecore_test_ecore_main_loop_timer_inner);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_recursive);
