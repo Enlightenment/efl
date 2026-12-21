@@ -106,7 +106,7 @@ abstract Efl.Ui.Layout_Base extends Efl.Ui.Widget implements Efl.Container,
       }
    }
    constructors {
-      .theme @optional @construct_only;
+      .theme @optional @construct_only @since(1.30);
    }
    implements {
       class.constructor;

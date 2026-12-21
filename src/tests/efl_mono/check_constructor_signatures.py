@@ -6,10 +6,13 @@ usage: check_constructor_signatures.py [--update [--accept-break]] <list> <class
 The generated public constructor of a class takes its parent, then its options
 by position: a program that passes one by position stops compiling when a new
 option lands before it. <list> records, for every non-beta class, the names
-of those parameters as the release shipped them. The signatures are read from
-what <command> (the C# generator, without -b: beta options are not stable API)
-writes for each <class.eo>, and each recorded list has to be a prefix of the
-current one. A parameter added at the end is fine.
+of those parameters: as the last release generated them for a class it shipped
+as stable, as they were when the list was last regenerated for any other: a
+class that became stable after that is checked from the next regeneration on.
+The signatures are read from what <command> (the C# generator, without
+-b: beta options are not stable API) writes for each <class.eo>, and each
+recorded list has to be a prefix of the current one. A parameter added at the
+end is fine.
 
 With --update the list is rewritten from the current signatures instead. Do it
 when preparing a release, once the new options have been reviewed. It only
@@ -29,8 +32,13 @@ from constructor_signature import constructor_parameters
 HEADER = '''# The parameters, after the parent, of the public C# constructor of each stable
 # class, in order. A program passes them by position: check_constructor_signatures.py
 # fails when the current signature of a class does not start with the recorded one.
-# A new option of a constructors block carries @since(MAJOR.MINOR) of the release
-# that ships it, which puts it after the shipped ones.
+#
+# A class that the last release shipped as stable is recorded as that release
+# generated it, whatever its .eo declares now. Any other class is recorded as
+# it was when the list was last regenerated; one that became stable after that
+# is checked from the next regeneration on. A new option of a constructors
+# block carries @since(MAJOR.MINOR) of the release that ships it, which puts it
+# after the shipped ones.
 #
 # Regenerate when preparing a release, after reviewing the changes:
 #   ninja -C build update-mono-ctor-signatures

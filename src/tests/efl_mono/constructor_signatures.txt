@@ -1,8 +1,13 @@
 # The parameters, after the parent, of the public C# constructor of each stable
 # class, in order. A program passes them by position: check_constructor_signatures.py
 # fails when the current signature of a class does not start with the recorded one.
-# A new option of a constructors block carries @since(MAJOR.MINOR) of the release
-# that ships it, which puts it after the shipped ones.
+#
+# A class that the last release shipped as stable is recorded as that release
+# generated it, whatever its .eo declares now. Any other class is recorded as
+# it was when the list was last regenerated; one that became stable after that
+# is checked from the next regeneration on. A new option of a constructors
+# block carries @since(MAJOR.MINOR) of the release that ships it, which puts it
+# after the shipped ones.
 #
 # Regenerate when preparing a release, after reviewing the changes:
 #   ninja -C build update-mono-ctor-signatures
@@ -38,31 +43,31 @@ Efl.Object
 Efl.Observable
 Efl.Task
 Efl.Text_Cursor.Object
-Efl.Ui.Bg themeKlass themeGroup themeStyle style
+Efl.Ui.Bg style
 Efl.Ui.Box style
-Efl.Ui.Button themeKlass themeGroup themeStyle style
-Efl.Ui.Check themeKlass themeGroup themeStyle style
-Efl.Ui.Collection themeKlass themeGroup themeStyle style
-Efl.Ui.Datepicker themeKlass themeGroup themeStyle style
-Efl.Ui.Grid themeKlass themeGroup themeStyle style
+Efl.Ui.Button style
+Efl.Ui.Check style
+Efl.Ui.Collection style
+Efl.Ui.Datepicker style
+Efl.Ui.Grid style
 Efl.Ui.Image style
-Efl.Ui.Item themeKlass themeGroup themeStyle style
-Efl.Ui.Layout themeKlass themeGroup themeStyle style
-Efl.Ui.List themeKlass themeGroup themeStyle style
+Efl.Ui.Item style
+Efl.Ui.Layout style
+Efl.Ui.List style
 Efl.Ui.Pager style
-Efl.Ui.Popup themeKlass themeGroup themeStyle style
+Efl.Ui.Popup style
 Efl.Ui.Position_Manager.Grid
 Efl.Ui.Position_Manager.List
-Efl.Ui.Radio themeKlass themeGroup themeStyle style
-Efl.Ui.Scroller themeKlass themeGroup themeStyle style
-Efl.Ui.Separator orientation themeKlass themeGroup themeStyle style
-Efl.Ui.Slider themeKlass themeGroup themeStyle style
-Efl.Ui.Spin themeKlass themeGroup themeStyle style
+Efl.Ui.Radio style
+Efl.Ui.Scroller style
+Efl.Ui.Separator orientation style
+Efl.Ui.Slider style
+Efl.Ui.Spin style
 Efl.Ui.Spotlight.Container style
 Efl.Ui.Stack style
 Efl.Ui.Table style
-Efl.Ui.Textbox themeKlass themeGroup themeStyle style
-Efl.Ui.Timepicker themeKlass themeGroup themeStyle style
+Efl.Ui.Textbox style
+Efl.Ui.Timepicker style
 Efl.Ui.Widget style
 Efl.Ui.Win winName style
 Eldbus.Model connectType connectAddress connectPriv
