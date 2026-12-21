@@ -71,11 +71,11 @@ _efl_loop_message_efl_object_destructor(Eo *obj, Efl_Loop_Message_Data *pd)
              pd->loop_data->message_queue =
                eina_inlist_remove(pd->loop_data->message_queue,
                                   pd->send_list_node);
+             free(msg);
           }
         pd->send_list_node = NULL;
         pd->loop = NULL;
         pd->loop_data = NULL;
-        free(pd->send_list_node);
      }
    efl_destructor(efl_super(obj, MY_CLASS));
 }
