@@ -555,6 +555,10 @@ struct klass
      if (!documentation_helpers::generate_since_tag_line(std::back_inserter(klass_since), cls.documentation, scope_tab(2), context))
        return false;
 
+     std::string parent_argument;
+     if (!constructor_parent_argument(parent_argument, constructors, context))
+       return false;
+
      // Public (API) constructors
      if (!as_generator(
                      scope_tab(2) << "/// <summary>Initializes a new instance of the <see cref=\"" << inherit_name << "\"/> class.\n"
@@ -565,7 +569,7 @@ struct klass
                      // A required constructor option makes the parent required too, as optional parameters can't come before non-optional paramenters.
                      << scope_tab(2) << "public " << inherit_name << "(Efl.Object" << (helpers::want_nullable(context) ? "?" : "") << " parent" << (all_optional ? "= null" : "")
                      << *(", " << constructor_param ) << ") : "
-                     << "base(" << name_helpers::klass_get_name(cls) <<  "(), parent)\n"
+                     << "base(" << name_helpers::klass_get_name(cls) <<  "(), " << string << ")\n"
                      << scope_tab(2) << "{\n"
                      << (*(scope_tab << scope_tab << constructor_invocation << "\n"))
                      << scope_tab(2) << scope_tab << "FinishInstantiation();\n"
@@ -586,7 +590,7 @@ struct klass
                      << scope_tab(2) << "internal " << inherit_name << "(Efl.Eo.WrappingHandle wh) : base(wh)\n"
                      << scope_tab(2) << "{\n"
                      << scope_tab(2) << "}\n\n"
-                 ).generate(sink, std::make_tuple(constructors, constructors, constructors), context))
+                 ).generate(sink, std::make_tuple(constructors, constructors, parent_argument, constructors), context))
          return false;
 
      // Some abstract classes (like Efl.App) have a simple regular class that is used to instantiate them

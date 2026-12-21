@@ -1702,6 +1702,62 @@ struct constructor_param_generator
 
 } const constructor_param;
 
+// The names of the C# parameters that carry the values of a constructor option.
+template <typename Context>
+bool constructor_value_names(attributes::constructor_def const& ctor, Context const& context,
+                             std::vector<std::string>& names)
+{
+   for (auto&& param : ctor.function.parameters)
+     {
+        std::string name;
+        if (!as_generator(constructor_parameter_name(ctor)).generate(std::back_inserter(name), param, context))
+          return false;
+        names.push_back(name);
+     }
+   return true;
+}
+
+// The parent given to base(): an option of several values has to be given whole,
+// as a value that cannot be null and was left out has no value to read. The
+// refusal is an expression around the parent, so that it runs before the base
+// constructor creates the object. From the body of the constructor it would leave
+// a child of the parent that nobody holds.
+template <typename Context>
+bool constructor_parent_argument(std::string& argument,
+                                 std::vector<attributes::constructor_def> const& constructors,
+                                 Context const& context)
+{
+   argument = "parent";
+   for (auto&& ctor : constructors)
+     {
+        if (!ctor.is_optional || (ctor.function.parameters.size() < 2))
+          continue;
+
+        std::vector<std::string> names;
+        if (!constructor_value_names(ctor, context, names))
+          return false;
+
+        std::string given, values, missing;
+        for (size_t i = 0; i < names.size(); i++)
+          {
+             given += (i ? " || " : "") + std::string("Efl.Eo.Globals.ParamHelperCheck(") + names[i] + ")";
+             values += (i ? ", " : "") + names[i];
+             if (helpers::is_csharp_value_type(ctor.function.parameters[i].type))
+               missing += (missing.empty() ? "" : " || ") + std::string("Efl.Eo.Globals.ParamHelperMissing(") + names[i] + ")";
+          }
+        if (missing.empty())
+          continue;
+
+        std::string option = name_helpers::managed_name(name_helpers::constructor_managed_name(ctor.name));
+        option[0] = std::tolower(option[0]);
+        option = name_helpers::escape_keyword(option);
+
+        argument = "Efl.Eo.Globals.ParamHelperRequireAll(" + argument + ", \"" + option + "\", \"" + values
+                   + "\", (" + given + ") && (" + missing + "))";
+     }
+   return true;
+}
+
 // Generates the invocation of the given parameter
 struct constructor_invocation_generator
 {
@@ -1712,13 +1768,8 @@ struct constructor_invocation_generator
 
      // Each name is used twice below, and its generator takes a parameter_def.
      std::vector<std::string> names;
-     for (auto&& param : params)
-       {
-          std::string name;
-          if (!as_generator(constructor_parameter_name(ctor)).generate(std::back_inserter(name), param, context))
-            return false;
-          names.push_back(name);
-       }
+     if (!constructor_value_names(ctor, context, names))
+       return false;
 
      if (!as_generator(
                        scope_tab << "if (" <<

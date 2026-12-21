@@ -310,6 +310,27 @@ internal static class Globals
         return v != null;
     }
 
+    internal static bool ParamHelperMissing<T>(Nullable<T> v) where T : struct
+    {
+        return !v.HasValue;
+    }
+
+    /// <summary>Refuses an option of several values of which only some were given.
+    /// It is called with the parent in the arguments of <c>base()</c>, so the
+    /// refusal comes before the object is created: nothing is left in the parent.</summary>
+    /// <param name="parent">The parent of the object, returned as it is.</param>
+    /// <param name="option">The name of the constructor option.</param>
+    /// <param name="values">The names of the constructor parameters that make up the option.</param>
+    /// <param name="missing">Whether a value that cannot be null was not given.</param>
+    internal static T ParamHelperRequireAll<T>(T parent, string option, string values, bool missing)
+    {
+        if (missing)
+        {
+            throw new ArgumentException($"The values of the constructor option {option} ({values}) must all be given together.");
+        }
+        return parent;
+    }
+
     internal static IntPtr register_class(String class_name, IntPtr base_klass, [DynamicallyAccessedMembers(TrimSafe.EoClass)] System.Type type)
     {
         ClassDescription description;

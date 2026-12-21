@@ -10,8 +10,31 @@ class Dummy.Ctor_Options extends Efl.Object {
             value: int;
          }
       }
+      @property pair {
+         [[An option of two values of value types. @since 1.66]]
+         set {}
+         get {}
+         values {
+            x: int;
+            y: double;
+         }
+      }
+      @property names {
+         [[An option of two values of reference types. @since 1.66]]
+         set {}
+         get {}
+         values {
+            first: string;
+            second: string;
+         }
+      }
    }
    constructors {
       .count @optional;
+      .pair @optional;
+      .names @optional;
+   }
+   implements {
+      Efl.Object.destructor;
    }
 }
