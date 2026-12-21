@@ -922,6 +922,52 @@ EFL_START_TEST(eio_test_monitor_both_hear)
 }
 EFL_END_TEST
 
+/* A monitor still referenced when eio shuts down loses its backend with the
+ * hash: deleting it later must not take it for a poll monitor. */
+EFL_START_TEST(eio_test_monitor_del_after_shutdown)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eio_Monitor *monitor;
+
+   monitor = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(monitor, NULL);
+
+   ck_assert_int_eq(eio_shutdown(), 0);
+   eio_monitor_del(monitor);
+   ck_assert_int_eq(eio_init(), 1);
+
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
+/* The same for the monitors chained behind the first one of a shared watch,
+ * which the hash does not point to. */
+EFL_START_TEST(eio_test_monitor_shared_del_after_shutdown)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eio_Monitor *first;
+   Eio_Monitor *second;
+   Eio_Monitor *third;
+
+   first = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(first, NULL);
+   eio_test_dir_mtime_bump(dirname);
+   second = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(second, NULL);
+   eio_test_dir_mtime_bump(dirname);
+   third = eio_monitor_add(dirname);
+   ck_assert_ptr_ne(third, NULL);
+
+   ck_assert_int_eq(eio_shutdown(), 0);
+   eio_monitor_del(third);
+   eio_monitor_del(first);
+   eio_monitor_del(second);
+   ck_assert_int_eq(eio_init(), 1);
+
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /////// poll backend
 
 /* An arbitrary whole second: the tests only use the nanoseconds past it */
@@ -1403,5 +1449,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_second_survives_first_del);
    tcase_add_test(tc, eio_test_monitor_both_hear);
    tcase_add_test(tc, eio_test_monitor_first_survives_second_del);
+   tcase_add_test(tc, eio_test_monitor_del_after_shutdown);
+   tcase_add_test(tc, eio_test_monitor_shared_del_after_shutdown);
 #endif
 }

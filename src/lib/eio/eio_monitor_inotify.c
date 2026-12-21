@@ -246,6 +246,9 @@ void eio_monitor_backend_init(void)
 
 void eio_monitor_backend_shutdown(void)
 {
+   Eina_Iterator *it;
+   Eio_Monitor_Backend *head;
+   Eio_Monitor_Backend *backend;
    int fd;
 
    if ((!reseting) && (fork_reset_registered))
@@ -255,6 +258,20 @@ void eio_monitor_backend_shutdown(void)
      }
 
    if (!_inotify_fdh) return;
+
+   /* The monitors still referenced outlive the backends this frees. */
+   if (_inotify_monitors)
+     {
+        it = eina_hash_iterator_data_new(_inotify_monitors);
+        EINA_ITERATOR_FOREACH(it, head)
+          {
+             for (backend = head; backend; backend = backend->shared_next)
+               {
+                  if (backend->parent) backend->parent->backend = NULL;
+               }
+          }
+        eina_iterator_free(it);
+     }
 
    eina_hash_free(_inotify_monitors);
    _inotify_monitors = NULL;
@@ -328,9 +345,6 @@ void eio_monitor_backend_del(Eio_Monitor *monitor)
    Eio_Monitor_Backend *head;
    Eio_Monitor_Backend *previous;
    Eio_Monitor_Backend *next;
-
-   if (!_inotify_fdh)
-     eio_monitor_fallback_del(monitor);
 
    backend = monitor->backend;
    monitor->backend = NULL;
