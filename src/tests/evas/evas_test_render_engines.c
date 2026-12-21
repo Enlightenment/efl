@@ -4,6 +4,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef __GLIBC__
+# include <malloc.h>
+#endif
 
 #include <Evas.h>
 #include <Evas_Engine_Buffer.h>
@@ -487,6 +490,48 @@ EFL_START_TEST(evas_render_post_emitted_by_application)
 }
 EFL_END_TEST
 
+/* A canvas that someone still holds when EFL shuts down is not deleted with
+ * it, and its output stays behind. The engines are not dlclosed, so what they
+ * keep across a shutdown must not point at memory that Eina frees. */
+EFL_START_TEST(evas_render_buffer_canvas_alive_at_shutdown)
+{
+   static unsigned int dest[CANVAS_W * CANVAS_H];
+   int ecore_evas_left, evas_left, eina_count, eina_left, evas_count, ecore_evas_count;
+   Evas *e;
+
+   e = _canvas_new(dest, NULL);
+   fail_if(!e);
+   /* Kept, and leaked on purpose: once its classes are gone with the
+    * shutdown, it can not be released any more. */
+   efl_ref(e);
+
+#ifdef M_PERTURB
+   /* What Eina frees is overwritten, so that a use of it is seen without
+    * valgrind even when the test does not run in a process of its own. */
+   mallopt(M_PERTURB, 0xa5);
+#endif
+   ecore_evas_left = ecore_evas_shutdown();
+   evas_left = evas_shutdown();
+   /* Nothing else holds Eina: its mempools are gone with the last shutdown. */
+   eina_count = eina_init();
+   eina_left = eina_shutdown();
+   evas_count = evas_init();
+   ecore_evas_count = ecore_evas_init();
+#ifdef M_PERTURB
+   mallopt(M_PERTURB, 0);
+#endif
+   ck_assert_int_eq(ecore_evas_left, 0);
+   ck_assert_int_eq(evas_left, 0);
+   ck_assert_int_eq(eina_count, 1);
+   ck_assert_int_eq(eina_left, 0);
+   ck_assert_int_eq(evas_count, 1);
+   ck_assert_int_eq(ecore_evas_count, 1);
+
+   e = _canvas_new(dest, NULL);
+   evas_free(e);
+}
+EFL_END_TEST
+
 void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
@@ -500,4 +545,5 @@ void evas_test_render_engines(TCase *tc)
 #endif
    tcase_add_test(tc, evas_render_post_payload);
    tcase_add_test(tc, evas_render_post_emitted_by_application);
+   tcase_add_test(tc, evas_render_buffer_canvas_alive_at_shutdown);
 }

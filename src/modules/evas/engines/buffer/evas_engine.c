@@ -163,6 +163,7 @@ module_open(Evas_Module *em)
 static void
 module_close(Evas_Module *em EINA_UNUSED)
 {
+   evas_buffer_outbuf_shutdown();
    if (_evas_engine_buffer_log_dom >= 0)
      {
         eina_log_domain_unregister(_evas_engine_buffer_log_dom);

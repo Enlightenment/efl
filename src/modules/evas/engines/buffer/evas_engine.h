@@ -75,6 +75,7 @@ struct _Outbuf
 /****/
 
 void         evas_buffer_outbuf_buf_init                   (void);
+void         evas_buffer_outbuf_shutdown                   (void);
 void         evas_buffer_outbuf_buf_free                   (Outbuf *buf);
 
 void         evas_buffer_outbuf_buf_update_fb              (Outbuf *buf,

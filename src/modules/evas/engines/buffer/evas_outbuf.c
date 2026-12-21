@@ -13,6 +13,15 @@ evas_buffer_outbuf_buf_init(void)
 {
 }
 
+/* The list nodes are Eina memory, freed with the last eina_shutdown(), while
+ * this module stays loaded: the next evas_init() must not find them here.
+ * The outputs of canvases that are still alive belong to those canvases. */
+void
+evas_buffer_outbuf_shutdown(void)
+{
+   _outbufs = eina_list_free(_outbufs);
+}
+
 void
 evas_buffer_outbuf_buf_free(Outbuf *buf)
 {
