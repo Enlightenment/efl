@@ -869,10 +869,10 @@ _efl_thread_efl_io_closer_close(Eo *obj, Efl_Thread_Data *pd)
    efl_io_writer_can_write_set(obj, EINA_FALSE);
    efl_io_reader_can_read_set(obj, EINA_FALSE);
    efl_io_reader_eos_set(obj, EINA_TRUE);
-   if (pd->fd.in >= 0) close(pd->fd.in);
-   if (pd->fd.out >= 0) close(pd->fd.out);
    if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
    if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
+   if (pd->fd.in >= 0) close(pd->fd.in);
+   if (pd->fd.out >= 0) close(pd->fd.out);
    pd->fd.in = -1;
    pd->fd.out = -1;
    pd->fd.in_handler = NULL;
@@ -890,10 +890,10 @@ _efl_thread_efl_io_closer_closed_get(const Eo *obj EINA_UNUSED, Efl_Thread_Data 
 static void
 _io_reader_read_fd_out_clear(Efl_Thread_Data *pd)
 {
-   close(pd->fd.out);
-   pd->fd.out = -1;
    efl_del(pd->fd.out_handler);
    pd->fd.out_handler = NULL;
+   close(pd->fd.out);
+   pd->fd.out = -1;
 }
 
 EOLIAN static Eina_Error
@@ -979,10 +979,10 @@ _efl_thread_efl_io_reader_eos_get(const Eo *obj EINA_UNUSED, Efl_Thread_Data *pd
 static void
 _io_writer_write_fd_in_clear(Efl_Thread_Data *pd)
 {
-   close(pd->fd.in);
-   pd->fd.in = -1;
    efl_del(pd->fd.in_handler);
    pd->fd.in_handler = NULL;
+   close(pd->fd.in);
+   pd->fd.in = -1;
 }
 
 EOLIAN static Eina_Error

@@ -10,6 +10,7 @@ void efl_app_test_efl_interpolator(TCase *tc);
 void efl_app_test_efl_loop_timer(TCase *tc);
 void efl_app_test_efl_io(TCase *tc);
 void efl_app_test_efl_exe(TCase *tc);
+void efl_app_test_efl_thread_stdio(TCase *tc);
 void efl_app_test_promise(TCase *tc);
 void efl_app_test_promise_2(TCase *tc);
 void efl_app_test_promise_3(TCase *tc);

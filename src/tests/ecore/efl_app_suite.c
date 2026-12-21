@@ -57,6 +57,7 @@ static const Efl_Test_Case etc[] = {
   { "CML", efl_test_efl_cml },
   { "Io", efl_app_test_efl_io },
   { "Exe", efl_app_test_efl_exe },
+  { "Efl_Thread_Stdio", efl_app_test_efl_thread_stdio },
   { NULL, NULL }
 };
 
