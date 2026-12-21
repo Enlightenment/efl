@@ -1,0 +1,17 @@
+class Dummy.Ctor_Options extends Efl.Object {
+  [[Constructor options of every shape, for the tests of the generated C#
+    constructors. @since 1.66]]
+   methods {
+      @property count {
+         [[An option of one value. @since 1.66]]
+         set {}
+         get {}
+         values {
+            value: int;
+         }
+      }
+   }
+   constructors {
+      .count @optional;
+   }
+}

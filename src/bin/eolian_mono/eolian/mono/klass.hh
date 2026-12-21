@@ -547,6 +547,10 @@ struct klass
         return !blacklist::is_function_blacklisted(ctor.function, context);
      });
 
+     bool all_optional = std::all_of(constructors.cbegin(), constructors.cend(), [](attributes::constructor_def const& ctor) {
+        return ctor.is_optional;
+     });
+
      std::string klass_since;
      if (!documentation_helpers::generate_since_tag_line(std::back_inserter(klass_since), cls.documentation, scope_tab(2), context))
        return false;
@@ -558,8 +562,8 @@ struct klass
                      << scope_tab(2) << "/// </summary>\n"
                      << scope_tab(2) << "/// <param name=\"parent\">Parent instance.</param>\n"
                      << *(documentation(1))
-                     // For constructors with arguments, the parent is also required, as optional parameters can't come before non-optional paramenters.
-                     << scope_tab(2) << "public " << inherit_name << "(Efl.Object" << (helpers::want_nullable(context) ? "?" : "") << " parent" << ((constructors.size() > 0) ? "" : "= null")
+                     // A required constructor option makes the parent required too, as optional parameters can't come before non-optional paramenters.
+                     << scope_tab(2) << "public " << inherit_name << "(Efl.Object" << (helpers::want_nullable(context) ? "?" : "") << " parent" << (all_optional ? "= null" : "")
                      << *(", " << constructor_param ) << ") : "
                      << "base(" << name_helpers::klass_get_name(cls) <<  "(), parent)\n"
                      << scope_tab(2) << "{\n"

@@ -14,6 +14,7 @@ eo_files = [
     'dummy_part_holder.eo',
     'dummy_event_manager.eo',
     'dummy_constructible_object.eo',
+    'dummy_ctor_options.eo',
 ]
 
 private_eo_files = [
@@ -45,6 +46,7 @@ efl_mono_native_test = library('efl_mono_native_test',
         'dummy_test_object.c',
         'dummy_event_manager.c',
         'dummy_constructible_object.c',
+        'dummy_ctor_options.c',
         'dummy_hidden_object.c',
     ],
     dependencies : [ecore, eo, efl],
@@ -96,6 +98,7 @@ efl_mono_src = [
       'Core.cs',
       'Seat.cs',
       'ThemeConstructors.cs',
+      'CtorOptions.cs',
       'List.cs',
       'Array.cs',
 ]
