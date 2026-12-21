@@ -55,7 +55,7 @@ static size_t memory_pool_usage = 0;
 static Eina_Spinlock memory_pool_lock;
 static Eina_Lock memory_pool_mutex;
 static Eina_Condition memory_pool_cond;
-static Eina_Bool memory_pool_suspended = 1;
+static unsigned int memory_pool_waiters = 0;
 static Efl_Io_Manager *io_manager = NULL;
 
 static void *
@@ -91,11 +91,11 @@ _eio_pool_free(Eio_Alloc_Pool *pool, void *data)
         eina_spinlock_release(&memory_pool_lock);
         free(data);
 
-        if (memory_pool_limit > 0 &&
-            memory_pool_usage < memory_pool_limit)
+        if (!memory_pool_limit ||
+            (memory_pool_usage < memory_pool_limit))
           {
              eina_lock_take(&(memory_pool_mutex));
-             if (memory_pool_suspended)
+             if (memory_pool_waiters)
                eina_condition_broadcast(&(memory_pool_cond));
              eina_lock_release(&(memory_pool_mutex));
           }
@@ -264,18 +264,25 @@ eio_pack_send(Ecore_Thread *thread, Eina_List *pack, double *start)
         /* Asked again, holding the lock.
          *
          * The main loop only wakes a thread it can see is asleep: it takes
-         * this lock and broadcasts if memory_pool_suspended. Between the test
+         * this lock and broadcasts if some thread waits. Between the test
          * above and this lock it can free the last of what was outstanding,
-         * find nobody suspended, and say nothing -- and then this would wait
+         * find nobody waiting, and say nothing -- and then this would wait
          * for a wakeup that has already been and gone, with nothing left to
          * cause another. Which is a listing that stops for good, and a
          * process that does not exit, about one run of the eio suite in ten.
+         * Taking the limit away with eio_memory_burst_limit_set(0) in that
+         * window does the same.
+         *
+         * The waiters are counted, not flagged: a woken thread retakes the
+         * lock after another went to sleep, and a flag it clears on the way
+         * out would hide that one from every later broadcast.
          */
-        if (memory_pool_usage > memory_pool_limit)
+        if (memory_pool_limit &&
+            (memory_pool_usage > memory_pool_limit))
           {
-             memory_pool_suspended = EINA_TRUE;
+             memory_pool_waiters++;
              eina_condition_wait(&(memory_pool_cond));
-             memory_pool_suspended = EINA_FALSE;
+             memory_pool_waiters--;
           }
         eina_lock_release(&(memory_pool_mutex));
      }
@@ -463,9 +470,10 @@ eio_memory_burst_limit_set(size_t limit)
 {
    eina_lock_take(&(memory_pool_mutex));
    memory_pool_limit = limit;
-   if (memory_pool_suspended)
+   if (memory_pool_waiters)
      {
-        if (memory_pool_usage < memory_pool_limit)
+        if (!memory_pool_limit ||
+            (memory_pool_usage < memory_pool_limit))
           eina_condition_broadcast(&(memory_pool_cond));
      }
    eina_lock_release(&(memory_pool_mutex));

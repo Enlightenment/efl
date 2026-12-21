@@ -316,10 +316,183 @@ EFL_START_TEST(eio_file_test_open)
 }
 EFL_END_TEST
 
+#define BURST_LISTING_FILES 300
+#define BURST_LISTING_LIMIT (64 * 1024)
+#define BURST_DEFAULT_LIMIT (4 * 1024 * 1024)
+#define BURST_CONCURRENT_LISTINGS 8
+#define BURST_CONCURRENT_FILES 20000
+
+typedef struct _Burst_Listing Burst_Listing;
+struct _Burst_Listing
+{
+   unsigned int listed;
+   unsigned int listed_at_last_check;
+   unsigned int started;
+   unsigned int ended;
+   Eina_Bool stalled : 1;
+};
+
+static void
+_burst_make_files(const char *dir, unsigned int count)
+{
+   char path[PATH_MAX];
+   unsigned int i;
+   int fd;
+
+   for (i = 0; i < count; i++)
+     {
+        snprintf(path, sizeof(path), "%s/file_%u", dir, i);
+        fd = open(path, O_RDWR | O_BINARY | O_CREAT, 0600);
+        fail_if(fd < 0);
+        fail_if(close(fd) != 0);
+     }
+}
+
+static void
+_burst_count_cb(void *data, Eio_File *handler EINA_UNUSED,
+                const Eina_File_Direct_Info *info EINA_UNUSED)
+{
+   Burst_Listing *listing = data;
+
+   listing->listed++;
+}
+
+/* Main loop: on the first entry, once the worker has had the time to fill the
+   pool past the limit and go to sleep on it, take the limit away. */
+static void
+_burst_entry_cb(void *data, Eio_File *handler EINA_UNUSED,
+                const Eina_File_Direct_Info *info EINA_UNUSED)
+{
+   Burst_Listing *listing = data;
+
+   listing->listed++;
+   if (listing->listed > 1) return;
+
+   usleep(100000);
+   eio_memory_burst_limit_set(0);
+}
+
+static void
+_burst_end_cb(void *data, Eio_File *handler EINA_UNUSED)
+{
+   Burst_Listing *listing = data;
+
+   listing->ended++;
+   if (listing->ended == listing->started) ecore_main_loop_quit();
+}
+
+static void
+_burst_error_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED,
+                int error EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+}
+
+/* A listing that made no progress for a whole period is stalled: the test
+   ends instead of hanging. The limit is given one nobody reaches in case that
+   is what wakes the worker, so that nothing is left asleep behind it. */
+static Eina_Bool
+_burst_watchdog_cb(void *data)
+{
+   Burst_Listing *listing = data;
+
+   if (listing->listed != listing->listed_at_last_check)
+     {
+        listing->listed_at_last_check = listing->listed;
+        return ECORE_CALLBACK_RENEW;
+     }
+
+   listing->stalled = EINA_TRUE;
+   eio_memory_burst_limit_set((size_t)-1);
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Lists dir "listings" times at once, and returns when all of them ended, one
+   failed, or the watchdog found them stalled. */
+static void
+_burst_list(Burst_Listing *listing, const char *dir, unsigned int listings,
+            Eio_Main_Direct_Cb entry_cb)
+{
+   Ecore_Timer *watchdog;
+   unsigned int i;
+
+   listing->started = listings;
+   watchdog = ecore_timer_add(1.0, _burst_watchdog_cb, listing);
+   for (i = 0; i < listings; i++)
+     fail_if(!eio_file_direct_ls(dir, NULL, entry_cb, _burst_end_cb,
+                                 _burst_error_cb, listing));
+   ecore_main_loop_begin();
+
+   if (!listing->stalled) ecore_timer_del(watchdog);
+}
+
+/* A worker that sleeps on the limit is only woken by the main loop freeing
+ * memory below it. With the limit taken away that is never "below", so the
+ * listing stopped where it was. */
+EFL_START_TEST(eio_test_memory_burst_limit_removed_while_waiting)
+{
+   Eina_Tmpstr *test_dirname = get_eio_test_file_tmp_dir();
+   Burst_Listing listing = { 0 };
+   size_t previous_limit = eio_memory_burst_limit_get();
+
+   fail_if(ecore_file_init() < 1);
+   fail_if(!test_dirname);
+
+   _burst_make_files(test_dirname, BURST_LISTING_FILES);
+
+   eio_memory_burst_limit_set(BURST_LISTING_LIMIT);
+   _burst_list(&listing, test_dirname, 1, _burst_entry_cb);
+
+   eio_memory_burst_limit_set(previous_limit);
+   fail_if(!ecore_file_recursive_rm(test_dirname));
+   eina_tmpstr_del(test_dirname);
+   ecore_file_shutdown();
+
+   fail_if(listing.stalled);
+   ck_assert_uint_eq(listing.ended, 1);
+   ck_assert_uint_eq(listing.listed, BURST_LISTING_FILES);
+}
+EFL_END_TEST
+
+/* Every thread that waits on the limit has to be woken when the main loop
+ * frees memory. They were counted by a flag, which the first one woken
+ * cleared before the next went to sleep: from then on nothing broadcast, and
+ * the others slept for good. It takes several listings, the limit of the
+ * default, and enough entries for all of them to wait. */
+EFL_START_TEST(eio_test_memory_burst_limit_concurrent_listings)
+{
+   Eina_Tmpstr *test_dirname = get_eio_test_file_tmp_dir();
+   Burst_Listing listing = { 0 };
+   size_t previous_limit = eio_memory_burst_limit_get();
+
+   fail_if(ecore_file_init() < 1);
+   fail_if(!test_dirname);
+
+   _burst_make_files(test_dirname, BURST_CONCURRENT_FILES);
+
+   eio_memory_burst_limit_set(BURST_DEFAULT_LIMIT);
+   _burst_list(&listing, test_dirname, BURST_CONCURRENT_LISTINGS,
+               _burst_count_cb);
+
+   eio_memory_burst_limit_set(previous_limit);
+   fail_if(!ecore_file_recursive_rm(test_dirname));
+   eina_tmpstr_del(test_dirname);
+   ecore_file_shutdown();
+
+   fail_if(listing.stalled);
+   ck_assert_uint_eq(listing.ended, BURST_CONCURRENT_LISTINGS);
+   ck_assert_uint_eq(listing.listed,
+                     BURST_CONCURRENT_LISTINGS * BURST_CONCURRENT_FILES);
+}
+EFL_END_TEST
+
 void
 eio_test_file(TCase *tc)
 {
     tcase_add_test(tc, eio_file_test_ls);
     tcase_add_test(tc, eio_file_test_file);
     tcase_add_test(tc, eio_file_test_open);
+    tcase_add_test(tc, eio_test_memory_burst_limit_removed_while_waiting);
+    tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);
 }
