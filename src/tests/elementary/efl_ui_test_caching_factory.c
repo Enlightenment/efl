@@ -294,11 +294,12 @@ EFL_START_TEST(efl_ui_test_factory_style_resolves_items)
         /* Its parent's reference and this test's: the future kept none. */
         ck_assert_int_eq(efl_ref_count(item), 2);
 
+        /* Released items may be gone: read what is needed first. */
+        style = strdup(efl_ui_widget_style_get(item));
         eina_array_step_set(&arr, sizeof(arr), 1);
         eina_array_push(&arr, item);
         efl_ui_factory_release(factory, eina_array_iterator_new(&arr));
         eina_array_flush(&arr);
-        style = strdup(efl_ui_widget_style_get(item));
         efl_unref(item);
 
         /* The cache is looked into by style: ask for the one the item has. */
@@ -317,6 +318,47 @@ EFL_START_TEST(efl_ui_test_factory_style_resolves_items)
 }
 EFL_END_TEST
 
+/* The theme a layout factory is given has to land on the layouts it makes.
+   It used to be set once they were built, which is too late for a layout:
+   only its construction takes a theme. */
+EFL_START_TEST(efl_ui_test_layout_factory_theme)
+{
+   Eo *win, *factory, *model, *item;
+   const char *klass, *group, *style;
+
+   win = win_add(NULL, "factory", EFL_UI_WIN_TYPE_BASIC);
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+
+   factory = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                     efl_ui_layout_factory_theme_config(efl_added, "button", "base", "anchor"));
+   item = _factory_item_make(factory, efl_model_child_add(model));
+
+   efl_ui_layout_theme_get(item, &klass, &group, &style);
+   ck_assert_str_eq(klass, "button");
+   ck_assert_str_eq(style, "anchor");
+   ck_assert_str_eq(efl_ui_widget_style_get(item), "anchor");
+   efl_unref(item);
+}
+EFL_END_TEST
+
+/* The same for the style a widget factory reads out of the model. */
+EFL_START_TEST(efl_ui_test_widget_factory_style)
+{
+   Eo *win, *factory, *model, *item;
+
+   win = win_add(NULL, "factory", EFL_UI_WIN_TYPE_BASIC);
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+
+   factory = efl_add(EFL_UI_WIDGET_FACTORY_CLASS, win,
+                     efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_BUTTON_CLASS),
+                     efl_ui_property_bind(efl_added, "style", "the_style"));
+   item = _factory_item_make(factory, _styled_child_add(model, "anchor"));
+
+   ck_assert_str_eq(efl_ui_widget_style_get(item), "anchor");
+   efl_unref(item);
+}
+EFL_END_TEST
+
 void efl_ui_test_caching_factory(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_caching_factory_del_before_pause);
@@ -324,4 +366,6 @@ void efl_ui_test_caching_factory(TCase *tc)
    tcase_add_test(tc, efl_ui_test_layout_factory_reuse_binds_once);
    tcase_add_test(tc, efl_ui_test_caching_factory_cached_item);
    tcase_add_test(tc, efl_ui_test_factory_style_resolves_items);
+   tcase_add_test(tc, efl_ui_test_layout_factory_theme);
+   tcase_add_test(tc, efl_ui_test_widget_factory_style);
 }

@@ -44,14 +44,23 @@ _factory_bind(const Eina_Hash *hash EINA_UNUSED, const void *key, void *data, vo
    return EINA_TRUE;
 }
 
+/* The theme can only be given while the layout is made, so it is set here and
+   not when it is built: by then the layout is finalized and would refuse it. */
 static void
-_efl_ui_layout_factory_building(void *data, const Efl_Event *event)
+_efl_ui_layout_factory_constructing(void *data, const Efl_Event *event)
 {
    Efl_Ui_Layout_Factory_Data *pd = data;
    Efl_Gfx_Entity *ui_view = event->info;
 
    if (pd->klass || pd->group || pd->style)
      efl_ui_layout_theme_set(ui_view, pd->klass, pd->group, pd->style);
+}
+
+static void
+_efl_ui_layout_factory_building(void *data, const Efl_Event *event)
+{
+   Efl_Ui_Layout_Factory_Data *pd = data;
+   Efl_Gfx_Entity *ui_view = event->info;
 
    eina_hash_foreach(pd->bind.properties, _property_bind, ui_view);
    eina_hash_foreach(pd->bind.factories, _factory_bind, ui_view);
@@ -70,6 +79,7 @@ _efl_ui_layout_factory_efl_object_constructor(Eo *obj, Efl_Ui_Layout_Factory_Dat
    pd->bind.properties = eina_hash_stringshared_new(EINA_FREE_CB(eina_stringshare_del));
    pd->bind.factories = eina_hash_stringshared_new(EINA_FREE_CB(efl_unref));
 
+   efl_event_callback_add(obj, EFL_UI_FACTORY_EVENT_ITEM_CONSTRUCTING, _efl_ui_layout_factory_constructing, pd);
    efl_event_callback_add(obj, EFL_UI_FACTORY_EVENT_ITEM_BUILDING, _efl_ui_layout_factory_building, pd);
 
    return obj;

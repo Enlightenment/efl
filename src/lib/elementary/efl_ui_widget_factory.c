@@ -147,18 +147,45 @@ _efl_ui_widget_factory_constructing(void *data EINA_UNUSED, const Efl_Event *ev)
 }
 
 
+/* The style can only be given while the widget is made, so it is set here and
+   not when it is built: by then the widget is finalized and would refuse it.
+   A model that cannot answer yet (an error, or nothing) leaves the style at
+   its default: only the factory's own create waits for the property to be
+   ready, the caching factory does not. */
 static void
-_efl_ui_widget_factory_building(void *data, const Efl_Event *ev)
+_efl_ui_widget_factory_style(void *data, const Efl_Event *ev)
 {
    Efl_Gfx_Entity *ui_view = ev->info;
    Efl_Ui_Widget_Factory_Data *pd = data;
    const Efl_Model *model;
    Eina_Value *property;
-   Efl_Ui_Bind_Part_Data *bpd;
-   Eina_Iterator *it;
    char *style;
 
+   if (!pd->style) return;
+
    model = efl_ui_view_model_get(ui_view);
+   property = efl_model_property_get(model, pd->style);
+   if (!property) return;
+   if (eina_value_type_get(property) == EINA_VALUE_TYPE_ERROR)
+     {
+        eina_value_free(property);
+        return;
+     }
+
+   style = eina_value_to_string(property);
+   if (style) efl_ui_widget_style_set(ui_view, style);
+   free(style);
+
+   eina_value_free(property);
+}
+
+static void
+_efl_ui_widget_factory_building(void *data, const Efl_Event *ev)
+{
+   Efl_Gfx_Entity *ui_view = ev->info;
+   Efl_Ui_Widget_Factory_Data *pd = data;
+   Efl_Ui_Bind_Part_Data *bpd;
+   Eina_Iterator *it;
 
    // Check property size only if not checked yet
    if (!efl_key_data_get(ui_view, "efl.ui.widget.factory.size_check"))
@@ -178,17 +205,7 @@ _efl_ui_widget_factory_building(void *data, const Efl_Event *ev)
      }
    eina_iterator_free(it);
 
-   // As we have already waited for the property to be ready, we should get the right style now
    if (!pd->style) return ;
-
-   property = efl_model_property_get(model, pd->style);
-   if (!property) return ;
-
-   style = eina_value_to_string(property);
-   if (style) efl_ui_widget_style_set(ui_view, style);
-   free(style);
-
-   eina_value_free(property);
 
    efl_key_data_set(ui_view, "efl.ui.widget.factory.cached", NULL);
 }
@@ -229,6 +246,7 @@ _efl_ui_widget_factory_releasing(void *data, const Efl_Event *ev)
 
 EFL_CALLBACKS_ARRAY_DEFINE(item_callbacks,
                            { EFL_UI_FACTORY_EVENT_ITEM_CONSTRUCTING, _efl_ui_widget_factory_constructing },
+                           { EFL_UI_FACTORY_EVENT_ITEM_CONSTRUCTING, _efl_ui_widget_factory_style },
                            { EFL_UI_FACTORY_EVENT_ITEM_BUILDING, _efl_ui_widget_factory_building },
                            { EFL_UI_FACTORY_EVENT_ITEM_RELEASING, _efl_ui_widget_factory_releasing })
 
