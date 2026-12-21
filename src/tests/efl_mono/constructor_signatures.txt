@@ -11,63 +11,66 @@
 #
 # Regenerate when preparing a release, after reviewing the changes:
 #   ninja -C build update-mono-ctor-signatures
-# one line per class: <Eolian class name> <parameter>...
-Efl.App
-Efl.Canvas.Animation
-Efl.Canvas.Gesture
-Efl.Canvas.Group
-Efl.Canvas.Image file key
-Efl.Canvas.Object
-Efl.Canvas.Polygon
-Efl.Canvas.Proxy
-Efl.Canvas.Rectangle
-Efl.Canvas.Snapshot
-Efl.Canvas.Textblock
-Efl.Canvas.Textgrid
-Efl.Core.Env
-Efl.Exe
-Efl.Input.Device
-Efl.Input.Focus
-Efl.Input.Hold
-Efl.Input.Key
-Efl.Input.Pointer
-Efl.Io.Buffer
-Efl.Io.Copier
-Efl.Io.File flags mode
-Efl.Io.Queue
-Efl.Io.Stderr
-Efl.Io.Stdin
-Efl.Io.Stdout
-Efl.Loop
-Efl.Object
-Efl.Observable
-Efl.Task
-Efl.Text_Cursor.Object
-Efl.Ui.Bg style
-Efl.Ui.Box style
-Efl.Ui.Button style
-Efl.Ui.Check style
-Efl.Ui.Collection style
-Efl.Ui.Datepicker style
-Efl.Ui.Grid style
-Efl.Ui.Image style
-Efl.Ui.Item style
-Efl.Ui.Layout style
-Efl.Ui.List style
-Efl.Ui.Pager style
-Efl.Ui.Popup style
-Efl.Ui.Position_Manager.Grid
-Efl.Ui.Position_Manager.List
-Efl.Ui.Radio style
-Efl.Ui.Scroller style
-Efl.Ui.Separator orientation style
-Efl.Ui.Slider style
-Efl.Ui.Spin style
-Efl.Ui.Spotlight.Container style
-Efl.Ui.Stack style
-Efl.Ui.Table style
-Efl.Ui.Textbox style
-Efl.Ui.Timepicker style
-Efl.Ui.Widget style
-Efl.Ui.Win winName style
-Eldbus.Model connectType connectAddress connectPriv
+# one line per class: <Eolian class name> [parent=null] <parameter>...
+# a parameter is <name>:<type>, followed by = when it has a default; parent=null
+# says the parent has one, so that a program can build the class without it.
+# A line may list names only: their types are then not checked.
+Efl.App parent=null
+Efl.Canvas.Animation parent=null
+Efl.Canvas.Gesture parent=null
+Efl.Canvas.Group parent=null
+Efl.Canvas.Image file:System.String?= key:System.String?=
+Efl.Canvas.Object parent=null
+Efl.Canvas.Polygon parent=null
+Efl.Canvas.Proxy parent=null
+Efl.Canvas.Rectangle parent=null
+Efl.Canvas.Snapshot parent=null
+Efl.Canvas.Textblock parent=null
+Efl.Canvas.Textgrid parent=null
+Efl.Core.Env parent=null
+Efl.Exe parent=null
+Efl.Input.Device parent=null
+Efl.Input.Focus parent=null
+Efl.Input.Hold parent=null
+Efl.Input.Key parent=null
+Efl.Input.Pointer parent=null
+Efl.Io.Buffer parent=null
+Efl.Io.Copier parent=null
+Efl.Io.File flags:uint?= mode:uint?=
+Efl.Io.Queue parent=null
+Efl.Io.Stderr parent=null
+Efl.Io.Stdin parent=null
+Efl.Io.Stdout parent=null
+Efl.Loop parent=null
+Efl.Object parent=null
+Efl.Observable parent=null
+Efl.Task parent=null
+Efl.Text_Cursor.Object parent=null
+Efl.Ui.Bg style:System.String?=
+Efl.Ui.Box style:System.String?=
+Efl.Ui.Button style:System.String?=
+Efl.Ui.Check style:System.String?=
+Efl.Ui.Collection style:System.String?=
+Efl.Ui.Datepicker style:System.String?=
+Efl.Ui.Grid style:System.String?=
+Efl.Ui.Image style:System.String?=
+Efl.Ui.Item style:System.String?=
+Efl.Ui.Layout style:System.String?=
+Efl.Ui.List style:System.String?=
+Efl.Ui.Pager style:System.String?=
+Efl.Ui.Popup style:System.String?=
+Efl.Ui.Position_Manager.Grid parent=null
+Efl.Ui.Position_Manager.List parent=null
+Efl.Ui.Radio style:System.String?=
+Efl.Ui.Scroller style:System.String?=
+Efl.Ui.Separator orientation:Efl.Ui.LayoutOrientation style:System.String?=
+Efl.Ui.Slider style:System.String?=
+Efl.Ui.Spin style:System.String?=
+Efl.Ui.Spotlight.Container style:System.String?=
+Efl.Ui.Stack style:System.String?=
+Efl.Ui.Table style:System.String?=
+Efl.Ui.Textbox style:System.String?=
+Efl.Ui.Timepicker style:System.String?=
+Efl.Ui.Widget style:System.String?=
+Efl.Ui.Win winName:System.String? style:System.String?=
+Eldbus.Model connectType:Eldbus.ConnectionType connectAddress:System.String? connectPriv:bool

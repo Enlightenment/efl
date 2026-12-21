@@ -5,14 +5,20 @@ usage: check_constructor_signatures.py [--update [--accept-break]] <list> <class
 
 The generated public constructor of a class takes its parent, then its options
 by position: a program that passes one by position stops compiling when a new
-option lands before it. <list> records, for every non-beta class, the names
-of those parameters: as the last release generated them for a class it shipped
-as stable, as they were when the list was last regenerated for any other: a
-class that became stable after that is checked from the next regeneration on.
-The signatures are read from what <command> (the C# generator, without
--b: beta options are not stable API) writes for each <class.eo>, and each
-recorded list has to be a prefix of the current one. A parameter added at the
-end is fine.
+option lands before it, or when the type of one changes, and one that leaves
+the parent out stops compiling when the parent loses its default. <list>
+records, for every non-beta class, its parameters: name, type and whether it
+has a default, and whether the parent has one. These are the parameters as the
+last release generated them for a class it shipped as stable, and as they were
+when the list was last regenerated for any other: a class that became stable
+after that is checked from the next regeneration on. The types are the
+spellings of the current generator (nullable) of those parameters, so a string
+of 1.29 is recorded as string?. The signatures are read from what <command>
+(the C# generator, without -b: beta options are not stable API) writes for
+each <class.eo>, and each recorded list has to be a prefix of the current one,
+with the same types. A parameter added at the end is fine, and so is a default
+that appears. A type is compared as the generator writes it, so a string that
+becomes a string? is a change of type too.
 
 With --update the list is rewritten from the current signatures instead. Do it
 when preparing a release, once the new options have been reviewed. It only
@@ -20,6 +26,7 @@ records parameters added at the end and new classes: a change that breaks a
 recorded signature is refused unless --accept-break is given as well, and
 every change it accepts is printed.
 """
+import collections
 import concurrent.futures
 import os
 import re
@@ -27,7 +34,7 @@ import subprocess
 import sys
 import tempfile
 
-from constructor_signature import constructor_parameters
+from constructor_signature import Parameter, constructor_signature
 
 HEADER = '''# The parameters, after the parent, of the public C# constructor of each stable
 # class, in order. A program passes them by position: check_constructor_signatures.py
@@ -42,8 +49,15 @@ HEADER = '''# The parameters, after the parent, of the public C# constructor of 
 #
 # Regenerate when preparing a release, after reviewing the changes:
 #   ninja -C build update-mono-ctor-signatures
-# one line per class: <Eolian class name> <parameter>...
+# one line per class: <Eolian class name> [parent=null] <parameter>...
+# a parameter is <name>:<type>, followed by = when it has a default; parent=null
+# says the parent has one, so that a program can build the class without it.
+# A line may list names only: their types are then not checked.
 '''
+
+Signature = collections.namedtuple('Signature', 'parent_optional parameters')
+
+PARENT_DEFAULT = 'parent=null'
 
 CLASS_DECLARATION = re.compile(r'^(class|abstract)\s+(@beta\s+)?([A-Za-z_][A-Za-z_0-9.]*)', re.M)
 
@@ -58,14 +72,15 @@ def stable_class_name(eo_path):
     return declaration.group(3)
 
 
-def generated_parameters(eo_path, klass, command, output_dir):
+def generated_signature(eo_path, klass, command, output_dir):
     output = os.path.join(output_dir, os.path.basename(eo_path) + '.cs')
     done = subprocess.run(command + ['-o', output, eo_path], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, universal_newlines=True)
     if done.returncode != 0:
         sys.exit('the generator failed on ' + eo_path + ':\n' + done.stdout)
     with open(output) as f:
-        return constructor_parameters(f.read(), klass.split('.')[-1])
+        signature = constructor_signature(f.read(), klass.split('.')[-1])
+    return Signature(*signature) if signature else None
 
 
 def current_signatures(eo_files, command, wanted=None):
@@ -78,11 +93,25 @@ def current_signatures(eo_files, command, wanted=None):
     with tempfile.TemporaryDirectory() as output_dir:
         workers = min(8, os.cpu_count() or 1)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            parameters = pool.map(lambda klass: generated_parameters(classes[klass], klass,
-                                                                     command, output_dir),
+            signatures = pool.map(lambda klass: generated_signature(classes[klass], klass,
+                                                                    command, output_dir),
                                   sorted(classes))
-            return {klass: names for klass, names in zip(sorted(classes), parameters)
-                    if names is not None}
+            return {klass: signature for klass, signature in zip(sorted(classes), signatures)
+                    if signature is not None}
+
+
+def format_parameter(parameter):
+    if parameter.type is None:
+        return parameter.name
+    return parameter.name + ':' + parameter.type + ('=' if parameter.optional else '')
+
+
+def parse_parameter(token):
+    name, colon, declaration = token.partition(':')
+    if not colon:
+        return Parameter(name, None, None)
+    optional = declaration.endswith('=')
+    return Parameter(name, declaration[:-1] if optional else declaration, optional)
 
 
 def recorded_signatures(path):
@@ -90,19 +119,29 @@ def recorded_signatures(path):
     with open(path) as f:
         for line in f:
             if line.strip() and not line.startswith('#'):
-                klass, *names = line.split()
-                recorded[klass] = names
+                klass, *tokens = line.split()
+                parent_optional = tokens[:1] == [PARENT_DEFAULT]
+                if parent_optional:
+                    tokens = tokens[1:]
+                recorded[klass] = Signature(parent_optional, [parse_parameter(t) for t in tokens])
     return recorded
 
 
 def explain(klass, recorded, current):
-    shown = lambda names: '(' + ', '.join(names) + ')'
-    for i, name in enumerate(recorded):
-        if i >= len(current):
-            return '%s: was %s, is %s: %s is gone' % (klass, shown(recorded), shown(current), name)
-        if current[i] != name:
-            return ('%s: was %s, is %s: %s now comes before %s' %
-                    (klass, shown(recorded), shown(current), current[i], name))
+    shown = lambda parameters: '(' + ', '.join(format_parameter(p) for p in parameters) + ')'
+    was, is_ = shown(recorded.parameters), shown(current.parameters)
+    if recorded.parent_optional and not current.parent_optional:
+        return '%s: the parent had a default and has none now: the class can no longer be built without one' % klass
+    for i, old in enumerate(recorded.parameters):
+        if i >= len(current.parameters):
+            return '%s: was %s, is %s: %s is gone' % (klass, was, is_, old.name)
+        new = current.parameters[i]
+        if new.name != old.name:
+            return '%s: was %s, is %s: %s now comes before %s' % (klass, was, is_, new.name, old.name)
+        if old.type is not None and new.type != old.type:
+            return '%s: was %s, is %s: %s was %s and is %s' % (klass, was, is_, old.name, old.type, new.type)
+        if old.optional and not new.optional:
+            return '%s: was %s, is %s: %s lost its default' % (klass, was, is_, old.name)
     return None
 
 
@@ -129,13 +168,16 @@ def update_listing(listing, recorded, current, accept_break):
         print('accepted break: ' + problem)
     for klass in sorted(current):
         if klass not in recorded:
-            print('new: %s (%s)' % (klass, ', '.join(current[klass])))
+            print('new: %s' % klass)
         elif current[klass] != recorded[klass]:
-            print('extended: %s (%s)' % (klass, ', '.join(current[klass])))
+            print('changed: %s' % klass)
     with open(listing, 'w') as f:
         f.write(HEADER)
         for klass in sorted(current):
-            f.write(' '.join([klass] + current[klass]) + '\n')
+            signature = current[klass]
+            tokens = [PARENT_DEFAULT] if signature.parent_optional else []
+            tokens += [format_parameter(p) for p in signature.parameters]
+            f.write(' '.join([klass] + tokens) + '\n')
 
 
 def main():
@@ -163,4 +205,5 @@ def main():
                  'running this script with --update --accept-break.')
 
 
-main()
+if __name__ == '__main__':
+    main()

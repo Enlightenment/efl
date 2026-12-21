@@ -230,10 +230,15 @@ test('eolian-mono-ctor-signature-reader',
   python3,
   args : [files('test_constructor_signature.py')])
 
+test('eolian-mono-ctor-signature-gate',
+  python3,
+  args : [files('test_check_constructor_signatures.py')])
+
 # The signatures of the stable classes, as the last release generated them (a
 # class that became stable since: as it was then): a new constructor option has
-# to come after them, see doc/eolian/grammar.md. The generator runs without -b,
-# the beta options are not part of them, once for each class.
+# to come after them, see doc/eolian/grammar.md, the types and defaults of the
+# shipped ones stay, and so does a default parent. The generator runs without
+# -b, the beta options are not part of them, once for each class.
 mono_ctor_signatures_command = [files('check_constructor_signatures.py'),
   files('constructor_signatures.txt'), mono_class_eo_files, '--',
   eolian_mono_gen, nullable_option, '-I', meson.current_source_dir(), eolian_include_directories,
