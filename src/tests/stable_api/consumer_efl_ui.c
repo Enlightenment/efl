@@ -53,6 +53,33 @@ build_a_form(Eo *parent)
    return box;
 }
 
+/* A small tree built in single expressions: what is set on a widget as it is
+ * created, and what it holds, are given to efl_add() instead of being set on
+ * the finished object. */
+static Eo *
+build_a_toolbar(Eo *parent)
+{
+   Eo *label = efl_add(EFL_UI_LABEL_CLASS, parent,
+                       efl_text_set(efl_added, "Volume"));
+   Eo *slider = efl_add(EFL_UI_SLIDER_CLASS, parent,
+                        efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL),
+                        efl_ui_range_limits_set(efl_added, 0.0, 100.0),
+                        efl_ui_range_value_set(efl_added, 30.0),
+                        efl_ui_range_step_set(efl_added, 5.0),
+                        efl_gfx_hint_weight_set(efl_added, 1.0, 0.0));
+   Eo *button = efl_add(EFL_UI_BUTTON_CLASS, parent,
+                        efl_text_set(efl_added, "Mute"),
+                        efl_ui_widget_disabled_set(efl_added, EINA_FALSE));
+   Eo *scroller = efl_add(EFL_UI_SCROLLER_CLASS, parent,
+                       efl_content_set(efl_added, label));
+
+   return efl_add(EFL_UI_BOX_CLASS, parent,
+                  efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL),
+                  efl_pack_end(efl_added, scroller),
+                  efl_pack_end(efl_added, slider),
+                  efl_pack_end(efl_added, button));
+}
+
 /* A window turned on its side by the application, kept out of the focus
  * chain, and told when the window manager takes it away. */
 static void
@@ -157,6 +184,7 @@ main(void)
    const void * volatile syms[] = {
       (const void *) efl_ui_button_class_get,
       (const void *) efl_ui_border_class_get,
+      (const void *) build_a_toolbar,
       (const void *) turn_a_window,
       (const void *) efl_ui_label_class_get,
       (const void *) keep_the_wheel,

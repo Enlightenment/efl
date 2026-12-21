@@ -23,6 +23,7 @@ class Efl.Ui.Check extends Efl.Ui.Layout_Base
    constructors {
       Efl.Text.text @optional @since(1.30);
       Efl.Ui.Selectable.selected @optional @since(1.30);
+      Efl.Content.content @optional @since(1.30);
    }
    implements {
       Efl.Object.constructor;

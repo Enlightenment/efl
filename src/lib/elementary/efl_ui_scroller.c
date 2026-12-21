@@ -207,7 +207,7 @@ _efl_ui_scroller_efl_content_content_set(Eo *obj,
 {
    if (sd->content)
      {
-        efl_content_set(sd->pan_obj, NULL);
+        if (sd->pan_obj) efl_content_set(sd->pan_obj, NULL);
         efl_event_callback_del(sd->content, EFL_EVENT_INVALIDATE,
                                _efl_ui_scroller_content_del_cb, obj);
         efl_del(sd->content);
@@ -227,7 +227,8 @@ _efl_ui_scroller_efl_content_content_set(Eo *obj,
    efl_event_callback_add(sd->content, EFL_EVENT_INVALIDATE,
                           _efl_ui_scroller_content_del_cb, obj);
 
-   efl_content_set(sd->pan_obj, content);
+   /* Before finalize there is no pan yet: finalize puts the content in. */
+   if (sd->pan_obj) efl_content_set(sd->pan_obj, content);
 
    efl_canvas_group_change(obj);
 
@@ -245,7 +246,7 @@ _efl_ui_scroller_efl_content_content_unset(Eo *obj EINA_UNUSED, Efl_Ui_Scroller_
 {
    Efl_Gfx_Entity *old_content = pd->content;
 
-   efl_content_unset(pd->pan_obj);
+   if (pd->pan_obj) efl_content_unset(pd->pan_obj);
    efl_ui_widget_sub_object_del(obj, old_content);
    efl_event_callback_del(pd->content, EFL_EVENT_INVALIDATE, _efl_ui_scroller_content_del_cb, obj);
    pd->content = NULL;
@@ -323,6 +324,13 @@ _efl_ui_scroller_efl_object_finalize(Eo *obj,
                           _efl_ui_scroller_pan_resized_cb, obj);
 
    efl_event_callback_add(obj, EFL_UI_FOCUS_MANAGER_EVENT_MANAGER_FOCUS_CHANGED, _focused_element, obj);
+
+   /* A content given at construction had no pan to go into yet. */
+   if (sd->content)
+     {
+        efl_content_set(sd->pan_obj, sd->content);
+        efl_canvas_group_change(obj);
+     }
    return obj;
 }
 

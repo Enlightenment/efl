@@ -501,6 +501,69 @@ EFL_START_TEST (efl_ui_box_pack_unpack)
 }
 EFL_END_TEST
 
+/* Efl.Pack_Linear.pack_end is a constructor of the box: each call packs one
+ * more child, in the order given, and the layout places them. */
+EFL_START_TEST (efl_ui_box_pack_end_at_construction)
+{
+   Eo *kids[3];
+   Eo *box, *o;
+   Eina_Iterator *itr;
+   Eina_Rect g, previous = EINA_RECT(0, 0, 0, 0);
+   int i;
+
+   for (i = 0; i < 3; i++)
+     {
+        kids[i] = efl_add(EFL_UI_BOX_CLASS, win);
+        efl_gfx_hint_size_min_set(kids[i], EINA_SIZE2D(40, 10 * (i + 1)));
+        efl_gfx_hint_weight_set(kids[i], 0, 0);
+     }
+
+   box = efl_add(EFL_UI_BOX_CLASS, win,
+                 efl_pack_end(efl_added, kids[0]),
+                 efl_pack_end(efl_added, kids[1]),
+                 efl_pack_end(efl_added, kids[2]));
+   ck_assert(box != NULL);
+   ck_assert_int_eq(efl_content_count(box), 3);
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert_ptr_eq(efl_pack_content_get(box, i), kids[i]);
+        ck_assert_int_eq(efl_pack_index_get(box, kids[i]), i);
+        ck_assert_ptr_eq(efl_ui_widget_parent_get(kids[i]), box);
+     }
+
+   i = 0;
+   itr = efl_content_iterate(box);
+   EINA_ITERATOR_FOREACH(itr, o)
+     ck_assert_ptr_eq(o, kids[i++]);
+   eina_iterator_free(itr);
+   ck_assert_int_eq(i, 3);
+
+   efl_gfx_entity_geometry_set(box, EINA_RECT(0, 0, 100, 300));
+   efl_canvas_group_calculate(box);
+   get_me_to_those_events(win);
+   efl_canvas_group_calculate(box);
+   for (i = 0; i < 3; i++)
+     {
+        g = efl_gfx_entity_geometry_get(kids[i]);
+        ck_assert_int_eq(g.h, 10 * (i + 1));
+        ck_assert_int_gt(g.w, 0);
+        ck_assert_int_le(g.x + g.w, 100);
+        ck_assert_int_ge(g.y, previous.y + previous.h);
+        previous = g;
+     }
+   ck_assert_int_le(previous.y + previous.h, 300);
+
+   /* The children belong to the box: deleting it deletes them. */
+   efl_ref(kids[0]);
+   efl_ref(kids[2]);
+   efl_del(box);
+   ck_assert(efl_invalidated_get(kids[0]));
+   ck_assert(efl_invalidated_get(kids[2]));
+   efl_unref(kids[0]);
+   efl_unref(kids[2]);
+}
+EFL_END_TEST
+
 EFL_START_TEST (efl_ui_box_properties)
 {
    double h, v;
@@ -950,6 +1013,7 @@ void efl_ui_test_box(TCase *tc)
    tcase_add_test(tc, efl_ui_box_size);
    tcase_add_test(tc, efl_ui_box_pack_unpack);
    tcase_add_test(tc, efl_ui_box_properties);
+   tcase_add_test(tc, efl_ui_box_pack_end_at_construction);
    tcase_add_test(tc, efl_ui_box_internal);
    tcase_add_test(tc, efl_ui_box_focus_order);
    tcase_add_test(tc, efl_ui_box_child_taken_by_another_box);

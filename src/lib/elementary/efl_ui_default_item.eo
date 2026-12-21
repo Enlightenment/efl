@@ -26,6 +26,7 @@ abstract Efl.Ui.Default_Item extends Efl.Ui.Item implements
    }
    constructors {
       Efl.Text.text @optional @since(1.30);
+      Efl.Content.content @optional @since(1.30);
    }
    implements {
       Efl.Text.text { get; set; }

@@ -26,6 +26,7 @@ class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Input.Clickable, E
    }
    constructors {
       Efl.Text.text @optional @since(1.30);
+      Efl.Content.content @optional @since(1.30);
    }
    implements {
       class.constructor;

@@ -31,6 +31,9 @@ class Efl.Ui.Table extends Efl.Ui.Widget implements Efl.Pack_Table, Efl.Pack_Lay
          }
       }
    }
+   constructors {
+      Efl.Pack_Table.pack_table @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.invalidate;

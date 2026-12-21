@@ -417,10 +417,136 @@ EFL_START_TEST(efl_ui_test_constructors_radio_group)
 }
 EFL_END_TEST
 
+/* Efl.Content.content is a constructor of the classes below: the child is
+ * given from the efl_add() arguments, and has to be the container's content,
+ * widget child and laid out inside it once it is finalized. */
+static void
+_content_check(Eo *win, Eo *container, Eo *child, const char *name)
+{
+   Eina_Rect c, g;
+
+   ck_assert_msg(container != NULL, "%s: not created", name);
+   ck_assert_msg(efl_content_get(container) == child, "%s: content", name);
+   ck_assert_msg(efl_ui_widget_parent_get(child) == container, "%s: parent", name);
+   ck_assert_msg(!efl_invalidated_get(child), "%s: child deleted", name);
+
+   efl_gfx_entity_geometry_set(container, EINA_RECT(20, 30, 200, 150));
+   efl_gfx_entity_visible_set(container, EINA_TRUE);
+   get_me_to_those_events(win);
+   efl_canvas_group_calculate(container);
+   get_me_to_those_events(win);
+
+   ck_assert_msg(efl_content_get(container) == child, "%s: content after calc", name);
+   ck_assert_msg(efl_ui_widget_parent_get(child) == container, "%s: parent after calc", name);
+   ck_assert_msg(efl_gfx_entity_visible_get(child), "%s: child hidden", name);
+   c = efl_gfx_entity_geometry_get(container);
+   g = efl_gfx_entity_geometry_get(child);
+   {
+      ck_assert_msg(g.w > 0 && g.h > 0, "%s: child has no size", name);
+      ck_assert_msg(g.x >= c.x && g.y >= c.y &&
+                    g.x + g.w <= c.x + c.w && g.y + g.h <= c.y + c.h,
+                    "%s: child (%d, %d, %d, %d) is outside the container (%d, %d, %d, %d)",
+                    name, g.x, g.y, g.w, g.h, c.x, c.y, c.w, c.h);
+   }
+
+   efl_ref(child);
+   efl_del(container);
+   ck_assert_msg(efl_invalidated_get(child), "%s: child outlives the container", name);
+   efl_unref(child);
+}
+
+EFL_START_TEST(efl_ui_test_content_at_construction)
+{
+   /* The subclasses inherit the constructor: radio from check. */
+   static const struct { const char *name; const Efl_Class *(*klass)(void); } t[] = {
+#define CONTENT_ENTRY(_n) { #_n, efl_ui_##_n##_class_get }
+      CONTENT_ENTRY(scroller),
+      CONTENT_ENTRY(popup),
+      CONTENT_ENTRY(button),
+      CONTENT_ENTRY(check),
+      CONTENT_ENTRY(radio),
+      CONTENT_ENTRY(list_default_item),
+#undef CONTENT_ENTRY
+   };
+   Eo *win = win_add(NULL, "content", EFL_UI_WIN_TYPE_BASIC);
+   unsigned int i;
+
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(400, 300));
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(t); i++)
+     {
+        Eo *child = efl_add(EFL_UI_BOX_CLASS, win);
+        Eo *container;
+
+        efl_gfx_hint_size_min_set(child, EINA_SIZE2D(20, 20));
+        container = efl_add(t[i].klass(), win, efl_content_set(efl_added, child));
+        _content_check(win, container, child, t[i].name);
+     }
+}
+EFL_END_TEST
+
+/* A scroller has no pan before it is finalized: what is done to its content
+ * until then has to end up in the pan all the same. */
+static Eo *
+_scroller_child(Eo *win)
+{
+   Eo *child = efl_add(EFL_UI_BOX_CLASS, win);
+
+   efl_gfx_hint_size_min_set(child, EINA_SIZE2D(20, 20));
+   return child;
+}
+
+EFL_START_TEST(efl_ui_test_scroller_content_replaced_in_construction)
+{
+   Eo *win = win_add(NULL, "scroller", EFL_UI_WIN_TYPE_BASIC);
+   Eo *first = _scroller_child(win);
+   Eo *second = _scroller_child(win);
+   Eo *scroller;
+
+   efl_ref(first);
+   scroller = efl_add(EFL_UI_SCROLLER_CLASS, win,
+                      efl_content_set(efl_added, first),
+                      efl_content_set(efl_added, second));
+   ck_assert(efl_invalidated_get(first));
+   efl_unref(first);
+   _content_check(win, scroller, second, "scroller replaced");
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_test_scroller_content_removed_in_construction)
+{
+   Eo *win = win_add(NULL, "scroller", EFL_UI_WIN_TYPE_BASIC);
+   Eo *first = _scroller_child(win);
+   Eo *second = _scroller_child(win);
+   Eo *scroller;
+
+   efl_ref(first);
+   scroller = efl_add(EFL_UI_SCROLLER_CLASS, win,
+                      efl_content_set(efl_added, first),
+                      efl_content_set(efl_added, NULL));
+   ck_assert(efl_invalidated_get(first));
+   efl_unref(first);
+   ck_assert_ptr_eq(efl_content_get(scroller), NULL);
+   ck_assert(efl_content_set(scroller, second));
+   _content_check(win, scroller, second, "scroller set after removal");
+
+   first = _scroller_child(win);
+   scroller = efl_add(EFL_UI_SCROLLER_CLASS, win,
+                      efl_content_set(efl_added, first),
+                      efl_content_unset(efl_added));
+   ck_assert_ptr_eq(efl_content_get(scroller), NULL);
+   ck_assert(!efl_invalidated_get(first));
+   ck_assert(efl_content_set(scroller, first));
+   _content_check(win, scroller, first, "scroller set after unset");
+}
+EFL_END_TEST
+
 void efl_ui_test_constructors(TCase *tc)
 {
    tcase_add_test(tc, efl_ui_test_constructors_table);
    tcase_add_test(tc, efl_ui_test_constructors_radio_group);
    tcase_add_test(tc, efl_ui_test_constructors_disabled_refuses_input);
    tcase_add_test(tc, efl_ui_test_constructors_zoomable_icon_then_file);
+   tcase_add_test(tc, efl_ui_test_content_at_construction);
+   tcase_add_test(tc, efl_ui_test_scroller_content_replaced_in_construction);
+   tcase_add_test(tc, efl_ui_test_scroller_content_removed_in_construction);
 }

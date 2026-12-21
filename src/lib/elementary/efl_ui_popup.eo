@@ -122,6 +122,9 @@ class Efl.Ui.Popup extends Efl.Ui.Layout_Base implements Efl.Content, Efl.Ui.Foc
    parts {
       backwall: Efl.Ui.Popup_Part_Backwall; [[A backwall behind the Popup.]]
    }
+   constructors {
+      Efl.Content.content @optional @since(1.30);
+   }
    implements {
       Efl.Ui.Widget.theme_apply;
       Efl.Object.constructor;

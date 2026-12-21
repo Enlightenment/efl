@@ -474,6 +474,77 @@ EFL_START_TEST (efl_ui_table_pack_table)
 }
 EFL_END_TEST
 
+/* Efl.Pack_Table.pack_table is a constructor of the table: each call puts
+ * one more child at its cell. */
+EFL_START_TEST (efl_ui_table_pack_table_at_construction)
+{
+   Eo *kids[3];
+   Eo *a, *b, *c, *table;
+   int col, row, cols, rows, colspan, rowspan;
+   int i;
+
+   for (i = 0; i < 3; i++)
+     {
+        kids[i] = efl_add(EFL_UI_BOX_CLASS, win);
+        efl_gfx_hint_size_min_set(kids[i], EINA_SIZE2D(30, 20));
+     }
+   a = kids[0];
+   b = kids[1];
+   c = kids[2];
+
+   table = efl_add(EFL_UI_TABLE_CLASS, win,
+                   efl_pack_table(efl_added, a, 0, 0, 1, 1),
+                   efl_pack_table(efl_added, b, 1, 0, 1, 1),
+                   efl_pack_table(efl_added, c, 1, 2, 1, 1));
+   ck_assert(table != NULL);
+
+   efl_pack_table_size_get(table, &cols, &rows);
+   ck_assert_int_eq(cols, 2);
+   ck_assert_int_eq(rows, 3);
+   ck_assert_int_eq(efl_content_count(table), 3);
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 0, 0), a);
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 1, 0), b);
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 1, 2), c);
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 0, 1), NULL);
+   for (i = 0; i < 3; i++)
+     ck_assert_ptr_eq(efl_ui_widget_parent_get(kids[i]), table);
+
+   efl_pack_table_cell_column_get(table, c, &col, &colspan);
+   efl_pack_table_cell_row_get(table, c, &row, &rowspan);
+   ck_assert_int_eq(col, 1);
+   ck_assert_int_eq(colspan, 1);
+   ck_assert_int_eq(row, 2);
+   ck_assert_int_eq(rowspan, 1);
+
+   efl_gfx_entity_geometry_set(table, EINA_RECT(0, 0, 200, 300));
+   efl_canvas_group_calculate(table);
+   get_me_to_those_events(win);
+   efl_canvas_group_calculate(table);
+   {
+      Eina_Rect ga = efl_gfx_entity_geometry_get(a);
+      Eina_Rect gb = efl_gfx_entity_geometry_get(b);
+      Eina_Rect gc = efl_gfx_entity_geometry_get(c);
+
+      ck_assert_int_eq(ga.x, 0);
+      ck_assert_int_eq(ga.y, 0);
+      ck_assert_int_eq(gb.y, ga.y);
+      ck_assert_int_gt(gb.x, ga.x);
+      ck_assert_int_eq(gc.x, gb.x);
+      ck_assert_int_gt(gc.y, gb.y);
+      ck_assert_int_le(gc.x + gc.w, 200);
+      ck_assert_int_le(gc.y + gc.h, 300);
+   }
+
+   efl_ref(a);
+   efl_ref(c);
+   efl_del(table);
+   ck_assert(efl_invalidated_get(a));
+   ck_assert(efl_invalidated_get(c));
+   efl_unref(a);
+   efl_unref(c);
+}
+EFL_END_TEST
+
 EFL_START_TEST (efl_ui_table_properties)
 {
    double h, v;
@@ -1056,4 +1127,5 @@ void efl_ui_test_table(TCase *tc)
    tcase_add_test(tc, efl_ui_table_hint_cell_huge_span_at_pack);
    tcase_add_test(tc, efl_ui_table_hint_cell_huge_span_at_change);
    tcase_add_test(tc, efl_ui_table_hint_cell_pack_of_packed_child);
+   tcase_add_test(tc, efl_ui_table_pack_table_at_construction);
 }

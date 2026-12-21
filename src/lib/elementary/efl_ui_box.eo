@@ -46,6 +46,7 @@ class Efl.Ui.Box extends Efl.Ui.Widget implements Efl.Pack_Linear, Efl.Pack_Layo
    }
    constructors {
       Efl.Ui.Layout_Orientable.orientation @optional @since(1.30);
+      Efl.Pack_Linear.pack_end @optional @since(1.30);
    }
    implements {
       Efl.Object.constructor;
