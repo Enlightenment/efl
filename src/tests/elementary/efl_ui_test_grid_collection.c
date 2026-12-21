@@ -23,6 +23,7 @@ static void
 item_container_teardown()
 {
    item_container = NULL;
+   efl_unref(position_manager);
    position_manager = NULL;
    win = NULL;
 }
