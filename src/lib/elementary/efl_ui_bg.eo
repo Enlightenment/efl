@@ -9,6 +9,10 @@ class Efl.Ui.Bg extends Efl.Ui.Layout_Base
 
      @since 1.23
    ]]
+   constructors {
+      Efl.File.file @optional @since(1.30);
+      Efl.File.key @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;

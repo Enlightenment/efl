@@ -139,6 +139,12 @@ class Efl.Ui.Textbox extends Efl.Ui.Layout_Base implements Efl.Input.Clickable,
 
                   @since 1.30]]
    }
+   constructors {
+      Efl.Text.text @optional @since(1.30);
+      Efl.Text_Interactive.editable @optional @since(1.30);
+      Efl.Text_Format.multiline @optional @since(1.30);
+      .scrollable @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.finalize;

@@ -40,6 +40,9 @@ class Efl.Ui.Radio extends Efl.Ui.Check implements Efl.Access.Widget.Action
          }
       }
    }
+   constructors {
+      .state_value @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;

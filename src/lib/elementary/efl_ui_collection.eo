@@ -75,6 +75,9 @@ class Efl.Ui.Collection extends Efl.Ui.Layout_Base implements
          }
       }
    }
+   constructors {
+      Efl.Ui.Multi_Selectable.select_mode @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.finalize;

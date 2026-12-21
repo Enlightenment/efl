@@ -68,6 +68,11 @@ class Efl.Ui.Image extends Efl.Ui.Widget implements Efl.Input.Clickable, Efl.Ui.
          }
       }
    }
+   constructors {
+      Efl.File.file @optional @since(1.30);
+      Efl.File.key @optional @since(1.30);
+      .icon @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.invalidate;

@@ -30,6 +30,9 @@ class Efl.Ui.Label extends Efl.Ui.Layout_Base
 
      @since 1.30
    ]]
+   constructors {
+      Efl.Text.text @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;

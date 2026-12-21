@@ -108,6 +108,11 @@ class Efl.Ui.Collection_View extends Efl.Ui.Layout_Base implements
         }
       }
    }
+   constructors {
+      Efl.Ui.View.model @optional @since(1.30);
+      .factory @optional @since(1.30);
+      Efl.Ui.Multi_Selectable.select_mode @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.finalize;

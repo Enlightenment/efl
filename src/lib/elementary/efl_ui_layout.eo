@@ -12,6 +12,10 @@ class Efl.Ui.Layout extends Efl.Ui.Layout_Base implements Efl.Ui.Busy, Efl.File
      @since 1.22
    ]]
    data: null;
+   constructors {
+      Efl.File.file @optional @since(1.30);
+      Efl.File.key @optional @since(1.30);
+   }
    implements {
       Efl.File.file { get; set; }
       Efl.File.key { get; set; }

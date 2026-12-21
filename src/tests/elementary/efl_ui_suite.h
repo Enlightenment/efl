@@ -21,6 +21,7 @@
   }
 
 void efl_ui_test_box(TCase *tc);
+void efl_ui_test_constructors(TCase *tc);
 void efl_ui_test_box_flow(TCase *tc);
 void efl_ui_test_box_stack(TCase *tc);
 void efl_ui_test_table(TCase *tc);

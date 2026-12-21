@@ -184,6 +184,7 @@ efl_ui_suite_src = [
   'efl_ui_test_group_item.c',
   'efl_ui_test_text.c',
   'efl_ui_test_theme_pairs.c',
+  'efl_ui_test_constructors.c',
   'efl_ui_test_vg_animation.c',
   'custom_gesture.c',
   'custom_recognizer.c',

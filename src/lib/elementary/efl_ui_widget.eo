@@ -473,7 +473,10 @@ abstract Efl.Ui.Widget extends Efl.Canvas.Group implements Efl.Access.Object,
       Efl.Ui.Property_Bind.property_bind;
    }
    constructors {
+      /* The order of entries across classes does not matter before
+       * finalize: the theme is applied then, with whatever was set. */
       .style @optional @construct_only;
+      .disabled @optional @since(1.30);
    }
    events {
       language,changed: void; [[Emitted after this widget's language changed, so

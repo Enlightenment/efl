@@ -20,6 +20,10 @@ class Efl.Ui.Check extends Efl.Ui.Layout_Base
                 each side of the knob for the two states: parts $[efl.ontext]
                 and $[efl.offtext].]]
    }
+   constructors {
+      Efl.Text.text @optional @since(1.30);
+      Efl.Ui.Selectable.selected @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Ui.Widget.on_access_activate;

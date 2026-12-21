@@ -24,6 +24,9 @@ abstract Efl.Ui.Default_Item extends Efl.Ui.Item implements
      extra : Efl.Ui.Layout_Part_Content; [[The extra part for default items.
                                            This is used for additional details or badges.]]
    }
+   constructors {
+      Efl.Text.text @optional @since(1.30);
+   }
    implements {
       Efl.Text.text { get; set; }
       Efl.Text_Markup.markup { get; set; }

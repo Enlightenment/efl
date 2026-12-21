@@ -8,6 +8,11 @@ Efl.Ui.Format, Efl.Access.Widget.Action
 
      @since 1.23
    ]]
+   constructors {
+      /* The limits first: a value outside the current limits is refused. */
+      Efl.Ui.Range_Display.range_limits @optional @since(1.30);
+      Efl.Ui.Range_Display.range_value @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;

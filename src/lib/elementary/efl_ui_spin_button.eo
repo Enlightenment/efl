@@ -63,6 +63,10 @@ class Efl.Ui.Spin_Button extends Efl.Ui.Spin
          }
       }
    }
+   constructors {
+      Efl.Ui.Layout_Orientable.orientation @optional @since(1.30);
+      Efl.Ui.Range_Interactive.range_step @optional @since(1.30);
+   }
    implements {
       Efl.Object.constructor;
       Efl.Ui.Widget.theme_apply;

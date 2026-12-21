@@ -24,6 +24,9 @@ class Efl.Ui.Button extends Efl.Ui.Layout_Base implements Efl.Input.Clickable, E
       overlay; [[A plate that lets the content under it go on showing
                  through, for a button put over a picture or a video.]]
    }
+   constructors {
+      Efl.Text.text @optional @since(1.30);
+   }
    implements {
       class.constructor;
       Efl.Object.constructor;
