@@ -694,6 +694,24 @@ EFL_START_TEST(ecore_test_ecore_main_loop_event_flush_before_delivery)
 }
 EFL_END_TEST
 
+/* Same, for an event deleted outside of any walk of the queue. */
+EFL_START_TEST(ecore_test_ecore_main_loop_event_del_before_delivery)
+{
+   Ecore_Event *event;
+   int freed = 0;
+   int type;
+
+   type = ecore_event_type_new();
+   fail_if(type < 1);
+
+   event = ecore_event_add(type, malloc(1), _dropped_event_free, &freed);
+   fail_if(!event);
+   efl_del((Eo *)event);
+
+   ck_assert_int_eq(freed, 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(ecore_test_ecore_main_loop_event)
 {
    Ecore_Event_Handler *handler, *handler2, *handler3;
@@ -931,6 +949,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_prepare_nested);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_flush_before_delivery);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_event_del_before_delivery);
 #if 0
    tcase_add_test(tc, ecore_test_ecore_main_loop_timer_inner);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_recursive);
