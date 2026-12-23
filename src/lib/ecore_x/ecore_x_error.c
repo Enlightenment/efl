@@ -17,6 +17,7 @@ static void (*_error_func)(void *data) = NULL;
 static void *_error_data = NULL;
 static void (*_io_error_func)(void *data) = NULL;
 static void *_io_error_data = NULL;
+static Eina_Bool _io_error_lock = EINA_FALSE;
 static int _error_request_code = 0;
 static int _error_code = 0;
 static Ecore_X_ID _error_resource_id = 0;
@@ -47,8 +48,22 @@ EAPI void
 ecore_x_io_error_handler_set(void (*func)(void *data),
                              const void *data)
 {
+   if (_io_error_lock) return;
    _io_error_func = func;
    _io_error_data = (void *)data;
+}
+
+/**
+ * Set if I/O error handled is locked in place and cannot be set
+ * @param lock if the handler is locked or not
+ *
+ * Set the X I/O error handler lock state
+ * @since 1.30
+ */
+EAPI void
+ecore_x_io_error_handler_lock_set(Eina_Bool lock)
+{
+   _io_error_lock = lock;
 }
 
 /**
