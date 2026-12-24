@@ -92,6 +92,18 @@ open_a_window(void)
                   efl_ui_win_autohide_set(efl_added, EINA_TRUE));
 }
 
+/* A window for a GL view: hardware rendering with depth and stencil buffers. */
+static Eo *
+open_a_gl_window(void)
+{
+   return efl_add(EFL_UI_WIN_CLASS, efl_main_loop_get(),
+                  efl_ui_win_name_set(efl_added, "gl"),
+                  efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                  efl_ui_win_gl_depth_set(efl_added, 24),
+                  efl_ui_win_gl_stencil_set(efl_added, 8),
+                  efl_ui_win_gl_msaa_set(efl_added, EFL_UI_WIN_GL_MSAA_LOW));
+}
+
 /* A window turned on its side by the application, kept out of the focus
  * chain, and told when the window manager takes it away. */
 static void
@@ -198,6 +210,7 @@ main(void)
       (const void *) efl_ui_border_class_get,
       (const void *) build_a_toolbar,
       (const void *) open_a_window,
+      (const void *) open_a_gl_window,
       (const void *) turn_a_window,
       (const void *) efl_ui_label_class_get,
       (const void *) keep_the_wheel,

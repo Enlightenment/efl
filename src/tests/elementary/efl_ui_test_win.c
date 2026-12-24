@@ -1322,6 +1322,141 @@ EFL_START_TEST(efl_ui_win_test_construction_options)
 }
 EFL_END_TEST
 
+/* The acceleration properties, and what they come to in the configuration's
+ * syntax, which is what legacy code still reads back. */
+EFL_START_TEST(efl_ui_win_test_accel)
+{
+   Efl_Ui_Win *win;
+
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "accel"),
+                     efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                     efl_ui_win_gl_depth_set(efl_added, 24),
+                     efl_ui_win_gl_stencil_set(efl_added, 8),
+                     efl_ui_win_gl_msaa_set(efl_added, EFL_UI_WIN_GL_MSAA_MID));
+   ck_assert_ptr_ne(win, NULL);
+   ck_assert_int_eq(efl_ui_win_accel_get(win), EFL_UI_WIN_ACCEL_HARDWARE);
+   ck_assert_int_eq(efl_ui_win_gl_depth_get(win), 24);
+   ck_assert_int_eq(efl_ui_win_gl_stencil_get(win), 8);
+   ck_assert_int_eq(efl_ui_win_gl_msaa_get(win), EFL_UI_WIN_GL_MSAA_MID);
+   ck_assert_str_eq(elm_win_accel_preference_get(win), "hw:depth24:stencil8:msaa_mid");
+
+   EXPECT_ERROR_START;
+   efl_ui_win_accel_set(win, EFL_UI_WIN_ACCEL_SOFTWARE);
+   efl_ui_win_gl_depth_set(win, 16);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_ui_win_accel_get(win), EFL_UI_WIN_ACCEL_HARDWARE);
+   ck_assert_int_eq(efl_ui_win_gl_depth_get(win), 24);
+   efl_unref(win);
+
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "soft"),
+                     efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_SOFTWARE),
+                     efl_ui_win_gl_depth_set(efl_added, 24));
+   ck_assert_str_eq(elm_win_accel_preference_get(win), "none");
+   efl_unref(win);
+
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "negative"),
+                     efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                     efl_ui_win_gl_depth_set(efl_added, -1),
+                     efl_ui_win_gl_stencil_set(efl_added, -1));
+   ck_assert_int_eq(efl_ui_win_gl_depth_get(win), 0);
+   ck_assert_int_eq(efl_ui_win_gl_stencil_get(win), 0);
+   ck_assert_str_eq(elm_win_accel_preference_get(win), "hw");
+   efl_unref(win);
+
+   /* nothing asked for: the configuration decides, no buffers, no multisampling */
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL, efl_ui_win_name_set(efl_added, "plain"));
+   ck_assert_int_eq(efl_ui_win_accel_get(win), EFL_UI_WIN_ACCEL_DEFAULT);
+   ck_assert_int_eq(efl_ui_win_gl_depth_get(win), 0);
+   ck_assert_int_eq(efl_ui_win_gl_stencil_get(win), 0);
+   ck_assert_int_eq(efl_ui_win_gl_msaa_get(win), EFL_UI_WIN_GL_MSAA_NONE);
+   efl_unref(win);
+}
+EFL_END_TEST
+
+/* One level of multisampling, one suffix: a table of suffixes indexed the
+ * wrong way round would still give back what was set. */
+EFL_START_TEST(efl_ui_win_test_accel_msaa_string)
+{
+   static const struct
+   {
+      Efl_Ui_Win_Gl_Msaa msaa;
+      const char *pref;
+   } levels[] = {
+      { EFL_UI_WIN_GL_MSAA_NONE, "hw" },
+      { EFL_UI_WIN_GL_MSAA_LOW, "hw:msaa_low" },
+      { EFL_UI_WIN_GL_MSAA_MID, "hw:msaa_mid" },
+      { EFL_UI_WIN_GL_MSAA_HIGH, "hw:msaa_high" },
+   };
+   Efl_Ui_Win *win;
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(levels); i++)
+     {
+        win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                          efl_ui_win_name_set(efl_added, "msaa"),
+                          efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                          efl_ui_win_gl_msaa_set(efl_added, levels[i].msaa));
+        ck_assert_int_eq(efl_ui_win_gl_msaa_get(win), levels[i].msaa);
+        ck_assert_str_eq(elm_win_accel_preference_get(win), levels[i].pref);
+        efl_unref(win);
+     }
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_win_test_accel_out_of_range)
+{
+   Efl_Ui_Win *win;
+
+   EXPECT_ERROR_START;
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "range"),
+                     efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                     efl_ui_win_gl_msaa_set(efl_added, EFL_UI_WIN_GL_MSAA_LOW),
+                     efl_ui_win_accel_set(efl_added, (Efl_Ui_Win_Accel)-1),
+                     efl_ui_win_gl_msaa_set(efl_added, (Efl_Ui_Win_Gl_Msaa)7));
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_ui_win_accel_get(win), EFL_UI_WIN_ACCEL_HARDWARE);
+   ck_assert_int_eq(efl_ui_win_gl_msaa_get(win), EFL_UI_WIN_GL_MSAA_LOW);
+   ck_assert_str_eq(elm_win_accel_preference_get(win), "hw:msaa_low");
+   efl_unref(win);
+}
+EFL_END_TEST
+
+/* With the buffer engine forced, the engine named by ELM_ENGINE is only
+ * tried first when the window ends up hardware accelerated. Otherwise the
+ * list starts with the X11 engine, which is not a buffer. */
+EFL_START_TEST(efl_ui_win_test_accel_environment_wins)
+{
+   Efl_Ui_Win *win;
+   Eina_Stringshare *preferred;
+   Ecore_Evas *ee;
+
+   if (eina_streq(getenv("ELM_ENGINE"), "buffer"))
+     {
+        preferred = eina_stringshare_add(elm_config_preferred_engine_get());
+        elm_config_preferred_engine_set(NULL);
+        setenv("ELM_ACCEL", "hw", 1);
+
+        win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                          efl_ui_win_name_set(efl_added, "environment"),
+                          efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_SOFTWARE));
+
+        unsetenv("ELM_ACCEL");
+        elm_config_preferred_engine_set(preferred);
+        eina_stringshare_del(preferred);
+
+        ck_assert_ptr_ne(win, NULL);
+        ck_assert_str_eq(elm_win_accel_preference_get(win), "none");
+        ee = ecore_evas_ecore_evas_get(evas_object_evas_get(win));
+        ck_assert_str_eq(ecore_evas_engine_name_get(ee), "buffer");
+        efl_unref(win);
+     }
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_win_test_focus_skip)
 {
    Efl_Ui_Win *win;
@@ -1408,5 +1543,9 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_background_part);
    tcase_add_test(tc, efl_ui_win_test_autodel);
    tcase_add_test(tc, efl_ui_win_test_construction_options);
+   tcase_add_test(tc, efl_ui_win_test_accel);
+   tcase_add_test(tc, efl_ui_win_test_accel_msaa_string);
+   tcase_add_test(tc, efl_ui_win_test_accel_out_of_range);
+   tcase_add_test(tc, efl_ui_win_test_accel_environment_wins);
    tcase_add_test(tc, efl_ui_win_test_config);
 }

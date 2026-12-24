@@ -110,6 +110,37 @@ enum Efl.Ui.Win_Move_Resize_Mode
    right = (1 << 4)    [[Start resizing window to the right]]
 }
 
+enum Efl.Ui.Win_Accel
+{
+   [[How a window would like to be rendered.
+
+     See @Efl.Ui.Win.accel.
+
+     @since 1.30
+   ]]
+   default = 0, [[Follow the configuration: the global acceleration
+                  preference, or software when there is none.]]
+   software,    [[Render in software.]]
+   hardware,    [[Render with hardware acceleration (OpenGL) when the
+                  platform offers it, falling back to software when it
+                  does not.]]
+}
+
+enum Efl.Ui.Win_Gl_Msaa
+{
+   [[How much multisample anti-aliasing a hardware-accelerated window's
+     surface should have.
+
+     See @Efl.Ui.Win.gl_msaa.
+
+     @since 1.30
+   ]]
+   none = 0, [[No multisampling.]]
+   low,      [[The lowest number of samples the driver offers.]]
+   mid,      [[A medium number of samples.]]
+   high,     [[The highest number of samples the driver offers.]]
+}
+
 class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.Window,
                   Efl.Ui.Busy, Efl.Access.Component, Efl.Access.Widget.Action,
                   Efl.Content, Efl.Input.State, Efl.Input.Interface, Efl.Screen,
@@ -159,6 +190,85 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          values {
             constrain: bool; [[$true to restrict the window's maximum size.]]
+         }
+      }
+      @property accel {
+         [[How this window would like to be rendered.
+
+           This is a constructor property and can only be set before
+           @Efl.Object.finalize. It is a preference: the $ELM_ACCEL
+           environment variable and the global "accel_preference_override"
+           configuration option both take precedence, and hardware
+           acceleration falls back to software where it is not available.
+
+           A window that needs a depth, stencil or multisampled surface,
+           for instance to host a GL view with direct rendering, asks for
+           hardware acceleration here and for the buffers with
+           @.gl_depth, @.gl_stencil and @.gl_msaa.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            accel: Efl.Ui.Win_Accel; [[The preference. The default is
+                                       @Efl.Ui.Win_Accel.default.]]
+         }
+      }
+      @property gl_depth {
+         [[The number of depth bits a hardware-accelerated window's surface
+           should have, or 0 for no depth buffer.
+
+           This is a constructor property and is only used with
+           @Efl.Ui.Win_Accel.hardware. What the driver provides is not
+           guaranteed.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            bits: int; [[Depth bits, for instance 16 or 24. The default is 0.]]
+         }
+      }
+      @property gl_stencil {
+         [[The number of stencil bits a hardware-accelerated window's surface
+           should have, or 0 for no stencil buffer.
+
+           This is a constructor property and is only used with
+           @Efl.Ui.Win_Accel.hardware. What the driver provides is not
+           guaranteed.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            bits: int; [[Stencil bits, for instance 1 or 8. The default is 0.]]
+         }
+      }
+      @property gl_msaa {
+         [[How much multisampling a hardware-accelerated window's surface
+           should have.
+
+           This is a constructor property and is only used with
+           @Efl.Ui.Win_Accel.hardware.
+
+           @since 1.30
+         ]]
+         set {
+         }
+         get {
+         }
+         values {
+            msaa: Efl.Ui.Win_Gl_Msaa; [[The amount. The default is
+                                        @Efl.Ui.Win_Gl_Msaa.none.]]
          }
       }
       @property focus_skip {
@@ -393,57 +503,6 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
          }
          values {
             type: Efl.Ui.Win_Type(Efl.Ui.Win_Type.basic); [[Window type]]
-         }
-      }
-      @property accel_preference @beta {
-         [[The hardware acceleration preference for this window.
-
-           This is a constructor function and can only be called before
-           @Efl.Object.finalize.
-
-           This property overrides the global EFL configuration option
-           "accel_preference" for this single window, and accepts the same
-           syntax.
-
-           The $accel string is a freeform C string that indicates
-           what kind of acceleration is preferred. Here "acceleration" generally
-           refers to rendering and the hardware with which the unit application renders GUIs.
-           This may or may not be honored but a best attempt will
-           be made. Known strings are as follows:
-
-           "gl", "opengl" - try use OpenGL.
-           "3d" - try to use a 3d acceleration unit.
-           "hw", "hardware", "accel" - try any acceleration unit (best possible)
-           "none" - use no acceleration but software instead (since 1.16)
-
-           Since 1.14, it is also possible to specify some GL properties for the GL
-           window surface. This allows applications to use GLView with depth, stencil
-           and MSAA buffers with direct rendering. The new accel preference string
-           format is thus "{HW Accel}[:depth{value}[:stencil{value}[:msaa{str}$]$]$]".
-
-           Accepted values for depth are for instance "depth", "depth16", "depth24".
-           Accepted values for stencil are "stencil", "stencil1", "stencil8".
-           For MSAA, only predefined strings are accepted: "msaa", "msaa_low",
-           "msaa_mid" and "msaa_high". The selected configuration is not guaranteed
-           and is only valid in case of GL acceleration. Only the base acceleration
-           string will be saved (e.g. "gl" or "hw").
-
-           Full examples include:
-
-           "gl", - try to use OpenGL
-           "hw:depth:stencil", - use HW acceleration with default depth and stencil buffers
-           "opengl:depth24:stencil8:msaa_mid" - use OpenGL with 24-bit depth,
-                8-bit stencil and a medium number of MSAA samples in the backbuffer.
-
-           Note that this option may be overriden by environment variables
-           or the configuration option "accel_preference_override".
-         ]]
-         values {
-            accel: string @nullable; [[Acceleration. Can be $null.]]
-         }
-         set {
-         }
-         get {
          }
       }
       @property alpha {
@@ -798,13 +857,10 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
    constructors {
       .win_name @construct_only;
       .win_type @optional @construct_only @since(1.30);
-      /* Optional, like win_type beside it. This is @beta, and a mandatory
-       * constructor property lands in the middle of the generated signature
-       * for every binding that exposes it -- so building the C# binding with
-       * beta enabled stopped stable two-argument constructions of a window
-       * from compiling at all. Nothing needs an acceleration preference to
-       * make a window; the stable build has always made them without one. */
-      .accel_preference @optional @construct_only;
+      .accel @optional @construct_only @since(1.30);
+      .gl_depth @optional @construct_only @since(1.30);
+      .gl_stencil @optional @construct_only @since(1.30);
+      .gl_msaa @optional @construct_only @since(1.30);
       .autodel @optional @since(1.30);
       .autohide @optional @since(1.30);
       Efl.Text.text @optional @since(1.30);

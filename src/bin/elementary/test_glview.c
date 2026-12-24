@@ -648,7 +648,8 @@ _test_glview_do(Evas_GL_Context_Version version)
    win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
                 efl_ui_win_name_set(efl_added, "glview"),
                 efl_text_set(efl_added, "GLView"),
-                efl_ui_win_accel_preference_set(efl_added, "gl:depth"));
+                efl_ui_win_accel_set(efl_added, EFL_UI_WIN_ACCEL_HARDWARE),
+                efl_ui_win_gl_depth_set(efl_added, 24));
    elm_win_autodel_set(win, EINA_TRUE);
 #endif
 

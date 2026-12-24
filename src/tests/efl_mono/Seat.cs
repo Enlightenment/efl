@@ -28,7 +28,7 @@ class TestSeat
 {
     private static Efl.Ui.Win NewWin()
     {
-        return new Efl.Ui.Win(null, winName: "seat", accelPreference: "");
+        return new Efl.Ui.Win(null, winName: "seat");
     }
 
     public static void canvas_has_a_default_seat()

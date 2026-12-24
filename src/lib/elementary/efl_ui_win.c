@@ -182,6 +182,12 @@ struct _Efl_Ui_Win_Data
    const char  *stack_master_id;
    Eina_Stringshare *name;
    Eina_Stringshare *accel_pref;
+   struct {
+      int           depth;
+      int           stencil;
+      unsigned char mode;
+      unsigned char msaa;
+   } accel;
 
    Eina_Future *finalize_future;
 
@@ -5066,6 +5072,36 @@ _efl_ui_win_accel(Efl_Ui_Win_Data *sd, Eina_Stringshare **accel, int *gl_depth, 
    return is_accel;
 }
 
+/* The accel properties are said in the configuration's own syntax, so that
+ * the precedence of ELM_ACCEL and accel_preference_override, and what
+ * elm_win_accel_preference_get() answers, stay what they always were. */
+static void
+_win_accel_pref_build(Efl_Ui_Win_Data *sd)
+{
+   static const char *msaa[] = { "", ":msaa_low", ":msaa_mid", ":msaa_high" };
+   char buf[64];
+
+   switch (sd->accel.mode)
+     {
+      case EFL_UI_WIN_ACCEL_SOFTWARE:
+        eina_stringshare_replace(&sd->accel_pref, "none");
+        return;
+      case EFL_UI_WIN_ACCEL_HARDWARE:
+        break;
+      default:
+        return;
+     }
+
+   eina_strlcpy(buf, "hw", sizeof(buf));
+   if (sd->accel.depth > 0)
+     eina_strlcat(buf, eina_slstr_printf(":depth%d", sd->accel.depth), sizeof(buf));
+   if (sd->accel.stencil > 0)
+     eina_strlcat(buf, eina_slstr_printf(":stencil%d", sd->accel.stencil), sizeof(buf));
+   if (sd->accel.msaa > EFL_UI_WIN_GL_MSAA_NONE)
+     eina_strlcat(buf, msaa[sd->accel.msaa], sizeof(buf));
+   eina_stringshare_replace(&sd->accel_pref, buf);
+}
+
 static inline void
 _elm_win_need_frame_adjust(Efl_Ui_Win_Data *sd, const char *engine)
 {
@@ -5254,6 +5290,7 @@ _elm_win_finalize_internal(Eo *obj, Efl_Ui_Win_Data *sd, const char *name, Efl_U
    /* just to store some data while trying out to create a canvas */
    memset(&tmp_sd, 0, sizeof(Efl_Ui_Win_Data));
 
+   _win_accel_pref_build(sd);
    is_gl_accel = _efl_ui_win_accel(sd, &accel, &gl_depth, &gl_stencil, &gl_msaa);
 
    switch ((int) type)
@@ -6107,15 +6144,53 @@ _efl_ui_win_win_name_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *sd)
 }
 
 EOLIAN static void
-_efl_ui_win_accel_preference_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, const char *accel)
+_efl_ui_win_accel_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, Efl_Ui_Win_Accel accel)
 {
-   eina_stringshare_replace(&pd->accel_pref, accel);
+   EINA_SAFETY_ON_FALSE_RETURN((unsigned int)accel <= EFL_UI_WIN_ACCEL_HARDWARE);
+   pd->accel.mode = accel;
 }
 
-EOLIAN static const char *
-_efl_ui_win_accel_preference_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
+EOLIAN static Efl_Ui_Win_Accel
+_efl_ui_win_accel_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
 {
-   return pd->accel_pref;
+   return pd->accel.mode;
+}
+
+EOLIAN static void
+_efl_ui_win_gl_depth_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, int bits)
+{
+   pd->accel.depth = (bits > 0) ? bits : 0;
+}
+
+EOLIAN static int
+_efl_ui_win_gl_depth_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
+{
+   return pd->accel.depth;
+}
+
+EOLIAN static void
+_efl_ui_win_gl_stencil_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, int bits)
+{
+   pd->accel.stencil = (bits > 0) ? bits : 0;
+}
+
+EOLIAN static int
+_efl_ui_win_gl_stencil_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
+{
+   return pd->accel.stencil;
+}
+
+EOLIAN static void
+_efl_ui_win_gl_msaa_set(Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd, Efl_Ui_Win_Gl_Msaa msaa)
+{
+   EINA_SAFETY_ON_FALSE_RETURN((unsigned int)msaa <= EFL_UI_WIN_GL_MSAA_HIGH);
+   pd->accel.msaa = msaa;
+}
+
+EOLIAN static Efl_Ui_Win_Gl_Msaa
+_efl_ui_win_gl_msaa_get(const Eo *obj EINA_UNUSED, Efl_Ui_Win_Data *pd)
+{
+   return pd->accel.msaa;
 }
 
 static void
@@ -10054,7 +10129,8 @@ elm_win_type_get(const Evas_Object *obj)
 EAPI const char *
 elm_win_accel_preference_get(const Evas_Object *obj)
 {
-   return efl_ui_win_accel_preference_get(obj);
+   ELM_WIN_DATA_GET_OR_RETURN(obj, sd, NULL);
+   return sd->accel_pref;
 }
 
 EAPI void

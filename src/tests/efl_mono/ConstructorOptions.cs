@@ -31,7 +31,7 @@ class TestConstructorOptions
 {
     private static Efl.Ui.Win NewWin()
     {
-        return new Efl.Ui.Win(null, winName: "constructor-options", accelPreference: "");
+        return new Efl.Ui.Win(null, winName: "constructor-options");
     }
 
     public static void button_keeps_its_positional_style()
@@ -74,8 +74,9 @@ class TestConstructorOptions
         Test.AssertEquals(Efl.Ui.LayoutOrientation.Horizontal, separator.Orientation);
 
         // a window: name, then style
-        var other = new Efl.Ui.Win(null, "constructor-options-other", style: "", accelPreference: "");
+        var other = new Efl.Ui.Win(null, "constructor-options-other", "default");
         Test.AssertEquals("constructor-options-other", other.WinName);
+        Test.AssertEquals("default", other.Style);
 
         other.Dispose();
         win.Dispose();
@@ -210,6 +211,27 @@ class TestConstructorOptions
         Test.AssertEquals(Efl.Ui.WinType.Basic, plain.WinType);
         Test.Assert(!plain.Autodel);
         Test.Assert(!plain.Autohide);
+
+        plain.Dispose();
+        win.Dispose();
+    }
+
+    public static void window_acceleration_at_construction()
+    {
+        var win = new Efl.Ui.Win(null, "constructor-options-accel",
+                                 accel: Efl.Ui.WinAccel.Hardware,
+                                 glDepth: 24, glStencil: 8,
+                                 glMsaa: Efl.Ui.WinGlMsaa.Mid);
+        Test.AssertEquals(Efl.Ui.WinAccel.Hardware, win.Accel);
+        Test.AssertEquals(24, win.GlDepth);
+        Test.AssertEquals(8, win.GlStencil);
+        Test.AssertEquals(Efl.Ui.WinGlMsaa.Mid, win.GlMsaa);
+
+        var plain = new Efl.Ui.Win(null, "constructor-options-no-accel");
+        Test.AssertEquals(Efl.Ui.WinAccel.Default, plain.Accel);
+        Test.AssertEquals(0, plain.GlDepth);
+        Test.AssertEquals(0, plain.GlStencil);
+        Test.AssertEquals(Efl.Ui.WinGlMsaa.None, plain.GlMsaa);
 
         plain.Dispose();
         win.Dispose();

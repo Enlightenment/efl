@@ -233,7 +233,7 @@ public static class TestModel {
     {
         string propertyBound = null;
         bool callbackCalled = false;
-        var parent = new Efl.Ui.Win(null, winName: "", accelPreference: "");
+        var parent = new Efl.Ui.Win(null, winName: "");
         parent.Visible = false;
         var factory = new Efl.Ui.ItemFactory<Efl.Ui.Button>(parent);
         factory.PropertyBound += (object sender, Efl.Ui.PropertyBindPropertyBoundEventArgs args) => {

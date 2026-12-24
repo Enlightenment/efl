@@ -43,7 +43,7 @@ class TestCanvasConstruction
 
     private static Efl.Ui.Win NewWin()
     {
-        return new Efl.Ui.Win(null, winName: "canvas-construction", accelPreference: "");
+        return new Efl.Ui.Win(null, winName: "canvas-construction");
     }
 
     public static void rectangle_with_only_a_parent()
@@ -156,13 +156,13 @@ class TestCanvasConstruction
         win.Dispose();
     }
 
-    public static void window_keeps_its_own_positional_parameters()
+    public static void window_keeps_its_positional_parameters()
     {
-        // what is declared on the class itself still comes right after the
-        // parent, so a caller that passes it positionally compiles as before
-        var win = new Efl.Ui.Win(null, "canvas-construction", style: "", accelPreference: "");
+        // the name, then the style: what 1.29 shipped
+        var win = new Efl.Ui.Win(null, "canvas-construction", "default");
         Test.AssertNotNull(win);
         Test.AssertEquals("canvas-construction", win.WinName);
+        Test.AssertEquals("default", win.Style);
         win.Dispose();
     }
 }
