@@ -1,4 +1,4 @@
-enum @beta Efl.Ui.Win_Type
+enum Efl.Ui.Win_Type
 {
    [[Defines the types of window that can be created.
 
@@ -7,6 +7,8 @@ enum @beta Efl.Ui.Win_Type
      should have.
 
      Currently, only the X11 backed engines use them.
+
+     @since 1.30
    ]]
 
    unknown = -1, [[Default, unknown type.]]
@@ -210,7 +212,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
             autodel: bool(false); [[$true to destroy the window when it is closed.]]
          }
       }
-      @property autohide @beta {
+      @property autohide {
          [[Window's autohide state.
 
            When closing the window in any way outside of the program control,
@@ -229,6 +231,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
 
            Note: $autodel and $autohide are not mutually exclusive. The window
            will be deleted if both are set to $true.
+
+           @since 1.30
          ]]
          values {
             autohide: bool; [[If $true, the window will automatically hide
@@ -372,7 +376,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
             name: string @nullable; [[Window name, or $null if the window has none.]]
          }
       }
-      @property win_type @beta {
+      @property win_type {
          [[The type of the window.
 
            It is a hint of how the Window Manager should handle it.
@@ -380,6 +384,8 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
            In C this is set inside $efl_add().
 
            If the object is not window object, returns @Efl.Ui.Win_Type.unknown.
+
+           @since 1.30
          ]]
          set {
          }
@@ -791,7 +797,7 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
    }
    constructors {
       .win_name @construct_only;
-      .win_type @optional @construct_only;
+      .win_type @optional @construct_only @since(1.30);
       /* Optional, like win_type beside it. This is @beta, and a mandatory
        * constructor property lands in the middle of the generated signature
        * for every binding that exposes it -- so building the C# binding with
@@ -799,6 +805,9 @@ class Efl.Ui.Win extends Efl.Ui.Widget implements Efl.Canvas.Scene, Efl.Access.W
        * from compiling at all. Nothing needs an acceleration preference to
        * make a window; the stable build has always made them without one. */
       .accel_preference @optional @construct_only;
+      .autodel @optional @since(1.30);
+      .autohide @optional @since(1.30);
+      Efl.Text.text @optional @since(1.30);
    }
    events {
       delete,request: void; [[Called when the window receives a delete request]]

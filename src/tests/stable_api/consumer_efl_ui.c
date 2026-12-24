@@ -80,6 +80,18 @@ build_a_toolbar(Eo *parent)
                   efl_pack_end(efl_added, button));
 }
 
+/* Where every EFL application starts: a window, made without the beta API. */
+static Eo *
+open_a_window(void)
+{
+   return efl_add(EFL_UI_WIN_CLASS, efl_main_loop_get(),
+                  efl_ui_win_name_set(efl_added, "window"),
+                  efl_ui_win_type_set(efl_added, EFL_UI_WIN_TYPE_BASIC),
+                  efl_text_set(efl_added, "A window"),
+                  efl_ui_win_autodel_set(efl_added, EINA_TRUE),
+                  efl_ui_win_autohide_set(efl_added, EINA_TRUE));
+}
+
 /* A window turned on its side by the application, kept out of the focus
  * chain, and told when the window manager takes it away. */
 static void
@@ -185,6 +197,7 @@ main(void)
       (const void *) efl_ui_button_class_get,
       (const void *) efl_ui_border_class_get,
       (const void *) build_a_toolbar,
+      (const void *) open_a_window,
       (const void *) turn_a_window,
       (const void *) efl_ui_label_class_get,
       (const void *) keep_the_wheel,

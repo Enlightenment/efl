@@ -1295,6 +1295,33 @@ EFL_START_TEST(efl_ui_win_test_autodel)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_win_test_construction_options)
+{
+   Efl_Ui_Win *win;
+
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "construction"),
+                     efl_ui_win_type_set(efl_added, EFL_UI_WIN_TYPE_DIALOG_BASIC),
+                     efl_text_set(efl_added, "Title"),
+                     efl_ui_win_autodel_set(efl_added, EINA_TRUE),
+                     efl_ui_win_autohide_set(efl_added, EINA_TRUE));
+   ck_assert_ptr_ne(win, NULL);
+   ck_assert_str_eq(efl_ui_win_name_get(win), "construction");
+   ck_assert_int_eq(efl_ui_win_type_get(win), EFL_UI_WIN_TYPE_DIALOG_BASIC);
+   ck_assert_str_eq(efl_text_get(win), "Title");
+   ck_assert_int_eq(efl_ui_win_autodel_get(win), EINA_TRUE);
+   ck_assert_int_eq(efl_ui_win_autohide_get(win), EINA_TRUE);
+   efl_unref(win);
+
+   win = efl_add_ref(EFL_UI_WIN_CLASS, NULL,
+                     efl_ui_win_name_set(efl_added, "plain"));
+   ck_assert_int_eq(efl_ui_win_type_get(win), EFL_UI_WIN_TYPE_BASIC);
+   ck_assert_int_eq(efl_ui_win_autodel_get(win), EINA_FALSE);
+   ck_assert_int_eq(efl_ui_win_autohide_get(win), EINA_FALSE);
+   efl_unref(win);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_win_test_focus_skip)
 {
    Efl_Ui_Win *win;
@@ -1380,5 +1407,6 @@ efl_ui_test_win(TCase *tc)
    tcase_add_test(tc, efl_ui_win_test_content_replace_refused);
    tcase_add_test(tc, efl_ui_win_test_background_part);
    tcase_add_test(tc, efl_ui_win_test_autodel);
+   tcase_add_test(tc, efl_ui_win_test_construction_options);
    tcase_add_test(tc, efl_ui_win_test_config);
 }

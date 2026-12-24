@@ -195,6 +195,26 @@ class TestConstructorOptions
         win.Dispose();
     }
 
+    public static void window_options_at_construction()
+    {
+        var win = new Efl.Ui.Win(null, "constructor-options-window",
+                                 winType: Efl.Ui.WinType.DialogBasic,
+                                 autodel: true, autohide: true, text: "Title");
+        Test.AssertEquals("constructor-options-window", win.WinName);
+        Test.AssertEquals(Efl.Ui.WinType.DialogBasic, win.WinType);
+        Test.Assert(win.Autodel);
+        Test.Assert(win.Autohide);
+        Test.AssertEquals("Title", win.Text);
+
+        var plain = new Efl.Ui.Win(null, "constructor-options-plain");
+        Test.AssertEquals(Efl.Ui.WinType.Basic, plain.WinType);
+        Test.Assert(!plain.Autodel);
+        Test.Assert(!plain.Autohide);
+
+        plain.Dispose();
+        win.Dispose();
+    }
+
     public static void text_input_options_at_construction()
     {
         var win = NewWin();

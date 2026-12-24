@@ -305,7 +305,7 @@ signature of a released class, which is not always the release that wrote it:
 * an entry added to the constructors block of a class that has been released;
 * an entry whose function was `@beta` and is made stable: beta functions are not
   part of the stable signature, so the entry reaches it when the `@beta` goes, whatever
-  the age of the function (`Efl.Ui.Win.accel_preference`, as a constructor option of a
+  the age of the function (`Efl.Ui.Win.win_type`, as a constructor option of a
   window, takes `@since` of the release that drops its `@beta`);
 * the entries of a class with a constructors block inserted into the hierarchy of
   released classes, which reach every class below it. Mixins cannot have constructors,
