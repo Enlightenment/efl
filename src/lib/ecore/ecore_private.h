@@ -431,6 +431,7 @@ void _ecore_fps_debug_runtime_add(double t);
 
 void _ecore_thread_init(void);
 void _ecore_thread_shutdown(void);
+void _ecore_thread_fork_reset(void);
 
 void _ecore_glib_init(void);
 void _ecore_glib_shutdown(void);

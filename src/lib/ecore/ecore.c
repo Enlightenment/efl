@@ -579,6 +579,13 @@ ecore_fork_reset(void)
    eina_debug_fork_reset();
 
    eina_main_loop_define();
+   _ecore_thread_fork_reset();
+   /* A thread of the parent may have held them: a worker posting its end or
+    * its join, a thread asking for the main loop or just given it back. */
+   eina_lock_new(&_thread_safety);
+   eina_lock_new(&_thread_id_lock);
+   eina_lock_new(&_thread_feedback_mutex);
+   eina_condition_new(&_thread_feedback_cond, &_thread_feedback_mutex);
    eina_lock_take(&_thread_safety);
 
    ecore_pipe_del(_thread_call);
@@ -592,7 +599,10 @@ ecore_fork_reset(void)
           {
              //if something is supsend, then the mainloop will be blocked until until thread is calling ecore_thread_main_loop_end()
              //if something tries to join a thread as callback, ensure that we remove this
-             if (call->suspend || (call->cb.async == (Ecore_Cb)&_ecore_thread_join))
+             /* the caller of a sync call is not in the child: its lock may be
+              * held, and nobody waits for the result */
+             if (call->suspend || call->sync ||
+                 (call->cb.async == (Ecore_Cb)&_ecore_thread_join))
                {
                   _thread_cb = eina_list_remove_list(_thread_cb, l);
                   free(call);

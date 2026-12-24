@@ -9,6 +9,7 @@
 # include <fcntl.h>
 # include <sys/resource.h>
 # include <sys/select.h>
+# include <sys/wait.h>
 #endif
 
 #ifdef _WIN32
@@ -927,12 +928,165 @@ EFL_START_TEST(ecore_test_ecore_signal_handlers_onstack)
      }
 }
 EFL_END_TEST
+
+static void
+_thread_noop(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+}
+
+static void
+_thread_ended(void *data, Ecore_Thread *thread EINA_UNUSED)
+{
+   Eina_Bool *ended = data;
+
+   *ended = EINA_TRUE;
+   ecore_main_loop_quit();
+}
+
+/* Runs func on a thread, and tells whether it ended in time. */
+static Eina_Bool
+_thread_run_wait(Ecore_Thread_Cb func)
+{
+   Eina_Bool ended = EINA_FALSE;
+   Ecore_Timer *timer;
+
+   if (!ecore_thread_run(func, _thread_ended, _thread_ended, &ended))
+     return EINA_FALSE;
+   timer = ecore_timer_add(5.0, _quit_cb, NULL);
+   ecore_main_loop_begin();
+   if (ended) ecore_timer_del(timer);
+   return ended;
+}
+
+static void
+_child_exit(int result_fd, Eina_Bool ok)
+{
+   char result = ok ? 0 : 1;
+
+   if (write(result_fd, &result, 1) != 1) _exit(1);
+   _exit(0);
+}
+
+/* Waits up to 3 s for child, and kills it then: whether it exited and told
+ * it got through on result_fd. The child does not tell it through its exit
+ * code, as under valgrind --leak-check=full that code also counts the
+ * memory of the parent's threads, which the child does not have. */
+static Eina_Bool
+_child_ok(pid_t child, int result_fd)
+{
+   double end = ecore_time_get() + 3.0;
+   char result = 1;
+   int status;
+
+   while (waitpid(child, &status, WNOHANG) == 0)
+     {
+        if (ecore_time_get() > end)
+          {
+             kill(child, SIGKILL);
+             waitpid(child, &status, 0);
+             return EINA_FALSE;
+          }
+        usleep(50);
+     }
+   if (read(result_fd, &result, 1) != 1) result = 1;
+   return WIFEXITED(status) && (result == 0);
+}
+
+/* A child forked while a worker of its parent holds a lock of Ecore_Thread
+ * runs threads of its own. The fork comes right after a job ended, while
+ * its worker looks for more and counts itself out, holding the lock of
+ * the pending jobs. */
+EFL_START_TEST(ecore_test_ecore_thread_fork_reset)
+{
+   int result_pipe[2];
+   pid_t child;
+   int round;
+
+   for (round = 0; round < 10; round++)
+     {
+        ck_assert(_thread_run_wait(_thread_noop));
+        ck_assert_int_eq(pipe(result_pipe), 0);
+        child = fork();
+        ck_assert_int_ge(child, 0);
+        if (!child)
+          {
+             ecore_fork_reset();
+             _child_exit(result_pipe[1], _thread_run_wait(_thread_noop));
+          }
+        close(result_pipe[1]);
+        ck_assert_msg(_child_ok(child, result_pipe[0]), "child %d failed", round);
+        close(result_pipe[0]);
+     }
+}
+EFL_END_TEST
+
+static int _sync_calls_stop = 0;
+static int _sync_calls = 0;
+
+static void *
+_sync_count(void *data)
+{
+   _sync_calls++;
+   return data;
+}
+
+static void
+_sync_call_loop(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   while (!__atomic_load_n(&_sync_calls_stop, __ATOMIC_ACQUIRE))
+     ecore_main_loop_thread_safe_call_sync(_sync_count, NULL);
+}
+
+/* The thread waiting on a call of the main loop is not in a child forked
+ * meanwhile: the child neither runs that call nor waits on its lock. */
+EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
+{
+   Eina_Bool ended = EINA_FALSE;
+   Eina_Bool child_ok;
+   Ecore_Timer *timer;
+   int result_pipe[2];
+   pid_t child;
+   int round, calls;
+
+   __atomic_store_n(&_sync_calls_stop, 0, __ATOMIC_RELEASE);
+   ck_assert(ecore_thread_run(_sync_call_loop, _thread_ended, _thread_ended, &ended));
+   for (round = 0; round < 10; round++)
+     {
+        ecore_main_loop_iterate_may_block(EINA_TRUE);
+        /* the thread asks for its next call */
+        usleep(1000);
+        ck_assert_int_eq(pipe(result_pipe), 0);
+        child = fork();
+        ck_assert_int_ge(child, 0);
+        if (!child)
+          {
+             ecore_fork_reset();
+             calls = _sync_calls;
+             ecore_timer_add(0.2, _quit_cb, NULL);
+             ecore_main_loop_begin();
+             _child_exit(result_pipe[1], _sync_calls == calls);
+          }
+        close(result_pipe[1]);
+        child_ok = _child_ok(child, result_pipe[0]);
+        close(result_pipe[0]);
+        if (!child_ok) break;
+     }
+   __atomic_store_n(&_sync_calls_stop, 1, __ATOMIC_RELEASE);
+   timer = ecore_timer_add(5.0, _quit_cb, NULL);
+   ecore_main_loop_begin();
+   ck_assert(ended);
+   ecore_timer_del(timer);
+   ck_assert_msg(round == 10, "child %d failed", round);
+}
+EFL_END_TEST
 #endif
 
 void ecore_test_ecore(TCase *tc)
 {
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_signal_handlers_onstack);
+   tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
+   tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

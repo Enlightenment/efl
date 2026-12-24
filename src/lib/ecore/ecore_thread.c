@@ -580,6 +580,20 @@ _ecore_thread_init(void)
    CDI(_ecore_thread_global_hash_cond, _ecore_thread_global_hash_mutex);
 }
 
+/* The workers of the parent are not in the child: none counts, and what
+ * they held at the fork is free again. The jobs they ran never end there. */
+void
+_ecore_thread_fork_reset(void)
+{
+   SLKI(_ecore_pending_job_threads_mutex);
+   SLKI(_ecore_running_job_mutex);
+   LRWKI(_ecore_thread_global_hash_lock);
+   LKI(_ecore_thread_global_hash_mutex);
+   CDI(_ecore_thread_global_hash_cond, _ecore_thread_global_hash_mutex);
+   _ecore_thread_count = 0;
+   _ecore_thread_count_no_queue = 0;
+}
+
 void
 _ecore_thread_shutdown(void)
 {
