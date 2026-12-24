@@ -145,8 +145,66 @@ EFL_START_TEST(efl_app_test_thread_stdio_end_fd_reuse)
 }
 EFL_END_TEST
 
+static void
+_quit_at_once_main(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   efl_loop_quit(ev->object, eina_value_int_init(0));
+}
+
+static int
+_open_descriptors_count(void)
+{
+   Eina_Iterator *it = eina_file_ls("/proc/self/fd");
+   const char *path;
+   int count = 0;
+
+   if (!it) return -1;
+   EINA_ITERATOR_FOREACH(it, path)
+     {
+        count++;
+        eina_stringshare_del(path);
+     }
+   eina_iterator_free(it);
+   return count;
+}
+
+static void
+_no_stdio_run(void)
+{
+   Fd_Churn churn = { 0, 0, EINA_FALSE, EINA_FALSE, EINA_TRUE };
+   Eo *thread;
+
+   thread = efl_add(EFL_THREAD_CLASS, efl_main_loop_get(),
+                    efl_event_callback_add(efl_added, EFL_LOOP_EVENT_ARGUMENTS,
+                                           _quit_at_once_main, NULL),
+                    efl_event_callback_add(efl_added, EFL_TASK_EVENT_EXIT,
+                                           _fd_churn_exited, &churn));
+   fail_if(!thread);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(churn.exited);
+}
+
+/* The thread side of a thread without stdio has no stdio fd open when it
+ * goes away: it still closes its control pipe. */
+EFL_START_TEST(efl_app_test_thread_stdio_none_no_leak)
+{
+   int before;
+   int i;
+
+   /* one round first: the loop makes what it keeps open the first time */
+   _no_stdio_run();
+   before = _open_descriptors_count();
+   fail_if(before < 0);
+   for (i = 0; i < 5; i++)
+     _no_stdio_run();
+   ck_assert_int_eq(_open_descriptors_count(), before);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_thread_stdio(TCase *tc)
 {
    tcase_add_test(tc, efl_app_test_thread_stdio_end_fd_reuse);
+   tcase_add_test(tc, efl_app_test_thread_stdio_none_no_leak);
 }

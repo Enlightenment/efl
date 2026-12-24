@@ -35,25 +35,18 @@ _efl_appthread_efl_object_constructor(Eo *obj, Efl_Appthread_Data *pd)
 EOLIAN static void
 _efl_appthread_efl_object_destructor(Eo *obj, Efl_Appthread_Data *pd)
 {
-   if (pd->fd.in >= 0)
-     {
-//        efl_del(pd->fd.in_handler);
-//        efl_del(pd->fd.out_handler);
-//        efl_del(pd->ctrl.in_handler);
-//        efl_del(pd->ctrl.out_handler);
-        close(pd->fd.in);
-        close(pd->fd.out);
-        close(pd->ctrl.in);
-        close(pd->ctrl.out);
-        pd->fd.in_handler = NULL;
-        pd->fd.out_handler = NULL;
-        pd->ctrl.in_handler = NULL;
-        pd->ctrl.out_handler = NULL;
-        pd->fd.in = -1;
-        pd->fd.out = -1;
-        pd->ctrl.in = -1;
-        pd->ctrl.out = -1;
-     }
+   if (pd->fd.in >= 0) close(pd->fd.in);
+   if (pd->fd.out >= 0) close(pd->fd.out);
+   if (pd->ctrl.in >= 0) close(pd->ctrl.in);
+   if (pd->ctrl.out >= 0) close(pd->ctrl.out);
+   pd->fd.in_handler = NULL;
+   pd->fd.out_handler = NULL;
+   pd->ctrl.in_handler = NULL;
+   pd->ctrl.out_handler = NULL;
+   pd->fd.in = -1;
+   pd->fd.out = -1;
+   pd->ctrl.in = -1;
+   pd->ctrl.out = -1;
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 
