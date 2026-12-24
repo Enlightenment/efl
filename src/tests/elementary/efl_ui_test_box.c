@@ -885,6 +885,62 @@ EFL_START_TEST (efl_ui_box_unpack_and_pack_back)
 }
 EFL_END_TEST
 
+static int _box_errors;
+
+static void
+_count_errors(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+              const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+              int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+              void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   if (level == EINA_LOG_LEVEL_ERR) _box_errors++;
+}
+
+/* A box has no cells: the hint changes neither the order nor the layout, and
+ * nothing is logged about it. */
+EFL_START_TEST (efl_ui_box_ignores_hint_cell)
+{
+   Eo *a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   Eo *b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   Eina_Rect a_with, b_with, a_without, b_without;
+   Eina_Iterator *it;
+   Eo *o;
+   int i = 0;
+
+   efl_gfx_entity_size_set(layout, EINA_SIZE2D(300, 300));
+   efl_gfx_hint_size_min_set(a, EINA_SIZE2D(20, 20));
+   efl_gfx_hint_size_min_set(b, EINA_SIZE2D(20, 20));
+   efl_gfx_hint_cell_set(a, 4, 4, 3, 3);
+   efl_gfx_hint_cell_set(b, 0, 0, 1, 1);
+
+   _box_errors = 0;
+   eina_log_print_cb_set(_count_errors, NULL);
+   ck_assert(efl_pack(layout, a));
+   ck_assert(efl_pack(layout, b));
+   efl_canvas_group_calculate(layout);
+   eina_log_print_cb_set(NULL, NULL);
+   ck_assert_int_eq(_box_errors, 0);
+
+   it = efl_content_iterate(layout);
+   EINA_ITERATOR_FOREACH(it, o)
+     ck_assert_ptr_eq(o, (i++ == 0) ? a : b);
+   eina_iterator_free(it);
+   ck_assert_int_eq(i, 2);
+
+   a_with = efl_gfx_entity_geometry_get(a);
+   b_with = efl_gfx_entity_geometry_get(b);
+
+   efl_gfx_hint_cell_set(a, -1, -1, 1, 1);
+   efl_gfx_hint_cell_set(b, -1, -1, 1, 1);
+   efl_canvas_group_calculate(layout);
+   a_without = efl_gfx_entity_geometry_get(a);
+   b_without = efl_gfx_entity_geometry_get(b);
+
+   ck_assert(eina_rectangle_equal(&a_with.rect, &a_without.rect));
+   ck_assert(eina_rectangle_equal(&b_with.rect, &b_without.rect));
+}
+EFL_END_TEST
+
 void efl_ui_test_box(TCase *tc)
 {
    tcase_add_checked_fixture(tc, layout_setup, NULL);
@@ -906,4 +962,5 @@ void efl_ui_test_box(TCase *tc)
    tcase_add_test(tc, efl_ui_box_radio_failed_pack_keeps_the_group);
    tcase_add_test(tc, efl_ui_box_radio_fallback_taken_leaves_the_group);
    tcase_add_test(tc, efl_ui_box_unpack_and_pack_back);
+   tcase_add_test(tc, efl_ui_box_ignores_hint_cell);
 }

@@ -324,12 +324,77 @@ EFL_START_TEST(evas_object_animation_events)
 }
 EFL_END_TEST
 
+/* The table cell hint: no cell, spans of one, until it is set. */
+EFL_START_TEST(evas_object_hint_cell)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Eo *obj, *made;
+   int col, row, colspan, rowspan;
+
+   obj = efl_add(EFL_CANVAS_RECTANGLE_CLASS, evas);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, -1);
+   ck_assert_int_eq(row, -1);
+   ck_assert_int_eq(colspan, 1);
+   ck_assert_int_eq(rowspan, 1);
+
+   // The default is not stored, whatever the way it is set.
+   efl_gfx_hint_cell_set(obj, -1, -1, 1, 1);
+   efl_gfx_hint_cell_set(obj, -7, -3, 0, -2);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, -1);
+   ck_assert_int_eq(row, -1);
+   ck_assert_int_eq(colspan, 1);
+   ck_assert_int_eq(rowspan, 1);
+
+   efl_gfx_hint_cell_set(obj, 2, 3, 4, 5);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, 2);
+   ck_assert_int_eq(row, 3);
+   ck_assert_int_eq(colspan, 4);
+   ck_assert_int_eq(rowspan, 5);
+
+   // Unset is one value; spans are 1 or more.
+   efl_gfx_hint_cell_set(obj, -9, 3, 0, -1);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, -1);
+   ck_assert_int_eq(row, 3);
+   ck_assert_int_eq(colspan, 1);
+   ck_assert_int_eq(rowspan, 1);
+
+   // Whatever the size of the numbers.
+   efl_gfx_hint_cell_set(obj, INT_MAX, INT_MAX, INT_MAX, INT_MAX);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, INT_MAX);
+   ck_assert_int_eq(row, INT_MAX);
+   ck_assert_int_eq(colspan, INT_MAX);
+   ck_assert_int_eq(rowspan, INT_MAX);
+   efl_gfx_hint_cell_set(obj, INT_MIN, INT_MIN, INT_MIN, INT_MIN);
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, -1);
+   ck_assert_int_eq(row, -1);
+   ck_assert_int_eq(colspan, 1);
+   ck_assert_int_eq(rowspan, 1);
+
+   made = efl_add(EFL_CANVAS_RECTANGLE_CLASS, evas,
+                  efl_gfx_hint_cell_set(efl_added, 1, 2, 3, 4));
+   efl_gfx_hint_cell_get(made, &col, &row, &colspan, &rowspan);
+   ck_assert_int_eq(col, 1);
+   ck_assert_int_eq(row, 2);
+   ck_assert_int_eq(colspan, 3);
+   ck_assert_int_eq(rowspan, 4);
+
+   evas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_object(TCase *tc)
 {
    tcase_add_test(tc, evas_object_various);
    tcase_add_test(tc, evas_object_del_without_parent_at_canvas_free);
    tcase_add_test(tc, evas_object_event_rects);
    tcase_add_test(tc, evas_object_freeze_events);
+   tcase_add_test(tc, evas_object_hint_cell);
    tcase_add_test(tc, evas_object_animation_simple);
    tcase_add_test(tc, evas_object_animation_progress);
    tcase_add_test(tc, evas_object_animation_pause);

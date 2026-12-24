@@ -545,8 +545,16 @@ struct _Evas_Double_Pair
    double x, y;
 };
 
+// Table cell hint, allocated only when set to something other than the
+// default (-1, -1, 1, 1), so most objects pay for a NULL pointer at most.
+typedef struct _Evas_Hint_Cell
+{
+   int col, row, colspan, rowspan;
+} Evas_Hint_Cell;
+
 struct _Evas_Size_Hints
 {
+   Evas_Hint_Cell *cell;
    Evas_Size request;
    Eina_Size2D min, user_min, max, user_max;
    Evas_Aspect aspect;

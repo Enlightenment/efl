@@ -14,12 +14,18 @@ static void
 draw_on(Efl_Canvas_Scene *scene)
 {
    Eo *rect, *poly;
+   int col;
 
    /* a solid block of colour */
    rect = efl_add(EFL_CANVAS_RECTANGLE_CLASS, scene);
    efl_gfx_color_set(rect, 255, 0, 0, 255);
    efl_gfx_entity_geometry_set(rect, EINA_RECT(0, 0, 100, 50));
    efl_gfx_entity_visible_set(rect, EINA_TRUE);
+
+   /* the table cell it asks for, if a table packs it */
+   efl_gfx_hint_cell_set(rect, 1, 2, 2, 1);
+   efl_gfx_hint_cell_get(rect, &col, NULL, NULL, NULL);
+   (void) col;
 
    /* a filled triangle */
    poly = efl_add(EFL_CANVAS_POLYGON_CLASS, scene);

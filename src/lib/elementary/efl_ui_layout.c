@@ -157,14 +157,59 @@ _efl_ui_layout_base_class_destructor(Efl_Class *klass EINA_UNUSED)
    _bind_refused = NULL;
 }
 
+// The limits of Efl.Ui.Table: no negative cell, spans of one at least, and
+// nothing past what the evas table can hold, which refuses a cell whose
+// position plus span is more than USHRT_MAX.
+void
+_efl_ui_layout_table_cell_clamp(int *pos, int *span)
+{
+   if (*pos < 0) *pos = 0;
+   if (*pos > USHRT_MAX - 1) *pos = USHRT_MAX - 1;
+   if (*span < 1) *span = 1;
+   if (*span > USHRT_MAX - *pos) *span = USHRT_MAX - *pos;
+}
+
 static void
 _on_sub_object_size_hint_change(void *data,
                                 Evas *e EINA_UNUSED,
-                                Evas_Object *obj EINA_UNUSED,
+                                Evas_Object *obj,
                                 void *event_info EINA_UNUSED)
 {
+   Efl_Ui_Layout_Data *sd;
+   Efl_Ui_Layout_Sub_Object_Data *sub_d;
+   const Eina_List *l;
+   int col = -1, row = -1, colspan = 1, rowspan = 1;
+
    if (!efl_alive_get(data)) return;
    ELM_WIDGET_DATA_GET_OR_RETURN(data, wd);
+
+   sd = efl_data_scope_get(data, MY_CLASS);
+
+   efl_gfx_hint_cell_get(obj, &col, &row, &colspan, &rowspan);
+   if ((col >= 0) && (row >= 0))
+     {
+        _efl_ui_layout_table_cell_clamp(&col, &colspan);
+        _efl_ui_layout_table_cell_clamp(&row, &rowspan);
+        EINA_LIST_FOREACH(sd->subs, l, sub_d)
+          {
+             Evas_Object *table;
+             unsigned short c, r, cs, rs;
+
+             if ((sub_d->obj != obj) || (sub_d->type != TABLE_PACK)) continue;
+             table = (Evas_Object *)edje_object_part_object_get(wd->resize_obj, sub_d->part);
+             if (!table) break;
+             if (!evas_object_table_pack_get(table, obj, &c, &r, &cs, &rs)) break;
+             if (((c != col) || (r != row) || (cs != colspan) || (rs != rowspan)) &&
+                 !evas_object_table_pack(table, obj, col, row, colspan, rowspan))
+               break;
+             sub_d->p.table.col = col;
+             sub_d->p.table.row = row;
+             sub_d->p.table.colspan = colspan;
+             sub_d->p.table.rowspan = rowspan;
+             efl_gfx_hint_cell_set(obj, col, row, colspan, rowspan);
+             break;
+          }
+     }
    efl_canvas_group_change(data);
 }
 

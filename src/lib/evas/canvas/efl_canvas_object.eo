@@ -536,6 +536,7 @@ abstract Efl.Canvas.Object extends Efl.Loop_Consumer implements Efl.Gfx.Entity, 
       Efl.Gfx.Hint.hint_margin { get; set; }
       Efl.Gfx.Hint.hint_weight { get; set; }
       Efl.Gfx.Hint.hint_fill { get; set; }
+      Efl.Gfx.Hint.hint_cell { get; set; }
       Efl.Gfx.Entity.scale { set; get; }
       Efl.Input.Interface.seat_event_filter { get; set; }
       Efl.Loop_Consumer.loop { get; }

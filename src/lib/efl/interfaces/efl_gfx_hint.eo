@@ -284,6 +284,62 @@ interface Efl.Gfx.Hint
                        to use as vertical fill hint.]]
          }
       }
+      @property hint_cell {
+         [[Hints for the cell an object takes in a table.
+
+           This is the child side of @Efl.Pack_Table.pack_table. Two tables
+           read it: @Efl.Ui.Table and the table part of an @Efl.Ui.Layout.
+           One of them that packs an object with a cell hint places it at
+           that cell, so the cell can be chosen before the object is packed,
+           and changing the hint of a packed object moves it. All values are
+           in cells (table columns and rows), counted from 0.
+
+           $col and $row place the object when both are zero or more. If
+           either is negative the hint is unset and a table packs the object
+           in fill order, as @Efl.Pack.pack does. A half-unset hint such as
+           a $col of 2 with a $row of -1 therefore counts as unset: the object
+           is packed in fill order, not in column 2 of the first row.
+
+           $colspan and $rowspan are the number of cells covered, 1 or more.
+           Smaller values are taken as 1. Spans may overlap the cell of another
+           object, as @Efl.Pack_Table.pack_table allows; the table then lays the
+           objects over each other. A table part of an @Efl.Ui.Layout holds
+           at most 65535 columns and rows: a hint beyond that is cut to what
+           the part holds, and the hint is changed to match.
+
+           The hint is the cell the object asks for; the cell getters of the
+           table, @Efl.Pack_Table.table_cell_column and
+           @Efl.Pack_Table.table_cell_row, tell where it was placed. Giving the
+           cell through @Efl.Pack_Table.pack_table or those two setters writes
+           it to the hint, so after them the two match. Changing the hint of a
+           packed object moves it, in an @Efl.Ui.Table and in a table part of an
+           @Efl.Ui.Layout. Setting the hint to unset does not move a packed
+           object. An object packed in fill order keeps its unset hint.
+
+           The hint stays with the object when it is unpacked, so packing it
+           into another table places it at that cell. Unset it first to have
+           it fill in order.
+
+           The other containers ignore it, @Efl.Ui.Box as well as the tables
+           that are not the two above: the evas table (evas_object_table_pack),
+           the legacy elm_table and Efl.Canvas.Layout_Part_Table, the table
+           part of a plain Edje layout, place an object only where they are
+           told to.
+
+           The default is no cell: $col and $row of -1, spans of 1. The cell
+           is stored only once it is set to something else, so an object that
+           never sets it pays no more than the one pointer that every object
+           with size hints carries.
+
+           @since 1.30
+         ]]
+         values {
+            col: int(-1); [[First column, or -1 for no cell (fill order).]]
+            row: int(-1); [[First row, or -1 for no cell (fill order).]]
+            colspan: int(1); [[Number of columns covered, 1 or more.]]
+            rowspan: int(1); [[Number of rows covered, 1 or more.]]
+         }
+      }
    }
    events {
       hints,changed: void; [[Object hints changed.]]

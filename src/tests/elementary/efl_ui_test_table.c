@@ -750,6 +750,282 @@ EFL_START_TEST (efl_ui_table_unpack_and_pack_back)
 }
 EFL_END_TEST
 
+static Eo *
+_cell_btn(void)
+{
+   Eo *btn = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_size_min_set(btn, EINA_SIZE2D(10, 10));
+   return btn;
+}
+
+static void
+_cell_check(Eo *btn, int col, int colspan, int row, int rowspan)
+{
+   int c, cs, r, rs;
+
+   ck_assert(efl_pack_table_cell_column_get(layout, btn, &c, &cs));
+   ck_assert(efl_pack_table_cell_row_get(layout, btn, &r, &rs));
+   ck_assert_int_eq(c, col);
+   ck_assert_int_eq(cs, colspan);
+   ck_assert_int_eq(r, row);
+   ck_assert_int_eq(rs, rowspan);
+}
+
+static void
+_hint_check(Eo *btn, int col, int row, int colspan, int rowspan)
+{
+   int c, r, cs, rs;
+
+   efl_gfx_hint_cell_get(btn, &c, &r, &cs, &rs);
+   ck_assert_int_eq(c, col);
+   ck_assert_int_eq(r, row);
+   ck_assert_int_eq(cs, colspan);
+   ck_assert_int_eq(rs, rowspan);
+}
+
+/* A cell chosen before the child is packed is where pack puts it. */
+EFL_START_TEST (efl_ui_table_hint_cell_before_pack)
+{
+   Eo *btn = _cell_btn();
+
+   efl_gfx_hint_cell_set(btn, 1, 2, 2, 1);
+   ck_assert(efl_pack(layout, btn));
+   _cell_check(btn, 1, 2, 2, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(layout, 1, 2), btn);
+   _hint_check(btn, 1, 2, 2, 1);
+}
+EFL_END_TEST
+
+/* Changing the hint of a packed child moves it, and the layout follows. */
+EFL_START_TEST (efl_ui_table_hint_cell_move)
+{
+   Eo *btn = _cell_btn(), *anchor = _cell_btn(), *anchor2 = _cell_btn();
+   Eina_Rect before, after;
+
+   // The anchors give the table its 2x2 extent: empty rows and columns take
+   // no room.
+   efl_gfx_entity_size_set(layout, EINA_SIZE2D(300, 300));
+   efl_gfx_hint_size_min_set(layout, EINA_SIZE2D(300, 300));
+   efl_ui_table_homogeneous_set(layout, EINA_TRUE, EINA_TRUE);
+   ck_assert(efl_pack_table(layout, anchor, 1, 1, 1, 1));
+   ck_assert(efl_pack_table(layout, anchor2, 0, 1, 1, 1));
+   ck_assert(efl_pack_table(layout, btn, 0, 0, 1, 1));
+   efl_canvas_group_calculate(layout);
+   before = efl_gfx_entity_geometry_get(btn);
+
+   efl_gfx_hint_cell_set(btn, 1, 0, 1, 1);
+   _cell_check(btn, 1, 1, 0, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(layout, 1, 0), btn);
+   ck_assert_ptr_eq(efl_pack_table_content_get(layout, 0, 0), NULL);
+   efl_canvas_group_calculate(layout);
+   after = efl_gfx_entity_geometry_get(btn);
+   ck_assert_int_eq(before.x, 0);
+   ck_assert_int_gt(after.x, before.x);
+
+   // An unset hint leaves the child where it is.
+   efl_gfx_hint_cell_set(btn, -1, -1, 1, 1);
+   _cell_check(btn, 1, 1, 0, 1);
+}
+EFL_END_TEST
+
+/* The call that gives a cell is the hint, and so are the cell setters. */
+EFL_START_TEST (efl_ui_table_pack_table_writes_hint)
+{
+   Eo *btn = _cell_btn();
+
+   ck_assert(efl_pack_table(layout, btn, 3, 0, 1, 1));
+   _hint_check(btn, 3, 0, 1, 1);
+
+   efl_pack_table_cell_column_set(layout, btn, 4, 2);
+   _hint_check(btn, 4, 0, 2, 1);
+   efl_pack_table_cell_row_set(layout, btn, 5, 3);
+   _hint_check(btn, 4, 5, 2, 3);
+   _cell_check(btn, 4, 2, 5, 3);
+}
+EFL_END_TEST
+
+/* Children without a hint fill in order, hinted or not around them. */
+EFL_START_TEST (efl_ui_table_hint_cell_unset_fill_order)
+{
+   Eo *a = _cell_btn(), *b = _cell_btn(), *c = _cell_btn();
+
+   _hint_check(a, -1, -1, 1, 1);
+   ck_assert(efl_pack(layout, a));
+   ck_assert(efl_pack(layout, b));
+   _cell_check(a, 0, 1, 0, 1);
+   _cell_check(b, 1, 1, 0, 1);
+   // The fill does not write what it chose.
+   _hint_check(a, -1, -1, 1, 1);
+
+   efl_gfx_hint_cell_set(c, 5, 5, 1, 1);
+   ck_assert(efl_pack(layout, c));
+   _cell_check(c, 5, 1, 5, 1);
+}
+EFL_END_TEST
+
+/* A span over another child is allowed, as for pack_table: both stay. */
+EFL_START_TEST (efl_ui_table_hint_cell_overlap)
+{
+   Eo *a = _cell_btn(), *b = _cell_btn(), *o;
+   Eina_Iterator *it;
+   int n = 0;
+
+   ck_assert(efl_pack_table(layout, a, 0, 0, 1, 1));
+   efl_gfx_hint_cell_set(b, 0, 0, 2, 2);
+   ck_assert(efl_pack(layout, b));
+   _cell_check(b, 0, 2, 0, 2);
+   ck_assert_int_eq(efl_content_count(layout), 2);
+   it = efl_pack_table_contents_get(layout, 0, 0, EINA_FALSE);
+   EINA_ITERATOR_FOREACH(it, o) n++;
+   eina_iterator_free(it);
+   ck_assert_int_eq(n, 2);
+
+   // And the same by moving a packed child onto another.
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   _cell_check(a, 1, 1, 1, 1);
+   efl_canvas_group_calculate(layout);
+}
+EFL_END_TEST
+
+/* A column with a negative row is no cell for the hint: the child fills in
+ * order. pack_table clamps a negative row to 0, as it always did, and writes
+ * what it clamped to. */
+EFL_START_TEST (efl_ui_table_hint_cell_negative_row)
+{
+   Eo *a = _cell_btn(), *b = _cell_btn();
+
+   efl_gfx_hint_cell_set(a, 2, -1, 1, 1);
+   ck_assert(efl_pack(layout, a));
+   _cell_check(a, 0, 1, 0, 1);
+   _hint_check(a, 2, -1, 1, 1);
+
+   ck_assert(efl_pack_table(layout, b, 3, -1, 1, 1));
+   _cell_check(b, 3, 1, 0, 1);
+   _hint_check(b, 3, 0, 1, 1);
+   efl_canvas_group_calculate(layout);
+}
+EFL_END_TEST
+
+/* A move to an earlier cell moves the fill position back with it. */
+EFL_START_TEST (efl_ui_table_hint_cell_move_back_fill_order)
+{
+   Eo *a = _cell_btn(), *b = _cell_btn(), *c = _cell_btn();
+
+   ck_assert(efl_pack(layout, a));
+   ck_assert(efl_pack(layout, b));
+   _cell_check(b, 1, 1, 0, 1);
+   efl_gfx_hint_cell_set(b, 0, 0, 1, 1);
+   ck_assert(efl_pack(layout, c));
+   _cell_check(c, 1, 1, 0, 1);
+}
+EFL_END_TEST
+
+/* The hint stays with an unpacked child: the next table places it there. */
+EFL_START_TEST (efl_ui_table_hint_cell_survives_unpack)
+{
+   Eo *c = _cell_btn();
+   Eo *t2 = efl_add(EFL_UI_TABLE_CLASS, win);
+   int col, colspan;
+
+   ck_assert(efl_pack_table(layout, c, 3, 0, 1, 1));
+   ck_assert(efl_pack_unpack(layout, c));
+   _hint_check(c, 3, 0, 1, 1);
+   ck_assert(efl_pack(t2, c));
+   ck_assert(efl_pack_table_cell_column_get(t2, c, &col, &colspan));
+   ck_assert_int_eq(col, 3);
+   ck_assert_ptr_eq(efl_pack_table_content_get(t2, 3, 0), c);
+}
+EFL_END_TEST
+
+/* The hint goes with the child to the next table, and only the table that
+ * holds it follows a change. */
+EFL_START_TEST (efl_ui_table_hint_cell_between_tables)
+{
+   Eo *c = _cell_btn();
+   Eo *t2 = efl_add(EFL_UI_TABLE_CLASS, win);
+
+   ck_assert(efl_pack_table(layout, c, 1, 1, 1, 1));
+   ck_assert(efl_pack_unpack(layout, c));
+   ck_assert(efl_pack(t2, c));
+   ck_assert_ptr_eq(efl_pack_table_content_get(t2, 1, 1), c);
+
+   efl_gfx_hint_cell_set(c, 4, 2, 1, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(t2, 4, 2), c);
+   ck_assert_ptr_eq(efl_pack_table_content_get(layout, 4, 2), NULL);
+   ck_assert_int_eq(efl_content_count(layout), 0);
+   ck_assert_int_eq(efl_pack_table_columns_get(layout), 0);
+   ck_assert_int_eq(efl_pack_table_rows_get(layout), 0);
+}
+EFL_END_TEST
+
+/* A change of the spans alone moves the child too. */
+EFL_START_TEST (efl_ui_table_hint_cell_span_change)
+{
+   Eo *btn = _cell_btn();
+
+   ck_assert(efl_pack_table(layout, btn, 1, 1, 1, 1));
+   efl_gfx_hint_cell_set(btn, 1, 1, 3, 2);
+   _cell_check(btn, 1, 3, 1, 2);
+   ck_assert_int_eq(efl_pack_table_columns_get(layout), 4);
+   ck_assert_int_eq(efl_pack_table_rows_get(layout), 3);
+
+   efl_gfx_hint_cell_set(btn, 1, 1, 1, 1);
+   _cell_check(btn, 1, 1, 1, 1);
+   ck_assert_int_eq(efl_pack_table_columns_get(layout), 2);
+   ck_assert_int_eq(efl_pack_table_rows_get(layout), 2);
+}
+EFL_END_TEST
+
+/* A span too large to hold is cut when the hint packs the child, and the
+ * hint says what the table holds. */
+EFL_START_TEST (efl_ui_table_hint_cell_huge_span_at_pack)
+{
+   Eo *a = _cell_btn(), *b = _cell_btn();
+
+   efl_gfx_hint_cell_set(a, 5, 0, INT_MAX, 1);
+   ck_assert(efl_pack(layout, a));
+   _cell_check(a, 5, INT_MAX - 5, 0, 1);
+   _hint_check(a, 5, 0, INT_MAX - 5, 1);
+
+   efl_gfx_hint_cell_set(b, 0, 7, 1, INT_MAX);
+   ck_assert(efl_pack(layout, b));
+   _cell_check(b, 0, 1, 7, INT_MAX - 7);
+   _hint_check(b, 0, 7, 1, INT_MAX - 7);
+}
+EFL_END_TEST
+
+/* The same cut when the hint of a packed child moves it. */
+EFL_START_TEST (efl_ui_table_hint_cell_huge_span_at_change)
+{
+   Eo *btn = _cell_btn();
+
+   ck_assert(efl_pack_table(layout, btn, 5, 0, 1, 1));
+   efl_gfx_hint_cell_set(btn, 5, 0, INT_MAX, 1);
+   _cell_check(btn, 5, INT_MAX - 5, 0, 1);
+   _hint_check(btn, 5, 0, INT_MAX - 5, 1);
+
+   efl_gfx_hint_cell_set(btn, 2, 3, 1, INT_MAX);
+   _cell_check(btn, 2, 1, 3, INT_MAX - 3);
+   _hint_check(btn, 2, 3, 1, INT_MAX - 3);
+}
+EFL_END_TEST
+
+/* A child the table holds is not packed a second time by its hint. */
+EFL_START_TEST (efl_ui_table_hint_cell_pack_of_packed_child)
+{
+   Eo *btn = _cell_btn();
+
+   ck_assert(efl_pack_table(layout, btn, 1, 0, 1, 1));
+   efl_gfx_hint_cell_set(btn, 3, 0, 1, 1);
+   EXPECT_ERROR_START;
+   ck_assert(!efl_pack(layout, btn));
+   EXPECT_ERROR_END;
+   _cell_check(btn, 3, 1, 0, 1);
+   ck_assert_int_eq(efl_content_count(layout), 1);
+}
+EFL_END_TEST
+
 void efl_ui_test_table(TCase *tc)
 {
    tcase_add_checked_fixture(tc, layout_setup, NULL);
@@ -767,4 +1043,17 @@ void efl_ui_test_table(TCase *tc)
    tcase_add_test(tc, efl_ui_table_child_of_another_table_is_refused);
    tcase_add_test(tc, efl_ui_table_child_deleted_but_referenced);
    tcase_add_test(tc, efl_ui_table_unpack_and_pack_back);
+   tcase_add_test(tc, efl_ui_table_hint_cell_before_pack);
+   tcase_add_test(tc, efl_ui_table_hint_cell_move);
+   tcase_add_test(tc, efl_ui_table_pack_table_writes_hint);
+   tcase_add_test(tc, efl_ui_table_hint_cell_unset_fill_order);
+   tcase_add_test(tc, efl_ui_table_hint_cell_overlap);
+   tcase_add_test(tc, efl_ui_table_hint_cell_negative_row);
+   tcase_add_test(tc, efl_ui_table_hint_cell_move_back_fill_order);
+   tcase_add_test(tc, efl_ui_table_hint_cell_survives_unpack);
+   tcase_add_test(tc, efl_ui_table_hint_cell_between_tables);
+   tcase_add_test(tc, efl_ui_table_hint_cell_span_change);
+   tcase_add_test(tc, efl_ui_table_hint_cell_huge_span_at_pack);
+   tcase_add_test(tc, efl_ui_table_hint_cell_huge_span_at_change);
+   tcase_add_test(tc, efl_ui_table_hint_cell_pack_of_packed_child);
 }

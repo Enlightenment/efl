@@ -508,6 +508,7 @@ evas_object_free(Evas_Object_Protected_Data *obj, Eina_Bool clean_layer)
      }
    if (obj->size_hints)
      {
+       free(obj->size_hints->cell);
        EVAS_MEMPOOL_FREE(_mp_sh, obj->size_hints);
      }
    if (obj->event_rects)
@@ -1757,6 +1758,61 @@ _efl_canvas_object_efl_gfx_hint_hint_weight_set(Eo *eo_obj, Evas_Object_Protecte
      return;
    obj->size_hints->weight.x = x;
    obj->size_hints->weight.y = y;
+
+   evas_object_inform_call_changed_size_hints(eo_obj, obj);
+}
+
+EOLIAN static void
+_efl_canvas_object_efl_gfx_hint_hint_cell_get(const Eo *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *obj, int *col, int *row, int *colspan, int *rowspan)
+{
+   Evas_Hint_Cell *cell = ((!obj->size_hints) || obj->delete_me) ?
+     NULL : obj->size_hints->cell;
+
+   if (col) *col = cell ? cell->col : -1;
+   if (row) *row = cell ? cell->row : -1;
+   if (colspan) *colspan = cell ? cell->colspan : 1;
+   if (rowspan) *rowspan = cell ? cell->rowspan : 1;
+}
+
+EOLIAN static void
+_efl_canvas_object_efl_gfx_hint_hint_cell_set(Eo *eo_obj, Evas_Object_Protected_Data *obj, int col, int row, int colspan, int rowspan)
+{
+   Evas_Hint_Cell *cell;
+
+   if (obj->delete_me)
+     return;
+
+   EVAS_OBJECT_DATA_VALID_CHECK(obj);
+   evas_object_async_block(obj);
+
+   // Unset is one value, whatever negative number was given.
+   if (col < 0) col = -1;
+   if (row < 0) row = -1;
+   if (colspan < 1) colspan = 1;
+   if (rowspan < 1) rowspan = 1;
+
+   cell = obj->size_hints ? obj->size_hints->cell : NULL;
+   if (!cell)
+     {
+        if ((col == -1) && (row == -1) && (colspan == 1) && (rowspan == 1))
+          return;
+        _evas_object_size_hint_alloc(eo_obj, obj);
+        if (!obj->size_hints) return;
+        cell = malloc(sizeof(Evas_Hint_Cell));
+        if (!cell) return;
+        cell->col = -1;
+        cell->row = -1;
+        cell->colspan = 1;
+        cell->rowspan = 1;
+        obj->size_hints->cell = cell;
+     }
+   if ((cell->col == col) && (cell->row == row) &&
+       (cell->colspan == colspan) && (cell->rowspan == rowspan))
+     return;
+   cell->col = col;
+   cell->row = row;
+   cell->colspan = colspan;
+   cell->rowspan = rowspan;
 
    evas_object_inform_call_changed_size_hints(eo_obj, obj);
 }

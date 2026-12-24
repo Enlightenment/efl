@@ -1007,6 +1007,207 @@ EFL_START_TEST(efl_ui_layout_test_table_part_fill_order)
 }
 EFL_END_TEST
 
+static void
+_part_cell_check(Eo *ly, Eo *child, int col, int colspan, int row, int rowspan)
+{
+   int c, cs, r, rs;
+
+   ck_assert(efl_pack_table_cell_column_get(efl_part(ly, "table"), child, &c, &cs));
+   ck_assert(efl_pack_table_cell_row_get(efl_part(ly, "table"), child, &r, &rs));
+   ck_assert_int_eq(c, col);
+   ck_assert_int_eq(cs, colspan);
+   ck_assert_int_eq(r, row);
+   ck_assert_int_eq(rs, rowspan);
+}
+
+static void
+_hint_cell_check(Eo *child, int col, int row, int colspan, int rowspan)
+{
+   int c, r, cs, rs;
+
+   efl_gfx_hint_cell_get(child, &c, &r, &cs, &rs);
+   ck_assert_int_eq(c, col);
+   ck_assert_int_eq(r, row);
+   ck_assert_int_eq(cs, colspan);
+   ck_assert_int_eq(rs, rowspan);
+}
+
+static Eo *
+_table_layout_add(Eo *win)
+{
+   char buf[PATH_MAX];
+   Eo *ly = efl_add(EFL_UI_LAYOUT_CLASS, win);
+
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "table_layout"));
+   return ly;
+}
+
+/* A child that carries a cell packs at it in a table part of a layout, and
+ * one that does not fills in order like Efl.Ui.Table does. */
+EFL_START_TEST(efl_ui_layout_test_table_part_hint_cell)
+{
+   Eo *win, *ly, *a, *b, *c, *d;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+
+   // An empty part starts at 0,0.
+   c = efl_add(EFL_UI_BUTTON_CLASS, win);
+   ck_assert(efl_pack(efl_part(ly, "table"), c));
+   _part_cell_check(ly, c, 0, 1, 0, 1);
+   ck_assert(efl_pack_unpack(efl_part(ly, "table"), c));
+
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   efl_gfx_hint_cell_set(a, 3, 2, 2, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   _part_cell_check(ly, a, 3, 2, 2, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 3, 2), a);
+
+   // The unhinted one fills after the last cell the span covers.
+   ck_assert(efl_pack(efl_part(ly, "table"), b));
+   _part_cell_check(ly, b, 5, 1, 2, 1);
+   _hint_cell_check(b, -1, -1, 1, 1);
+
+   // The cell given by pack_table is the hint, clamped like Efl.Ui.Table.
+   d = efl_add(EFL_UI_BUTTON_CLASS, win);
+   ck_assert(efl_pack_table(efl_part(ly, "table"), d, -4, 1, 0, 1));
+   _part_cell_check(ly, d, 0, 1, 1, 1);
+   _hint_cell_check(d, 0, 1, 1, 1);
+}
+EFL_END_TEST
+
+/* Changing the hint of a packed child moves it in the part too. */
+EFL_START_TEST(efl_ui_layout_test_table_part_hint_cell_move)
+{
+   Eo *win, *ly, *a;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 2, 2);
+   _part_cell_check(ly, a, 4, 2, 3, 2);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 4, 3), a);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 1, 1), NULL);
+
+   // Unset leaves it where it is.
+   efl_gfx_hint_cell_set(a, -1, -1, 1, 1);
+   _part_cell_check(ly, a, 4, 2, 3, 2);
+}
+EFL_END_TEST
+
+/* The cell setters of a part only touch the part's own children, and a
+ * negative value is clamped as Efl.Ui.Table does. */
+EFL_START_TEST(efl_ui_layout_test_table_part_cell_setters)
+{
+   Eo *win, *ly, *a, *foreign, *other;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   other = efl_add(EFL_UI_TABLE_CLASS, win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   foreign = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   ck_assert(efl_pack_table(efl_part(ly, "table"), a, 2, 1, 1, 1));
+   ck_assert(efl_pack_table(other, foreign, 7, 7, 1, 1));
+
+   efl_pack_table_cell_column_set(efl_part(ly, "table"), foreign, 1, 1);
+   efl_pack_table_cell_row_set(efl_part(ly, "table"), foreign, 1, 1);
+   _hint_cell_check(foreign, 7, 7, 1, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(other, 7, 7), foreign);
+
+   efl_pack_table_cell_column_set(efl_part(ly, "table"), a, -3, 0);
+   _part_cell_check(ly, a, 0, 1, 1, 1);
+   _hint_cell_check(a, 0, 1, 1, 1);
+   efl_pack_table_cell_row_set(efl_part(ly, "table"), a, -3, -1);
+   _part_cell_check(ly, a, 0, 1, 0, 1);
+   _hint_cell_check(a, 0, 0, 1, 1);
+}
+EFL_END_TEST
+
+/* A hint beyond what a table part holds is cut to it, when the child is
+ * packed, when it is moved, and in the hint, so the three agree. */
+EFL_START_TEST(efl_ui_layout_test_table_part_hint_cell_range)
+{
+   Eo *win, *ly, *a, *b, *c;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   c = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 70000, 2, 3, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   _part_cell_check(ly, a, 65534, 1, 2, 1);
+   _hint_cell_check(a, 65534, 2, 1, 1);
+
+   efl_gfx_hint_cell_set(b, 5, 1, INT_MAX, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), b));
+   _part_cell_check(ly, b, 5, 65530, 1, 1);
+   _hint_cell_check(b, 5, 1, 65530, 1);
+
+   efl_gfx_hint_cell_set(c, 0, 4, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), c));
+   efl_gfx_hint_cell_set(c, 100000, 4, 1, INT_MAX);
+   _part_cell_check(ly, c, 65534, 1, 4, 65531);
+   _hint_cell_check(c, 65534, 4, 1, 65531);
+}
+EFL_END_TEST
+
+/* pack_table and the cell setters of a part cut a span that would not fit
+ * the same way, whatever its size. */
+EFL_START_TEST(efl_ui_layout_test_table_part_span_overflow)
+{
+   Eo *win, *ly, *a, *b;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   ck_assert(efl_pack_table(efl_part(ly, "table"), a, 5, 0, INT_MAX, 1));
+   _part_cell_check(ly, a, 5, 65530, 0, 1);
+
+   ck_assert(efl_pack_table(efl_part(ly, "table"), b, 0, 0, 1, 1));
+   efl_pack_table_cell_row_set(efl_part(ly, "table"), b, 7, INT_MAX);
+   _part_cell_check(ly, b, 0, 1, 7, 65528);
+}
+EFL_END_TEST
+
+/* The hint goes with the child from a table part to an Efl.Ui.Table and
+ * back, and only the container that holds the child follows it. */
+EFL_START_TEST(efl_ui_layout_test_table_part_hint_cell_between_tables)
+{
+   Eo *win, *ly, *table, *a;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   table = efl_add(EFL_UI_TABLE_CLASS, win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 2, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   ck_assert(efl_pack_unpack(efl_part(ly, "table"), a));
+   _hint_cell_check(a, 2, 1, 1, 1);
+   ck_assert(efl_pack(table, a));
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 2, 1), a);
+
+   efl_gfx_hint_cell_set(a, 4, 3, 1, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(table, 4, 3), a);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 4, 3), NULL);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 2, 1), NULL);
+
+   ck_assert(efl_pack_unpack(table, a));
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   _part_cell_check(ly, a, 4, 1, 3, 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_layout_test_property_bind_unknown_key_once)
 {
    char buf[PATH_MAX];
@@ -1207,5 +1408,11 @@ void efl_ui_test_layout(TCase *tc)
    tcase_add_test(tc, efl_ui_layout_test_factory_typo_says_once);
    tcase_add_test(tc, efl_ui_layout_test_table_part_getters);
    tcase_add_test(tc, efl_ui_layout_test_table_part_fill_order);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell_move);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_cell_setters);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell_range);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_span_overflow);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell_between_tables);
    tcase_add_test(tc, efl_ui_layout_test_box_part);
 }

@@ -41,10 +41,16 @@ _on_child_size_changed(void *data, const Efl_Event *event EINA_UNUSED)
    efl_pack_layout_request(table);
 }
 
+static void _item_cell_hint_changed(Eo *table, Efl_Gfx_Entity *subobj);
+static Table_Item *_item_owned(Efl_Ui_Table *obj, Efl_Gfx_Entity *subobj);
+static void _item_cell_hint_write(Table_Item *gi);
+
 static void
-_on_child_hints_changed(void *data, const Efl_Event *event EINA_UNUSED)
+_on_child_hints_changed(void *data, const Efl_Event *event)
 {
    Eo *table = data;
+
+   _item_cell_hint_changed(table, event->object);
    efl_pack_layout_request(table);
 }
 
@@ -361,9 +367,16 @@ _efl_ui_table_efl_pack_table_pack_table(Eo *obj, Efl_Ui_Table_Data *pd,
                                      Efl_Gfx_Entity *subobj,
                                      int col, int row, int colspan, int rowspan)
 {
+   Table_Item *gi;
+
    EINA_SAFETY_ON_NULL_RETURN_VAL(subobj, EINA_FALSE);
 
-   return _pack_at(obj, pd, subobj, col, row, colspan, rowspan);
+   if (!_pack_at(obj, pd, subobj, col, row, colspan, rowspan))
+     return EINA_FALSE;
+
+   gi = _item_owned(obj, subobj);
+   if (gi) _item_cell_hint_write(gi);
+   return EINA_TRUE;
 }
 
 EOLIAN static Eina_Bool
@@ -386,6 +399,77 @@ _efl_ui_table_efl_pack_table_table_cell_column_get(const Eo *obj, Efl_Ui_Table_D
    return ret;
 }
 
+// The cell of an item as the table lays it out, with the same limits as
+// pack_table. Nothing is written to the hint here.
+static void
+_item_cell_apply(Eo *obj, Efl_Ui_Table_Data *pd, Table_Item *gi,
+                 int col, int row, int colspan, int rowspan)
+{
+   if (col < 0) col = 0;
+   if (row < 0) row = 0;
+   if (colspan < 1) colspan = 1;
+   if (rowspan < 1) rowspan = 1;
+
+   if (((int64_t) col + (int64_t) colspan) > (int64_t) INT_MAX)
+     colspan = INT_MAX - col;
+   if (((int64_t) row + (int64_t) rowspan) > (int64_t) INT_MAX)
+     rowspan = INT_MAX - row;
+
+   if ((pd->req_cols && ((col + colspan) > pd->req_cols)) ||
+       (pd->req_rows && ((row + rowspan) > pd->req_rows)))
+     {
+        ERR("table requested size exceeded! packing in extra cell at "
+            "%d,%d %dx%d (table: %dx%d)",
+            col, row, colspan, rowspan, pd->req_cols, pd->req_rows);
+     }
+
+   gi->col = col;
+   gi->row = row;
+   gi->col_span = colspan;
+   gi->row_span = rowspan;
+
+   // The fill position follows the last item, which a move can make an
+   // earlier cell as well as a later one.
+   pd->linear_recalc = EINA_TRUE;
+
+   // The old extent may have been the table size.
+   pd->cols_recalc = EINA_TRUE;
+   pd->rows_recalc = EINA_TRUE;
+   if (pd->cols < gi->col + gi->col_span)
+     pd->cols = gi->col + gi->col_span;
+   if (pd->rows < gi->row + gi->row_span)
+     pd->rows = gi->row + gi->row_span;
+
+   efl_pack_layout_request(obj);
+}
+
+static void
+_item_cell_hint_write(Table_Item *gi)
+{
+   efl_gfx_hint_cell_set(gi->object, gi->col, gi->row,
+                         gi->col_span, gi->row_span);
+}
+
+static void
+_item_cell_hint_changed(Eo *table, Efl_Gfx_Entity *subobj)
+{
+   EFL_UI_TABLE_DATA_GET(table, pd);
+   Table_Item *gi;
+   int col, row, colspan, rowspan;
+
+   efl_gfx_hint_cell_get(subobj, &col, &row, &colspan, &rowspan);
+   if ((col < 0) || (row < 0)) return;
+
+   gi = _item_owned(table, subobj);
+   if (!gi) return;
+   if ((gi->col == col) && (gi->row == row) &&
+       (gi->col_span == colspan) && (gi->row_span == rowspan))
+     return;
+
+   _item_cell_apply(table, pd, gi, col, row, colspan, rowspan);
+   _item_cell_hint_write(gi);
+}
+
 EOLIAN static void
 _efl_ui_table_efl_pack_table_table_cell_column_set(Eo *obj, Efl_Ui_Table_Data *pd, Evas_Object *subobj, int col, int colspan)
 {
@@ -395,28 +479,8 @@ _efl_ui_table_efl_pack_table_table_cell_column_set(Eo *obj, Efl_Ui_Table_Data *p
    if (!gi)
      return;
 
-   if (col < 0) col = 0;
-   if (colspan < 1) colspan = 1;
-
-   if (((int64_t) col + (int64_t) colspan) > (int64_t) INT_MAX)
-     colspan = INT_MAX - col;
-
-   if (pd->req_cols && ((col + colspan) > pd->req_cols))
-     {
-        ERR("table requested size exceeded! packing in extra cell at "
-            "%d+%d (table cols: %d)", col, colspan, pd->req_cols);
-     }
-
-   gi->col = col;
-   gi->col_span = colspan;
-
-   if (gi->col > pd->last_col)
-     pd->linear_recalc = EINA_TRUE;
-
-   if (pd->cols < gi->col + gi->col_span)
-     pd->cols = gi->col + gi->col_span;
-
-   efl_pack_layout_request(obj);
+   _item_cell_apply(obj, pd, gi, col, gi->row, colspan, gi->row_span);
+   _item_cell_hint_write(gi);
 }
 
 EOLIAN static Eina_Bool
@@ -448,28 +512,8 @@ _efl_ui_table_efl_pack_table_table_cell_row_set(Eo *obj, Efl_Ui_Table_Data *pd, 
    if (!gi)
      return;
 
-   if (row < 0) row = 0;
-   if (rowspan < 1) rowspan = 1;
-
-   if (((int64_t) row + (int64_t) rowspan) > (int64_t) INT_MAX)
-     rowspan = INT_MAX - row;
-
-   if (pd->req_rows && ((row + rowspan) > pd->req_rows))
-     {
-        ERR("table requested size exceeded! packing in extra cell at "
-            "%d+%d (table rows: %d)", row, rowspan, pd->req_rows);
-     }
-
-   gi->row = row;
-   gi->row_span = rowspan;
-
-   if (gi->row > pd->last_row)
-     pd->linear_recalc = EINA_TRUE;
-
-   if (pd->rows < gi->row + gi->row_span)
-     pd->rows = gi->row + gi->row_span;
-
-   efl_pack_layout_request(obj);
+   _item_cell_apply(obj, pd, gi, gi->col, row, gi->col_span, rowspan);
+   _item_cell_hint_write(gi);
 }
 
 EOLIAN static Efl_Gfx_Entity *
@@ -826,8 +870,22 @@ EOLIAN static Eina_Bool
 _efl_ui_table_efl_pack_pack(Eo *obj, Efl_Ui_Table_Data *pd, Efl_Gfx_Entity *subobj)
 {
    int last_col, last_row;
+   int hcol, hrow, hcolspan, hrowspan;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(subobj, EINA_FALSE);
+
+   efl_gfx_hint_cell_get(subobj, &hcol, &hrow, &hcolspan, &hrowspan);
+   if ((hcol >= 0) && (hrow >= 0))
+     {
+        Table_Item *gi;
+
+        if (!_pack_at(obj, pd, subobj, hcol, hrow, hcolspan, hrowspan))
+          return EINA_FALSE;
+
+        gi = _item_owned(obj, subobj);
+        if (gi) _item_cell_hint_write(gi);
+        return EINA_TRUE;
+     }
 
    _efl_ui_table_last_position_get(obj, pd, &last_col, &last_row);
 
