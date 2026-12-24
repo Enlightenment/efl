@@ -332,6 +332,10 @@ _efl_thread_main(void *data, Eina_Thread t)
    ret = efl_loop_begin(obj);
    real = efl_loop_exit_code_process(ret);
    thdat->outdata = efl_threadio_outdata_get(obj);
+   /* A process has closed its stdio by the time its parent learns that it
+    * exited: a parent that has the exit code and reads the output to its
+    * end finds the end, and not a pipe that is still open. */
+   if (!efl_io_closer_closed_get(obj)) efl_io_closer_close(obj);
 
    memset(&cmd, 0, sizeof(cmd));
    cmd.d.command = CMD_EXITED;

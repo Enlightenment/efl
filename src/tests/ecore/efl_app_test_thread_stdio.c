@@ -202,9 +202,90 @@ EFL_START_TEST(efl_app_test_thread_stdio_none_no_leak)
 }
 EFL_END_TEST
 
+#define END_BEFORE_EXIT_CODE 7
+
+typedef struct
+{
+   Eo *thread;
+   Eina_Semaphore output_read;
+   Eina_Error read_error;
+   Eina_Bool exit_seen;
+} End_Before_Exit;
+
+/* The thread stops here, once its exit is sent and before its object is
+ * gone, until the parent has read its output: what only goes with the
+ * object is still open when the parent reads. */
+static void
+_end_before_exit_thread_del(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   End_Before_Exit *ebe = data;
+
+   eina_semaphore_lock(&ebe->output_read);
+}
+
+static void
+_end_before_exit_thread_main(void *data, const Efl_Event *ev)
+{
+   efl_event_callback_add(ev->object, EFL_EVENT_DEL, _end_before_exit_thread_del, data);
+   efl_loop_quit(ev->object, eina_value_int_init(END_BEFORE_EXIT_CODE));
+}
+
+static void
+_end_before_exit_poll(void *data, const Efl_Event *ev)
+{
+   End_Before_Exit *ebe = data;
+   Eina_Rw_Slice slice;
+   char buf[8];
+
+   if (efl_task_exit_code_get(ebe->thread) != END_BEFORE_EXIT_CODE) return;
+   ebe->exit_seen = EINA_TRUE;
+   do
+     {
+        slice.mem = buf;
+        slice.len = sizeof(buf);
+        ebe->read_error = efl_io_reader_read(ebe->thread, &slice);
+     }
+   while (ebe->read_error == 0);
+   eina_semaphore_release(&ebe->output_read, 1);
+   efl_del(ev->object);
+   efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+}
+
+/* As for a process, the output of a thread has ended by the time its exit
+ * is known: reading it to its end then reaches the end, not EAGAIN. That end
+ * deletes the thread, which joins it: the reference held here delays the
+ * join until the read has let the thread go. */
+EFL_START_TEST(efl_app_test_thread_stdio_end_before_exit)
+{
+   End_Before_Exit ebe = { 0 };
+
+   fail_if(!eina_semaphore_new(&ebe.output_read, 0));
+   ebe.thread = efl_add(EFL_THREAD_CLASS, efl_main_loop_get(),
+                        efl_task_flags_set(efl_added, EFL_TASK_FLAGS_USE_STDOUT |
+                                                      EFL_TASK_FLAGS_USE_STDIN),
+                        efl_event_callback_add(efl_added, EFL_LOOP_EVENT_ARGUMENTS,
+                                               _end_before_exit_thread_main, &ebe));
+   fail_if(!ebe.thread);
+   efl_ref(ebe.thread);
+   fail_if(!efl_task_run(ebe.thread));
+   efl_add(EFL_LOOP_TIMER_CLASS, efl_main_loop_get(),
+           efl_loop_timer_interval_set(efl_added, 0.001),
+           efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                  _end_before_exit_poll, &ebe));
+   efl_loop_begin(efl_main_loop_get());
+   if (!efl_invalidated_get(ebe.thread)) efl_del(ebe.thread);
+   efl_unref(ebe.thread);
+   eina_semaphore_free(&ebe.output_read);
+
+   ck_assert(ebe.exit_seen);
+   ck_assert_int_eq(ebe.read_error, EPIPE);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_thread_stdio(TCase *tc)
 {
    tcase_add_test(tc, efl_app_test_thread_stdio_end_fd_reuse);
    tcase_add_test(tc, efl_app_test_thread_stdio_none_no_leak);
+   tcase_add_test(tc, efl_app_test_thread_stdio_end_before_exit);
 }
