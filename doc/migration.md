@@ -157,6 +157,31 @@ shipped (the style, after the orientation of a separator or the name of a window
 style by position compiles as before; pass the new ones by name. The
 C++ and TypeScript bindings are unchanged.
 
+**A window can be opened, and given its type, title and acceleration, without the beta
+API.** `Efl.Ui.Win_Type`, `win_type` and `autohide` are stable. `win_type`, `autodel`,
+`autohide`, the title (`Efl.Text.text`) and the acceleration below are constructor options
+of `Efl.Ui.Win`: in C they could always be set from the arguments of `efl_add()`, and in C#
+they are optional parameters after the name and the style, which keep their place. The
+beta property `accel_preference`, a string in the syntax of the configuration
+(`"opengl:depth24:stencil8:msaa_mid"`), left Eo for four properties that only exist at
+construction:
+
+| `accel_preference` | now |
+|---|---|
+| `"gl"`, `"opengl"`, `"3d"`, `"hw"`, `"hardware"`, `"accel"` | `accel: Efl.Ui.Win_Accel.hardware` |
+| `"none"` | `accel: Efl.Ui.Win_Accel.software` |
+| `:depth16`, `:depth24` | `gl_depth: 16`, `gl_depth: 24` (bits) |
+| `:stencil1`, `:stencil8` | `gl_stencil: 1`, `gl_stencil: 8` (bits) |
+| `:msaa_low`, `:msaa_mid`, `:msaa_high` | `gl_msaa: Efl.Ui.Win_Gl_Msaa.low`, `mid`, `high` |
+| `:depth` | `gl_depth: 24` |
+| `:stencil` | `gl_stencil: 8` |
+| `:msaa` | `gl_msaa: Efl.Ui.Win_Gl_Msaa.low` |
+
+Without `accel` the window follows the configuration, as before. `ELM_ACCEL` and the
+`accel_preference_override` option still win over what a window asks for, and
+`elm_win_accel_preference_get()` still answers the string. A C# program that passed
+`accelPreference:` passes `accel:`, `glDepth:`, `glStencil:` and `glMsaa:` instead.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;
