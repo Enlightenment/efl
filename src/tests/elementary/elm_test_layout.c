@@ -239,6 +239,52 @@ EFL_START_TEST(elm_layout_test_theme_changed_callback)
 }
 EFL_END_TEST
 
+/* A style change sets the edje group again, and edje replays its own record
+ * of every pack, which names the first cell. A child must stay at the cell
+ * its hint names, whether it moved with the hint or with a cell setter. */
+EFL_START_TEST(elm_layout_test_table_hint_cell_style_change)
+{
+   Evas_Object *win, *layout, *a, *b;
+   char buf[PATH_MAX];
+   int c, r, cs, rs;
+
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   elm_theme_extension_add(NULL, buf);
+
+   win = win_add(NULL, "layout", ELM_WIN_BASIC);
+   layout = elm_layout_add(win);
+   ck_assert(elm_layout_theme_set(layout, "table_test", "base", "default"));
+   a = elm_button_add(win);
+   b = elm_button_add(win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(layout, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 2, 2);
+
+   efl_gfx_hint_cell_set(b, 0, 0, 1, 1);
+   ck_assert(efl_pack(efl_part(layout, "table"), b));
+   efl_pack_table_cell_column_set(efl_part(layout, "table"), b, 6, 1);
+
+   ck_assert(elm_layout_theme_set(layout, "table_test", "base", "other"));
+
+   ck_assert(efl_pack_table_cell_column_get(efl_part(layout, "table"), a, &c, &cs));
+   ck_assert(efl_pack_table_cell_row_get(efl_part(layout, "table"), a, &r, &rs));
+   ck_assert_int_eq(c, 4);
+   ck_assert_int_eq(cs, 2);
+   ck_assert_int_eq(r, 3);
+   ck_assert_int_eq(rs, 2);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(layout, "table"), 1, 1), NULL);
+
+   ck_assert(efl_pack_table_cell_column_get(efl_part(layout, "table"), b, &c, &cs));
+   ck_assert(efl_pack_table_cell_row_get(efl_part(layout, "table"), b, &r, &rs));
+   ck_assert_int_eq(c, 6);
+   ck_assert_int_eq(r, 0);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(layout, "table"), 0, 0), NULL);
+
+   elm_theme_extension_del(NULL, buf);
+}
+EFL_END_TEST
+
 void elm_test_layout(TCase *tc)
 {
    tcase_add_test(tc, elm_layout_test_legacy_type_check);
@@ -252,4 +298,5 @@ void elm_test_layout(TCase *tc)
    tcase_add_test(tc, elm_layout_test_orientation_mode);
    tcase_add_test(tc, elm_layout_test_sizing);
    tcase_add_test(tc, elm_layout_test_theme_changed_callback);
+   tcase_add_test(tc, elm_layout_test_table_hint_cell_style_change);
 }

@@ -1208,6 +1208,159 @@ EFL_START_TEST(efl_ui_layout_test_table_part_hint_cell_between_tables)
 }
 EFL_END_TEST
 
+static void
+_table_layout_other_load(Eo *ly)
+{
+   char buf[PATH_MAX];
+
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "table_layout_other"));
+}
+
+/* Edje packs its table children again, at the cell it first packed them at,
+ * whenever its file is set again. A child must stay at the cell it was moved
+ * to, spans included, by its hint or by a cell setter. */
+EFL_START_TEST(efl_ui_layout_test_table_part_cell_kept_on_file_change)
+{
+   Eo *win, *ly, *a, *b, *c;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+   c = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 2, 2);
+
+   efl_gfx_hint_cell_set(b, 0, 0, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), b));
+   efl_pack_table_cell_column_set(efl_part(ly, "table"), b, 6, 1);
+
+   ck_assert(efl_pack(efl_part(ly, "table"), c));
+   _part_cell_check(ly, c, 6, 1, 4, 1);
+
+   _table_layout_other_load(ly);
+
+   _part_cell_check(ly, a, 4, 2, 3, 2);
+   _hint_cell_check(a, 4, 3, 2, 2);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 1, 1), NULL);
+   _part_cell_check(ly, b, 6, 1, 0, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 0, 0), NULL);
+   _part_cell_check(ly, c, 6, 1, 4, 1);
+}
+EFL_END_TEST
+
+/* A child taken out of the part before the file is set again is not put
+ * back, and keeps the cell of its hint for the next table. */
+EFL_START_TEST(efl_ui_layout_test_table_part_unpacked_before_file_change)
+{
+   Eo *win, *ly, *a, *b;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+   b = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 1, 1);
+   efl_gfx_hint_cell_set(b, 2, 0, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), b));
+   ck_assert(efl_pack_unpack(efl_part(ly, "table"), a));
+
+   _table_layout_other_load(ly);
+
+   ck_assert(!efl_pack_table_cell_column_get(efl_part(ly, "table"), a, NULL, NULL));
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 1, 1), NULL);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 4, 3), NULL);
+   ck_assert_int_eq(efl_content_count(efl_part(ly, "table")), 1);
+   _part_cell_check(ly, b, 2, 1, 0, 1);
+   _hint_cell_check(a, 4, 3, 1, 1);
+
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   _part_cell_check(ly, a, 4, 1, 3, 1);
+}
+EFL_END_TEST
+
+/* Clearing the hint leaves the child where it is, and so does the file. */
+EFL_START_TEST(efl_ui_layout_test_table_part_cleared_hint_on_file_change)
+{
+   Eo *win, *ly, *a;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 2, 2);
+   efl_gfx_hint_cell_set(a, -1, -1, 1, 1);
+
+   _table_layout_other_load(ly);
+
+   _part_cell_check(ly, a, 4, 2, 3, 2);
+   _hint_cell_check(a, -1, -1, 1, 1);
+   ck_assert_ptr_eq(efl_pack_table_content_get(efl_part(ly, "table"), 1, 1), NULL);
+}
+EFL_END_TEST
+
+/* Packing a child the part already holds moves it: the layout keeps one
+ * record of it, so the reload puts it where it was moved last, and one
+ * unpack takes it out. */
+EFL_START_TEST(efl_ui_layout_test_table_part_packed_twice_one_record)
+{
+   char buf[PATH_MAX];
+   Eo *win, *ly, *a;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   ck_assert(efl_pack_table(efl_part(ly, "table"), a, 1, 0, 1, 1));
+   ck_assert(efl_pack_table(efl_part(ly, "table"), a, 3, 0, 1, 1));
+   _part_cell_check(ly, a, 3, 1, 0, 1);
+   efl_gfx_hint_cell_set(a, 5, 0, 1, 1);
+
+   _table_layout_other_load(ly);
+
+   _part_cell_check(ly, a, 5, 1, 0, 1);
+   ck_assert_int_eq(efl_content_count(efl_part(ly, "table")), 1);
+   ck_assert(efl_pack_unpack(efl_part(ly, "table"), a));
+   ck_assert_int_eq(efl_content_count(efl_part(ly, "table")), 0);
+
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "table_layout"));
+
+   ck_assert_int_eq(efl_content_count(efl_part(ly, "table")), 0);
+   ck_assert_ptr_ne(efl_parent_get(a), ly);
+}
+EFL_END_TEST
+
+/* The same through pack, which a hint turns into pack_table. */
+EFL_START_TEST(efl_ui_layout_test_table_part_pack_of_packed_child)
+{
+   Eo *win, *ly, *a;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = _table_layout_add(win);
+   a = efl_add(EFL_UI_BUTTON_CLASS, win);
+
+   efl_gfx_hint_cell_set(a, 1, 1, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   efl_gfx_hint_cell_set(a, 4, 3, 1, 1);
+   ck_assert(efl_pack(efl_part(ly, "table"), a));
+   _part_cell_check(ly, a, 4, 1, 3, 1);
+   efl_gfx_hint_cell_set(a, 6, 0, 2, 1);
+
+   _table_layout_other_load(ly);
+
+   _part_cell_check(ly, a, 6, 2, 0, 1);
+   ck_assert_int_eq(efl_content_count(efl_part(ly, "table")), 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_layout_test_property_bind_unknown_key_once)
 {
    char buf[PATH_MAX];
@@ -1414,5 +1567,10 @@ void efl_ui_test_layout(TCase *tc)
    tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell_range);
    tcase_add_test(tc, efl_ui_layout_test_table_part_span_overflow);
    tcase_add_test(tc, efl_ui_layout_test_table_part_hint_cell_between_tables);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_cell_kept_on_file_change);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_unpacked_before_file_change);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_cleared_hint_on_file_change);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_packed_twice_one_record);
+   tcase_add_test(tc, efl_ui_layout_test_table_part_pack_of_packed_child);
    tcase_add_test(tc, efl_ui_layout_test_box_part);
 }

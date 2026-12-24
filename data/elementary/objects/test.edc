@@ -859,6 +859,14 @@ collections {
          }
       }
    }
+   group { "table_layout_other";
+      parts {
+         table { "table";
+            desc { "default";
+            }
+         }
+      }
+   }
    group { name: "bind_parts_layout";
       parts {
          part { name: "t1";
@@ -888,6 +896,22 @@ collections {
          part { "base";
             type: RECT;
             description { "default";
+            }
+         }
+      }
+   }
+   group { "elm/table_test/base/default";
+      parts {
+         table { "table";
+            desc { "default";
+            }
+         }
+      }
+   }
+   group { "elm/table_test/base/other";
+      parts {
+         table { "table";
+            desc { "default";
             }
          }
       }

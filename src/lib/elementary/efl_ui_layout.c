@@ -169,6 +169,34 @@ _efl_ui_layout_table_cell_clamp(int *pos, int *span)
    if (*span > USHRT_MAX - *pos) *span = USHRT_MAX - *pos;
 }
 
+/* Edje replays its own record of the packs whenever it sets its file again,
+ * and that record names the cell a child was first packed at. A child moved
+ * since then, by its hint or by a cell setter, is packed again where the sub
+ * object record says it is. */
+static void
+_table_subs_repack(Efl_Ui_Layout_Data *sd, Evas_Object *edje)
+{
+   Efl_Ui_Layout_Sub_Object_Data *sub_d;
+   const Eina_List *l;
+
+   EINA_LIST_FOREACH(sd->subs, l, sub_d)
+     {
+        Evas_Object *table;
+        unsigned short c, r, cs, rs;
+
+        if (sub_d->type != TABLE_PACK) continue;
+        table = (Evas_Object *)edje_object_part_object_get(edje, sub_d->part);
+        if (!table) continue;
+        if (!evas_object_table_pack_get(table, sub_d->obj, &c, &r, &cs, &rs)) continue;
+        if ((c == sub_d->p.table.col) && (r == sub_d->p.table.row) &&
+            (cs == sub_d->p.table.colspan) && (rs == sub_d->p.table.rowspan))
+          continue;
+        evas_object_table_pack(table, sub_d->obj, sub_d->p.table.col,
+                               sub_d->p.table.row, sub_d->p.table.colspan,
+                               sub_d->p.table.rowspan);
+     }
+}
+
 static void
 _on_sub_object_size_hint_change(void *data,
                                 Evas *e EINA_UNUSED,
@@ -563,6 +591,8 @@ _visuals_refresh(Evas_Object *obj,
    edje_object_scale_set
      (wd->resize_obj,
      efl_gfx_entity_scale_get(obj) * elm_config_scale_get());
+
+   _table_subs_repack(sd, wd->resize_obj);
 
    _efl_ui_layout_highlight_in_theme(obj);
    _flush_mirrored_state(obj);
@@ -2029,9 +2059,25 @@ _efl_ui_layout_box_remove_all(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part,
 Eina_Bool
 _efl_ui_layout_table_pack(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part, Evas_Object *child, unsigned short col, unsigned short row, unsigned short colspan, unsigned short rowspan)
 {
-   Efl_Ui_Layout_Sub_Object_Data *sub_d;
+   Efl_Ui_Layout_Sub_Object_Data *sub_d, *packed = NULL;
+   const Eina_List *l;
 
    ELM_WIDGET_DATA_GET_OR_RETURN(obj, wd, EINA_FALSE);
+
+   EINA_LIST_FOREACH(sd->subs, l, sub_d)
+     {
+        if ((sub_d->type == TABLE_PACK) && (sub_d->obj == child) &&
+            !strcmp(sub_d->part, part))
+          {
+             packed = sub_d;
+             break;
+          }
+     }
+
+   /* Edje keeps a pack record of its own for every pack, replayed when the
+      file is loaded again, and one unpack only drops one of them. */
+   if (packed)
+     edje_object_part_table_unpack(wd->resize_obj, part, child);
 
    if (!edje_object_part_table_pack
          (wd->resize_obj, part, child, col,
@@ -2040,7 +2086,23 @@ _efl_ui_layout_table_pack(Eo *obj, Efl_Ui_Layout_Data *sd, const char *part, Eva
         ERR("child %p could not be packed into table part '%s' col=%uh, row=%hu,"
             " colspan=%hu, rowspan=%hu", child, part, col, row, colspan,
             rowspan);
+        if (packed)
+          edje_object_part_table_pack(wd->resize_obj, part, child,
+                                      packed->p.table.col, packed->p.table.row,
+                                      packed->p.table.colspan,
+                                      packed->p.table.rowspan);
         return EINA_FALSE;
+     }
+
+   if (packed)
+     {
+        packed->p.table.col = col;
+        packed->p.table.row = row;
+        packed->p.table.colspan = colspan;
+        packed->p.table.rowspan = rowspan;
+        efl_parent_set(child, obj);
+        efl_canvas_group_change(obj);
+        return EINA_TRUE;
      }
 
    if (!elm_widget_sub_object_add(obj, child))
