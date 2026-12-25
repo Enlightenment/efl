@@ -8,6 +8,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#ifndef _WIN32
+# include <sys/resource.h>
+#endif
 #ifdef __GLIBC__
 # include <malloc.h>
 #endif
@@ -669,6 +672,131 @@ EFL_START_TEST(eio_test_memory_burst_limit_default)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+typedef struct _Calls_Count
+{
+   int done;
+   int errors;
+} Calls_Count;
+
+static void
+_count_done_cb(void *data, Eio_File *handler EINA_UNUSED)
+{
+   Calls_Count *calls = data;
+
+   calls->done++;
+}
+
+static void
+_count_error_cb(void *data, Eio_File *handler EINA_UNUSED, int error EINA_UNUSED)
+{
+   Calls_Count *calls = data;
+
+   calls->errors++;
+}
+
+static Eina_Bool
+_loop_quit_cb(void *data EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_loop_run(double seconds)
+{
+   ecore_timer_add(seconds, _loop_quit_cb, NULL);
+   ecore_main_loop_begin();
+}
+
+/* Makes other a directory on another file system than dirname. */
+static Eina_Bool
+_other_fs_dir(Eina_Tmpstr *dirname, char *other)
+{
+   struct stat st_src, st_other;
+
+   if (!mkdtemp(other)) return EINA_FALSE;
+   if ((!stat(dirname, &st_src)) && (!stat(other, &st_other)) &&
+       (st_src.st_dev != st_other.st_dev))
+     return EINA_TRUE;
+   rmdir(other);
+   return EINA_FALSE;
+}
+
+/* Once the workers of ecore are gone, no new one can start until old is set
+ * back: ecore then cancels a job it cannot give to a worker. The limit does
+ * not hold for root. */
+static Eina_Bool
+_thread_start_forbid(struct rlimit *old)
+{
+   struct rlimit none;
+   double end = ecore_time_get() + 5.0;
+
+   if (getuid() == 0) return EINA_FALSE;
+   while (ecore_thread_available_get() < ecore_thread_max_get())
+     {
+        if (ecore_time_get() > end) return EINA_FALSE;
+        usleep(1000);
+     }
+   if (getrlimit(RLIMIT_NPROC, old)) return EINA_FALSE;
+   none = *old;
+   none.rlim_cur = 0;
+   return !setrlimit(RLIMIT_NPROC, &none);
+}
+
+/* A move across file systems hands over to a copy. When the copy cannot
+ * start, the move fails once and is freed once. */
+EFL_START_TEST(eio_test_file_move_copy_cannot_start)
+{
+   Calls_Count calls = { 0, 0 };
+   char src[PATH_MAX], dst[PATH_MAX];
+   char other[] = "/dev/shm/eio_move_XXXXXX";
+   Eina_Tmpstr *dirname;
+   struct rlimit old;
+   Eina_Bool forbidden;
+   int fd;
+
+   dirname = get_eio_test_file_tmp_dir();
+   ck_assert_ptr_ne(dirname, NULL);
+   if (!_other_fs_dir(dirname, other))
+     {
+        fprintf(stderr, "%s: skipped, /dev/shm is not another file system\n", __func__);
+        rmdir(dirname);
+        eina_tmpstr_del(dirname);
+        return;
+     }
+   snprintf(src, sizeof(src), "%s/src", dirname);
+   snprintf(dst, sizeof(dst), "%s/dst", other);
+   fd = open(src, O_WRONLY | O_CREAT | O_BINARY, 0600);
+   ck_assert_int_ge(fd, 0);
+   close(fd);
+
+   ck_assert_ptr_ne(eio_file_move(src, dst, NULL, _count_done_cb,
+                                  _count_error_cb, &calls),
+                    NULL);
+   /* the rename fails with EXDEV and its worker goes, while the loop has
+      not run the end of the move yet: the copy it starts then cannot */
+   forbidden = _thread_start_forbid(&old);
+   _loop_run(0.5);
+   if (forbidden)
+     {
+        ck_assert(!setrlimit(RLIMIT_NPROC, &old));
+        ck_assert_int_eq(calls.done, 0);
+        ck_assert_int_eq(calls.errors, 1);
+        ck_assert_int_eq(access(src, F_OK), 0);
+     }
+   else
+     fprintf(stderr, "%s: skipped, threads can still start\n", __func__);
+
+   unlink(src);
+   unlink(dst);
+   rmdir(other);
+   rmdir(dirname);
+   eina_tmpstr_del(dirname);
+}
+EFL_END_TEST
+#endif
+
 void
 eio_test_file(TCase *tc)
 {
@@ -680,4 +808,7 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);
     tcase_add_test(tc, eio_test_memory_burst_limit_below_what_pools_keep);
     tcase_add_test(tc, eio_test_memory_burst_limit_default);
+#ifndef _WIN32
+    tcase_add_test(tc, eio_test_file_move_copy_cannot_start);
+#endif
 }

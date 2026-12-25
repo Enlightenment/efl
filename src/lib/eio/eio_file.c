@@ -374,6 +374,8 @@ _eio_file_move_copy_error(void *data, Eio_File *handler EINA_UNUSED, int error)
    Eio_File_Move *move = data;
 
    move->progress.common.error = error;
+   /* the copy could not start: the move, which still owns itself, fails */
+   if (!move->copy) return;
    eio_file_error(&move->progress.common);
 
    _eio_file_move_free(move);
