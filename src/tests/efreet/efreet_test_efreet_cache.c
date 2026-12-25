@@ -14,6 +14,7 @@
 
 #include <Ecore_File.h>
 #include <Efreet.h>
+#include <Efreet_Mime.h>
 
 #include "efreet_suite.h"
 
@@ -146,9 +147,75 @@ EFL_START_TEST(efreet_test_efreet_cache_builders_not_regular)
 EFL_END_TEST
 #endif
 
+/* efreet_private.h is not reachable from here; this is what efreet calls when
+ * efreetd says the mime cache changed */
+EAPI extern void (*_efreet_mime_update_func) (void);
+
+/* A mime cache in efreet's format that maps the "txt" extension to one
+ * type, followed by pad zero bytes. */
+static void
+_mime_cache_write(size_t pad)
+{
+   static const char strings[] = "application/x-efreet-remap\0txt";
+   unsigned int str_start = 16 + (6 * sizeof(unsigned int));
+   unsigned int header[6] = {
+      1, str_start,
+      1, str_start + sizeof("application/x-efreet-remap"), str_start,
+      0
+   };
+   char path[PATH_MAX], tmp[PATH_MAX + 8];
+   FILE *f;
+   size_t i;
+
+   snprintf(path, sizeof(path), "%s/efreet", efreet_cache_home_get());
+   ck_assert(ecore_file_mkpath(path));
+   snprintf(path, sizeof(path), "%s/efreet/mime_cache_%s.%s.dat",
+            efreet_cache_home_get(), efreet_hostname_get(),
+#ifdef WORDS_BIGENDIAN
+            "be"
+#else
+            "le"
+#endif
+           );
+   snprintf(tmp, sizeof(tmp), "%s.new", path);
+   f = fopen(tmp, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_eq(fwrite("EfrEeT-MiMeS-001", 16, 1, f), 1);
+   ck_assert_int_eq(fwrite(header, sizeof(header), 1, f), 1);
+   ck_assert_int_eq(fwrite(strings, sizeof(strings), 1, f), 1);
+   for (i = 0; i < pad; i++)
+     fputc(0, f);
+   fclose(f);
+   ck_assert_int_eq(rename(tmp, path), 0);
+}
+
+/* What efreet answered stays valid when efreetd has it read a new cache. */
+EFL_START_TEST(efreet_test_efreet_cache_mime_answer_outlives_reload)
+{
+   const char *type;
+   char *copy;
+
+   ck_assert(efreet_mime_init());
+   _mime_cache_write(0);
+   _efreet_mime_update_func();
+   type = efreet_mime_globs_type_get("file.txt");
+   ck_assert_ptr_ne(type, NULL);
+   copy = strdup(type);
+
+   /* padded, so that the new map cannot land where the old one was */
+   _mime_cache_write(1 << 20);
+   _efreet_mime_update_func();
+   ck_assert_str_eq(type, copy);
+
+   free(copy);
+   efreet_mime_shutdown();
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
+   tcase_add_test(tc, efreet_test_efreet_cache_mime_answer_outlives_reload);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);

@@ -149,10 +149,15 @@ static void efreet_mime_icons_debug(void);
 static Eina_File *mimedb = NULL;
 static unsigned char *mimedb_ptr = NULL;
 static size_t mimedb_size = 0;
+/* The caches a reload replaced, still mapped: the types the lookups answered
+ * point into them, and stay valid until the last efreet_mime_shutdown(). */
+static Eina_List *mimedb_retired = NULL;
 
 static void
 _efreet_mimedb_shutdown(void)
 {
+   Eina_File *f;
+
    if (mimedb)
      {
         if (mimedb_ptr) eina_file_map_free(mimedb, mimedb_ptr);
@@ -161,6 +166,9 @@ _efreet_mimedb_shutdown(void)
         mimedb_ptr = NULL;
         mimedb_size = 0;
      }
+   /* closing a file unmaps what it mapped */
+   EINA_LIST_FREE(mimedb_retired, f)
+     eina_file_close(f);
 }
 
 static void
@@ -170,8 +178,8 @@ _efreet_mimedb_update(void)
 
    if (mimedb)
      {
-        if (mimedb_ptr) eina_file_map_free(mimedb, mimedb_ptr);
-        eina_file_close(mimedb);
+        if (mimedb_ptr) mimedb_retired = eina_list_append(mimedb_retired, mimedb);
+        else eina_file_close(mimedb);
         mimedb = NULL;
         mimedb_ptr = NULL;
         mimedb_size = 0;
