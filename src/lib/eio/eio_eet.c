@@ -96,7 +96,9 @@ _eio_eet_simple_cancel(void *data, Ecore_Thread *thread EINA_UNUSED)
 {
    Eio_Eet_Simple *eet = data;
 
-   eet->error_cb((void*) eet->common.data, &eet->common, eet->error);
+   /* the error_cb is its own, eio_file_cancel() only clears the done_cb */
+   if (eet->common.done_cb)
+     eet->error_cb((void*) eet->common.data, &eet->common, eet->error);
    eio_file_free((Eio_File *)eet);
 }
 

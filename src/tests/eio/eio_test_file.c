@@ -18,6 +18,7 @@
 #include <Ecore.h>
 #include <Ecore_File.h>
 #include <Eio.h>
+#include <Eet.h>
 
 #include "eio_suite.h"
 #include "eio_test_common.h"
@@ -927,6 +928,46 @@ EFL_START_TEST(eio_test_file_xattr_get_cancel_queued)
    eina_tmpstr_del(dirname);
 }
 EFL_END_TEST
+
+static void
+_eet_error_cb(void *data, Eio_File *handler EINA_UNUSED, Eet_Error err EINA_UNUSED)
+{
+   Calls_Count *calls = data;
+
+   calls->errors++;
+}
+
+/* Nothing of an eio_eet_close() cancelled before it ran is called. */
+EFL_START_TEST(eio_test_file_eet_close_cancel_queued)
+{
+   Calls_Count calls = { 0, 0 };
+   char path[PATH_MAX];
+   Eina_Tmpstr *dirname;
+   Eio_File *queued;
+   Eet_File *ef;
+
+   dirname = get_eio_test_file_tmp_dir();
+   ck_assert_ptr_ne(dirname, NULL);
+   snprintf(path, sizeof(path), "%s/file.eet", dirname);
+   ef = eet_open(path, EET_FILE_MODE_WRITE);
+   ck_assert_ptr_ne(ef, NULL);
+
+   ck_assert(_workers_block());
+   queued = eio_eet_close(ef, _count_done_cb, _eet_error_cb, &calls);
+   ck_assert_ptr_ne(queued, NULL);
+   eio_file_cancel(queued);
+   _workers_unblock();
+   _loop_run(0.2);
+
+   ck_assert_int_eq(calls.done, 0);
+   ck_assert_int_eq(calls.errors, 0);
+
+   eet_close(ef);
+   unlink(path);
+   rmdir(dirname);
+   eina_tmpstr_del(dirname);
+}
+EFL_END_TEST
 #endif
 
 void
@@ -944,5 +985,6 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_test_file_move_copy_cannot_start);
     tcase_add_test(tc, eio_test_file_move_cancel_exdev);
     tcase_add_test(tc, eio_test_file_xattr_get_cancel_queued);
+    tcase_add_test(tc, eio_test_file_eet_close_cancel_queued);
 #endif
 }
