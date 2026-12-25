@@ -289,25 +289,35 @@ _efl_model_load_children(View_List_ItemData *pdata)
    efl_future_then(pdata->priv->genlist, f);
 }
 
+static Elm_Object_Item *
+_efl_model_subitem_nth(View_List_ItemData *pdata, unsigned int index)
+{
+   Elm_Object_Item *item;
+
+   if (pdata->item)
+     return eina_list_nth(elm_genlist_item_subitems_get(pdata->item), index);
+
+   /* The root has no item of its own: its children are the items with no parent. */
+   for (item = elm_genlist_first_item_get(pdata->priv->genlist); item;
+        item = elm_genlist_item_next_get(item))
+     {
+        if (elm_genlist_item_parent_get(item)) continue;
+        if (!index) return item;
+        index--;
+     }
+
+   return NULL;
+}
+
 static void
 _efl_model_children_removed_cb(void *data, const Efl_Event *event)
 {
    Efl_Model_Children_Event* evt = event->info;
    View_List_ItemData *idata = data;
    Elm_Object_Item *item;
-   const Eina_List *subitems, *l;
-   unsigned int i = 0;
 
-   subitems = elm_genlist_item_subitems_get(idata->item);
-
-   EINA_LIST_FOREACH(subitems, l, item)
-     {
-        if (i == evt->index) break ;
-        i++;
-     }
-
-   if (i != evt->index) return ;
-   elm_object_item_del(item);
+   item = _efl_model_subitem_nth(idata, evt->index);
+   if (item) elm_object_item_del(item);
 }
 
 static void

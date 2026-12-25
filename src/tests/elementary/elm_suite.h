@@ -76,6 +76,7 @@ void elm_test_conformant(TCase *tc);
 void elm_test_dayselector(TCase *tc);
 void elm_test_flipselector(TCase *tc);
 void elm_test_genlist(TCase *tc);
+void elm_test_view_list(TCase *tc);
 void elm_test_hover(TCase *tc);
 void elm_test_index(TCase *tc);
 void elm_test_label(TCase *tc);
