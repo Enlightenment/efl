@@ -1,5 +1,6 @@
 priv_eo_files = [
-   'generated_future.eo'
+   'generated_future.eo',
+   'generated_reflect.eo'
 ]
 
 eolian_test_src = [
@@ -7,6 +8,7 @@ eolian_test_src = [
 'eolian_aux.c',
 'eolian_generation.c',
 'eolian_generated_future.c',
+'eolian_generated_reflect.c',
 'eolian_suite.c',
 'eolian_suite.h',
 'eolian_static.c'

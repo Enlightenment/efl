@@ -1,0 +1,24 @@
+class Generated_Reflect extends Efl.Object {
+   [[Properties whose reflection setters are run by the tests. @since 1.66]]
+   methods {
+      @property text {
+         [[A string property. @since 1.66]]
+         set {}
+         get {}
+         values {
+            text: string; [[The text, copied by the object.]]
+         }
+      }
+      @property shared_text {
+         [[A stringshare property. @since 1.66]]
+         set {}
+         get {}
+         values {
+            shared_text: stringshare; [[The text, shared by the object.]]
+         }
+      }
+   }
+   implements {
+      Efl.Object.destructor;
+   }
+}

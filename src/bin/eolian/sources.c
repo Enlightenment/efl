@@ -460,6 +460,20 @@ _gen_reflect_get(Eina_Strbuf *buf, const char *cnamel,
    eina_strbuf_append(buf, "}\n\n");
 }
 
+static const char *
+_get_reflect_string_type(const Eolian_Type *abtp)
+{
+   switch (eolian_type_builtin_type_get(abtp))
+     {
+      case EOLIAN_TYPE_BUILTIN_STRING:
+        return "EINA_VALUE_TYPE_STRING";
+      case EOLIAN_TYPE_BUILTIN_STRINGSHARE:
+        return "EINA_VALUE_TYPE_STRINGSHARE";
+      default:
+        return NULL;
+     }
+}
+
 static void
 _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
                  const Eolian_Function_Parameter *pr,
@@ -474,6 +488,7 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
    Eina_Bool is_enum = !initf && _reflect_is_enum(abtp);
    if (!initf && !is_enum)
      return;
+   const char *string_type = _get_reflect_string_type(abtp);
 
    Eolian_Function_Type et = (Eolian_Function_Type)eina_hash_find(refh, &fid);
    if (et == EOLIAN_PROP_GET)
@@ -493,6 +508,8 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
 
    if (is_enum)
      eina_strbuf_append(buf, "   int64_t ecval;\n");
+   if (string_type)
+     eina_strbuf_append(buf, "   Eina_Value conv = EINA_VALUE_EMPTY;\n");
    /* the setter refuses a finalized object, so say so rather than report
     * success for a write that did nothing */
    if (eolian_function_is_construct_only(fid, EOLIAN_PROP_SET))
@@ -505,6 +522,16 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
      }
    if (is_enum)
      eina_strbuf_append(buf, "   if (!eina_value_int64_convert(&val, &ecval))\n");
+   else if (string_type)
+     {
+        /* eina_value_<type>_convert() releases its temporary before returning,
+         * so a converted string has to be held by the generated setter itself.
+         */
+        eina_strbuf_append_printf(buf, "   if (!eina_value_%s_get(&val, &cval) &&\n", initf);
+        eina_strbuf_append_printf(buf, "       (!eina_value_setup(&conv, %s) ||\n", string_type);
+        eina_strbuf_append(buf, "        !eina_value_convert(&val, &conv) ||\n");
+        eina_strbuf_append_printf(buf, "        !eina_value_%s_get(&conv, &cval)))\n", initf);
+     }
    else
      eina_strbuf_append_printf(buf, "   if (!eina_value_%s_convert(&val, &cval))\n", initf);
    eina_strbuf_append(buf, "      {\n");
@@ -521,6 +548,8 @@ _gen_reflect_set(Eina_Strbuf *buf, const char *cnamel,
    eina_stringshare_del(fcn);
 
    eina_strbuf_append(buf, " end:\n");
+   if (string_type)
+     eina_strbuf_append(buf, "   eina_value_flush(&conv);\n");
    eina_strbuf_append(buf, "   eina_value_flush(&val);\n");
    eina_strbuf_append(buf, "   return r;\n");
 

@@ -15,6 +15,7 @@ static const Efl_Test_Case etc[] = {
   { "Eolian Static Analysis", eolian_static_test},
   { "Eolian Generation", eolian_generation_test},
   { "Eolian Aux", eolian_aux_test},
+  { "Eolian Reflection", eolian_generated_reflect_test},
   { NULL, NULL }
 };
 
