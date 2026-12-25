@@ -94,8 +94,12 @@ etc_mime_types_load(const char *file)
    int len;
    char buf[4096], buf2[4096], buf3[4096], *p, *p2;
    const char *mime;
-   FILE *f = fopen(file, "r");
+   Efreet_Cache_Check check;
+   FILE *f;
 
+   /* a fifo would block the read, a device could never end it */
+   if (!efreet_file_cache_fill(file, &check) || !S_ISREG(check.mode)) return;
+   f = fopen(file, "r");
    if (!f) return;
    while (fgets(buf, sizeof(buf), f))
      {
@@ -153,8 +157,12 @@ share_mime_globs_load(const char *file)
    int len;
    char buf[4096], buf2[4096], buf3[4096], *p, *p2;
    const char *mime;
-   FILE *f = fopen(file, "r");
+   Efreet_Cache_Check check;
+   FILE *f;
 
+   /* a fifo would block the read, a device could never end it */
+   if (!efreet_file_cache_fill(file, &check) || !S_ISREG(check.mode)) return;
+   f = fopen(file, "r");
    if (!f) return;
    while (fgets(buf, sizeof(buf), f))
      {

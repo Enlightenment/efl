@@ -7,7 +7,7 @@ efreet_suite_src = [
 
 efreet_suite = executable('efreet_suite',
   efreet_suite_src,
-  dependencies: [check, efreet],
+  dependencies: [check, efreet, ecore_file],
   include_directories : config_dir,
   c_args : [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
