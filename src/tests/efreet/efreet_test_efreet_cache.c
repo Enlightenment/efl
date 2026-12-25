@@ -4,9 +4,15 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+# include <sys/wait.h>
+#endif
 
+#include <Ecore_File.h>
 #include <Efreet.h>
 
 #include "efreet_suite.h"
@@ -61,6 +67,83 @@ EFL_START_TEST(efreet_test_efreet_cache_builders_start_no_daemon)
    eina_tmpstr_del(runtime_dir);
 }
 EFL_END_TEST
+
+/* Runs a builder program with its XDG directories in root, and kills it once
+ * seconds went by: returns whether it exited by itself. */
+static Eina_Bool
+_builder_run_bounded(const char *root, const char *program,
+                     const char *arg1, const char *arg2, int seconds)
+{
+   char path[PATH_MAX], dir[PATH_MAX];
+   int status, i;
+   pid_t pid;
+
+   snprintf(path, sizeof(path), "%s/../../bin/efreet/%s", TESTS_BUILD_DIR, program);
+   pid = fork();
+   if (pid == 0)
+     {
+        snprintf(dir, sizeof(dir), "%s/data", root);
+        setenv("XDG_DATA_HOME", dir, 1);
+        snprintf(dir, sizeof(dir), "%s/sys", root);
+        setenv("XDG_DATA_DIRS", dir, 1);
+        snprintf(dir, sizeof(dir), "%s/cache", root);
+        setenv("XDG_CACHE_HOME", dir, 1);
+        execl(path, path, arg1, arg2, (char *)NULL);
+        _exit(127);
+     }
+   if (pid < 0) return EINA_FALSE;
+   for (i = 0; i < (seconds * 10); i++)
+     {
+        if (waitpid(pid, &status, WNOHANG) == pid)
+          return WIFEXITED(status) && (WEXITSTATUS(status) != 127);
+        usleep(100000);
+     }
+   kill(pid, SIGKILL);
+   waitpid(pid, &status, 0);
+   return EINA_FALSE;
+}
+
+static void
+_builder_path_make(char *path, size_t size, const char *root, const char *rel)
+{
+   char *slash;
+
+   snprintf(path, size, "%s/%s", root, rel);
+   slash = strrchr(path, '/');
+   *slash = '\0';
+   ck_assert(ecore_file_mkpath(path));
+   *slash = '/';
+}
+
+/* A fifo blocks the reader that opens it until a writer comes, and a device
+ * like /dev/zero never ends: a builder reads neither, and builds the rest. */
+EFL_START_TEST(efreet_test_efreet_cache_builders_not_regular)
+{
+   Eina_Tmpstr *root;
+   char path[PATH_MAX];
+
+   ck_assert(eina_file_mkdtemp("efreet_builders_XXXXXX", &root));
+
+   _builder_path_make(path, sizeof(path), root, "data/applications/fifo.desktop");
+   ck_assert_int_eq(mkfifo(path, 0600), 0);
+   _builder_path_make(path, sizeof(path), root, "data/applications/zero.desktop");
+   ck_assert_int_eq(symlink("/dev/zero", path), 0);
+   ck_assert(_builder_run_bounded(root, "efreet_desktop_cache_create", NULL, NULL, 20));
+
+   _builder_path_make(path, sizeof(path), root, "data/icons/fifo/index.theme");
+   ck_assert_int_eq(mkfifo(path, 0600), 0);
+   ck_assert(_builder_run_bounded(root, "efreet_icon_cache_create", "-e", ".png", 20));
+
+   _builder_path_make(path, sizeof(path), root, "data/mime/globs");
+   ck_assert_int_eq(symlink("/dev/zero", path), 0);
+   _builder_path_make(path, sizeof(path), root, "sys/mime/globs");
+   ck_assert_int_eq(mkfifo(path, 0600), 0);
+   ck_assert(_builder_run_bounded(root, "efreet_mime_cache_create", NULL, NULL, 20));
+
+   ecore_file_recursive_rm(root);
+   eina_tmpstr_del(root);
+}
+EFL_END_TEST
 #endif
 
 void efreet_test_efreet_cache(TCase *tc)
@@ -68,5 +151,6 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_cache_init);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
+   tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
 #endif
 }

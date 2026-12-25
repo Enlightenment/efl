@@ -54,12 +54,15 @@ static int
 cache_add(Eet_File *ef, const char *path, const char *file_id, int priority EINA_UNUSED, int *changed)
 {
     Efreet_Desktop *desk;
+    Efreet_Cache_Check check;
     const char *ext;
 
     INF("FOUND: %s", path);
     if (file_id) INF(" (id): %s", file_id);
     ext = strrchr(path, '.');
     if (!ext || (strcmp(ext, ".desktop") && strcmp(ext, ".directory"))) return 1;
+    /* a fifo would block the read, a device could never end it */
+    if (!efreet_file_cache_fill(path, &check) || !S_ISREG(check.mode)) return 1;
     desk = efreet_desktop_new(path);
     if (desk) INF("  OK");
     else      INF("  FAIL");

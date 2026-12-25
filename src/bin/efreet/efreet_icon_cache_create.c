@@ -2,6 +2,7 @@
 # include <config.h>
 #endif
 
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
@@ -608,6 +609,8 @@ icon_theme_index_read(Efreet_Cache_Icon_Theme *theme, const char *path)
     if (!theme || !path) return EINA_FALSE;
 
     if (!efreet_file_cache_fill(path, &check)) return EINA_FALSE;
+    /* a fifo would block the read, a device could never end it */
+    if (!S_ISREG(check.mode)) return EINA_FALSE;
     if (theme->path && !strcmp(theme->path, path) &&
         efreet_file_cache_check(&check, &(theme->check)))
     {
