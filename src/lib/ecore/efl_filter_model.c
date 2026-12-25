@@ -2,6 +2,8 @@
 # include <config.h>
 #endif
 
+#include <limits.h>
+
 #include <Efl_Core.h>
 
 #include "ecore_internal.h"
@@ -96,7 +98,9 @@ _efl_filter_lookup(const Efl_Class *klass,
    Efl_Filter_Model *child;
    Efl_Filter_Model_Data *cpd;
 
-   child = _efl_composite_lookup(klass, parent, view, mapping->mapped);
+   // Indexed by where the source has it: that is what the composite this model
+   // is keeps in step with the source
+   child = _efl_composite_lookup(klass, parent, view, mapping->original);
    if (!child) return NULL;
 
    cpd = efl_data_scope_get(child, EFL_FILTER_MODEL_CLASS);
@@ -191,6 +195,35 @@ _efl_filter_model_child_error(Eo *o, void *data, Eina_Error err)
    return eina_value_error_init(err);
 }
 
+// A row came (added) or went at index in the source: the rows of the source past it
+// are one further or one closer. Returns the mapping of the row that went, if shown.
+static Efl_Filter_Model_Mapping *
+_filter_mapping_source_shift(Efl_Filter_Model_Data *pd, unsigned int index, Eina_Bool added)
+{
+   Efl_Filter_Model_Mapping *mapping, *gone = NULL;
+   Eina_Iterator *it;
+
+   it = eina_rbtree_iterator_prefix(pd->mapping);
+   EINA_ITERATOR_FOREACH(it, mapping)
+     {
+        if (added)
+          {
+             if (mapping->original >= index) mapping->original++;
+          }
+        else if (mapping->original == index)
+          {
+             gone = mapping;
+          }
+        else if (mapping->original > index)
+          {
+             mapping->original--;
+          }
+     }
+   eina_iterator_free(it);
+
+   return gone;
+}
+
 static void
 _efl_filter_model_child_added(void *data, const Efl_Event *event)
 {
@@ -206,6 +239,8 @@ _efl_filter_model_child_added(void *data, const Efl_Event *event)
 
         if (cpd->processed) return ;
      }
+
+   _filter_mapping_source_shift(pd, ev->index, EINA_TRUE);
 
    r = calloc(1, sizeof (Efl_Filter_Request));
    if (!r) return ;
@@ -243,12 +278,19 @@ _efl_filter_model_child_removed(void *data, const Efl_Event *event)
    Efl_Filter_Model_Mapping *mapping;
    Efl_Filter_Model_Data *pd = data;
    Efl_Model_Children_Event *ev = event->info;
-   unsigned int removed = ev->index;
+   unsigned int removed;
 
-   mapping = (void *)eina_rbtree_inline_lookup(pd->mapping,
-                                               &removed, sizeof (uint64_t),
-                                               _filter_mapping_looking_cb, NULL);
-   if (!mapping) return;
+   mapping = _filter_mapping_source_shift(pd, ev->index, EINA_FALSE);
+   if (!mapping)
+     {
+        // A row that is not shown: nothing to tell the listeners of
+        efl_event_callback_stop(event->object);
+        return;
+     }
+
+   // The listeners count the rows that are shown
+   removed = mapping->mapped;
+   ev->index = removed;
 
    pd->mapping = eina_rbtree_inline_remove(pd->mapping, EINA_RBTREE_GET(mapping),
                                            _filter_mapping_cmp_cb, NULL);
@@ -501,8 +543,11 @@ _efl_filter_model_efl_model_children_count_get(const Eo *obj, Efl_Filter_Model_D
      {
         pd->counting_started = EINA_TRUE;
 
-        // Start watching for children now
-        efl_event_callback_array_add((Eo *)obj, filters_callbacks(), pd);
+        // Start watching for children now. The events come with the index of
+        // the source, so this runs ahead of the listeners, whenever they were
+        // added: only a SHRT_MIN one added after it could run first, as
+        // callbacks of one priority run newest first.
+        efl_event_callback_array_priority_add((Eo *)obj, filters_callbacks(), SHRT_MIN, pd);
 
         // Start counting (which may trigger filter being added asynchronously)
         pd->counted = efl_model_children_count_get(efl_super(obj, EFL_FILTER_MODEL_CLASS));
