@@ -386,6 +386,7 @@ main(int argc, char **argv)
    if (!eet_init()) goto eet_error;
    if (!ecore_init()) goto ecore_error;
    if (!ecore_file_init()) goto ecore_file_error;
+   efreet_cache_update = 0;
    if (!efreet_init()) goto efreet_error;
 
    _efreet_mime_cache_log_dom =
