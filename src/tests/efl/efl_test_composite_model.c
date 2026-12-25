@@ -4853,6 +4853,78 @@ EFL_START_TEST(efl_test_filter_model_remove_pending_slice)
 }
 EFL_END_TEST
 
+static void
+_index_changed_count(void *data, const Efl_Event *event)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   unsigned int *count = data;
+   Eina_Array_Iterator it;
+   const char *property;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, it)
+     {
+        if (eina_streq(property, "child.index")) (*count)++;
+     }
+}
+
+static Eo *
+_sorted_value_row_add(Eo *base, int value)
+{
+   Eina_Value v = eina_value_int_init(value);
+   Eo *row = efl_model_child_add(base);
+
+   efl_model_property_set(row, "value", &v);
+   eina_value_flush(&v);
+   return row;
+}
+
+/* A row asked for is at the index the order has for it when it is answered,
+ * not when it was asked: the next change of it is told of. */
+EFL_START_TEST(efl_test_sorted_model_remove_while_slice_pending)
+{
+   Pending_Slice all, ps;
+   unsigned int told = 0;
+   Eo *base, *sorted, *rows[4];
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 4; i++)
+     {
+        rows[i] = _sorted_value_row_add(base, (i + 1) * 10);
+     }
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base),
+                        efl_sortable_model_sort_key_append(efl_added, "value",
+                                                           EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(sorted);
+   // (the rows stay held, as a view that shows them holds them)
+   _pending_slice_get(sorted, 0, 4, &all);
+   _pending_slice_wait(&all);
+
+   // The third row is asked for, and the first one leaves before the answer
+   _pending_slice_get(sorted, 2, 1, &ps);
+   efl_model_child_del(base, rows[0]);
+   _pending_slice_wait(&ps);
+   ck_assert_uint_eq(ps.len, 1);
+   ck_assert_ptr_eq(ps.kids[0], all.kids[2]);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 1);
+
+   // A row sorted before all the others brings it back to 2
+   efl_event_callback_add(ps.kids[0], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _index_changed_count, &told);
+   _sorted_value_row_add(base, 5);
+   _settle();
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 2);
+   ck_assert_uint_eq(told, 1);
+
+   _pending_slice_unref(&ps);
+   _pending_slice_unref(&all);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -4884,6 +4956,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_source_changes_while_deciding);
    tcase_add_test(tc, efl_test_filter_model_remove_pending_slice);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
+   tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
    tcase_add_test(tc, efl_test_loop_model_children_index_get);
    tcase_add_test(tc, efl_test_loop_model_children_index_missing_child);

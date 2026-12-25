@@ -712,8 +712,9 @@ _sorted_handed_announce(Efl_Sorted_Model_Data *pd)
 }
 
 static Eina_Value
-_sorted_stamp_index(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
+_sorted_stamp_index(Eo *o, void *data, const Eina_Value v)
 {
+   Efl_Sorted_Model_Data *pd = efl_data_scope_get(o, EFL_SORTED_MODEL_CLASS);
    unsigned int mapped = (unsigned int)(uintptr_t) data;
    unsigned int i, len;
    Eo *target = NULL;
@@ -721,6 +722,21 @@ _sorted_stamp_index(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
    EINA_VALUE_ARRAY_FOREACH(&v, len, i, target)
      {
         break;
+     }
+
+   /* Children may have come or gone since this one was asked for: where it
+    * is shown is what the rows say now. */
+   if (target && efl_isa(target, EFL_SORTED_MODEL_CLASS))
+     {
+        unsigned int source, position;
+        Efl_Sorted_Row *row;
+
+        source = efl_composite_model_index_get(efl_super(target, EFL_SORTED_MODEL_CLASS));
+        if (source != SORTED_NO_INDEX)
+          {
+             row = _rows_find(pd, source, &position);
+             if (row && row->announced) mapped = _rows_told_before(pd, position);
+          }
      }
 
    _sorted_stamp_child(target, mapped);
