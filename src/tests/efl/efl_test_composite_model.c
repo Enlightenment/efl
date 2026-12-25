@@ -4780,6 +4780,55 @@ EFL_START_TEST(efl_test_filter_model_child_added_unnamed)
 }
 EFL_END_TEST
 
+static Eina_Value
+_odd_later_then(Eo *o EINA_UNUSED, void *data, const Eina_Value v EINA_UNUSED)
+{
+   return eina_value_bool_init(_value_get(data) & 1);
+}
+
+static void
+_odd_later_free(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead EINA_UNUSED)
+{
+   efl_unref(data);
+}
+
+// Decides on the next turn of the loop, as a filter waiting for a property does
+static Eina_Future *
+_odd_later_filter_cb(void *data EINA_UNUSED, Efl_Filter_Model *parent, Efl_Model *child)
+{
+   return efl_future_then(parent, efl_loop_job(efl_loop_get(parent)),
+                          .success = _odd_later_then,
+                          .free = _odd_later_free,
+                          .data = efl_ref(child));
+}
+
+/* The source changes while the filter is still deciding about its rows. */
+EFL_START_TEST(efl_test_filter_model_source_changes_while_deciding)
+{
+   const int values[] = { 10, 11, 12, 13 };
+   const int kept[] = { 11, 13 };
+   Eo *base, *filter;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_later_filter_cb);
+   // One turn: the source answered, the filter did not
+   ecore_main_loop_iterate();
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 0);
+   _list_row_remove(base, 0);
+   _settle();
+   _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
+
+   // A row that leaves before it is decided on is not shown
+   _list_row_insert(base, 3, 15, EINA_TRUE);
+   _list_row_remove(base, 3);
+   _settle();
+   _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
+
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -4808,6 +4857,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_remove_hidden_row);
    tcase_add_test(tc, efl_test_filter_model_child_added_index);
    tcase_add_test(tc, efl_test_filter_model_child_added_unnamed);
+   tcase_add_test(tc, efl_test_filter_model_source_changes_while_deciding);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
    tcase_add_test(tc, efl_test_loop_model_children_index_get);

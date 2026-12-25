@@ -8,6 +8,9 @@
 
 #include "ecore_internal.h"
 
+// The source index of a row that left the source before being decided on
+#define FILTER_NO_INDEX UINT_MAX
+
 typedef struct _Efl_Filter_Model_Mapping Efl_Filter_Model_Mapping;
 struct _Efl_Filter_Model_Mapping
 {
@@ -26,6 +29,12 @@ struct _Efl_Filter_Model_Data
 
    Eina_Rbtree *mapping;
 
+   // The rows added that are not decided on yet
+   Eina_Inlist *requests;
+   // Where the source now has each of the rows it had when counting started,
+   // until they are decided on
+   unsigned int *initial;
+
    struct {
       void *data;
       Efl_Filter_Model_Filter_Func cb;
@@ -34,6 +43,9 @@ struct _Efl_Filter_Model_Data
    } filter;
 
    unsigned int counted;
+   unsigned int initial_count;
+   // No row of the source at or past this one is referred to yet
+   unsigned int source_known;
    Eina_Bool counting_started : 1;
    Eina_Bool processed : 1;
 };
@@ -84,6 +96,7 @@ _rbtree_free_cb(Eina_Rbtree *node, void *data EINA_UNUSED)
 typedef struct _Efl_Filter_Request Efl_Filter_Request;
 struct _Efl_Filter_Request
 {
+   EINA_INLIST;
    Efl_Filter_Model_Data *pd;
    Efl_Model *parent;
    Efl_Model *child;
@@ -127,6 +140,7 @@ _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
 
    if (!eina_value_bool_get(&v, &result)) goto end;
    if (!result) goto end;
+   if (r->index == FILTER_NO_INDEX) goto end;
 
    mapping = calloc(1, sizeof (Efl_Filter_Model_Mapping));
    if (!mapping)
@@ -164,6 +178,7 @@ _efl_filter_model_filter_clean(Eo *o EINA_UNUSED, void *data, const Eina_Future 
 {
    Efl_Filter_Request *r = data;
 
+   r->pd->requests = eina_inlist_remove(r->pd->requests, EINA_INLIST_GET(r));
    efl_unref(r->parent);
    efl_unref(r->child);
    free(r);
@@ -199,13 +214,53 @@ _efl_filter_model_child_error(Eo *o, void *data, Eina_Error err)
    return eina_value_error_init(err);
 }
 
+static void
+_filter_index_source_shift(unsigned int *source, unsigned int index, Eina_Bool added)
+{
+   if (*source == FILTER_NO_INDEX) return;
+
+   if (added)
+     {
+        if (*source >= index) (*source)++;
+     }
+   else if (*source == index)
+     {
+        *source = FILTER_NO_INDEX;
+     }
+   else if (*source > index)
+     {
+        (*source)--;
+     }
+}
+
 // A row came (added) or went at index in the source: the rows of the source past it
 // are one further or one closer. Returns the mapping of the row that went, if shown.
 static Efl_Filter_Model_Mapping *
 _filter_mapping_source_shift(Efl_Filter_Model_Data *pd, unsigned int index, Eina_Bool added)
 {
    Efl_Filter_Model_Mapping *mapping, *gone = NULL;
+   Efl_Filter_Request *r;
    Eina_Iterator *it;
+   unsigned int i;
+
+   // A row coming or going past every row referred to moves none of them: a
+   // source filled row by row is followed in linear time
+   if (index >= pd->source_known)
+     {
+        if (added) pd->source_known = index + 1;
+        return NULL;
+     }
+   if (added) pd->source_known++;
+   else pd->source_known--;
+
+   EINA_INLIST_FOREACH(pd->requests, r)
+     {
+        _filter_index_source_shift(&r->index, index, added);
+     }
+   for (i = 0; i < pd->initial_count; i++)
+     {
+        _filter_index_source_shift(&pd->initial[i], index, added);
+     }
 
    it = eina_rbtree_iterator_prefix(pd->mapping);
    EINA_ITERATOR_FOREACH(it, mapping)
@@ -256,6 +311,7 @@ _efl_filter_model_child_added(void *data, const Efl_Event *event)
    r->pd = pd;
    r->index = ev->index;
    r->parent = efl_ref(event->object);
+   pd->requests = eina_inlist_append(pd->requests, EINA_INLIST_GET(r));
 
    if (!child)
      {
@@ -327,9 +383,18 @@ EFL_CALLBACKS_ARRAY_DEFINE(filters_callbacks,
                            { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_filter_model_child_removed });
 
 static void
+_efl_filter_model_initial_clear(Efl_Filter_Model_Data *pd)
+{
+   free(pd->initial);
+   pd->initial = NULL;
+   pd->initial_count = 0;
+}
+
+static void
 _efl_filter_model_efl_object_destructor(Eo *obj, Efl_Filter_Model_Data *pd)
 {
    eina_rbtree_delete(pd->mapping, _rbtree_free_cb, NULL);
+   _efl_filter_model_initial_clear(pd);
 
    if (pd->self)
      {
@@ -449,6 +514,7 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
      {
         Efl_Filter_Model_Mapping *mapping;
         Efl_Model_Children_Event cevt = { 0 };
+        unsigned int source;
         Eina_Bool b;
 
         if (eina_value_type_get(&request) != EINA_VALUE_TYPE_BOOL)
@@ -457,11 +523,14 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
         if (!eina_value_bool_get(&request, &b)) continue;
         if (!b) continue;
 
+        source = (i < pd->initial_count) ? pd->initial[i] : i;
+        if (source == FILTER_NO_INDEX) continue;
+
         mapping = calloc(1, sizeof (Efl_Filter_Model_Mapping));
         if (!mapping) continue;
 
         EINA_REFCOUNT_INIT(mapping);
-        mapping->original = i;
+        mapping->original = source;
         mapping->mapped = pd->filter.count++;
 
         // Insert in tree here
@@ -488,9 +557,17 @@ _efl_filter_model_array_result_free(Eo *o EINA_UNUSED, void *data, const Eina_Fu
    Efl_Filter_Model_Result *req = data;
    unsigned int i;
 
+   _efl_filter_model_initial_clear(req->pd);
    for (i = 0; i < req->count; i++)
      efl_unref(req->targets[i]);
    free(req);
+}
+
+static Eina_Value
+_efl_filter_model_array_fetch_error(Eo *o EINA_UNUSED, void *data, Eina_Error err)
+{
+   _efl_filter_model_initial_clear(data);
+   return eina_value_error_init(err);
 }
 
 // This future receive an array of children object
@@ -505,15 +582,24 @@ _efl_filter_model_array_fetch(Eo *o, void *data, const Eina_Value v)
    Eina_Future *r;
    Eina_Value res = v;
 
-   if (!eina_value_array_count(&v)) return v;
+   if (!eina_value_array_count(&v))
+     {
+        _efl_filter_model_initial_clear(pd);
+        return v;
+     }
 
    array = malloc((eina_value_array_count(&v) + 1) * sizeof (Eina_Future*));
-   if (!array) return eina_value_error_init(ENOMEM);
+   if (!array)
+     {
+        _efl_filter_model_initial_clear(pd);
+        return eina_value_error_init(ENOMEM);
+     }
 
    req = malloc(sizeof (Efl_Filter_Model_Result) +
                 sizeof (Eo*) * (eina_value_array_count(&v) - 1));
    if (!req)
      {
+        _efl_filter_model_initial_clear(pd);
         res = eina_value_error_init(ENOMEM);
         goto on_error;
      }
@@ -557,13 +643,23 @@ _efl_filter_model_efl_model_children_count_get(const Eo *obj, Efl_Filter_Model_D
 
         // Start counting (which may trigger filter being added asynchronously)
         pd->counted = efl_model_children_count_get(efl_super(obj, EFL_FILTER_MODEL_CLASS));
+        pd->source_known = pd->counted;
         if (pd->counted > 0)
           {
              Eina_Future *f;
+             unsigned int i;
+
+             pd->initial = malloc(pd->counted * sizeof (unsigned int));
+             if (pd->initial) pd->initial_count = pd->counted;
+             for (i = 0; i < pd->initial_count; i++)
+               {
+                  pd->initial[i] = i;
+               }
 
              f = efl_model_children_slice_get(efl_ui_view_model_get(obj), 0, pd->counted);
              efl_future_then(obj, f, .success_type = EINA_VALUE_TYPE_ARRAY,
                              .success = _efl_filter_model_array_fetch,
+                             .error = _efl_filter_model_array_fetch_error,
                              .data = pd);
           }
      }
