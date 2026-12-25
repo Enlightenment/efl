@@ -895,6 +895,132 @@ EFL_START_TEST(eio_test_monitor_poll_subsecond_change)
 }
 EFL_END_TEST
 
+/* What a poll monitor has context of, as its events tell it: the scan that
+ * finds a change goes on with the next entries on its worker meanwhile. */
+#define POLL_CONTEXT_KEPT 20000
+#define POLL_CONTEXT_GONE 100
+/* a scan of so many files takes seconds under valgrind */
+#define POLL_CONTEXT_TIMEOUT_SEC 10
+
+typedef struct
+{
+   Eio_Monitor *monitor;
+   Eina_Tmpstr *dirname;
+   int deleted;
+   int created;
+   int wrong;
+} Poll_Context;
+
+static Poll_Context poll_context;
+
+static void
+_poll_context_done_check(void)
+{
+   if ((poll_context.deleted < POLL_CONTEXT_GONE) || (poll_context.created < 1)) return;
+   _cancel_timeout();
+   ecore_main_loop_quit();
+}
+
+static Eina_Bool
+_poll_context_deleted_cb(void *data EINA_UNUSED, int type EINA_UNUSED, void *event)
+{
+   Eio_Monitor_Event *ev = event;
+
+   poll_context.deleted++;
+   if (eio_monitor_has_context(poll_context.monitor, ev->filename))
+     poll_context.wrong++;
+   _poll_context_done_check();
+   return ECORE_CALLBACK_RENEW;
+}
+
+/* No context, and so the event is still to come: it must have come. */
+static Eina_Bool
+_poll_context_created_cb(void *data EINA_UNUSED, int type EINA_UNUSED, void *event)
+{
+   Eio_Monitor_Event *ev = event;
+
+   poll_context.created++;
+   if (!eio_monitor_has_context(poll_context.monitor, ev->filename))
+     poll_context.wrong++;
+   _poll_context_done_check();
+   return ECORE_CALLBACK_RENEW;
+}
+
+static Eina_Bool
+_poll_context_change(void *data EINA_UNUSED)
+{
+   char path[PATH_MAX];
+   int i;
+
+   for (i = 0; i < POLL_CONTEXT_GONE; i++)
+     {
+        snprintf(path, sizeof(path), "%s/gone%d", poll_context.dirname, i);
+        ck_assert_int_eq(unlink(path), 0);
+     }
+   snprintf(path, sizeof(path), "%s/new", poll_context.dirname);
+   test_timeout_timer = ecore_timer_add(POLL_CONTEXT_TIMEOUT_SEC, _test_timeout_cb, NULL);
+   _create_file(path);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_poll_context_fill(const char *prefix, int count)
+{
+   char path[PATH_MAX];
+   int fd;
+   int i;
+
+   for (i = 0; i < count; i++)
+     {
+        snprintf(path, sizeof(path), "%s/%s%d", poll_context.dirname, prefix, i);
+        fd = open(path, O_CREAT | O_WRONLY, 0600);
+        ck_assert_int_ge(fd, 0);
+        close(fd);
+     }
+}
+
+EFL_START_TEST(eio_test_monitor_poll_has_context)
+{
+   Ecore_Event_Handler *deleted;
+   Ecore_Event_Handler *created;
+   Eina_Stringshare *path;
+
+   memset(&poll_context, 0, sizeof(poll_context));
+   poll_context.dirname = _common_init();
+   _poll_context_fill("kept", POLL_CONTEXT_KEPT);
+   _poll_context_fill("gone", POLL_CONTEXT_GONE);
+
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   eio_monitoring_interval_set(0.01);
+   poll_context.monitor = eio_monitor_add(poll_context.dirname);
+   ck_assert(eio_monitor_fallback_check(poll_context.monitor));
+
+   path = eina_stringshare_printf("%s/kept0", poll_context.dirname);
+   ck_assert(eio_monitor_has_context(poll_context.monitor, path));
+   eina_stringshare_del(path);
+   path = eina_stringshare_printf("%s/new", poll_context.dirname);
+   ck_assert(!eio_monitor_has_context(poll_context.monitor, path));
+   eina_stringshare_del(path);
+
+   deleted = ecore_event_handler_add(EIO_MONITOR_FILE_DELETED, _poll_context_deleted_cb, NULL);
+   created = ecore_event_handler_add(EIO_MONITOR_FILE_CREATED, _poll_context_created_cb, NULL);
+   ecore_timer_add(TEST_OPERATION_DELAY, _poll_context_change, NULL);
+   ecore_main_loop_begin();
+
+   ck_assert_int_eq(poll_context.deleted, POLL_CONTEXT_GONE);
+   ck_assert_int_eq(poll_context.created, 1);
+   ck_assert_int_eq(poll_context.wrong, 0);
+
+   ecore_event_handler_del(deleted);
+   ecore_event_handler_del(created);
+   eio_monitor_del(poll_context.monitor);
+   /* the interval eio_suite.c sets for the run */
+   eio_monitoring_interval_set(0.05);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(poll_context.dirname);
+}
+EFL_END_TEST
+
 /////// fork
 
 typedef struct
@@ -1091,6 +1217,7 @@ void eio_test_monitor(TCase *tc)
 #ifndef _WIN32
    tcase_add_test(tc, eio_test_monitor_poll_env_after_shutdown);
    tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
+   tcase_add_test(tc, eio_test_monitor_poll_has_context);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
 #endif

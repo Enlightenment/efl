@@ -43,6 +43,9 @@ struct _Eio_Monitor_Backend
 
    Eina_Stat self;
    Eina_Hash *children;
+   /* The children the monitor's loop was told of, which it answers
+    * eio_monitor_has_context() from: a scan changes children on a worker. */
+   Eina_Hash *context;
 
    Ecore_Timer *timer;
    Ecore_Thread *work;
@@ -167,8 +170,11 @@ _eio_monitor_fallback_heavy_cb(void *data, Ecore_Thread *thread)
                   ecore_thread_main_loop_begin();
                   deleted = backend->delete_me;
                   if (!deleted)
-                    _eio_monitor_send(backend->parent, info->path,
-                                      info->type != EINA_FILE_DIR ? EIO_MONITOR_FILE_CREATED : EIO_MONITOR_DIRECTORY_CREATED);
+                    {
+                       eina_hash_set(backend->context, info->path, backend);
+                       _eio_monitor_send(backend->parent, info->path,
+                                         info->type != EINA_FILE_DIR ? EIO_MONITOR_FILE_CREATED : EIO_MONITOR_DIRECTORY_CREATED);
+                    }
                   ecore_thread_main_loop_end();
                   if (deleted) break;
                   cmp = malloc(sizeof (Eio_Monitor_Stat));
@@ -213,6 +219,7 @@ _eio_monitor_fallback_heavy_cb(void *data, Ecore_Thread *thread)
                {
                   deleted = backend->delete_me;
                   if (deleted) break;
+                  eina_hash_del_by_key(backend->context, tuple->key);
                   _eio_monitor_send(backend->parent, tuple->key,
                                     eio_file_is_dir(&cmp->buffer) ? EIO_MONITOR_DIRECTORY_DELETED : EIO_MONITOR_FILE_DELETED);
                   eina_array_push(arr, tuple->key);
@@ -230,6 +237,20 @@ _eio_monitor_fallback_heavy_cb(void *data, Ecore_Thread *thread)
    backend->initialised = EINA_TRUE;
 }
 
+/* On the loop, once the first scan made the children. */
+static void
+_eio_monitor_fallback_context_fill(Eio_Monitor_Backend *backend)
+{
+   Eina_Iterator *it;
+   const char *path;
+
+   backend->context = eina_hash_string_superfast_new(NULL);
+   it = eina_hash_iterator_key_new(backend->children);
+   EINA_ITERATOR_FOREACH(it, path)
+     eina_hash_add(backend->context, path, backend);
+   eina_iterator_free(it);
+}
+
 static void
 _eio_monitor_fallback_end_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
 {
@@ -239,6 +260,7 @@ _eio_monitor_fallback_end_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
    if (backend->delete_me)
      {
         eina_hash_free(backend->children);
+        eina_hash_free(backend->context);
         free(backend);
         return;
      }
@@ -257,6 +279,7 @@ _eio_monitor_fallback_cancel_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
    if (backend->delete_me)
      {
         eina_hash_free(backend->children);
+        eina_hash_free(backend->context);
         free(backend);
         return;
      }
@@ -339,7 +362,7 @@ eio_monitor_fallback_context_check(const Eio_Monitor *monitor, const char *path)
    Eio_Monitor_Backend *backend;
    EINA_SAFETY_ON_FALSE_RETURN_VAL(monitor->fallback, EINA_TRUE);
    backend = monitor->backend;
-   return !!eina_hash_find(backend->children, path);
+   return !!eina_hash_find(backend->context, path);
 }
 
 void
@@ -360,6 +383,7 @@ eio_monitor_fallback_add(Eio_Monitor *monitor)
 
    //ensure this is initialized here
    _eio_monitor_fallback_heavy_cb(backend, NULL);
+   _eio_monitor_fallback_context_fill(backend);
    backend->work = ecore_thread_run(_eio_monitor_fallback_heavy_cb,
                                     _eio_monitor_fallback_end_cb,
                                     _eio_monitor_fallback_cancel_cb,
@@ -391,6 +415,7 @@ eio_monitor_fallback_del(Eio_Monitor *monitor)
 
    eina_stringshare_del(backend->path);
    eina_hash_free(backend->children);
+   eina_hash_free(backend->context);
    free(backend);
 }
 
