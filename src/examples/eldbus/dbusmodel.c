@@ -140,8 +140,9 @@ _on_child_added(void *data EINA_UNUSED, const Efl_Event *event)
 static void
 _on_child_removed(void *data EINA_UNUSED, const Efl_Event *event)
 {
-   Eo *child = event->info;
-   printf("Children Removed: %p\n", child);
+   Efl_Model_Children_Event *ev = event->info;
+
+   printf("Children Removed: %u\n", ev->index);
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(event_cbs,
