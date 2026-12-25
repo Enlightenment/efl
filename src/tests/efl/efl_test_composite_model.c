@@ -4670,7 +4670,7 @@ EFL_END_TEST
 EFL_START_TEST(efl_test_filter_model_insert_row)
 {
    const int values[] = { 11, 13 };
-   const int kept[] = { 11, 13, 9 };
+   const int kept[] = { 9, 11, 13 };
    Eo *base, *filter;
 
    base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
@@ -4741,10 +4741,10 @@ _filter_child_added_check(Eina_Bool named)
    efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
    efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_REMOVED, _filter_event_cb, &removed);
 
-   // The source says 0 for both, the filter shows the kept one at 1
-   _list_row_insert(base, 0, 13, named);
-   _settle();
+   // The source says 2 for the kept one, the filter shows it at 1
    _list_row_insert(base, 0, 12, named);
+   _settle();
+   _list_row_insert(base, 2, 13, named);
    _settle();
    ck_assert_uint_eq(added.count, 1);
    ck_assert_uint_eq(added.index[0], 1);
@@ -4755,7 +4755,7 @@ _filter_child_added_check(Eina_Bool named)
    _pending_slice_get(filter, 1, 1, &ps);
    _pending_slice_wait(&ps);
    ck_assert_ptr_eq(ps.kids[0], added.child[0]);
-   _list_row_remove(base, 1);
+   _list_row_remove(base, 2);
    ck_assert_uint_eq(removed.count, 1);
    ck_assert_uint_eq(removed.index[0], 1);
    ck_assert_ptr_eq(removed.child[0], added.child[0]);
@@ -4868,6 +4868,177 @@ _index_changed_count(void *data, const Efl_Event *event)
      }
 }
 
+// Keeps the index the row has at the time it says its index changed
+static void
+_index_told_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *told = data;
+   unsigned int count = 0;
+
+   _index_changed_count(&count, event);
+   if (count) *told = _child_index_property_get(event->object);
+}
+
+/* A row kept in front of or between those shown takes its place among them,
+ * and those after it are told they moved. */
+EFL_START_TEST(efl_test_filter_model_insert_in_order)
+{
+   const int values[] = { 11, 12, 15, 19 };
+   const int in_front[] = { 9, 11, 15, 19 };
+   const int between[] = { 9, 11, 13, 15, 19 };
+   const int after_removal[] = { 7, 9, 13, 17, 19 };
+   Filter_Events added = { 0 };
+   Pending_Slice ps;
+   unsigned int told[3] = { 0, 1, 2 };
+   Eo *base, *filter;
+   unsigned int i;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_filter_cb);
+   _settle();
+   _pending_slice_get(filter, 0, 3, &ps);
+   _pending_slice_wait(&ps);
+   for (i = 0; i < 3; i++)
+     {
+        efl_event_callback_add(ps.kids[i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                               _index_told_cb, &told[i]);
+     }
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
+
+   _list_row_insert(base, 0, 9, EINA_TRUE);
+   _settle();
+   ck_assert_uint_eq(added.count, 1);
+   ck_assert_uint_eq(added.index[0], 0);
+   ck_assert_int_eq(_value_get(added.child[0]), 9);
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i + 1);
+        ck_assert_uint_eq(_child_index_property_get(ps.kids[i]), i + 1);
+        ck_assert_uint_eq(told[i], i + 1);
+     }
+   _filter_expect(filter, in_front, EINA_C_ARRAY_LENGTH(in_front));
+
+   // Source: 9 11 12 13 15 19, the row dropped is just before the new one
+   _list_row_insert(base, 3, 13, EINA_TRUE);
+   _settle();
+   ck_assert_uint_eq(added.count, 2);
+   ck_assert_uint_eq(added.index[1], 2);
+   ck_assert_uint_eq(told[0], 1);
+   ck_assert_uint_eq(told[1], 3);
+   ck_assert_uint_eq(told[2], 4);
+   _filter_expect(filter, between, EINA_C_ARRAY_LENGTH(between));
+
+   // Source: 9 12 13 19, then 7 9 12 13 17 19
+   _list_row_remove(base, 4);
+   _list_row_remove(base, 1);
+   _settle();
+   _list_row_insert(base, 3, 17, EINA_TRUE);
+   _list_row_insert(base, 0, 7, EINA_TRUE);
+   _settle();
+   ck_assert_uint_eq(added.count, 4);
+   _filter_expect(filter, after_removal, EINA_C_ARRAY_LENGTH(after_removal));
+
+   _pending_slice_unref(&ps);
+   _filter_events_clear(&added);
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
+// Each row is decided when the test says so
+static Eina_Promise *_held_promises[32];
+
+static void
+_held_cancel(void *data, const Eina_Promise *dead EINA_UNUSED)
+{
+   _held_promises[(uintptr_t) data] = NULL;
+}
+
+static Eina_Future *
+_held_filter_cb(void *data EINA_UNUSED, Efl_Filter_Model *parent, Efl_Model *child)
+{
+   uintptr_t value = _value_get(child);
+
+   ck_assert_uint_lt(value, EINA_C_ARRAY_LENGTH(_held_promises));
+   _held_promises[value] = eina_promise_new(efl_loop_future_scheduler_get(parent),
+                                            _held_cancel, (void *) value);
+   return efl_future_then(parent, eina_future_new(_held_promises[value]));
+}
+
+static void
+_held_decide(int value, Eina_Bool keep)
+{
+   ck_assert_ptr_ne(_held_promises[value], NULL);
+   eina_promise_resolve(_held_promises[value], eina_value_bool_init(keep));
+   _held_promises[value] = NULL;
+   _settle();
+}
+
+/* Rows decided in another order than the source has them. */
+EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
+{
+   const int values[] = { 1, 2 };
+   const int appended[] = { 9 };
+   const int initial[] = { 1, 9 };
+   const int partly[] = { 1, 5, 9 };
+   const int all[] = { 3, 1, 5, 7, 9 };
+   const int after_removal[] = { 3, 5, 9 };
+   Filter_Events added = { 0 };
+   Pending_Slice ps;
+   unsigned int told = 0;
+   Eo *base, *filter;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _held_filter_cb);
+   _settle();
+
+   // A row added at the end is decided before the rows there at the start
+   _list_row_insert(base, 2, 9, EINA_TRUE);
+   _settle();
+   _held_decide(9, EINA_TRUE);
+   _filter_expect(filter, appended, EINA_C_ARRAY_LENGTH(appended));
+   _pending_slice_get(filter, 0, 1, &ps);
+   _pending_slice_wait(&ps);
+   efl_event_callback_add(ps.kids[0], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _index_told_cb, &told);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
+   _held_decide(2, EINA_FALSE);
+   _held_decide(1, EINA_TRUE);
+   ck_assert_uint_eq(told, 1);
+   ck_assert_uint_eq(added.count, 1);
+   ck_assert_uint_eq(added.index[0], 0);
+   _filter_expect(filter, initial, EINA_C_ARRAY_LENGTH(initial));
+
+   // Source: 3 1 2 4 5 7 9, decided from the middle out
+   _list_row_insert(base, 0, 3, EINA_TRUE);
+   _list_row_insert(base, 3, 4, EINA_TRUE);
+   _list_row_insert(base, 4, 5, EINA_TRUE);
+   _list_row_insert(base, 5, 7, EINA_TRUE);
+   _settle();
+   _held_decide(5, EINA_TRUE);
+   ck_assert_uint_eq(added.index[1], 1);
+   _filter_expect(filter, partly, EINA_C_ARRAY_LENGTH(partly));
+   _held_decide(7, EINA_TRUE);
+   ck_assert_uint_eq(added.index[2], 2);
+   _held_decide(4, EINA_FALSE);
+   _held_decide(3, EINA_TRUE);
+   ck_assert_uint_eq(added.count, 4);
+   ck_assert_uint_eq(added.index[3], 0);
+   _filter_expect(filter, all, EINA_C_ARRAY_LENGTH(all));
+
+   // Source: 3 2 4 5 9
+   _list_row_remove(base, 5);
+   _list_row_remove(base, 1);
+   _settle();
+   _filter_expect(filter, after_removal, EINA_C_ARRAY_LENGTH(after_removal));
+
+   _pending_slice_unref(&ps);
+   _filter_events_clear(&added);
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
 static Eo *
 _sorted_value_row_add(Eo *base, int value)
 {
@@ -4955,6 +5126,8 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_child_added_unnamed);
    tcase_add_test(tc, efl_test_filter_model_source_changes_while_deciding);
    tcase_add_test(tc, efl_test_filter_model_remove_pending_slice);
+   tcase_add_test(tc, efl_test_filter_model_insert_in_order);
+   tcase_add_test(tc, efl_test_filter_model_decided_out_of_order);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);

@@ -73,6 +73,99 @@ _filter_mapping_looking_cb(const Eina_Rbtree *node, const void *key,
    return n->mapped - *k;
 }
 
+// Moves the rows shown at from or past it one further. Their order does not change, so
+// the tree stays valid. The greater indexes are in son[0].
+static void
+_filter_mapping_make_room(Eina_Rbtree *node, unsigned int from)
+{
+   Efl_Filter_Model_Mapping *mapping = (Efl_Filter_Model_Mapping *) node;
+
+   if (!node) return;
+
+   _filter_mapping_make_room(node->son[0], from);
+   if (mapping->mapped < from) return;
+   mapping->mapped++;
+   _filter_mapping_make_room(node->son[1], from);
+}
+
+// Shows the row the source has at original, at the place the source's order gives it
+static Efl_Filter_Model_Mapping *
+_filter_mapping_add(Efl_Filter_Model_Data *pd, unsigned int original)
+{
+   Efl_Filter_Model_Mapping *mapping;
+   Eina_Rbtree *node;
+
+   mapping = calloc(1, sizeof (Efl_Filter_Model_Mapping));
+   if (!mapping) return NULL;
+
+   EINA_REFCOUNT_INIT(mapping);
+   mapping->original = original;
+   mapping->mapped = pd->filter.count;
+
+   // The tree is in the source's order too: find the first row shown after this one
+   node = pd->mapping;
+   while (node)
+     {
+        Efl_Filter_Model_Mapping *m = (Efl_Filter_Model_Mapping *) node;
+
+        if (m->original > original)
+          {
+             mapping->mapped = m->mapped;
+             node = node->son[1];
+          }
+        else
+          {
+             node = node->son[0];
+          }
+     }
+
+   if (mapping->mapped < pd->filter.count)
+     _filter_mapping_make_room(pd->mapping, mapping->mapped);
+   pd->filter.count++;
+
+   pd->mapping = eina_rbtree_inline_insert(pd->mapping, EINA_RBTREE_GET(mapping),
+                                           _filter_mapping_cmp_cb, NULL);
+
+   return mapping;
+}
+
+// The rows shown past index moved one further: tell those who hold them
+static void
+_filter_children_moved(Eo *obj, unsigned int index)
+{
+   Eina_Array moved;
+   Eina_Array_Iterator iterator;
+   Eina_Iterator *it;
+   Eo *child;
+   unsigned int i;
+
+   eina_array_step_set(&moved, sizeof (Eina_Array), 8);
+
+   // Collected first, as a listener may add or delete children
+   it = efl_children_iterator_new(obj);
+   EINA_ITERATOR_FOREACH(it, child)
+     {
+        Efl_Filter_Model_Data *cpd;
+        unsigned int at;
+
+        if (!efl_isa(child, EFL_FILTER_MODEL_CLASS)) continue;
+        cpd = efl_data_scope_get(child, EFL_FILTER_MODEL_CLASS);
+        if (!cpd->self) continue;
+        at = efl_composite_model_index_get(child);
+        if ((at == FILTER_NO_INDEX) || (at <= index)) continue;
+
+        eina_array_push(&moved, efl_ref(child));
+     }
+   eina_iterator_free(it);
+
+   EINA_ARRAY_ITER_NEXT(&moved, i, child, iterator)
+     {
+        efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+        efl_unref(child);
+     }
+   eina_array_flush(&moved);
+}
+
 static void
 _efl_filter_model_filter_set(Eo *obj EINA_UNUSED, Efl_Filter_Model_Data *pd,
                              void *filter_data, Efl_Filter_Model_Filter_Func filter, Eina_Free_Cb filter_free_cb)
@@ -142,19 +235,12 @@ _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
    if (!result) goto end;
    if (r->index == FILTER_NO_INDEX) goto end;
 
-   mapping = calloc(1, sizeof (Efl_Filter_Model_Mapping));
+   mapping = _filter_mapping_add(r->pd, r->index);
    if (!mapping)
      {
         ret = eina_value_bool_init(EINA_FALSE);
         goto end;
      }
-   EINA_REFCOUNT_INIT(mapping);
-
-   mapping->original = r->index;
-   mapping->mapped = r->pd->filter.count++;
-
-   r->pd->mapping = eina_rbtree_inline_insert(r->pd->mapping, EINA_RBTREE_GET(mapping),
-                                              _filter_mapping_cmp_cb, NULL);
 
    child = _efl_filter_lookup(efl_class_get(r->parent), r->parent, r->child, mapping);
    if (!child) goto end;
@@ -163,6 +249,8 @@ _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
    cevt.child = child;
 
    efl_event_callback_call(r->parent, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+   if (cevt.index + 1 < r->pd->filter.count)
+     _filter_children_moved(r->parent, cevt.index);
    efl_event_callback_call(r->parent, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 
    efl_unref(cevt.child);
@@ -529,6 +617,7 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
    unsigned int i, len;
    Eina_Value request = EINA_VALUE_EMPTY;
    unsigned int pcount = pd->filter.count;
+   unsigned int moved_after = FILTER_NO_INDEX;
 
    EINA_VALUE_ARRAY_FOREACH(&v, len, i, request)
      {
@@ -546,24 +635,23 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
         source = (i < pd->initial_count) ? pd->initial[i] : i;
         if (source == FILTER_NO_INDEX) continue;
 
-        mapping = calloc(1, sizeof (Efl_Filter_Model_Mapping));
+        mapping = _filter_mapping_add(pd, source);
         if (!mapping) continue;
-
-        EINA_REFCOUNT_INIT(mapping);
-        mapping->original = source;
-        mapping->mapped = pd->filter.count++;
-
-        // Insert in tree here
-        pd->mapping = eina_rbtree_inline_insert(pd->mapping, EINA_RBTREE_GET(mapping),
-                                                _filter_mapping_cmp_cb, NULL);
 
         cevt.index = mapping->mapped;
         cevt.child = _efl_filter_lookup(efl_class_get(o), o, req->targets[i], mapping);
         if (!cevt.child) continue;
 
         efl_event_callback_call(o, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+        // Rows added while the listing was being decided may be shown already
+        if ((cevt.index + 1 < pd->filter.count) && (cevt.index < moved_after))
+          moved_after = cevt.index;
         efl_unref(cevt.child);
      }
+
+   // Once for the whole listing, so that filling it stays linear
+   if (moved_after != FILTER_NO_INDEX)
+     _filter_children_moved(o, moved_after);
 
    if (pcount != pd->filter.count)
      efl_event_callback_call(o, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);

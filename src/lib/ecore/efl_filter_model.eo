@@ -22,9 +22,10 @@ class Efl.Filter_Model extends Efl.Composite_Model
    [[An @Efl.Model showing only the children of another that pass a test.
 
      The model this composites keeps all its children; this one answers with
-     the subset @.filter_set accepted, renumbered so they run from zero with no
-     gaps. Everything else about a model is unchanged, so a view bound to this
-     needs to know nothing about the filtering.
+     the subset @.filter_set accepted, in the order the composited model has
+     them, renumbered so they run from zero with no gaps. Everything else
+     about a model is unchanged, so a view bound to this needs to know nothing
+     about the filtering.
 
      @since 1.30
    ]]
