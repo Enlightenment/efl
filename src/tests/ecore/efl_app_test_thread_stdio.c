@@ -202,6 +202,57 @@ EFL_START_TEST(efl_app_test_thread_stdio_none_no_leak)
 }
 EFL_END_TEST
 
+static void
+_err_count_log(const Eina_Log_Domain *d, Eina_Log_Level level,
+               const char *file, const char *fnc, int line,
+               const char *fmt, void *data, va_list args)
+{
+   int *errors = data;
+
+   if (level <= EINA_LOG_LEVEL_ERR) (*errors)++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, NULL, args);
+}
+
+/* A thread closes its pipes when its object is invalidated, as it ends: a
+ * copier that still holds it and closes it afterwards finds it closed, and
+ * touches none of the fd handlers that went with the object. */
+EFL_START_TEST(efl_app_test_thread_stdio_closed_on_invalidate)
+{
+   Fd_Churn churn = { 0, 0, EINA_FALSE, EINA_FALSE, EINA_FALSE };
+   Eo *thread, *buffer, *copier;
+   int errors = 0;
+
+   thread = efl_add(EFL_THREAD_CLASS, efl_main_loop_get(),
+                    efl_core_command_line_command_string_set(efl_added, "reader"),
+                    efl_task_flags_set(efl_added, EFL_TASK_FLAGS_USE_STDOUT |
+                                                  EFL_TASK_FLAGS_USE_STDIN),
+                    efl_event_callback_add(efl_added, EFL_LOOP_EVENT_ARGUMENTS,
+                                           _fd_churn_thread_main, NULL),
+                    efl_event_callback_add(efl_added, EFL_TASK_EVENT_EXIT,
+                                           _fd_churn_exited, &churn));
+   fail_if(!thread);
+   buffer = efl_add(EFL_IO_BUFFER_CLASS, efl_main_loop_get());
+   fail_if(!buffer);
+   copier = efl_add(EFL_IO_COPIER_CLASS, efl_main_loop_get(),
+                    efl_io_copier_source_set(efl_added, thread),
+                    efl_io_copier_destination_set(efl_added, buffer),
+                    efl_event_callback_add(efl_added, EFL_IO_COPIER_EVENT_DONE,
+                                           _fd_churn_copied, &churn));
+   fail_if(!copier);
+   fail_if(!efl_task_run(thread));
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(churn.exited);
+   ck_assert(efl_invalidated_get(thread));
+   ck_assert(efl_io_closer_closed_get(thread));
+
+   eina_log_print_cb_set(_err_count_log, &errors);
+   efl_del(copier);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   efl_del(buffer);
+   ck_assert_int_eq(errors, 0);
+}
+EFL_END_TEST
+
 #define END_BEFORE_EXIT_CODE 7
 
 typedef struct
@@ -288,4 +339,5 @@ efl_app_test_efl_thread_stdio(TCase *tc)
    tcase_add_test(tc, efl_app_test_thread_stdio_end_fd_reuse);
    tcase_add_test(tc, efl_app_test_thread_stdio_none_no_leak);
    tcase_add_test(tc, efl_app_test_thread_stdio_end_before_exit);
+   tcase_add_test(tc, efl_app_test_thread_stdio_closed_on_invalidate);
 }

@@ -589,6 +589,24 @@ _efl_thread_efl_object_finalize(Eo *obj, Efl_Thread_Data *pd EINA_UNUSED)
    return obj;
 }
 
+/* close_on_invalidate is always true: the stdio pipes close here, without a
+ * closed event, while the fd handlers still live. They go with the children,
+ * and a holder of a reference that closes the object later must find it
+ * closed rather than reach them. */
+EOLIAN static void
+_efl_thread_efl_object_invalidate(Eo *obj, Efl_Thread_Data *pd)
+{
+   if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
+   if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
+   if (pd->fd.in >= 0) close(pd->fd.in);
+   if (pd->fd.out >= 0) close(pd->fd.out);
+   pd->fd.in = -1;
+   pd->fd.out = -1;
+   pd->fd.in_handler = NULL;
+   pd->fd.out_handler = NULL;
+   efl_invalidate(efl_super(obj, MY_CLASS));
+}
+
 EOLIAN static void
 _efl_thread_efl_object_destructor(Eo *obj, Efl_Thread_Data *pd)
 {
