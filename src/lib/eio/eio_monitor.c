@@ -29,6 +29,7 @@
  */
 
 static Eina_Hash *_eio_monitors = NULL;
+static signed char monpoll = -1;
 
 static void
 _eio_monitor_free(Eio_Monitor *monitor)
@@ -190,6 +191,7 @@ eio_monitor_shutdown(void)
    eina_iterator_free(it);
    eina_hash_free(_eio_monitors);
    _eio_monitors = NULL;
+   monpoll = -1;
 
    eio_monitor_backend_shutdown();
    eio_monitor_fallback_shutdown();
@@ -370,8 +372,6 @@ eio_monitor_stringshared_add(const char *path)
    monitor->exist = NULL;
 
    EINA_REFCOUNT_INIT(monitor);
-
-   static signed char monpoll = -1;
 
    if (monpoll == -1)
      {

@@ -834,6 +834,29 @@ _poll_file_replace(const char *path, const char *content, time_t sec, long nsec)
    eina_stringshare_del(tmp);
 }
 
+/* The backend is chosen by the first monitor after eio_init(): the poll
+ * tests set EIO_MONITOR_POLL in a process that already made monitors when
+ * they do not fork. */
+EFL_START_TEST(eio_test_monitor_poll_env_after_shutdown)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eio_Monitor *monitor;
+
+   monitor = eio_monitor_add(dirname);
+   fail_if(!monitor);
+   eio_monitor_del(monitor);
+   ck_assert_int_eq(eio_shutdown(), 0);
+
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   ck_assert_int_eq(eio_init(), 1);
+   monitor = eio_monitor_add(dirname);
+   ck_assert(eio_monitor_fallback_check(monitor));
+   eio_monitor_del(monitor);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /* Two changes in one second, told apart only by their nanoseconds: the
  * poll backend must report each one exactly once. */
 EFL_START_TEST(eio_test_monitor_poll_subsecond_change)
@@ -1066,6 +1089,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory_one_removed);
 #ifndef _WIN32
+   tcase_add_test(tc, eio_test_monitor_poll_env_after_shutdown);
    tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
