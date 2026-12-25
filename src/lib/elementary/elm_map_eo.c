@@ -72,13 +72,18 @@ static Eina_Error
 __eolian_elm_map_user_agent_set_reflect(Eo *obj, Eina_Value val)
 {
    Eina_Error r = 0;   const char *cval;
-   if (!eina_value_string_convert(&val, &cval))
+   Eina_Value conv = EINA_VALUE_EMPTY;
+   if (!eina_value_string_get(&val, &cval) &&
+       (!eina_value_setup(&conv, EINA_VALUE_TYPE_STRING) ||
+        !eina_value_convert(&val, &conv) ||
+        !eina_value_string_get(&conv, &cval)))
       {
          r = EINA_ERROR_VALUE_FAILED;
          goto end;
       }
    elm_obj_map_user_agent_set(obj, cval);
  end:
+   eina_value_flush(&conv);
    eina_value_flush(&val);
    return r;
 }

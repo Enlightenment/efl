@@ -38,13 +38,18 @@ static Eina_Error
 __eolian_elm_widget_item_tooltip_style_set_reflect(Eo *obj, Eina_Value val)
 {
    Eina_Error r = 0;   const char *cval;
-   if (!eina_value_string_convert(&val, &cval))
+   Eina_Value conv = EINA_VALUE_EMPTY;
+   if (!eina_value_string_get(&val, &cval) &&
+       (!eina_value_setup(&conv, EINA_VALUE_TYPE_STRING) ||
+        !eina_value_convert(&val, &conv) ||
+        !eina_value_string_get(&conv, &cval)))
       {
          r = EINA_ERROR_VALUE_FAILED;
          goto end;
       }
    elm_wdg_item_tooltip_style_set(obj, cval);
  end:
+   eina_value_flush(&conv);
    eina_value_flush(&val);
    return r;
 }
@@ -70,13 +75,18 @@ static Eina_Error
 __eolian_elm_widget_item_cursor_set_reflect(Eo *obj, Eina_Value val)
 {
    Eina_Error r = 0;   const char *cval;
-   if (!eina_value_string_convert(&val, &cval))
+   Eina_Value conv = EINA_VALUE_EMPTY;
+   if (!eina_value_string_get(&val, &cval) &&
+       (!eina_value_setup(&conv, EINA_VALUE_TYPE_STRING) ||
+        !eina_value_convert(&val, &conv) ||
+        !eina_value_string_get(&conv, &cval)))
       {
          r = EINA_ERROR_VALUE_FAILED;
          goto end;
       }
    elm_wdg_item_cursor_set(obj, cval);
  end:
+   eina_value_flush(&conv);
    eina_value_flush(&val);
    return r;
 }
@@ -102,13 +112,18 @@ static Eina_Error
 __eolian_elm_widget_item_cursor_style_set_reflect(Eo *obj, Eina_Value val)
 {
    Eina_Error r = 0;   const char *cval;
-   if (!eina_value_string_convert(&val, &cval))
+   Eina_Value conv = EINA_VALUE_EMPTY;
+   if (!eina_value_string_get(&val, &cval) &&
+       (!eina_value_setup(&conv, EINA_VALUE_TYPE_STRING) ||
+        !eina_value_convert(&val, &conv) ||
+        !eina_value_string_get(&conv, &cval)))
       {
          r = EINA_ERROR_VALUE_FAILED;
          goto end;
       }
    elm_wdg_item_cursor_style_set(obj, cval);
  end:
+   eina_value_flush(&conv);
    eina_value_flush(&val);
    return r;
 }
@@ -222,13 +237,18 @@ static Eina_Error
 __eolian_elm_widget_item_style_set_reflect(Eo *obj, Eina_Value val)
 {
    Eina_Error r = 0;   const char *cval;
-   if (!eina_value_string_convert(&val, &cval))
+   Eina_Value conv = EINA_VALUE_EMPTY;
+   if (!eina_value_string_get(&val, &cval) &&
+       (!eina_value_setup(&conv, EINA_VALUE_TYPE_STRING) ||
+        !eina_value_convert(&val, &conv) ||
+        !eina_value_string_get(&conv, &cval)))
       {
          r = EINA_ERROR_VALUE_FAILED;
          goto end;
       }
    elm_wdg_item_style_set(obj, cval);
  end:
+   eina_value_flush(&conv);
    eina_value_flush(&val);
    return r;
 }

@@ -795,6 +795,20 @@ EFL_START_TEST(elm_entry_scrollable_property_bind)
 }
 EFL_END_TEST
 
+EFL_START_TEST(elm_entry_reflect_converted_string)
+{
+   Evas_Object *win, *entry;
+   Eina_Error err;
+
+   win = win_add(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+
+   err = efl_property_reflection_set(entry, "anchor_hover_style", eina_value_int_init(1337));
+   ck_assert_int_eq(err, 0);
+   ck_assert_str_eq(elm_entry_anchor_hover_style_get(entry), "1337");
+}
+EFL_END_TEST
+
 void elm_test_entry(TCase *tc)
 {
    tcase_add_test(tc, elm_entry_legacy_type_check);
@@ -821,4 +835,5 @@ void elm_test_entry(TCase *tc)
    tcase_add_test(tc, elm_entry_keycode);
    tcase_add_test(tc, elm_entry_textnodes_with_no_format);
    tcase_add_test(tc, elm_entry_scrollable_property_bind);
+   tcase_add_test(tc, elm_entry_reflect_converted_string);
 }
