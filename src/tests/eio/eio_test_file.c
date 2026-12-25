@@ -842,6 +842,91 @@ EFL_START_TEST(eio_test_file_move_cancel_exdev)
    eina_tmpstr_del(dirname);
 }
 EFL_END_TEST
+
+static int _blocker_running = 0;
+static int _blocker_release = 0;
+
+static void
+_blocker_run(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   __atomic_store_n(&_blocker_running, 1, __ATOMIC_RELEASE);
+   while (!__atomic_load_n(&_blocker_release, __ATOMIC_ACQUIRE))
+     usleep(1000);
+}
+
+static void
+_blocker_end(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+}
+
+/* Keeps the only worker of ecore busy until _workers_unblock(): the jobs
+ * added meanwhile wait for it. */
+static Eina_Bool
+_workers_block(void)
+{
+   double end = ecore_time_get() + 5.0;
+
+   while (ecore_thread_available_get() < ecore_thread_max_get())
+     {
+        if (ecore_time_get() > end) return EINA_FALSE;
+        usleep(1000);
+     }
+   ecore_thread_max_set(1);
+   __atomic_store_n(&_blocker_running, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_blocker_release, 0, __ATOMIC_RELEASE);
+   if (!ecore_thread_run(_blocker_run, _blocker_end, _blocker_end, NULL))
+     return EINA_FALSE;
+   while (!__atomic_load_n(&_blocker_running, __ATOMIC_ACQUIRE))
+     {
+        if (ecore_time_get() > end) return EINA_FALSE;
+        usleep(1000);
+     }
+   return EINA_TRUE;
+}
+
+static void
+_workers_unblock(void)
+{
+   __atomic_store_n(&_blocker_release, 1, __ATOMIC_RELEASE);
+   ecore_main_loop_begin();
+   ecore_thread_max_reset();
+}
+
+static void
+_xattr_data_cb(void *data, Eio_File *handler EINA_UNUSED,
+               const char *xattr_data EINA_UNUSED, unsigned int xattr_size EINA_UNUSED)
+{
+   Calls_Count *calls = data;
+
+   calls->done++;
+}
+
+/* An xattr get cancelled before it ran frees nothing it did not get. */
+EFL_START_TEST(eio_test_file_xattr_get_cancel_queued)
+{
+   Calls_Count calls = { 0, 0 };
+   Eina_Tmpstr *dirname;
+   Eio_File *queued;
+
+   dirname = get_eio_test_file_tmp_dir();
+   ck_assert_ptr_ne(dirname, NULL);
+
+   ck_assert(_workers_block());
+   queued = eio_file_xattr_get(dirname, "user.eio", _xattr_data_cb, _count_error_cb,
+                               &calls);
+   ck_assert_ptr_ne(queued, NULL);
+   eio_file_cancel(queued);
+   _workers_unblock();
+   _loop_run(0.2);
+
+   ck_assert_int_eq(calls.done, 0);
+   ck_assert_int_eq(calls.errors, 0);
+
+   rmdir(dirname);
+   eina_tmpstr_del(dirname);
+}
+EFL_END_TEST
 #endif
 
 void
@@ -858,5 +943,6 @@ eio_test_file(TCase *tc)
 #ifndef _WIN32
     tcase_add_test(tc, eio_test_file_move_copy_cannot_start);
     tcase_add_test(tc, eio_test_file_move_cancel_exdev);
+    tcase_add_test(tc, eio_test_file_xattr_get_cancel_queued);
 #endif
 }

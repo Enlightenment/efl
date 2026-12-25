@@ -388,7 +388,7 @@ eio_file_xattr_get(const char *path,
    EINA_SAFETY_ON_NULL_RETURN_VAL(done_cb, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(error_cb, NULL);
 
-   async = malloc(sizeof (Eio_File_Xattr));
+   async = calloc(1, sizeof (Eio_File_Xattr));
    if (!async) return NULL;
 
    async->op = EIO_XATTR_DATA;
@@ -411,7 +411,7 @@ eio_file_xattr_string_get(const char *path,
    EINA_SAFETY_ON_NULL_RETURN_VAL(done_cb, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(error_cb, NULL);
 
-   async = malloc(sizeof (Eio_File_Xattr));
+   async = calloc(1, sizeof (Eio_File_Xattr));
    if (!async) return NULL;
 
    async->op = EIO_XATTR_STRING;
@@ -434,7 +434,7 @@ eio_file_xattr_double_get(const char *path,
    EINA_SAFETY_ON_NULL_RETURN_VAL(done_cb, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(error_cb, NULL);
 
-   async = malloc(sizeof (Eio_File_Xattr));
+   async = calloc(1, sizeof (Eio_File_Xattr));
    if (!async) return NULL;
 
    async->op = EIO_XATTR_DOUBLE;
@@ -457,7 +457,7 @@ eio_file_xattr_int_get(const char *path,
    EINA_SAFETY_ON_NULL_RETURN_VAL(done_cb, NULL);
    EINA_SAFETY_ON_NULL_RETURN_VAL(error_cb, NULL);
 
-   async = malloc(sizeof (Eio_File_Xattr));
+   async = calloc(1, sizeof (Eio_File_Xattr));
    if (!async) return NULL;
 
    async->op = EIO_XATTR_INT;
