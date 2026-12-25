@@ -191,6 +191,9 @@ _efl_ui_select_model_child_removed(void *data, const Efl_Event *event)
    Efl_Model_Children_Event *ev = event->info;
 
    if (!pd->parent) _picks_shift(pd, ev->index, EINA_FALSE);
+   // A row that left is not what to fall back to
+   if (pd->fallback_model && (ev->child == pd->fallback_model))
+     efl_replace(&pd->fallback_model, NULL);
    if (ev->child == pd->last_model)
      _efl_ui_select_model_apply_last_model(event->object, pd, NULL);
 }

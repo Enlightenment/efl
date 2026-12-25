@@ -1327,6 +1327,48 @@ _rows_free(Efl_Model *model, Efl_Model *base, Eo **rows)
    efl_unref(base);
 }
 
+// A fallback whose row leaves the model is no fallback any more.
+EFL_START_TEST(efl_test_select_model_removed_fallback)
+{
+   Efl_Model *base_model, *model;
+   Eo *rows[4] = { NULL, NULL, NULL, NULL };
+   Eina_Value unselect = eina_value_bool_init(EINA_FALSE);
+   Eina_Value *value;
+   Eina_Error err = 0;
+   unsigned int i, first = 99;
+
+   model = _rows_model_new(&base_model, rows, EFL_UI_SELECT_MODE_SINGLE);
+   efl_ui_selectable_allow_manual_deselection_set(model, EINA_FALSE);
+   efl_ui_selectable_fallback_selection_set(model, rows[3]);
+   efl_model_child_del(base_model, efl_ui_view_model_get(rows[3]));
+   ck_assert_ptr_eq(efl_ui_selectable_fallback_selection_get(model), NULL);
+
+   // Nothing is selected, and there is no row to say is
+   value = efl_model_property_get(model, "child.selected");
+   ck_assert_ptr_eq(eina_value_type_get(value), EINA_VALUE_TYPE_ERROR);
+   ck_assert(eina_value_error_get(value, &err));
+   ck_assert_int_eq(err, EAGAIN);
+   eina_value_free(value);
+
+   // With nothing to take its place, the selected row cannot be unselected
+   _row_select(rows[1]);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   eina_future_then(efl_model_property_set(rows[1], "self.selected", &unselect),
+                    _state_ignore, NULL, NULL);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_int_eq(_selected_count(model, &first), 1);
+   ck_assert_int_eq(first, 1);
+
+   _rows_free(model, base_model, rows);
+}
+EFL_END_TEST
+
 // Single mode, A selected: picking B and then A again in the same turn leaves the last
 // pick, A, selected, and only it. The unselect B asks for must not take A back.
 EFL_START_TEST(efl_test_select_model_single_pick_a_b_a_same_turn)
@@ -2340,6 +2382,7 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_none_single_pick_same_turn);
    tcase_add_test(tc, efl_test_select_model_none_multi_pick_same_turn);
    tcase_add_test(tc, efl_test_select_model_fallback_after_direct_unselect);
+   tcase_add_test(tc, efl_test_select_model_removed_fallback);
    tcase_add_test(tc, efl_test_select_model_none_clears_without_manual_deselection);
    tcase_add_test(tc, efl_test_select_model_multi_repick_after_clear);
    tcase_add_test(tc, efl_test_select_model_single_repick_after_clear);
