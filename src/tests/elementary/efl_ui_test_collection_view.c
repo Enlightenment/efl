@@ -682,6 +682,84 @@ EFL_START_TEST(test_efl_ui_collection_view_last_row_removed_offscreen)
 }
 EFL_END_TEST
 
+/* A list whose model sorts it the other way round shows the new order, with
+   its last row realized as it is once the view has loaded. */
+EFL_START_TEST(test_efl_ui_collection_view_sort_update)
+{
+   Eina_List *realized = NULL, *l;
+   Efl_Ui_Win *win;
+   Efl_Model *model, *sorted, *row;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eo *item, *top = NULL;
+   Eina_Value *value;
+   int i, number = 0, y = 0;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 600));
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   for (i = 0; i < 4; i++)
+     {
+        Eina_Value v = eina_value_int_init(i);
+
+        row = efl_model_child_add(model);
+        efl_model_property_set(row, "number", &v);
+        eina_value_flush(&v);
+     }
+   sorted = efl_add(EFL_SORTED_MODEL_CLASS, win,
+                    efl_ui_view_model_set(efl_added, model),
+                    efl_sortable_model_sort_key_append(efl_added, "number",
+                                                       EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(sorted);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                       _realized_track, &realized),
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                                       _unrealized_track, &realized),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, sorted));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   efl_sortable_model_sort_keys_clear(sorted);
+   efl_sortable_model_sort_key_append(sorted, "number", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_update(sorted);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   // The item at the top shows the last number
+   EINA_LIST_FOREACH(realized, l, item)
+     {
+        Eina_Rect g = efl_gfx_entity_geometry_get(item);
+
+        if (!efl_gfx_entity_visible_get(item)) continue;
+        if (top && (g.y >= y)) continue;
+        top = item;
+        y = g.y;
+     }
+   ck_assert_ptr_nonnull(top);
+   value = efl_model_property_get(efl_ui_view_model_get(top), "number");
+   ck_assert(eina_value_int_convert(value, &number));
+   eina_value_free(value);
+   ck_assert_int_eq(number, 3);
+
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
 /* A list emptied and filled again, as a whole new set of rows replaces the
    old one, shows the new rows. The view asks for its last row each time
    the count changes, and those asked for while the old rows went away are
@@ -3581,6 +3659,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_last_row_kept);
    tcase_add_test(tc, test_efl_ui_collection_view_last_row_removed_offscreen);
    tcase_add_test(tc, test_efl_ui_collection_view_refill);
+   tcase_add_test(tc, test_efl_ui_collection_view_sort_update);
    tcase_add_test(tc, test_efl_ui_collection_view_tab);
    tcase_add_test(tc, test_efl_ui_collection_view_shift_tab);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model);

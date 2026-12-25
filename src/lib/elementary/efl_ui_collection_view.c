@@ -2201,17 +2201,9 @@ _efl_model_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
 
    /* Arrived after the view was taken apart. */
    if (!pd) return;
-   unsigned int index;
    unsigned int count = 0;
 
    count = efl_model_children_count_get(pd->model);
-   if (pd->focus.last)
-     {
-        index = _lookup_entity_index(pd->focus.last, NULL);
-
-        if (index + 1 == count)
-          return ;
-     }
 
    /* A count that has not changed, announced as changed, is how a model says
       its children are in a different order: there is no other event for it,
@@ -2233,7 +2225,7 @@ _efl_model_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
    pd->last_count = count;
 
    // The last item is not the last item anymore: fetch the one that is
-   if (count)
+   if (count && (!pd->focus.last || (_lookup_entity_index(pd->focus.last, NULL) + 1 != count)))
      {
         Efl_Ui_Collection_Item_Lookup *last;
         unsigned int last_index = count - 1;
