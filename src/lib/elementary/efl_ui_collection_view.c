@@ -2482,7 +2482,7 @@ _efl_model_child_removed(void *data, const Efl_Event *event)
 
  notify_manager:
 #endif
-   request_length = upper_end - ev->index;
+   request_length = (ev->index < upper_end) ? upper_end - ev->index : 0;
 
    if (request_length > 0)
      {

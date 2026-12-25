@@ -2694,11 +2694,14 @@ EFL_END_TEST
 
 /* An Exact_Model that counts the rows that are fetched from it. */
 static unsigned int _fetched_rows = 0;
+static unsigned int _fetched_past_end = 0;
 
 static Eina_Future *
 _fetch_counting_slice_get(Eo *obj, void *pd EINA_UNUSED, unsigned int start, unsigned int count)
 {
    _fetched_rows += count;
+   if ((uint64_t) start + count > efl_model_children_count_get(obj))
+     _fetched_past_end++;
    return efl_model_children_slice_get(efl_super(obj, efl_class_get(obj)), start, count);
 }
 
@@ -2776,6 +2779,52 @@ EFL_START_TEST(test_efl_ui_collection_view_grid_remove_fetches_nothing)
      }
    ck_assert_uint_eq(efl_model_children_count_get(sizes), 749);
    ck_assert_uint_lt(_fetched_rows, 100);
+}
+EFL_END_TEST
+
+/* A row removed far past those the view keeps asks for no row that does not
+   exist. */
+EFL_START_TEST(test_efl_ui_collection_view_remove_far_row)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model, *select, *sizes, *rows[200];
+   Efl_Ui_Factory *fl;
+   Efl_Ui_List_View *lv;
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   for (i = 0; i < 200; i++)
+     {
+        rows[i] = efl_model_child_add(model);
+     }
+   // (selection and sizes, so the view asks this very model for its rows)
+   select = efl_add(EFL_UI_SELECT_MODEL_CLASS, win, efl_ui_view_model_set(efl_added, model));
+   sizes = efl_add(_fetch_counting_class_get(EFL_UI_EXACT_MODEL_CLASS), win,
+                   efl_ui_view_model_set(efl_added, select));
+   fl = efl_add(EFL_UI_WIDGET_FACTORY_CLASS, win,
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_PLACEHOLDER_ITEM_CLASS),
+                efl_event_callback_add(efl_added, EFL_UI_FACTORY_EVENT_ITEM_BUILDING,
+                                       _row_height_on_build, NULL));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, sizes));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   _fetched_past_end = 0;
+   efl_model_child_del(model, rows[150]);
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(_fetched_past_end, 0);
 }
 EFL_END_TEST
 
@@ -3561,6 +3610,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_position_manager_grid_min_size_goes_down);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_min_size_known_only);
    tcase_add_test(tc, test_efl_ui_collection_view_grid_remove_fetches_nothing);
+   tcase_add_test(tc, test_efl_ui_collection_view_remove_far_row);
    tcase_add_test(tc, test_efl_ui_collection_view_average_model_estimates);
    tcase_add_test(tc, test_efl_ui_collection_view_average_model_grid_prepend);
    tcase_add_test(tc, efl_ui_collection_view_lets_go_of_its_factory);
