@@ -162,6 +162,7 @@ _efl_net_server_unix_bind(Eo *o, Efl_Net_Server_Unix_Data *pd)
                {
                   ERR("abstract path is too long: %s", path);
                   err = EFL_NET_ERROR_COULDNT_RESOLVE_HOST;
+                  goto error;
                }
              addr.sun_path[0] = '\0';
              memcpy(addr.sun_path + 1, path, strlen(path) + 1);
@@ -174,6 +175,7 @@ _efl_net_server_unix_bind(Eo *o, Efl_Net_Server_Unix_Data *pd)
                {
                   ERR("path is too long: %s", path);
                   err = EFL_NET_ERROR_COULDNT_RESOLVE_HOST;
+                  goto error;
                }
              memcpy(addr.sun_path, path, strlen(path) + 1);
              addrlen = strlen(path) + 1 + offsetof(struct sockaddr_un, sun_path);
