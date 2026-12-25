@@ -616,6 +616,34 @@ EFL_START_TEST(ecore_test_efl_net_server_unix_stale_socket_kept)
    ck_assert_int_eq(rmdir(dir), 0);
 }
 EFL_END_TEST
+
+/* A path that does not fit in a sockaddr_un is refused, plain or abstract,
+ * and is not copied into one. */
+EFL_START_TEST(ecore_test_efl_net_server_unix_path_too_long)
+{
+   char path[512];
+   char abstract[512 + 16];
+   Eo *server;
+   int len;
+
+   len = snprintf(path, sizeof(path), "%s/", eina_environment_tmp_get());
+   memset(path + len, 'x', sizeof(path) - len - 1);
+   path[sizeof(path) - 1] = '\0';
+   snprintf(abstract, sizeof(abstract), "abstract:%s", path);
+
+   server = efl_add(EFL_NET_SERVER_UNIX_CLASS, efl_main_loop_get());
+   ck_assert_int_eq(efl_net_server_serve(server, path),
+                    EFL_NET_ERROR_COULDNT_RESOLVE_HOST);
+   ck_assert(!efl_net_server_serving_get(server));
+   efl_del(server);
+
+   server = efl_add(EFL_NET_SERVER_UNIX_CLASS, efl_main_loop_get());
+   ck_assert_int_eq(efl_net_server_serve(server, abstract),
+                    EFL_NET_ERROR_COULDNT_RESOLVE_HOST);
+   ck_assert(!efl_net_server_serving_get(server));
+   efl_del(server);
+}
+EFL_END_TEST
 #endif
 
 void ecore_con_test_ecore_con(TCase *tc)
@@ -633,6 +661,7 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_dir_in_the_way);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket_kept);
+   tcase_add_test(tc, ecore_test_efl_net_server_unix_path_too_long);
 #endif
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls);
