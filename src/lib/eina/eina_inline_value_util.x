@@ -253,6 +253,9 @@ EINA_VALUE_GET(error, ERROR, Eina_Error);
  @param c Where to store the value contents.
  @return #EINA_TRUE if type matches and fetched contents,
  #EINA_FALSE on different type or failures.
+ @note For string and stringshare, the string stored in @p c is only valid
+ if @p v already holds that type: a converted string is released before
+ this returns.
  @since 1.22
  */                                                                     \
 static inline Eina_Bool                                                 \
