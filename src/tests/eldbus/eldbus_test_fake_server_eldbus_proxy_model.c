@@ -159,6 +159,35 @@ EFL_START_TEST(children_count)
 }
 EFL_END_TEST
 
+static unsigned int listed_events;
+
+static void
+_count_from_listener(void *data, const Efl_Event *ev)
+{
+   unsigned int *count = data;
+
+   // A listener asks for what it was just told of
+   if (!(listed_events++)) *count = efl_model_children_count_get(ev->object);
+}
+
+/* The children are made once, however the listeners of the model ask about
+ * it. */
+EFL_START_TEST(children_count_from_count_changed)
+{
+   unsigned int count = 0;
+
+   listed_events = 0;
+   efl_event_callback_add(fake_server_proxy, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _count_from_listener, &count);
+   check_efl_model_children_count_eq(fake_server_proxy, 9);
+
+   ck_assert_uint_eq(listed_events, 1);
+   ck_assert_uint_eq(count, 9);
+
+   _teardown();
+}
+EFL_END_TEST
+
 EFL_START_TEST(children_slice_get)
 {
    /* The members come back in whatever order the hash they were built from
@@ -244,6 +273,7 @@ void eldbus_test_fake_server_eldbus_proxy_model(TCase *tc)
    tcase_add_test(tc, property_get);
    tcase_add_test(tc, property_set);
    tcase_add_test(tc, children_count);
+   tcase_add_test(tc, children_count_from_count_changed);
    tcase_add_test(tc, children_slice_get);
    tcase_add_test(tc, child_add);
    tcase_add_test(tc, child_del);

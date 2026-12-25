@@ -274,9 +274,9 @@ _eldbus_object_model_introspect_cb(void *data,
 
    if (eina_list_count(pd->pendings) != 0) return ;
 
-   efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-
    pd->is_listed = EINA_TRUE;
+
+   efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 
    EINA_LIST_FREE(pd->requests, slice)
      {

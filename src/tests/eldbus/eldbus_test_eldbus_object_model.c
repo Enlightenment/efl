@@ -139,6 +139,65 @@ EFL_START_TEST(children_count)
 }
 EFL_END_TEST
 
+static unsigned int listed_events;
+
+static void
+_bus_answered(void *data EINA_UNUSED, const Eldbus_Message *msg EINA_UNUSED,
+              Eldbus_Pending *pending EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+}
+
+static void
+_count_from_listener(void *data, const Efl_Event *ev)
+{
+   Eldbus_Connection *conn = data;
+   unsigned int count;
+
+   if (listed_events++) return;
+
+   // A listener asks for what it was just told of. The model is the bus
+   // itself, which answers in order: once it answered the question after
+   // this one, it answered any introspection the count asked for again.
+   count = efl_model_children_count_get(ev->object);
+   ck_assert_uint_ge(count, 2);
+   eldbus_name_owner_has(conn, ELDBUS_FDO_BUS, _bus_answered, NULL);
+}
+
+static Eina_Bool
+_too_long(void *data)
+{
+   Ecore_Timer **timer = data;
+
+   *timer = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* The model is listed once, however its listeners ask about it. */
+EFL_START_TEST(children_count_from_count_changed)
+{
+   Eldbus_Connection *conn;
+   Ecore_Timer *timer;
+
+   conn = eldbus_connection_get(ELDBUS_CONNECTION_TYPE_SESSION);
+   ck_assert_ptr_ne(conn, NULL);
+
+   listed_events = 0;
+   efl_event_callback_add(object, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _count_from_listener, conn);
+   efl_model_children_count_get(object);
+   timer = ecore_timer_add(5.0, _too_long, &timer);
+   ecore_main_loop_begin();
+   // The bus answered, rather than the time running out
+   ck_assert_ptr_ne(timer, NULL);
+   ecore_timer_del(timer);
+   eldbus_connection_unref(conn);
+
+   ck_assert_uint_eq(listed_events, 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(children_slice_get)
 {
    efl_event_callback_add(object, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _count_changed, NULL);
@@ -211,6 +270,7 @@ void eldbus_test_eldbus_object_model(TCase *tc)
    tcase_add_test(tc, property_get);
    tcase_add_test(tc, property_set);
    tcase_add_test(tc, children_count);
+   tcase_add_test(tc, children_count_from_count_changed);
    tcase_add_test(tc, children_slice_get);
    tcase_add_test(tc, child_add);
    /* tcase_add_test(tc, child_del); */
