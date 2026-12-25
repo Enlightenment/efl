@@ -4,6 +4,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+# include <sys/resource.h>
+#endif
 
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
@@ -295,6 +298,52 @@ EFL_START_TEST(efl_app_test_thread_priority)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+static unsigned int
+_children_count(Eo *obj)
+{
+   Eina_Iterator *it = efl_children_iterator_new(obj);
+   unsigned int count = 0;
+   Eo *child;
+
+   EINA_ITERATOR_FOREACH(it, child)
+     count++;
+   eina_iterator_free(it);
+   return count;
+}
+
+/* No thread can be created under a process limit of 0: what the run set up
+ * for the thread goes away with the failure, and the object is left as it
+ * was before the run. */
+EFL_START_TEST(efl_app_test_thread_run_fails_cleanly)
+{
+   struct rlimit saved, none;
+   Thread_Run run = { 0 };
+   unsigned int children;
+   Eina_Bool started;
+   Eo *thread;
+
+   thread = _thread_start(&run, "never", _idle_main);
+   children = _children_count(thread);
+   fail_if(getrlimit(RLIMIT_NPROC, &saved) != 0);
+   none = saved;
+   none.rlim_cur = 0;
+   fail_if(setrlimit(RLIMIT_NPROC, &none) != 0);
+   started = efl_task_run(thread);
+   fail_if(setrlimit(RLIMIT_NPROC, &saved) != 0);
+   if (started)
+     {
+        /* a privileged user is not held by the limit */
+        efl_task_end(thread);
+        efl_loop_begin(efl_main_loop_get());
+        return;
+     }
+   ck_assert_int_eq(_children_count(thread), children);
+   efl_del(thread);
+}
+EFL_END_TEST
+#endif
+
 void
 efl_app_test_efl_thread(TCase *tc)
 {
@@ -304,4 +353,7 @@ efl_app_test_efl_thread(TCase *tc)
    tcase_add_test(tc, efl_app_test_thread_timer);
    tcase_add_test(tc, efl_app_test_thread_restart);
    tcase_add_test(tc, efl_app_test_thread_priority);
+#ifndef _WIN32
+   tcase_add_test(tc, efl_app_test_thread_run_fails_cleanly);
+#endif
 }

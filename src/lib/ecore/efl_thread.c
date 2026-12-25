@@ -835,6 +835,7 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
         if (thdat->fd.out >= 0) close(thdat->fd.out);
         close(thdat->ctrl.in);
         close(thdat->ctrl.out);
+        free(thdat->event_cb);
         free(thdat);
         pd->fd.in_handler = NULL;
         pd->fd.out_handler = NULL;
