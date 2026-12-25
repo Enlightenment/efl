@@ -795,6 +795,53 @@ EFL_START_TEST(eio_test_file_move_copy_cannot_start)
    eina_tmpstr_del(dirname);
 }
 EFL_END_TEST
+
+/* A move cancelled while its rename fails across file systems does not
+ * go on with a copy: the source stays, and nothing is called. */
+EFL_START_TEST(eio_test_file_move_cancel_exdev)
+{
+   Calls_Count calls = { 0, 0 };
+   char src[PATH_MAX], dst[PATH_MAX];
+   char other[] = "/dev/shm/eio_move_XXXXXX";
+   Eina_Tmpstr *dirname;
+   Eio_File *mv;
+   int fd;
+
+   dirname = get_eio_test_file_tmp_dir();
+   ck_assert_ptr_ne(dirname, NULL);
+   if (!_other_fs_dir(dirname, other))
+     {
+        fprintf(stderr, "%s: skipped, /dev/shm is not another file system\n", __func__);
+        rmdir(dirname);
+        eina_tmpstr_del(dirname);
+        return;
+     }
+   snprintf(src, sizeof(src), "%s/src", dirname);
+   snprintf(dst, sizeof(dst), "%s/dst", other);
+   fd = open(src, O_WRONLY | O_CREAT | O_BINARY, 0600);
+   ck_assert_int_ge(fd, 0);
+   close(fd);
+
+   mv = eio_file_move(src, dst, NULL, _count_done_cb, _count_error_cb, &calls);
+   ck_assert_ptr_ne(mv, NULL);
+   /* the rename has failed with EXDEV, its end waits for the loop; were it
+      still running, the cancel would only come first */
+   usleep(200000);
+   eio_file_cancel(mv);
+   _loop_run(0.5);
+
+   ck_assert_int_eq(calls.done, 0);
+   ck_assert_int_eq(calls.errors, 0);
+   ck_assert_int_eq(access(src, F_OK), 0);
+   ck_assert_int_ne(access(dst, F_OK), 0);
+
+   unlink(src);
+   unlink(dst);
+   rmdir(other);
+   rmdir(dirname);
+   eina_tmpstr_del(dirname);
+}
+EFL_END_TEST
 #endif
 
 void
@@ -810,5 +857,6 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_test_memory_burst_limit_default);
 #ifndef _WIN32
     tcase_add_test(tc, eio_test_file_move_copy_cannot_start);
+    tcase_add_test(tc, eio_test_file_move_cancel_exdev);
 #endif
 }

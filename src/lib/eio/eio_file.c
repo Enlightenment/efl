@@ -421,7 +421,9 @@ _eio_file_move_error(void *data, Ecore_Thread *thread EINA_UNUSED)
         return;
      }
 
-   if (move->progress.common.error == EXDEV)
+   /* a move cancelled by eio_file_cancel() has no done_cb left, and goes
+      no further than its rename */
+   if ((move->progress.common.error == EXDEV) && (move->progress.common.done_cb))
      {
         Eio_File *eio_cp;
 
