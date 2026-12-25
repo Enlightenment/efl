@@ -426,11 +426,28 @@ _filter_remove_array(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
      {
         Efl_Filter_Model_Data *pd = efl_data_scope_get(target, EFL_FILTER_MODEL_CLASS);
 
-        pd->self = mapping;
-        EINA_REFCOUNT_REF(pd->self);
+        if (pd->self != mapping)
+          {
+             if (pd->self)
+               {
+                  EINA_REFCOUNT_UNREF(pd->self)
+                    free(pd->self);
+               }
+             pd->self = mapping;
+             EINA_REFCOUNT_REF(pd->self);
+          }
      }
 
    return eina_value_object_init(target);
+}
+
+static void
+_filter_remove_array_free(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead_future EINA_UNUSED)
+{
+   Efl_Filter_Model_Mapping *mapping = data;
+
+   EINA_REFCOUNT_UNREF(mapping)
+     free(mapping);
 }
 
 static Eina_Future *
@@ -468,8 +485,11 @@ _efl_filter_model_efl_model_children_slice_get(Eo *obj, Efl_Filter_Model_Data *p
      {
         r[i] = efl_model_children_slice_get(efl_super(obj, EFL_FILTER_MODEL_CLASS),
                                             mapping[i]->original, 1);
+        // The row may be removed before the source answers
+        EINA_REFCOUNT_REF(mapping[i]);
         r[i] = efl_future_then(obj, r[i], .success_type = EINA_VALUE_TYPE_ARRAY,
                                .success = _filter_remove_array,
+                               .free = _filter_remove_array_free,
                                .data = mapping[i]);
         if (!r[i]) goto on_error;
      }
@@ -673,7 +693,8 @@ _efl_filter_model_efl_model_property_get(const Eo *obj, Efl_Filter_Model_Data *p
 {
    if (pd->self && eina_streq(property, EFL_COMPOSITE_MODEL_CHILD_INDEX))
      {
-        return eina_value_uint64_new(pd->self->mapped);
+        // Not what it is mapped to: that is stale once the row is removed
+        return eina_value_uint64_new(efl_composite_model_index_get(obj));
      }
 
    return efl_model_property_get(efl_super(obj, EFL_FILTER_MODEL_CLASS), property);

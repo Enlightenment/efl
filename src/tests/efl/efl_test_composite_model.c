@@ -4829,6 +4829,30 @@ EFL_START_TEST(efl_test_filter_model_source_changes_while_deciding)
 }
 EFL_END_TEST
 
+/* A row removed while a slice holding it is on its way. */
+EFL_START_TEST(efl_test_filter_model_remove_pending_slice)
+{
+   const int values[] = { 11, 13, 15 };
+   Pending_Slice ps;
+   Eo *base, *filter;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_filter_cb);
+   _settle();
+
+   _pending_slice_get(filter, 0, 1, &ps);
+   _list_row_remove(base, 0);
+   _pending_slice_wait(&ps);
+   ck_assert_uint_eq(ps.len, 1);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 0xFFFFFFFF);
+   ck_assert_uint_eq(_child_index_property_get(ps.kids[0]), 0xFFFFFFFF);
+
+   _pending_slice_unref(&ps);
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -4858,6 +4882,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_child_added_index);
    tcase_add_test(tc, efl_test_filter_model_child_added_unnamed);
    tcase_add_test(tc, efl_test_filter_model_source_changes_while_deciding);
+   tcase_add_test(tc, efl_test_filter_model_remove_pending_slice);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
    tcase_add_test(tc, efl_test_loop_model_children_index_get);
