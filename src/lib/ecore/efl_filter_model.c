@@ -98,9 +98,13 @@ _efl_filter_lookup(const Efl_Class *klass,
    Efl_Filter_Model *child;
    Efl_Filter_Model_Data *cpd;
 
-   // Indexed by where the source has it: that is what the composite this model
-   // is keeps in step with the source
-   child = _efl_composite_lookup(klass, parent, view, mapping->original);
+   // The child of an added event is already one of ours, made by the composite.
+   // Otherwise index it by where the source has it: that is what the composite
+   // this model is keeps in step with the source.
+   if (efl_parent_get(view) == parent)
+     child = efl_ref(view);
+   else
+     child = _efl_composite_lookup(klass, parent, view, mapping->original);
    if (!child) return NULL;
 
    cpd = efl_data_scope_get(child, EFL_FILTER_MODEL_CLASS);
@@ -240,6 +244,10 @@ _efl_filter_model_child_added(void *data, const Efl_Event *event)
         if (cpd->processed) return ;
      }
 
+   // The index of this event is the source's: the listeners are told by
+   // _efl_filter_model_filter once the row is known to be shown
+   efl_event_callback_stop(event->object);
+
    _filter_mapping_source_shift(pd, ev->index, EINA_TRUE);
 
    r = calloc(1, sizeof (Efl_Filter_Request));
@@ -268,8 +276,6 @@ _efl_filter_model_child_added(void *data, const Efl_Event *event)
                        .success_type = EINA_VALUE_TYPE_BOOL,
                        .free = _efl_filter_model_filter_clean,
                        .data = r);
-
-   efl_event_callback_stop(event->object);
 }
 
 static void

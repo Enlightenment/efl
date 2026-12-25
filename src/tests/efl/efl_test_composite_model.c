@@ -4727,6 +4727,59 @@ EFL_START_TEST(efl_test_filter_model_remove_hidden_row)
 }
 EFL_END_TEST
 
+static void
+_filter_child_added_check(Eina_Bool named)
+{
+   const int values[] = { 11 };
+   Filter_Events added = { 0 }, removed = { 0 };
+   Pending_Slice ps;
+   Eo *base, *filter;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_filter_cb);
+   _settle();
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_REMOVED, _filter_event_cb, &removed);
+
+   // The source says 0 for both, the filter shows the kept one at 1
+   _list_row_insert(base, 0, 13, named);
+   _settle();
+   _list_row_insert(base, 0, 12, named);
+   _settle();
+   ck_assert_uint_eq(added.count, 1);
+   ck_assert_uint_eq(added.index[0], 1);
+   ck_assert_ptr_ne(added.child[0], NULL);
+   ck_assert_int_eq(_value_get(added.child[0]), 13);
+
+   // The row it told of is the one it gives out, and the one that leaves
+   _pending_slice_get(filter, 1, 1, &ps);
+   _pending_slice_wait(&ps);
+   ck_assert_ptr_eq(ps.kids[0], added.child[0]);
+   _list_row_remove(base, 1);
+   ck_assert_uint_eq(removed.count, 1);
+   ck_assert_uint_eq(removed.index[0], 1);
+   ck_assert_ptr_eq(removed.child[0], added.child[0]);
+   ck_assert_uint_eq(efl_composite_model_index_get(added.child[0]), 0xFFFFFFFF);
+
+   _pending_slice_unref(&ps);
+   _filter_events_clear(&added);
+   _filter_events_clear(&removed);
+   efl_unref(filter);
+   _list_base_del(base);
+}
+
+EFL_START_TEST(efl_test_filter_model_child_added_index)
+{
+   _filter_child_added_check(EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_filter_model_child_added_unnamed)
+{
+   _filter_child_added_check(EINA_FALSE);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -4753,6 +4806,8 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_remove_row);
    tcase_add_test(tc, efl_test_filter_model_insert_row);
    tcase_add_test(tc, efl_test_filter_model_remove_hidden_row);
+   tcase_add_test(tc, efl_test_filter_model_child_added_index);
+   tcase_add_test(tc, efl_test_filter_model_child_added_unnamed);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
    tcase_add_test(tc, efl_test_loop_model_children_index_get);
