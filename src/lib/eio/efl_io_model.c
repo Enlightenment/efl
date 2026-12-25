@@ -1016,8 +1016,6 @@ _efl_io_model_efl_model_property_set(Eo *obj,
    if (!eina_value_convert(value, &s)) goto on_error;
    if (!eina_value_string_get(&s, &path)) goto on_error;
 
-   eina_stringshare_replace(&pd->path, path);
-
    if (finalized)
      {
         Eina_Promise *p = efl_loop_promise_new(obj);
@@ -1032,15 +1030,19 @@ _efl_io_model_efl_model_property_set(Eo *obj,
         f = _efl_io_manager_future(obj, f, pd->request.move);
 
         // FIXME: turn on monitor in the finalize stage or after move
+        eina_stringshare_replace(&pd->path, path);
      }
    else
      {
+        eina_stringshare_replace(&pd->path, path);
         f = efl_loop_future_resolved(obj, eina_value_stringshare_init(pd->path));
      }
 
+   eina_value_flush(&s);
    return f;
 
  on_error:
+   eina_value_flush(&s);
    return efl_loop_future_rejected(obj, err);
 }
 

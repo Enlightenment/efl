@@ -10,6 +10,7 @@
 #include <Efl.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <Ecore_File.h>
 #include <Efreet.h>
 
@@ -217,6 +218,57 @@ EFL_START_TEST(efl_io_model_test_del)
 }
 EFL_END_TEST
 
+static Eina_Value
+_model_moved_cb(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   char **moved_to = data;
+   const char *path;
+
+   if ((eina_value_type_get(&v) == EINA_VALUE_TYPE_STRING) &&
+       eina_value_string_get(&v, &path))
+     *moved_to = strdup(path);
+   ecore_main_loop_quit();
+   return v;
+}
+
+/* Setting "path" on a model of an existing file moves the file there. */
+EFL_START_TEST(efl_io_model_test_path_set_moves)
+{
+   Eina_Tmpstr *dir;
+   Eina_Value *value;
+   char *moved_to = NULL;
+   char src[PATH_MAX], dst[PATH_MAX];
+   Eo *model;
+   int fd;
+
+   fail_if(!eina_file_mkdtemp("eio_model_move_XXXXXX", &dir));
+   snprintf(src, sizeof(src), "%s/src", dir);
+   snprintf(dst, sizeof(dst), "%s/dst", dir);
+   fd = open(src, O_CREAT | O_WRONLY, 0600);
+   fail_if(fd < 0);
+   close(fd);
+
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, src));
+   value = eina_value_string_new(dst);
+   eina_future_then(efl_model_property_set(model, "path", value),
+                    _model_moved_cb, &moved_to);
+   eina_value_free(value);
+   ecore_main_loop_begin();
+
+   ck_assert_str_eq(moved_to, dst);
+   ck_assert(ecore_file_exists(dst));
+   ck_assert(!ecore_file_exists(src));
+
+   free(moved_to);
+   efl_del(model);
+   unlink(src);
+   unlink(dst);
+   rmdir(dir);
+   eina_tmpstr_del(dir);
+}
+EFL_END_TEST
+
 /* efreet_private.h is not reachable from here; this is what efreet calls when
  * efreetd says the mime cache changed */
 EAPI extern void (*_efreet_mime_update_func) (void);
@@ -360,5 +412,6 @@ efl_io_model_test_file(TCase *tc)
 {
     tcase_add_test(tc, efl_io_model_test_test_file);
     tcase_add_test(tc, efl_io_model_test_del);
+    tcase_add_test(tc, efl_io_model_test_path_set_moves);
     tcase_add_test(tc, efl_io_model_test_mime_remap);
 }
