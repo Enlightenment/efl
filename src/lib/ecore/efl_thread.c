@@ -68,6 +68,7 @@ struct _Efl_Thread_Data
       Eina_Bool can_write : 1;
    } fd, ctrl;
    int read_listeners;
+   pid_t owner;
    Eo *loop;
    Thread_Data *thdat;
    Efl_Callback_Array_Item_Full *event_cb;
@@ -77,6 +78,14 @@ struct _Efl_Thread_Data
    Eina_Bool exit_called : 1;
    Eina_Bool run : 1;
 };
+
+/* A fork copies the object and not the thread: in the child the worker is
+ * not there to be joined, told to exit or waited for. */
+static Eina_Bool
+_thread_orphaned(const Efl_Thread_Data *pd)
+{
+   return (pd->thdat) && (pd->owner != getpid());
+}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -610,11 +619,11 @@ _efl_thread_efl_object_invalidate(Eo *obj, Efl_Thread_Data *pd)
 EOLIAN static void
 _efl_thread_efl_object_destructor(Eo *obj, Efl_Thread_Data *pd)
 {
-   if ((pd->thdat) && (!pd->exit_called))
+   if ((pd->thdat) && (!pd->exit_called) && (!_thread_orphaned(pd)))
      ERR("Thread being destroyed while real worker has  not exited yet.");
    if (pd->thdat)
      {
-        eina_thread_join(pd->thread);
+        if (!_thread_orphaned(pd)) eina_thread_join(pd->thread);
 //        efl_del(pd->fd.in_handler);
 //        efl_del(pd->fd.out_handler);
 //        efl_del(pd->ctrl.in_handler);
@@ -866,14 +875,20 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
         return EINA_FALSE;
      }
    pd->thdat = thdat;
+   pd->owner = getpid();
    pd->run = EINA_TRUE;
    return EINA_TRUE;
 }
 
 EOLIAN static void
-_efl_thread_efl_task_end(Eo *obj EINA_UNUSED, Efl_Thread_Data *pd)
+_efl_thread_efl_task_end(Eo *obj, Efl_Thread_Data *pd)
 {
    if (pd->end_sent) return;
+   if (_thread_orphaned(pd))
+     {
+        efl_del(obj);
+        return;
+     }
    if ((pd->thdat) && (!pd->exit_called))
      {
         Control_Data cmd;

@@ -4,8 +4,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #ifndef _WIN32
 # include <sys/resource.h>
+# include <sys/wait.h>
+# include <signal.h>
 #endif
 
 #define EFL_NOLEGACY_API_SUPPORT
@@ -273,6 +276,142 @@ EFL_START_TEST(efl_app_test_thread_restart)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+static void
+_quit_main_loop(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+   efl_loop_quit(efl_main_loop_get(), eina_value_int_init(0));
+}
+
+static volatile Eina_Bool _thread_running = EINA_FALSE;
+
+static void
+_running_main(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+{
+   _thread_running = EINA_TRUE;
+}
+
+/* A fork while the thread starts may copy a lock that it holds for its own
+ * initialization: fork once it sits in its loop. */
+static void
+_wait_thread_in_loop(void)
+{
+   int i;
+
+   for (i = 0; (i < 10000) && (!_thread_running); i++)
+     usleep(1000);
+   ck_assert_msg(_thread_running, "the thread did not start in 10 s");
+   usleep(100000);
+}
+
+static void
+_forked_child_exit(int result_fd)
+{
+   char result = 0;
+
+   if (write(result_fd, &result, 1) != 1) _exit(1);
+   _exit(0);
+}
+
+/* The child tells it got through on a pipe, as its exit code under valgrind
+ * --leak-check=full also counts the memory of the parent's threads, which
+ * the child does not have. A child still running after the given tenths of
+ * a second is killed. */
+static Eina_Bool
+_forked_child_ok(pid_t child, int result_fd, int tenths)
+{
+   int status = -1;
+   char result = 1;
+   int i;
+
+   for (i = 0; i < tenths; i++)
+     {
+        if (waitpid(child, &status, WNOHANG) == child) break;
+        usleep(100000);
+     }
+   if (i == tenths)
+     {
+        kill(child, SIGKILL);
+        waitpid(child, &status, 0);
+     }
+   if (read(result_fd, &result, 1) != 1) result = 1;
+   return (WIFEXITED(status)) && (result == 0);
+}
+
+EFL_START_TEST(efl_app_test_thread_forked_child_does_not_wait_for_it)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+   pid_t child;
+   int result_pipe[2];
+   Eina_Bool child_ok;
+
+   _thread_running = EINA_FALSE;
+   thread = _thread_start(&run, "forked", _running_main);
+   fail_if(!efl_task_run(thread));
+   _wait_thread_in_loop();
+   fail_if(pipe(result_pipe) != 0);
+   child = fork();
+   if (child == 0)
+     {
+        close(result_pipe[0]);
+        /* the thread is not in this process: ending it must not wait for it */
+        efl_add(EFL_LOOP_TIMER_CLASS, efl_main_loop_get(),
+                efl_loop_timer_interval_set(efl_added, 0.01),
+                efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                       _quit_main_loop, NULL));
+        efl_loop_begin(efl_main_loop_get());
+        _forked_child_exit(result_pipe[1]);
+     }
+   close(result_pipe[1]);
+   ck_assert_int_gt(child, 0);
+   child_ok = _forked_child_ok(child, result_pipe[0], 100);
+   close(result_pipe[0]);
+
+   /* ended before any assertion: the shutdown of the suite joins it */
+   efl_task_end(thread);
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(child_ok);
+   ck_assert(run.exited);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_app_test_thread_forked_child_deletes_its_copy)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+   pid_t child;
+   int result_pipe[2];
+   Eina_Bool child_ok;
+
+   _thread_running = EINA_FALSE;
+   thread = _thread_start(&run, "forked", _running_main);
+   fail_if(!efl_task_run(thread));
+   _wait_thread_in_loop();
+   fail_if(pipe(result_pipe) != 0);
+   child = fork();
+   if (child == 0)
+     {
+        close(result_pipe[0]);
+        /* deleting the copy of the thread must neither wait for the real
+         * one nor wake it */
+        efl_del(thread);
+        _forked_child_exit(result_pipe[1]);
+     }
+   close(result_pipe[1]);
+   ck_assert_int_gt(child, 0);
+   child_ok = _forked_child_ok(child, result_pipe[0], 50);
+   close(result_pipe[0]);
+
+   /* ended before any assertion: the shutdown of the suite joins it */
+   efl_task_end(thread);
+   efl_loop_begin(efl_main_loop_get());
+   ck_assert(child_ok);
+   ck_assert(run.exited);
+}
+EFL_END_TEST
+#endif
+
 static void
 _priority_main(void *data, const Efl_Event *ev)
 {
@@ -353,6 +492,10 @@ efl_app_test_efl_thread(TCase *tc)
    tcase_add_test(tc, efl_app_test_thread_timer);
    tcase_add_test(tc, efl_app_test_thread_restart);
    tcase_add_test(tc, efl_app_test_thread_priority);
+#ifndef _WIN32
+   tcase_add_test(tc, efl_app_test_thread_forked_child_does_not_wait_for_it);
+   tcase_add_test(tc, efl_app_test_thread_forked_child_deletes_its_copy);
+#endif
 #ifndef _WIN32
    tcase_add_test(tc, efl_app_test_thread_run_fails_cleanly);
 #endif
