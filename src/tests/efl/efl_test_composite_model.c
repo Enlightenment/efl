@@ -2949,6 +2949,28 @@ EFL_START_TEST(efl_test_sorted_model_events_without_keys)
 }
 EFL_END_TEST
 
+// A count after a batch that changed no count drops the order
+EFL_START_TEST(efl_test_sorted_model_count_after_replace)
+{
+   Children_Seen seen;
+   Sorted_Rows rows;
+   Eo *base, *sorted, *kids[2];
+
+   base = _sorted_ints_base_rows(2, kids);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _children_seen_watch(sorted, &seen, 2);
+   _sorted_rows_get(sorted, 2, "pos", &rows);
+
+   _replace_then_count_raise(base);
+   ck_assert_uint_eq(seen.events, 1);
+   _children_seen_check(&seen, 0, 0, 2, 2);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 /* The row that goes is reported where the sorted model showed it, whatever
  * went before it and whether or not anybody asked for the rows since. */
 EFL_START_TEST(efl_test_sorted_model_child_removed_shown_index)
@@ -3265,6 +3287,8 @@ EFL_START_TEST(efl_test_sorted_model_stacked_rows_follow_the_order)
    eina_value_set(&v, 35);
    _sorted_row_add(base, "k", &v, 4);
    eina_value_flush(&v);
+   // It is counted once it has its place
+   _sorted_turns();
    _sorted_held_get(stacked, 5, &again);
    ck_assert_uint_eq(again.len, 5);
    _sorted_stacked_check(&held, added);
@@ -5171,6 +5195,55 @@ EFL_START_TEST(efl_test_filter_model_nested_batch)
 }
 EFL_END_TEST
 
+// The same for a sorted model, which raises its batches from the loop
+EFL_START_TEST(efl_test_sorted_model_nested_batch)
+{
+   Children_Seen seen;
+   Count_Seen counted = { &seen, 0, 0 };
+   Row_Removal removal;
+   Eo *base, *sorted, *row;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   row = efl_model_child_add(base);
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base),
+                        efl_sortable_model_sort_key_append(efl_added, "value", EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(sorted);
+   efl_future_then(sorted, efl_model_children_slice_get(sorted, 0, 1));
+   _settle();
+
+   removal.base = base;
+   removal.row = row;
+   efl_event_callback_priority_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _row_remove_once_cb, &removal);
+   _children_seen_watch(sorted, &seen, 1);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _count_after_batch_cb, &counted);
+
+   efl_model_child_add(base);
+   // Not told of before it has its place
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 1);
+   _settle();
+
+   ck_assert_uint_eq(seen.events, 2);
+   _children_seen_check(&seen, 0, 1, 0, 1);
+   _children_seen_check(&seen, 1, 0, 1, 0);
+   ck_assert_uint_eq(counted.events, 2);
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 1);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static Eina_Value
+_sorted_dropped_then(void *data EINA_UNUSED, const Eina_Value v,
+                     const Eina_Future *dead EINA_UNUSED)
+{
+   return v;
+}
+
 static Eina_Future *
 _none_filter_cb(void *data EINA_UNUSED, Efl_Filter_Model *parent, Efl_Model *child EINA_UNUSED)
 {
@@ -5292,6 +5365,87 @@ EFL_START_TEST(efl_test_filter_model_nested_slice)
    _nested_slice_check(base, filter, row);
 
    efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static Eo *
+_sorted_by_value(Eo *base)
+{
+   Eo *sorted;
+
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base),
+                        efl_sortable_model_sort_key_append(efl_added, "value", EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(sorted);
+   return sorted;
+}
+
+EFL_START_TEST(efl_test_sorted_model_nested_slice)
+{
+   Eo *base, *sorted, *row;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   row = efl_model_child_add(base);
+   efl_model_child_add(base);
+   sorted = _sorted_by_value(base);
+   eina_future_then(efl_model_children_slice_get(sorted, 0, 2), _sorted_dropped_then, NULL);
+   _settle();
+
+   _nested_slice_check(base, sorted, row);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// Keys and their update given before the model to sort
+EFL_START_TEST(efl_test_sorted_model_update_before_source)
+{
+   Eo *base, *sorted;
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_sortable_model_sort_key_append(efl_added, "value", EINA_FALSE, EINA_FALSE),
+                        efl_sortable_model_sort_update(efl_added),
+                        efl_ui_view_model_set(efl_added, base));
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 3);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// A count event of the source with no batch: anything may have changed
+EFL_START_TEST(efl_test_sorted_model_source_count_alone)
+{
+   Children_Seen seen;
+   unsigned int counts = 0;
+   Eo *base, *sorted;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   efl_model_child_add(base);
+   efl_model_child_add(base);
+   sorted = _sorted_by_value(base);
+   eina_future_then(efl_model_children_slice_get(sorted, 0, 2), _sorted_dropped_then, NULL);
+   _settle();
+
+   _children_seen_watch(sorted, &seen, 2);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _events_count_cb, &counts);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   _settle();
+
+   ck_assert_uint_eq(seen.events, 1);
+   _children_seen_check(&seen, 0, 0, 2, 2);
+   ck_assert_uint_eq(counts, 1);
+
+   efl_unref(sorted);
    efl_unref(base);
 }
 EFL_END_TEST
@@ -5797,7 +5951,12 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_children_changed);
    tcase_add_test(tc, efl_test_sorted_model_children_changed_unordered);
    tcase_add_test(tc, efl_test_sorted_model_source_listeners);
+   tcase_add_test(tc, efl_test_sorted_model_nested_batch);
+   tcase_add_test(tc, efl_test_sorted_model_nested_slice);
+   tcase_add_test(tc, efl_test_sorted_model_update_before_source);
+   tcase_add_test(tc, efl_test_sorted_model_source_count_alone);
    tcase_add_test(tc, efl_test_sorted_model_child_removed_shown_index);
+   tcase_add_test(tc, efl_test_sorted_model_count_after_replace);
    tcase_add_test(tc, efl_test_sorted_model_slice_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_held_child_follows_resort);
    tcase_add_test(tc, efl_test_sorted_model_held_child_told_of_every_move);

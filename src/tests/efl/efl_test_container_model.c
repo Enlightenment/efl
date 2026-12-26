@@ -486,6 +486,33 @@ EFL_START_TEST(efl_test_container_model_nested_batch)
 }
 EFL_END_TEST
 
+// A sorted model over a source that counts its new children before telling of
+// each: what it replaced is what it had told of
+EFL_START_TEST(efl_test_container_model_sorted_over)
+{
+   Container_Batches seen = { 0 };
+   Eo *base, *sorted;
+
+   base = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get());
+   _container_ints_add(base, "k", 1);
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base),
+                        efl_sortable_model_sort_key_append(efl_added, "k", EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(sorted);
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 1);
+   seen.count = 1;
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_batches_cb, &seen);
+
+   _container_ints_add(base, "k2", 3);
+   _container_step_check(&seen, 0, 0, 1, 3);
+   ck_assert_uint_eq(seen.events, 1);
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 3);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_container_model(TCase *tc)
 {
@@ -497,4 +524,5 @@ efl_test_case_container_model(TCase *tc)
    tcase_add_test(tc, efl_test_container_model_values_over_rows);
    tcase_add_test(tc, efl_test_container_model_source_batch);
    tcase_add_test(tc, efl_test_container_model_nested_batch);
+   tcase_add_test(tc, efl_test_container_model_sorted_over);
 }

@@ -142,6 +142,7 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
       Efl.Sortable_Model.sort_keys_clear;
       Efl.Sortable_Model.sort_update;
       Efl.Model.children_slice_get;
+      Efl.Model.children_count { get; }
       Efl.Model.property { get; }
       Efl.Composite_Model.index { get; }
    }
