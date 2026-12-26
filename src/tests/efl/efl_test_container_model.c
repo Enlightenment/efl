@@ -228,10 +228,174 @@ EFL_START_TEST(efl_test_container_model_root_properties)
 }
 EFL_END_TEST
 
+static void
+_container_ints_add(Eo *model, const char *name, unsigned int count)
+{
+   static int value = 0;
+   int *values[8] = { NULL };
+   unsigned int i;
+
+   ck_assert_uint_lt(count, EINA_C_ARRAY_LENGTH(values));
+   for (i = 0; i < count; i++)
+     {
+        values[i] = &value;
+     }
+
+   efl_container_model_child_property_add(model, name, EINA_VALUE_TYPE_INT,
+                                          eina_carray_iterator_new((void **) values));
+}
+
+typedef struct _Container_Seen Container_Seen;
+struct _Container_Seen
+{
+   unsigned int index[4];
+   unsigned int added[4];
+   unsigned int events;
+};
+
+/* Gives one child more values from inside the first announcement. */
+static void
+_container_changed_cb(void *data, const Efl_Event *event)
+{
+   Container_Seen *seen = data;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   unsigned int count = efl_model_children_count_get(event->object);
+
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step), 1);
+   ck_assert_uint_eq(step->removed, 0);
+   ck_assert_uint_lt(seen->events, EINA_C_ARRAY_LENGTH(seen->index));
+   ck_assert_uint_eq(count, step->index + step->added);
+   seen->index[seen->events] = step->index;
+   seen->added[seen->events] = step->added;
+
+   if (seen->events++) return;
+
+   _container_ints_add(event->object, "more", 7);
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), count);
+}
+
+EFL_START_TEST(efl_test_container_model_children_changed)
+{
+   Container_Seen seen = { { 0 }, { 0 }, 0 };
+   Eo *model;
+
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get());
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_changed_cb, &seen);
+
+   _container_ints_add(model, "p", 5);
+   ck_assert_uint_eq(seen.events, 2);
+   ck_assert_uint_eq(seen.index[0], 0);
+   ck_assert_uint_eq(seen.added[0], 5);
+   ck_assert_uint_eq(seen.index[1], 5);
+   ck_assert_uint_eq(seen.added[1], 2);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 7);
+
+   // Fewer values add no child
+   _container_ints_add(model, "q", 3);
+   ck_assert_uint_eq(seen.events, 2);
+
+   efl_unref(model);
+}
+EFL_END_TEST
+
+static void
+_container_child_added_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *children = data;
+
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), 5);
+   (*children)++;
+}
+
+static void
+_container_rows_changed_cb(void *data, const Efl_Event *event)
+{
+   Efl_Model_Children_Step *seen = data;
+   const Eina_Slice *slice = event->info;
+
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step), 1);
+   *seen = *(const Efl_Model_Children_Step *) slice->mem;
+}
+
+// The rows of the source are children before the values reach past them
+EFL_START_TEST(efl_test_container_model_grow_over_rows)
+{
+   Efl_Model_Children_Step seen = { 0 };
+   unsigned int children = 0;
+   Eo *base, *model;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   ck_assert(!!efl_model_child_add(base));
+   ck_assert(!!efl_model_child_add(base));
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _container_child_added_cb,
+                          &children);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_rows_changed_cb,
+                          &seen);
+
+   _container_ints_add(model, "p", 5);
+   // The child events are about the rows the batch is about
+   ck_assert_uint_eq(children, 3);
+   ck_assert_uint_eq(seen.index, 2);
+   ck_assert_uint_eq(seen.removed, 0);
+   ck_assert_uint_eq(seen.added, 3);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 5);
+
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_container_events_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int *events = data;
+
+   (*events)++;
+}
+
+// Values for the rows of the source change no count: nothing says it did
+EFL_START_TEST(efl_test_container_model_values_over_rows)
+{
+   unsigned int added = 0, batches = 0, counts = 0, i;
+   Eo *base, *model;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_events_cb, &batches);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _container_events_cb, &counts);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _container_events_cb, &added);
+
+   _container_ints_add(model, "p", 2);
+   ck_assert_uint_eq(added, 0);
+   ck_assert_uint_eq(batches, 0);
+   ck_assert_uint_eq(counts, 0);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 3);
+
+   _container_ints_add(model, "q", 4);
+   ck_assert_uint_eq(batches, 1);
+   ck_assert_uint_eq(counts, 1);
+
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_container_model(TCase *tc)
 {
    tcase_add_test(tc, efl_test_container_model_values);
    tcase_add_test(tc, efl_test_container_model_gone_row);
    tcase_add_test(tc, efl_test_container_model_root_properties);
+   tcase_add_test(tc, efl_test_container_model_children_changed);
+   tcase_add_test(tc, efl_test_container_model_grow_over_rows);
+   tcase_add_test(tc, efl_test_container_model_values_over_rows);
 }

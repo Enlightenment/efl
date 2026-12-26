@@ -9,6 +9,7 @@
 
 #include "ecore_internal.h"
 #include "ecore_private.h"
+#include "Efl_Internal.h"
 
 typedef struct _Efl_Container_Property_Data Efl_Container_Property_Data;
 typedef struct _Efl_Container_Model_Data Efl_Container_Model_Data;
@@ -26,7 +27,9 @@ struct _Efl_Container_Model_Data
    Efl_Container_Model_Data *parent;
 
    Eina_Hash *properties; // All properties value for children
+   Efl_Model_Children_Changes changes;
    unsigned int children_count;
+   unsigned int wanted_count; // what the properties added so far give values for
 };
 
 static void
@@ -103,6 +106,47 @@ _efl_container_model_child_property_value_type_get(Eo *obj EINA_UNUSED,
    return cpd->type;
 }
 
+/* Makes the children up to `count` and tells of them as one batch. A property
+ * added while they are being told of waits for that to be over, so that all the
+ * listeners see the same children. */
+static void
+_efl_container_model_grow(Eo *obj, Efl_Container_Model_Data *sd, unsigned int count)
+{
+   if (count > sd->wanted_count) sd->wanted_count = count;
+   if (sd->changes.dispatching) return;
+
+   // A listener may delete the model
+   efl_ref(obj);
+   while (sd->wanted_count > sd->children_count)
+     {
+        unsigned int i, first = sd->children_count;
+        unsigned int end = sd->wanted_count;
+        // The rows of the source are children already
+        unsigned int before = efl_model_children_count_get(obj);
+
+        sd->children_count = end;
+        // Values for rows there already are bring no child, and no count
+        if (end > before)
+          _efl_model_children_changes_splice(&sd->changes, before, 0, end - before);
+
+        sd->changes.dispatching = EINA_TRUE;
+        for (i = MAX(first, before); i < end; ++i)
+          {
+             Efl_Model_Children_Event cevt = { 0 };
+
+             cevt.index = i;
+
+             efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+          }
+        _efl_model_children_changes_raise(&sd->changes, obj);
+        sd->changes.dispatching = EINA_FALSE;
+
+        if (end > before)
+          efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+     }
+   efl_unref(obj);
+}
+
 static Eina_Bool
 _efl_container_model_child_property_add(Eo *obj,
                                         Efl_Container_Model_Data *sd,
@@ -113,7 +157,6 @@ _efl_container_model_child_property_add(Eo *obj,
    Eina_Array *arr = NULL;
    void *original;
    Efl_Container_Property_Data *cpd = NULL;
-   unsigned int i;
    Eina_Error err = EFL_MODEL_ERROR_INCORRECT_VALUE;
 
    name = eina_stringshare_add(name);
@@ -173,20 +216,7 @@ _efl_container_model_child_property_add(Eo *obj,
         cpd->values = arr;
      }
 
-   for (i = sd->children_count; i < eina_array_count(arr); ++i)
-     {
-        Efl_Model_Children_Event cevt = { 0 };
-
-        cevt.index = i;
-
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-     }
-
-   if (eina_array_count(arr) > sd->children_count)
-     {
-        sd->children_count = eina_array_count(arr);
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-     }
+   _efl_container_model_grow(obj, sd, eina_array_count(arr));
 
    eina_stringshare_del(name);
    return EINA_TRUE;
