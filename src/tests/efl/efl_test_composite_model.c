@@ -581,6 +581,157 @@ EFL_START_TEST(efl_test_generic_model_child_added)
 }
 EFL_END_TEST
 
+/* The steps of every children,changed heard, and the number of children they
+ * add up to, which the model has to agree with while it tells of them. */
+typedef struct _Children_Seen Children_Seen;
+struct _Children_Seen
+{
+   struct {
+      unsigned int index, removed, added;
+   } step[32];
+   unsigned int steps;
+   unsigned int events;
+   unsigned int count;
+};
+
+static void
+_children_seen_cb(void *data, const Efl_Event *event)
+{
+   Children_Seen *seen = data;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   unsigned int i;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        ck_assert_uint_lt(seen->steps, EINA_C_ARRAY_LENGTH(seen->step));
+        ck_assert_uint_eq(step[i].moved.len, 0);
+        seen->step[seen->steps].index = step[i].index;
+        seen->step[seen->steps].removed = step[i].removed;
+        seen->step[seen->steps].added = step[i].added;
+        seen->steps++;
+        seen->count += step[i].added - step[i].removed;
+     }
+   seen->events++;
+
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), seen->count);
+}
+
+static void
+_children_seen_watch(Eo *model, Children_Seen *seen, unsigned int count)
+{
+   memset(seen, 0, sizeof (*seen));
+   seen->count = count;
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_seen_cb, seen);
+}
+
+static void
+_children_seen_check(const Children_Seen *seen, unsigned int step,
+                     unsigned int index, unsigned int removed, unsigned int added)
+{
+   ck_assert_uint_lt(step, seen->steps);
+   ck_assert_uint_eq(seen->step[step].index, index);
+   ck_assert_uint_eq(seen->step[step].removed, removed);
+   ck_assert_uint_eq(seen->step[step].added, added);
+}
+
+EFL_START_TEST(efl_test_generic_model_children_changed)
+{
+   Children_Seen seen;
+   Eo *model, *first;
+
+   model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _children_seen_watch(model, &seen, 0);
+
+   first = efl_model_child_add(model);
+   efl_model_child_add(model);
+   efl_model_child_del(model, first);
+   // Not one of its children any more: nothing to tell
+   efl_model_child_del(model, model);
+
+   ck_assert_uint_eq(seen.events, 3);
+   _children_seen_check(&seen, 0, 0, 0, 1);
+   _children_seen_check(&seen, 1, 1, 0, 1);
+   _children_seen_check(&seen, 2, 0, 1, 0);
+
+   efl_unref(model);
+}
+EFL_END_TEST
+
+typedef struct _Children_Changer Children_Changer;
+struct _Children_Changer
+{
+   Eo                          *model;
+   Eo                          *victim;
+   Eo                          *added;
+   const Efl_Event_Description *on;
+   Eina_Bool                    done : 1;
+};
+
+/* Asks for a child to come and one to go, once, from inside an announcement. */
+static void
+_children_change_cb(void *data, const Efl_Event *event)
+{
+   Children_Changer *changer = data;
+   unsigned int count;
+
+   if ((event->desc != changer->on) || changer->done) return;
+   changer->done = EINA_TRUE;
+
+   count = efl_model_children_count_get(changer->model);
+   changer->added = efl_model_child_add(changer->model);
+   efl_model_child_del(changer->model, changer->victim);
+
+   // Neither is done yet: everybody still sees what is being announced
+   ck_assert_ptr_nonnull(changer->added);
+   ck_assert_uint_eq(efl_model_children_count_get(changer->model), count);
+}
+
+static void
+_generic_model_change_from_handler(const Efl_Event_Description *on)
+{
+   Children_Changer changer = { NULL };
+   Children_Seen seen;
+   Eo *model;
+
+   model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   changer.model = model;
+   changer.victim = efl_model_child_add(model);
+   changer.on = on;
+   efl_ref(changer.victim);
+
+   // Added first, so it hears the event before the listener below does
+   efl_event_callback_priority_add(model, on, EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _children_change_cb, &changer);
+   _children_seen_watch(model, &seen, 1);
+
+   efl_model_child_add(model);
+
+   ck_assert(changer.done);
+   ck_assert_uint_eq(seen.events, 3);
+   _children_seen_check(&seen, 0, 1, 0, 1);
+   _children_seen_check(&seen, 1, 2, 0, 1);
+   _children_seen_check(&seen, 2, 0, 1, 0);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 2);
+   ck_assert_ptr_null(efl_parent_get(changer.victim));
+   ck_assert_ptr_eq(efl_parent_get(changer.added), model);
+
+   efl_unref(changer.victim);
+   efl_unref(model);
+}
+
+EFL_START_TEST(efl_test_generic_model_change_from_children_changed)
+{
+   _generic_model_change_from_handler(EFL_MODEL_EVENT_CHILDREN_CHANGED);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_generic_model_change_from_child_added)
+{
+   _generic_model_change_from_handler(EFL_MODEL_EVENT_CHILD_ADDED);
+}
+EFL_END_TEST
+
 /* Efl.Sorted_Model: the same children under different indices.
  *
  * The children are given "test_p_int" descending from the fixture's order, so
@@ -5108,6 +5259,9 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_boolean_model_remove_front);
    tcase_add_test(tc, efl_test_filter_model);
    tcase_add_test(tc, efl_test_generic_model_child_added);
+   tcase_add_test(tc, efl_test_generic_model_children_changed);
+   tcase_add_test(tc, efl_test_generic_model_change_from_children_changed);
+   tcase_add_test(tc, efl_test_generic_model_change_from_child_added);
    tcase_add_test(tc, efl_test_composite_model_source_properties_first);
    tcase_add_test(tc, efl_test_composite_model_same_source_again);
    tcase_add_test(tc, efl_test_generic_model_properties_changed_event);
