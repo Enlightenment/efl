@@ -474,6 +474,27 @@ _efl_model_children_changes_append(Efl_Model_Children_Changes *changes,
      }
 }
 
+static unsigned int
+_steps_count_after(Eina_Inarray *steps, unsigned int count)
+{
+   const Efl_Model_Children_Step *step;
+
+   if (!steps) return count;
+
+   EINA_INARRAY_FOREACH(steps, step)
+     count += step->added - step->removed;
+
+   return count;
+}
+
+EAPI unsigned int
+_efl_model_children_changes_count(const Efl_Model_Children_Changes *changes)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(changes, 0);
+
+   return _steps_count_after(changes->steps, changes->count);
+}
+
 static void
 _changes_steps_free(Eina_Inarray *steps)
 {
@@ -486,13 +507,15 @@ _changes_steps_free(Eina_Inarray *steps)
    eina_inarray_free(steps);
 }
 
-EAPI void
+EAPI Eina_Bool
 _efl_model_children_changes_raise(Efl_Model_Children_Changes *changes, Eo *model)
 {
-   Eina_Bool dispatching;
+   Eina_Bool dispatching, told = EINA_FALSE;
 
-   EINA_SAFETY_ON_NULL_RETURN(changes);
-   if (changes->raising || !changes->steps) return;
+   EINA_SAFETY_ON_NULL_RETURN_VAL(changes, EINA_FALSE);
+   if (!changes->steps) return EINA_FALSE;
+   // Left for the call going on
+   if (changes->raising) return !!eina_inarray_count(changes->steps);
 
    dispatching = changes->dispatching;
    changes->raising = EINA_TRUE;
@@ -504,16 +527,24 @@ _efl_model_children_changes_raise(Efl_Model_Children_Changes *changes, Eo *model
    while (changes->steps)
      {
         Eina_Inarray *steps = changes->steps;
+        unsigned int before = changes->count;
 
         changes->steps = NULL;
         changes->run_start = 0;
+        changes->count = _steps_count_after(steps, before);
         if (eina_inarray_count(steps))
           {
              Eina_Slice slice;
 
              slice.len = eina_inarray_count(steps) * sizeof (Efl_Model_Children_Step);
              slice.mem = eina_inarray_nth(steps, 0);
+             told = EINA_TRUE;
              efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+             if (changes->owns_count && (changes->count != before))
+               {
+                  changes->count_known = EINA_TRUE;
+                  efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+               }
           }
         _changes_steps_free(steps);
      }
@@ -521,6 +552,8 @@ _efl_model_children_changes_raise(Efl_Model_Children_Changes *changes, Eo *model
    changes->raising = EINA_FALSE;
    changes->dispatching = dispatching;
    efl_unref(model);
+
+   return told;
 }
 
 EAPI void

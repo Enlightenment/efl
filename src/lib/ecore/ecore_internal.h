@@ -115,6 +115,16 @@ _efl_composite_model_properties_mix(Eina_Iterator *super, Eina_Iterator *dyn, Ei
   return Remember;
 
 
+/* The row shown at index, as the object it resolves a slice of one with. */
+typedef Eina_Future *(*Efl_Composite_Model_Row_Get)(Eo *obj, unsigned int index);
+
+/* A slice of the children as announced, for a model that has changed them
+ * since, from a listener of the batch being raised: `pending` are the steps
+ * not raised yet. A row that is gone by now is answered as one that left. */
+Eina_Future *_efl_composite_model_announced_slice(Eo *obj, Eina_Inarray *pending,
+                                                  unsigned int start, unsigned int count,
+                                                  Efl_Composite_Model_Row_Get row);
+
 static inline Efl_Model *
 _efl_composite_lookup(const Efl_Class *self, Eo *parent, Efl_Model *view, unsigned int index)
 {

@@ -465,6 +465,48 @@ _efl_composite_gone_add(const Efl_Class *klass, Eo *parent, Efl_Model *view)
                       efl_loop_model_volatile_make(efl_added));
 }
 
+Eina_Future *
+_efl_composite_model_announced_slice(Eo *obj, Eina_Inarray *pending,
+                                     unsigned int start, unsigned int count,
+                                     Efl_Composite_Model_Row_Get row)
+{
+   Eina_Slice steps;
+   Eina_Future **r;
+   Eina_Future *f;
+   unsigned int i, at;
+
+   steps.len = eina_inarray_count(pending) * sizeof (Efl_Model_Children_Step);
+   steps.mem = eina_inarray_nth(pending, 0);
+
+   r = calloc(count + 1, sizeof (Eina_Future *));
+   if (!r) return efl_loop_future_rejected(obj, ENOMEM);
+
+   for (i = 0; i < count; i++)
+     {
+        at = efl_model_children_steps_index_follow(&steps, start + i);
+        if (at == EFL_MODEL_INDEX_GONE)
+          {
+             Eo *dummy, *proxy;
+
+             dummy = efl_add(EFL_GENERIC_MODEL_CLASS, obj);
+             proxy = _efl_composite_gone_add(efl_class_get(obj), obj, dummy);
+             efl_parent_set(dummy, proxy);
+             r[i] = efl_loop_future_resolved(obj, eina_value_object_init(proxy));
+             efl_unref(proxy);
+          }
+        else
+          {
+             r[i] = row(obj, at);
+          }
+     }
+   r[i] = EINA_FUTURE_SENTINEL;
+
+   f = efl_future_then(obj, eina_future_all_array(r), .success = _efl_future_all_repack);
+   free(r);
+
+   return f;
+}
+
 static Eina_Value
 _efl_composite_model_then(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
 {

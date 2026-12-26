@@ -323,7 +323,10 @@ interface Efl.Model
            considered replaced.
 
            A @.children_slice_get that is pending when children change
-           answers the rows that were asked for, wherever they went.
+           answers the rows that were asked for, wherever they went. A
+           composite whose rows changed from a callback of this event answers
+           a row that has left the model it is over as one that left: a child
+           with no index and no data.
 
            @since 1.30
          ]]

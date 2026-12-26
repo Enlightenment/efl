@@ -1927,6 +1927,54 @@ EFL_START_TEST(efl_test_filter_model_removed_row_gone)
 }
 EFL_END_TEST
 
+// A batch that changes no count, then a count that nothing came before
+static void
+_replace_then_count_raise(Eo *base)
+{
+   // (no step brings as many as it takes, the batch as a whole does)
+   const Efl_Model_Children_Step steps[2] = { { .removed = 1 }, { .index = 1, .added = 1 } };
+   Eina_Slice slice = { sizeof (steps), { &steps } };
+
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static void
+_count_heard(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int *counts = data;
+
+   (*counts)++;
+}
+
+EFL_START_TEST(efl_test_filter_model_count_after_replace)
+{
+   unsigned int counts = 0, i;
+   Eo *base, *filter;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   filter = efl_add_ref(EFL_FILTER_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base),
+                        efl_filter_model_filter_set(efl_added, NULL, _gone_filter_cb, NULL));
+   efl_model_children_count_get(filter);
+   for (i = 0; (i < 50) && efl_model_children_count_get(filter) < 3; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _count_heard, &counts);
+   _replace_then_count_raise(base);
+   ck_assert_uint_eq(counts, 1);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 static unsigned int errors_logged;
 
 static void
@@ -5042,6 +5090,212 @@ EFL_START_TEST(efl_test_filter_model_source_listeners)
 }
 EFL_END_TEST
 
+typedef struct _Count_Seen Count_Seen;
+struct _Count_Seen
+{
+   const Children_Seen *children;
+   unsigned int batches; // heard when the last count event was
+   unsigned int events;
+};
+
+/* A count event tells of the batch that came before it, and of its count. */
+static void
+_count_after_batch_cb(void *data, const Efl_Event *event)
+{
+   Count_Seen *seen = data;
+
+   ck_assert_uint_gt(seen->children->events, seen->batches);
+   seen->batches = seen->children->events;
+   seen->events++;
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), seen->children->count);
+}
+
+typedef struct _Row_Removal Row_Removal;
+struct _Row_Removal
+{
+   Eo *base, *row;
+};
+
+static Eina_Future *
+_all_filter_cb(void *data EINA_UNUSED, Efl_Filter_Model *parent, Efl_Model *child EINA_UNUSED)
+{
+   return efl_loop_future_resolved(parent, eina_value_bool_init(EINA_TRUE));
+}
+
+static void
+_row_remove_once_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Row_Removal *removal = data;
+   Eo *row = removal->row;
+
+   if (!row) return;
+   removal->row = NULL;
+   efl_model_child_del(removal->base, row);
+}
+
+// A row removed while the filter tells of another: the next batch, and both
+// listeners and count read what the batch they have describes
+EFL_START_TEST(efl_test_filter_model_nested_batch)
+{
+   Children_Seen seen;
+   Count_Seen counted = { &seen, 0, 0 };
+   Row_Removal removal;
+   Eo *base, *filter, *row;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   row = efl_model_child_add(base);
+   filter = _filter_new(base, _all_filter_cb);
+   _settle();
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 1);
+
+   removal.base = base;
+   removal.row = row;
+   efl_event_callback_priority_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _row_remove_once_cb, &removal);
+   _children_seen_watch(filter, &seen, 1);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _count_after_batch_cb, &counted);
+
+   efl_model_child_add(base);
+   _settle();
+
+   ck_assert_uint_eq(seen.events, 2);
+   _children_seen_check(&seen, 0, 1, 0, 1);
+   _children_seen_check(&seen, 1, 0, 1, 0);
+   ck_assert_uint_eq(counted.events, 2);
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 1);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static Eina_Future *
+_none_filter_cb(void *data EINA_UNUSED, Efl_Filter_Model *parent, Efl_Model *child EINA_UNUSED)
+{
+   return efl_loop_future_resolved(parent, eina_value_bool_init(EINA_FALSE));
+}
+
+// A view waits for the count of a listing, even one the filter keeps nothing of
+EFL_START_TEST(efl_test_filter_model_count_known)
+{
+   unsigned int listed = 0, filled = 0, i;
+   Eo *base, *filter;
+
+   // Rows the source has when the filter starts to count
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   filter = _filter_new(base, _none_filter_cb);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _events_count_cb, &listed);
+   _settle();
+   ck_assert_uint_eq(listed, 1);
+   // Known already: another row not kept is not news
+   ck_assert(!!efl_model_child_add(base));
+   _settle();
+   ck_assert_uint_eq(listed, 1);
+   efl_unref(filter);
+   efl_unref(base);
+
+   // Rows that come to a filter that counts already
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   filter = _filter_new(base, _none_filter_cb);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _events_count_cb, &filled);
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert(!!efl_model_child_add(base));
+     }
+   ck_assert_uint_eq(filled, 0);
+   _settle();
+   ck_assert_uint_eq(filled, 1);
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 0);
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+typedef struct _Nested_Slice Nested_Slice;
+struct _Nested_Slice
+{
+   unsigned int events, asked, answered, removed_heard;
+};
+
+static Eina_Value
+_nested_slice_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Nested_Slice *seen = data;
+
+   ck_assert_ptr_eq(eina_value_type_get(&v), EINA_VALUE_TYPE_ARRAY);
+   seen->answered += eina_value_array_count(&v);
+   return v;
+}
+
+static void
+_nested_removed_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Nested_Slice *seen = data;
+
+   // Heard with the batch it goes with, not in the middle of the one before
+   ck_assert_uint_eq(seen->events, 1);
+   seen->removed_heard++;
+}
+
+static void
+_nested_slice_cb(void *data, const Efl_Event *event)
+{
+   Nested_Slice *seen = data;
+   unsigned int count = efl_model_children_count_get(event->object);
+
+   seen->events++;
+   seen->asked += count;
+   eina_future_then(efl_model_children_slice_get(event->object, 0, count),
+                    _nested_slice_then, seen);
+}
+
+/* A listener removes a row from a batch: the ones after it can still ask for
+ * the children they are told of. */
+static void
+_nested_slice_check(Eo *base, Eo *model, Eo *row)
+{
+   Row_Removal removal = { base, row };
+   Nested_Slice seen = { 0 };
+
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _row_remove_once_cb, &removal);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _nested_slice_cb, &seen);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_REMOVED, _nested_removed_cb, &seen);
+
+   efl_model_child_add(base);
+   _settle();
+
+   ck_assert_uint_eq(seen.events, 2);
+   ck_assert_uint_eq(seen.removed_heard, 1);
+   ck_assert_uint_eq(seen.answered, seen.asked);
+}
+
+EFL_START_TEST(efl_test_filter_model_nested_slice)
+{
+   Eo *base, *filter, *row;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   row = efl_model_child_add(base);
+   efl_model_child_add(base);
+   filter = _filter_new(base, _all_filter_cb);
+   _settle();
+
+   _nested_slice_check(base, filter, row);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 // Another listener of the source, which neither way of sorting must cut off
 EFL_START_TEST(efl_test_sorted_model_source_listeners)
 {
@@ -5506,6 +5760,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_removed);
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
    tcase_add_test(tc, efl_test_filter_model_removed_row_gone);
+   tcase_add_test(tc, efl_test_filter_model_count_after_replace);
    tcase_add_test(tc, efl_test_filter_model_remove_row);
    tcase_add_test(tc, efl_test_filter_model_insert_row);
    tcase_add_test(tc, efl_test_filter_model_remove_hidden_row);
@@ -5518,6 +5773,9 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_children_changed);
    tcase_add_test(tc, efl_test_filter_model_source_batch);
    tcase_add_test(tc, efl_test_filter_model_source_listeners);
+   tcase_add_test(tc, efl_test_filter_model_nested_batch);
+   tcase_add_test(tc, efl_test_filter_model_count_known);
+   tcase_add_test(tc, efl_test_filter_model_nested_slice);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);

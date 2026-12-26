@@ -19,6 +19,14 @@ struct _Children_Record
    unsigned int               events;
 };
 
+static void
+_count_events_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int *counts = data;
+
+   (*counts)++;
+}
+
 /* Keeps a copy of the steps, which only live as long as the event. */
 static void
 _record_cb(void *data, const Efl_Event *event)
@@ -362,6 +370,39 @@ EFL_START_TEST(efl_test_model_children_changes_nested)
 }
 EFL_END_TEST
 
+// A model that owns its count has the count event raised with each batch
+EFL_START_TEST(efl_test_model_children_changes_count)
+{
+   Children_Record record = { 0 };
+   unsigned int counts = 0;
+   Eo *model = _record_model_add(&record);
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _count_events_cb, &counts);
+   record.changes.owns_count = EINA_TRUE;
+   record.changes.count = 3;
+   ck_assert(_efl_model_children_changes_splice(&record.changes, 1, 2, 4));
+   ck_assert_uint_eq(_efl_model_children_changes_count(&record.changes), 5);
+   ck_assert_uint_eq(record.changes.count, 3);
+   ck_assert(_efl_model_children_changes_raise(&record.changes, model));
+   ck_assert_uint_eq(record.changes.count, 5);
+   ck_assert_uint_eq(counts, 1);
+   ck_assert(!_efl_model_children_changes_raise(&record.changes, model));
+
+   // A child added and removed again: nothing to tell
+   ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 0, 1));
+   ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 1, 0));
+   ck_assert(!_efl_model_children_changes_raise(&record.changes, model));
+
+   // As many as before: no count event
+   ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 1, 1));
+   ck_assert(_efl_model_children_changes_raise(&record.changes, model));
+   ck_assert_uint_eq(counts, 1);
+
+   efl_unref(model);
+}
+EFL_END_TEST
+
 // Many splices, ascending and then into the middle of them
 EFL_START_TEST(efl_test_model_children_changes_many)
 {
@@ -400,5 +441,6 @@ efl_test_case_model_children(TCase *tc)
    tcase_add_test(tc, efl_test_model_children_changes_splices);
    tcase_add_test(tc, efl_test_model_children_changes_reorder);
    tcase_add_test(tc, efl_test_model_children_changes_nested);
+   tcase_add_test(tc, efl_test_model_children_changes_count);
    tcase_add_test(tc, efl_test_model_children_changes_many);
 }
