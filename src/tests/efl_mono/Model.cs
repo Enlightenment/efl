@@ -229,6 +229,29 @@ public static class TestModel {
         Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, received.Action);
     }
 
+    // The batch is a slice of Efl.ModelChildrenStep, its length in bytes.
+    public static void children_changed ()
+    {
+        var model = new Efl.UserModel<EmptyViewModel>(Efl.App.AppMain);
+        Efl.ModelChildrenStep step = default;
+        int events = 0, length = 0;
+
+        model.ChildrenChanged += (sender, e) => {
+            step = System.Runtime.InteropServices.Marshal.PtrToStructure<Efl.ModelChildrenStep>(e.Arg.Mem);
+            length = e.Arg.Length;
+            events++;
+        };
+        model.Add(new EmptyViewModel());
+        model.Add(new EmptyViewModel());
+
+        Test.AssertEquals(2, events);
+        Test.AssertEquals(System.Runtime.InteropServices.Marshal.SizeOf<Efl.ModelChildrenStep>(), length);
+        Test.AssertEquals(1U, step.Index);
+        Test.AssertEquals(0U, step.Removed);
+        Test.AssertEquals(1U, step.Added);
+        model.Dispose();
+    }
+
     public static void factory_test ()
     {
         string propertyBound = null;

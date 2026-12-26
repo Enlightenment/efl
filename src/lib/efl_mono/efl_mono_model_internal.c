@@ -6,6 +6,8 @@
 #include "Ecore.h"
 #include <Eo.h>
 
+#include "Efl_Internal.h"
+
 #ifdef EAPI
 # undef EAPI
 #endif
@@ -44,6 +46,8 @@ typedef struct _Efl_Mono_Model_Internal_Data
   Eina_Array *properties_info;
   Eina_Array *properties_names;
   Eina_Array *items;
+  Eina_List *deferred; // Efl_Mono_Model_Internal_Child_Data, added while telling of others
+  Efl_Model_Children_Changes changes;
 } _Efl_Mono_Model_Internal_Data;
 
 
@@ -109,6 +113,31 @@ _efl_mono_model_internal_efl_model_properties_get(const Eo *obj EINA_UNUSED, Efl
   return EINA_C_ARRAY_ITERATOR_NEW(_efl_mono_model_properties_names);
 }
 
+/* Makes the child one of the model's and tells of it. A child added from a
+ * handler of child,added or children,changed waits for them to be over, so
+ * that all the listeners see the same children. */
+static void
+_efl_mono_model_internal_child_append(Eo *obj, Efl_Mono_Model_Internal_Data *pd,
+                                      Efl_Mono_Model_Internal_Child_Data *pcd)
+{
+  Efl_Model_Children_Event cevt = { 0 };
+
+  pcd->index = eina_array_count_get(pd->items);
+  eina_array_push (pd->items, pcd);
+
+  cevt.index = pcd->index;
+  cevt.child = pcd->child;
+
+  _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
+
+  pd->changes.dispatching = EINA_TRUE;
+  efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+  _efl_model_children_changes_raise(&pd->changes, obj);
+  pd->changes.dispatching = EINA_FALSE;
+
+  efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
 static Efl_Object*
 _efl_mono_model_internal_efl_model_child_add(Eo *obj, Efl_Mono_Model_Internal_Data *pd)
 {
@@ -116,25 +145,31 @@ _efl_mono_model_internal_efl_model_child_add(Eo *obj, Efl_Mono_Model_Internal_Da
   assert (child != NULL);
   Efl_Mono_Model_Internal_Child_Data* pcd = efl_data_xref (child, EFL_MONO_MODEL_INTERNAL_CHILD_CLASS, obj);
   pcd->model_pd = pd;
-  pcd->index = eina_array_count_get(pd->items);
   pcd->child = child;
   pcd->values = eina_array_new(5);
-  eina_array_push (pd->items, pcd);
 
-  /* Efl.Model.child_add says the event is raised once the child is effectively
-     added, and every other implementation does raise it -- Efl.Filter_Model
-     raises both of these in the same place. This one did not, so a C# model
-     built on UserModel<T> never told anyone a child had arrived, and nothing
-     bound to Efl.IModel.ChildAdded ever fired. */
-  {
-     Efl_Model_Children_Event cevt = { 0 };
+  if (pd->changes.dispatching || pd->deferred)
+    {
+      pd->deferred = eina_list_append(pd->deferred, pcd);
+      return child;
+    }
 
-     cevt.index = pcd->index;
-     cevt.child = child;
-
-     efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-     efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-  }
+  // A listener may delete the model
+  efl_ref(obj);
+  _efl_mono_model_internal_child_append(obj, pd, pcd);
+  while (pd->deferred && !pd->changes.dispatching)
+    {
+      pcd = eina_list_data_get(pd->deferred);
+      pd->deferred = eina_list_remove_list(pd->deferred, pd->deferred);
+      if (!efl_invalidating_get(obj) && !efl_invalidated_get(obj))
+        {
+          _efl_mono_model_internal_child_append(obj, pd, pcd);
+          continue;
+        }
+      eina_array_free(pcd->values);
+      efl_data_xunref(pcd->child, pcd, obj);
+    }
+  efl_unref(obj);
 
   return child;
 }
