@@ -5,6 +5,7 @@
 #include <Ecore.h>
 #include "eldbus_connection_model_private.h"
 #include "eldbus_model_private.h"
+#include "Efl_Internal.h"
 
 #define MY_CLASS ELDBUS_CONNECTION_MODEL_CLASS
 #define MY_CLASS_NAME "Eldbus_Connection_Model"
@@ -99,9 +100,11 @@ _eldbus_connection_model_names_list_cb(void *data,
    Eldbus_Connection_Model_Data *pd = (Eldbus_Connection_Model_Data*) data;
    Eldbus_Model_Data *sd;
    Eldbus_Children_Slice_Promise *slice;
+   Efl_Model_Children_Changes changes = { 0 };
    const char *error_name, *error_text;
    Eldbus_Message_Iter *array = NULL;
    const char *bus;
+   unsigned int listed;
 
    pd->pending = NULL;
 
@@ -119,6 +122,7 @@ _eldbus_connection_model_names_list_cb(void *data,
 
    sd = efl_data_scope_get(pd->obj, ELDBUS_MODEL_CLASS);
 
+   listed = eina_list_count(pd->childrens);
    while (eldbus_message_iter_get_and_next(array, 's', &bus))
      {
         Eo *child;
@@ -135,6 +139,9 @@ _eldbus_connection_model_names_list_cb(void *data,
 
    pd->is_listed = EINA_TRUE;
 
+   _efl_model_children_changes_splice(&changes, listed, 0,
+                                      eina_list_count(pd->childrens) - listed);
+   _efl_model_children_changes_raise(&changes, pd->obj);
    efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 
    EINA_LIST_FREE(pd->requests, slice)

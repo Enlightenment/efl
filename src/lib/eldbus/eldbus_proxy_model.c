@@ -6,6 +6,7 @@
 
 #include "eldbus_proxy_model_private.h"
 #include "eldbus_model_private.h"
+#include "Efl_Internal.h"
 
 #define MY_CLASS ELDBUS_PROXY_MODEL_CLASS
 #define MY_CLASS_NAME "Eldbus_Proxy_Model"
@@ -365,10 +366,14 @@ _eldbus_proxy_model_listed(Eldbus_Proxy_Model_Data *pd)
 {
    if (!pd->is_listed)
      {
+        Efl_Model_Children_Changes changes = { 0 };
+
         _eldbus_proxy_model_create_methods_children(pd);
         _eldbus_proxy_model_create_signals_children(pd);
 
         pd->is_listed = EINA_TRUE;
+        _efl_model_children_changes_splice(&changes, 0, 0, eina_list_count(pd->childrens));
+        _efl_model_children_changes_raise(&changes, pd->obj);
         efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
      }
 }

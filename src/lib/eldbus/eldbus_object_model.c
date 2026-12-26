@@ -4,6 +4,7 @@
 
 #include "eldbus_object_model_private.h"
 #include "eldbus_model_private.h"
+#include "Efl_Internal.h"
 
 #include <Ecore.h>
 #include <Eina.h>
@@ -236,6 +237,7 @@ _eldbus_object_model_introspect_cb(void *data,
 {
    Eldbus_Object_Model_Data *pd = (Eldbus_Object_Model_Data*)data;
    Eldbus_Children_Slice_Promise* slice;
+   Efl_Model_Children_Changes changes = { 0 };
    Eldbus_Object *object;
    const char *error_name;
    const char *error_text;
@@ -276,6 +278,8 @@ _eldbus_object_model_introspect_cb(void *data,
 
    pd->is_listed = EINA_TRUE;
 
+   _efl_model_children_changes_splice(&changes, 0, 0, eina_list_count(pd->childrens));
+   _efl_model_children_changes_raise(&changes, pd->obj);
    efl_event_callback_call(pd->obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 
    EINA_LIST_FREE(pd->requests, slice)

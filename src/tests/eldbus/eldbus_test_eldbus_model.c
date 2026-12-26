@@ -478,6 +478,56 @@ EFL_START_TEST(walk_the_tree_by_name)
 }
 EFL_END_TEST
 
+static void
+_listing_changed_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *listed = data;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step), 1);
+   ck_assert_uint_eq(step->index, 0);
+   ck_assert_uint_eq(step->removed, 0);
+   ck_assert_uint_eq(*listed, 0);
+   *listed = step->added;
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), *listed);
+}
+
+/* Lists the model, which tells of all its children in one batch. */
+static void
+_listing_check(Eo *model)
+{
+   unsigned int listed = 0;
+   Eina_Future *future;
+   Eina_Value *array;
+
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _listing_changed_cb, &listed);
+   future = _async_slice_get(model);
+   array = efl_model_future_then(future);
+   eina_value_free(array);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _listing_changed_cb, &listed);
+
+   ck_assert_uint_gt(listed, 0);
+   ck_assert_uint_eq(efl_model_children_count_get(model), listed);
+}
+
+EFL_START_TEST(listing_is_one_batch)
+{
+   Eo *connection, *root, *proxy;
+
+   connection = create_connection();
+   _listing_check(connection);
+   efl_del(connection);
+
+   root = create_object();
+   _listing_check(root);
+   proxy = eldbus_proxy_model_from_object_get(root, ELDBUS_FDO_INTERFACE);
+   ck_assert_ptr_ne(NULL, proxy);
+   _listing_check(proxy);
+   efl_del(root);
+}
+EFL_END_TEST
+
 void
 eldbus_test_eldbus_model(TCase *tc)
 {
@@ -488,6 +538,7 @@ eldbus_test_eldbus_model(TCase *tc)
    tcase_add_test(tc, object);
    tcase_add_test(tc, proxy);
    tcase_add_test(tc, walk_the_tree_by_name);
+   tcase_add_test(tc, listing_is_one_batch);
 }
 
 Eldbus_Proxy_Model *
