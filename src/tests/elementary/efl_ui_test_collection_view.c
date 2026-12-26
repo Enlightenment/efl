@@ -1603,6 +1603,511 @@ EFL_START_TEST(test_efl_ui_collection_view_exact_model_jump)
 }
 EFL_END_TEST
 
+/* A model whose rows come, go and change order in any way, told by
+   children,changed batches alone, and whose listing can be held back. */
+typedef struct
+{
+   Eina_List *rows;
+   Eina_List *held; // of Held_Listing
+   Eina_Bool hold;
+} Rows_Model_Data;
+
+typedef struct
+{
+   Eina_Promise *promise;
+   Eina_Value rows;
+} Held_Listing;
+
+static const Efl_Class *_rows_model_class_get(void);
+
+static unsigned int
+_rows_model_count_get(const Eo *obj EINA_UNUSED, Rows_Model_Data *pd)
+{
+   return eina_list_count(pd->rows);
+}
+
+static void
+_held_cancel(void *data, const Eina_Promise *dead EINA_UNUSED)
+{
+   Held_Listing *held = data;
+
+   held->promise = NULL;
+}
+
+static Eina_Future *
+_rows_model_slice_get(Eo *obj, Rows_Model_Data *pd, unsigned int start, unsigned int count)
+{
+   Held_Listing *held;
+   Eina_Value v;
+   unsigned int i;
+
+   eina_value_array_setup(&v, EINA_VALUE_TYPE_OBJECT, 4);
+   for (i = 0; i < count; i++)
+     {
+        Eo *row = eina_list_nth(pd->rows, start + i);
+
+        if (row) eina_value_array_append(&v, row);
+     }
+   if (!pd->hold) return efl_loop_future_resolved(obj, v);
+
+   held = calloc(1, sizeof (Held_Listing));
+   held->rows = v;
+   held->promise = eina_promise_new(efl_loop_future_scheduler_get(obj), _held_cancel, held);
+   pd->held = eina_list_append(pd->held, held);
+   return eina_future_new(held->promise);
+}
+
+static Eina_Bool
+_rows_model_class_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+      EFL_OBJECT_OP_FUNC(efl_model_children_count_get, _rows_model_count_get),
+      EFL_OBJECT_OP_FUNC(efl_model_children_slice_get, _rows_model_slice_get),
+   );
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class_Description _rows_model_class_desc = {
+   EO_VERSION,
+   "Rows_Model",
+   EFL_CLASS_TYPE_REGULAR,
+   sizeof (Rows_Model_Data),
+   _rows_model_class_initializer,
+   NULL,
+   NULL
+};
+
+EFL_DEFINE_CLASS(_rows_model_class_get, &_rows_model_class_desc, EFL_GENERIC_MODEL_CLASS, NULL)
+
+static void
+_rows_release(Rows_Model_Data *pd)
+{
+   Held_Listing *held;
+
+   EINA_LIST_FREE(pd->held, held)
+     {
+        if (held->promise) eina_promise_resolve(held->promise, held->rows);
+        else eina_value_flush(&held->rows);
+        free(held);
+     }
+   pd->hold = EINA_FALSE;
+}
+
+static Eo *
+_rows_new(Efl_Model *model, int number)
+{
+   Eina_Value v;
+   char title[16];
+   Eo *row;
+
+   row = efl_add(EFL_GENERIC_MODEL_CLASS, model);
+   snprintf(title, sizeof (title), "Row %d", number);
+   eina_value_setup(&v, EINA_VALUE_TYPE_STRING);
+   eina_value_set(&v, title);
+   efl_model_property_set(row, "title", &v);
+   eina_value_flush(&v);
+   return row;
+}
+
+static void
+_rows_told(Efl_Model *model, Efl_Model_Children_Step step, Eina_Bool counted)
+{
+   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &steps);
+   if (counted)
+     efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static void
+_rows_insert(Efl_Model *model, unsigned int index, int number)
+{
+   Rows_Model_Data *pd = efl_data_scope_get(model, _rows_model_class_get());
+   Efl_Model_Children_Step step = { .index = index, .added = 1 };
+   Eina_List *l = eina_list_nth_list(pd->rows, index);
+
+   if (l) pd->rows = eina_list_prepend_relative_list(pd->rows, _rows_new(model, number), l);
+   else pd->rows = eina_list_append(pd->rows, _rows_new(model, number));
+   _rows_told(model, step, EINA_TRUE);
+}
+
+static void
+_rows_remove(Efl_Model *model, unsigned int index)
+{
+   Rows_Model_Data *pd = efl_data_scope_get(model, _rows_model_class_get());
+   Efl_Model_Children_Step step = { .index = index, .removed = 1 };
+
+   pd->rows = eina_list_remove_list(pd->rows, eina_list_nth_list(pd->rows, index));
+   _rows_told(model, step, EINA_TRUE);
+}
+
+static void
+_rows_reverse(Efl_Model *model)
+{
+   Rows_Model_Data *pd = efl_data_scope_get(model, _rows_model_class_get());
+   unsigned int i, count = eina_list_count(pd->rows);
+   unsigned int moved[NUM_ITEMS];
+   Efl_Model_Children_Step step = { .removed = count, .added = count };
+
+   for (i = 0; i < count; i++)
+     {
+        moved[i] = count - 1 - i;
+     }
+   step.moved.len = count * sizeof (unsigned int);
+   step.moved.mem = moved;
+   pd->rows = eina_list_reverse(pd->rows);
+   _rows_told(model, step, EINA_FALSE);
+}
+
+typedef struct
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Ui_List_View *lv;
+   Eina_List *realized;
+   int errors;
+} Rows_View;
+
+static void
+_rows_view_loop(void)
+{
+   int i;
+
+   for (i = 0; i < 50; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+}
+
+// A list of the rows "Row 0" to "Row count - 1"
+static void
+_rows_view_setup(Rows_View *view, int count, Eina_Bool hold)
+{
+   Efl_Ui_Factory *fl;
+   Rows_Model_Data *pd;
+   int i;
+
+   memset(view, 0, sizeof (Rows_View));
+   view->win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(view->win, EINA_SIZE2D(100, 300));
+
+   view->model = efl_add(_rows_model_class_get(), view->win);
+   pd = efl_data_scope_get(view->model, _rows_model_class_get());
+   for (i = 0; i < count; i++)
+     {
+        pd->rows = eina_list_append(pd->rows, _rows_new(view->model, i));
+     }
+   pd->hold = hold;
+
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, view->win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   view->lv = efl_add(EFL_UI_LIST_VIEW_CLASS, view->win,
+                      efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                             _realized_track, &view->realized),
+                      efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                                             _unrealized_track, &view->realized),
+                      efl_ui_collection_view_factory_set(efl_added, fl),
+                      efl_ui_view_model_set(efl_added, view->model));
+   efl_content_set(view->win, view->lv);
+   eina_log_print_cb_set(_count_err_cri, &view->errors);
+   get_me_to_those_events(view->lv);
+   _rows_view_loop();
+}
+
+static void
+_rows_view_shutdown(Rows_View *view)
+{
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(view->errors, 0);
+   efl_event_callback_del(view->lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &view->realized);
+   efl_event_callback_del(view->lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &view->realized);
+   eina_list_free(view->realized);
+}
+
+static int
+_item_y_cmp(const void *a, const void *b)
+{
+   return efl_gfx_entity_geometry_get(a).y - efl_gfx_entity_geometry_get(b).y;
+}
+
+/* The view shows the first rows of the model, in order, one under the other:
+   the items it shows are those of the rows, and no other. */
+static void
+_rows_view_shown_check(Rows_View *view)
+{
+   Rows_Model_Data *pd = efl_data_scope_get(view->model, _rows_model_class_get());
+   Eina_List *l, *shown = NULL;
+   unsigned int row = 0;
+   int bottom = 0;
+   Eo *item;
+
+   EINA_LIST_FOREACH(view->realized, l, item)
+     {
+        Eina_Rect g = efl_gfx_entity_geometry_get(item);
+
+        if (!efl_gfx_entity_visible_get(item) || (g.y >= 300) || (g.y + g.h <= 0))
+          continue;
+        shown = eina_list_sorted_insert(shown, _item_y_cmp, item);
+     }
+   EINA_LIST_FREE(shown, item)
+     {
+        Eina_Rect g = efl_gfx_entity_geometry_get(item);
+        Eina_Value *v;
+        char *title;
+
+        ck_assert_int_eq(g.y, bottom);
+        bottom = g.y + g.h;
+        v = efl_model_property_get(eina_list_nth(pd->rows, row), "title");
+        title = eina_value_to_string(v);
+        ck_assert_str_eq(efl_text_get(item), title);
+        ck_assert_int_eq(_item_row(item), row);
+        free(title);
+        eina_value_free(v);
+        row++;
+     }
+   // Down to the bottom of the view, or of the rows
+   ck_assert((bottom >= 300) || (row == eina_list_count(pd->rows)));
+}
+
+static Eo *
+_rows_view_item(Rows_View *view, const char *title)
+{
+   Eina_List *l;
+   Eo *item;
+
+   EINA_LIST_FOREACH(view->realized, l, item)
+     {
+        if (eina_streq(efl_text_get(item), title)) return item;
+     }
+   return NULL;
+}
+
+/* The item that has the focus keeps it, and its row, when rows come in front
+   of it, leave, or change order. */
+EFL_START_TEST(test_efl_ui_collection_view_focus_follows_batches)
+{
+   Rows_View view;
+   Eo *focused;
+
+   _rows_view_setup(&view, 6, EINA_FALSE);
+   _rows_view_shown_check(&view);
+   focused = _rows_view_item(&view, "Row 2");
+   ck_assert_ptr_nonnull(focused);
+   efl_ui_focus_util_focus(focused);
+   _rows_view_loop();
+   ck_assert(efl_ui_focus_object_focus_get(focused));
+
+   _rows_insert(view.model, 0, 100);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+   ck_assert_ptr_eq(_rows_view_item(&view, "Row 2"), focused);
+   ck_assert_int_eq(_item_row(focused), 3);
+   ck_assert(efl_ui_focus_object_focus_get(focused));
+
+   _rows_reverse(view.model);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+   ck_assert_ptr_eq(_rows_view_item(&view, "Row 2"), focused);
+   ck_assert_int_eq(_item_row(focused), 3);
+   ck_assert(efl_ui_focus_object_focus_get(focused));
+
+   _rows_remove(view.model, 0);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+   ck_assert_ptr_eq(_rows_view_item(&view, "Row 2"), focused);
+   ck_assert_int_eq(_item_row(focused), 2);
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
+/* The row with the focus leaves: its item does, and the row that takes its
+   place is shown. */
+EFL_START_TEST(test_efl_ui_collection_view_focused_row_removed)
+{
+   Rows_View view;
+   Eo *focused, *next;
+
+   _rows_view_setup(&view, 6, EINA_FALSE);
+   focused = _rows_view_item(&view, "Row 2");
+   next = _rows_view_item(&view, "Row 3");
+   ck_assert_ptr_nonnull(focused);
+   ck_assert_ptr_nonnull(next);
+   efl_ui_focus_util_focus(focused);
+   _rows_view_loop();
+
+   _rows_remove(view.model, 2);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+   ck_assert_ptr_null(_rows_view_item(&view, "Row 2"));
+   ck_assert_ptr_eq(_rows_view_item(&view, "Row 3"), next);
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
+/* A reorder shows the new order, also where the rows that are now in view
+   were far out of it, and the items of those that left the view are hidden. */
+EFL_START_TEST(test_efl_ui_collection_view_reorder_viewport)
+{
+   Rows_View view;
+
+   _rows_view_setup(&view, NUM_ITEMS, EINA_FALSE);
+   _rows_view_shown_check(&view);
+
+   _rows_reverse(view.model);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+
+   _rows_reverse(view.model);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
+/* Rows asked for and not answered yet move before they are: they are shown
+   where they are once they come. */
+EFL_START_TEST(test_efl_ui_collection_view_pending_across_splice)
+{
+   Rows_View view;
+   Rows_Model_Data *pd;
+
+   _rows_view_setup(&view, 20, EINA_TRUE);
+   pd = efl_data_scope_get(view.model, _rows_model_class_get());
+   ck_assert_ptr_nonnull(pd->held);
+   ck_assert_ptr_null(view.realized);
+
+   pd->hold = EINA_FALSE;
+   _rows_insert(view.model, 0, 100);
+   _rows_insert(view.model, 3, 101);
+   _rows_remove(view.model, 2);
+   _rows_view_loop();
+   _rows_release(pd);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
+/* Rows asked for and not answered yet change order before they are: the view
+   asks for what it shows again, and shows each row once, where it is. */
+EFL_START_TEST(test_efl_ui_collection_view_pending_across_reorder)
+{
+   Rows_View view;
+   Rows_Model_Data *pd;
+
+   _rows_view_setup(&view, 20, EINA_TRUE);
+   pd = efl_data_scope_get(view.model, _rows_model_class_get());
+   ck_assert_ptr_nonnull(pd->held);
+
+   pd->hold = EINA_FALSE;
+   _rows_reverse(view.model);
+   _rows_view_loop();
+   _rows_release(pd);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
+typedef struct
+{
+   Efl_Model *model;
+   Eo *row;
+} Row_Removal;
+
+static void
+_remove_on_unrealized(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Row_Removal *removal = data;
+   Eo *row = removal->row;
+
+   removal->row = NULL;
+   if (row) efl_model_child_del(removal->model, row);
+}
+
+/* A handler of the view changes the model while the view is following a batch
+   of it: the view follows that change once it is done with the first one. */
+EFL_START_TEST(test_efl_ui_collection_view_model_changed_in_batch)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model, *rows[NUM_ITEMS];
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eina_List *realized = NULL;
+   Row_Removal removal;
+   Eina_Value v;
+   char text[16];
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 300));
+
+   model = efl_add(EFL_GENERIC_MODEL_CLASS, win);
+   eina_value_setup(&v, EINA_VALUE_TYPE_STRING);
+   for (i = 0; i < NUM_ITEMS; i++)
+     {
+        snprintf(text, sizeof (text), "Row %d", i);
+        eina_value_set(&v, text);
+        rows[i] = efl_model_child_add(model);
+        efl_model_property_set(rows[i], "title", &v);
+     }
+   eina_value_flush(&v);
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_property_bind(efl_added, "text", "title"),
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                                       _realized_track, &realized),
+                efl_event_callback_add(efl_added, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                                       _unrealized_track, &realized),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+   _rows_view_loop();
+
+   // Row 1 leaves, and its item going takes row 3 away with it
+   removal.model = model;
+   removal.row = rows[3];
+   efl_event_callback_add(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _remove_on_unrealized, &removal);
+   efl_model_child_del(model, rows[1]);
+   _rows_view_loop();
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _remove_on_unrealized, &removal);
+   ck_assert_ptr_null(removal.row);
+   ck_assert_uint_eq(efl_model_children_count_get(model), NUM_ITEMS - 2);
+
+   for (i = 0; i < 4; i++)
+     {
+        // Rows 0, 2, 4 and 5 are the first ones now
+        static const int number[] = { 0, 2, 4, 5 };
+        Eo *item;
+
+        snprintf(text, sizeof (text), "Row %d", number[i]);
+        item = _realized_row(realized, i);
+        ck_assert_ptr_nonnull(item);
+        ck_assert_str_eq(efl_text_get(item), text);
+        ck_assert(efl_gfx_entity_visible_get(item));
+     }
+
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED,
+                          _realized_track, &realized);
+   efl_event_callback_del(lv, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_UNREALIZED,
+                          _unrealized_track, &realized);
+   eina_list_free(realized);
+}
+EFL_END_TEST
+
 /* The cache of the list position manager follows rows that are added,
    removed or measured again without being built again: each time it is
    needed, the place of every row must be where the sizes of the rows before
@@ -3936,6 +4441,12 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_item_index);
    tcase_add_test(tc, test_efl_ui_collection_view_sizes_agree);
    tcase_add_test(tc, test_efl_ui_collection_view_remove_last_row);
+   tcase_add_test(tc, test_efl_ui_collection_view_focus_follows_batches);
+   tcase_add_test(tc, test_efl_ui_collection_view_focused_row_removed);
+   tcase_add_test(tc, test_efl_ui_collection_view_reorder_viewport);
+   tcase_add_test(tc, test_efl_ui_collection_view_pending_across_splice);
+   tcase_add_test(tc, test_efl_ui_collection_view_pending_across_reorder);
+   tcase_add_test(tc, test_efl_ui_collection_view_model_changed_in_batch);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_jump);
    tcase_add_test(tc, test_efl_ui_position_manager_list_cache_follows);
    tcase_add_test(tc, test_efl_ui_position_manager_list_batches);

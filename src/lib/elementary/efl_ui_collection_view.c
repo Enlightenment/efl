@@ -63,6 +63,8 @@ struct _Efl_Ui_Collection_Request
    Eina_Bool need_size : 1;
    Eina_Bool need_entity : 1;
    Eina_Bool entity_requested : 1;
+   /* A batch split its rows apart: offset and length say nothing of them */
+   Eina_Bool scattered : 1;
 };
 
 struct _Efl_Ui_Collection_View_Data
@@ -70,8 +72,8 @@ struct _Efl_Ui_Collection_View_Data
    Eina_Bool had_viewport : 1; /* there has been room to show something */
    Eina_Bool mode_set : 1;
 
-   unsigned int last_count; /* to tell a re-order from children arriving */
-   /* Changes whenever rows are added, taken away or reordered, so a row's
+   unsigned int count; /* of the rows the position manager was told */
+   /* Changes when the model does not say how its rows changed, so a row's
       index may now mean another row. */
    unsigned int generation;
    Efl_Ui_Factory *factory;
@@ -100,6 +102,7 @@ struct _Efl_Ui_Collection_View_Data
 
    Eina_Size2D content_min_size;
    Eina_Size2D size_stand_in; /* said for every item until one is measured */
+   Eina_Bool count_due : 1; /* a batch changed the count, its event follows */
 
    Efl_Ui_Layout_Orientation direction;
    Efl_Ui_Select_Mode mode; /* asked for, and applied to every model that selects */
@@ -481,11 +484,11 @@ static Eina_List *_batch_request_flush(Eina_List *requests,
                                        Efl_Ui_Collection_View *obj,
                                        Efl_Ui_Collection_View_Data *pd);
 
-/* A request is for rows by their index, and answers later. If rows were
-   added, taken away or reordered meanwhile, what it got is for rows that
-   may no longer be at those indexes -- a list emptied and filled again
-   would show its old rows. It is made again instead, for the rows there
-   now. */
+/* A request is for rows by their index, and answers later. The rows it is
+   answered with know where they are if a batch moved them meanwhile. If the
+   model did not say how its rows changed, what it got is for rows that may no
+   longer be at those indexes -- a list emptied and filled again would show
+   its old rows. It is made again instead, for the rows there now. */
 static Eina_Bool
 _request_outdated(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd,
                   Efl_Ui_Collection_Request *request)
@@ -511,6 +514,7 @@ _model_fetched_cb(Eo *obj, void *data, const Eina_Value v)
    Efl_Ui_Collection_Request *request = data;
    Efl_Model *child;
    unsigned int i, len;
+   unsigned int first = UINT_MAX, last = 0;
    Eina_Bool request_entity = EINA_FALSE;
 
    if (_request_outdated(obj, pd, request)) return v;
@@ -519,6 +523,7 @@ _model_fetched_cb(Eo *obj, void *data, const Eina_Value v)
      {
         Efl_Ui_Collection_Item_Lookup *insert;
         Eina_Size2D item_size;
+        unsigned int row;
 #ifdef VIEWPORT_ENABLE
         unsigned int v;
 
@@ -541,10 +546,14 @@ _model_fetched_cb(Eo *obj, void *data, const Eina_Value v)
         // When requesting a model, it should not be in the cache prior to the request
         if (!child) continue;
 
-        unsigned int search_index = request->offset + i;
+        row = efl_composite_model_index_get(child);
+        // It left the model while it was fetched
+        if (row == EFL_MODEL_INDEX_GONE) continue;
+        first = MIN(first, row);
+        last = MAX(last, row);
 
-        insert = (void*) eina_rbtree_inline_lookup(pd->cache, &search_index,
-                                                   sizeof (search_index), _cache_tree_lookup,
+        insert = (void*) eina_rbtree_inline_lookup(pd->cache, &row,
+                                                   sizeof (row), _cache_tree_lookup,
                                                    NULL);
         if (insert)
           {
@@ -554,13 +563,14 @@ _model_fetched_cb(Eo *obj, void *data, const Eina_Value v)
                   efl_replace(&insert->item.model, child);
                }
              else
-               ERR("Inserting a model that was already fetched, dropping new model %u", search_index);
+               // (a request whose rows were scattered is asked for twice)
+               DBG("Row %u was already fetched, dropping the new model", row);
           }
         else
           {
              insert = calloc(1, sizeof (Efl_Ui_Collection_Item_Lookup));
              if (!insert) continue;
-             insert->index = request->offset + i;
+             insert->index = row;
              insert->item.model = efl_ref(child);
              pd->cache = eina_rbtree_inline_insert(pd->cache, EINA_RBTREE_GET(insert), _cache_tree_cmp, NULL);
           }
@@ -579,10 +589,9 @@ _model_fetched_cb(Eo *obj, void *data, const Eina_Value v)
         if (!request->entity_requested)
           _entity_request(obj, request);
      }
-   else if (request->need_size)
+   else if (request->need_size && (first <= last))
      {
-        efl_ui_position_manager_entity_item_size_changed(pd->manager, request->offset,
-                                                         request->offset + len);
+        efl_ui_position_manager_entity_item_size_changed(pd->manager, first, last);
      }
 
    return v;
@@ -693,8 +702,10 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
    Efl_Ui_Collection_Request *request = data;
    Efl_Gfx_Entity *child;
    unsigned int i, len;
-   unsigned int updated_size_start_id = 0, updated_entity_start_id = 0;
-   Eina_Bool updated_size = EINA_FALSE, updated_entity = EINA_FALSE;
+   // The rows of the request: those it answers for, resized and given an item
+   unsigned int first = UINT_MAX, last = 0;
+   unsigned int size_first = UINT_MAX, entity_first = UINT_MAX;
+   Efl_Gfx_Entity *last_entity = NULL;
    Evas *e;
 
    if (_request_outdated(obj, pd, request))
@@ -772,52 +783,39 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
         // When requesting an entity, the model should already be in the cache
         if (!child) continue;
 
-        search_index = request->offset + i;
+        search_index = _lookup_entity_index(child, NULL);
 
         lookup = (void*) eina_rbtree_inline_lookup(pd->cache, &search_index,
                                                    sizeof (search_index), _cache_tree_lookup,
                                                    NULL);
 
-        if (!lookup)
+        // Not wanted anymore: its row left the model, or another request built it
+        if (!lookup || lookup->item.entity)
           {
              Efl_Gfx_Entity *entities[1] = { child };
+
+             if (lookup) DBG("Row %u already has an item", search_index);
              _item_container_set(child, NULL);
              efl_ui_factory_release(pd->factory, EINA_C_ARRAY_ITERATOR_NEW(entities));
-             continue;
-          }
-        if (lookup->item.entity)
-          {
-             ERR("Entity already existing for id %u", search_index);
-             _entity_cleanup(obj, pd->factory, &lookup->item, NULL);
-          }
-
-        lookup->item.entity = efl_ref(child);
-        efl_event_callback_array_add(child, active_item_cbs(), obj);
-        efl_event_callback_call(obj, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, child);
-
-        if (!updated_entity)
-          {
-             updated_entity = EINA_TRUE;
-             updated_entity_start_id = search_index;
-          }
-
-        if (_entity_propagate(lookup->item.model, child))
-          {
-             if (!updated_size)
-               {
-                  updated_size = EINA_TRUE;
-                  updated_size_start_id = search_index;
-               }
+             if (!lookup) continue;
+             child = lookup->item.entity;
           }
         else
           {
-             if (updated_size)
-               {
-                  efl_ui_position_manager_entity_item_size_changed(pd->manager,
-                                                                   updated_size_start_id,
-                                                                   search_index - 1);
-                  updated_size = EINA_FALSE;
-               }
+             lookup->item.entity = efl_ref(child);
+             efl_event_callback_array_add(child, active_item_cbs(), obj);
+             efl_event_callback_call(obj, EFL_UI_COLLECTION_VIEW_EVENT_ITEM_REALIZED, child);
+             entity_first = MIN(entity_first, search_index);
+
+             if (_entity_propagate(lookup->item.model, child))
+               size_first = MIN(size_first, search_index);
+          }
+
+        first = MIN(first, search_index);
+        if (search_index >= last)
+          {
+             last = search_index;
+             last_entity = child;
           }
      }
 
@@ -825,24 +823,21 @@ _entity_fetched_cb(Eo *obj, void *data, const Eina_Value v)
    evas_event_thaw_eval(e);
 
    // Check if the last child is also the list item in the list
-   _last_entity_update(pd, child);
+   if (last_entity) _last_entity_update(pd, last_entity);
 
    // Currently position manager will flush its entire size cache on update, so only do
    // it when necessary to improve performance.
-   if (updated_size || request->need_size)
+   if ((first <= last) && ((size_first != UINT_MAX) || request->need_size))
      {
         efl_ui_position_manager_entity_item_size_changed(pd->manager,
-                                                         updated_size_start_id,
-                                                         request->offset + i - 1);
-        updated_size = EINA_FALSE;
+                                                         (size_first != UINT_MAX) ? size_first : first,
+                                                         last);
      }
 
    // Notify the position manager that new entity are ready to display
-   if (updated_entity)
+   if (entity_first != UINT_MAX)
      {
-        efl_ui_position_manager_entity_entities_ready(pd->manager,
-                                                      updated_entity_start_id,
-                                                      request->offset + i - 1);
+        efl_ui_position_manager_entity_entities_ready(pd->manager, entity_first, last);
 
         efl_event_callback_del(efl_main_loop_get(), EFL_LOOP_EVENT_IDLE, _idle_cb, obj);
         efl_event_callback_add(efl_main_loop_get(), EFL_LOOP_EVENT_IDLE, _idle_cb, obj);
@@ -1114,6 +1109,7 @@ _batch_request_flush(Eina_List *requests,
 
              // Fetching rows that may no longer be there: it will ask again
              if (inflight->generation != pd->generation) continue;
+             if (inflight->scattered) continue;
 
              // Way before
              if (rend < istart) continue;
@@ -1739,10 +1735,10 @@ _idle_cb(void *data, const Efl_Event *event EINA_UNUSED)
 }
 
 #ifndef VIEWPORT_ENABLE
+// Fetches the items of the visible range and of the margin around it
 static void
-_manager_content_visible_range_changed_cb(void *data, const Efl_Event *ev)
+_visible_range_fetch(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd)
 {
-   Efl_Ui_Position_Manager_Range_Update *event = ev->info;
    unsigned int count;
    unsigned int lower_end;
    unsigned int upper_end;
@@ -1750,12 +1746,8 @@ _manager_content_visible_range_changed_cb(void *data, const Efl_Event *ev)
    Efl_Ui_Collection_Request *request = NULL;
    Eina_List *requests = NULL;
    unsigned int idx;
-   MY_DATA_GET(data, pd);
 
-   pd->current_range.start_id = event->start_id;
-   pd->current_range.end_id = event->end_id;
-
-   count = efl_model_children_count_get(efl_ui_view_model_get(data));
+   count = efl_model_children_count_get(efl_ui_view_model_get(obj));
 
    length = pd->current_range.end_id - pd->current_range.start_id;
    lower_end = MAX((long)pd->current_range.start_id - _range_margin(length), 0);
@@ -1774,7 +1766,18 @@ _manager_content_visible_range_changed_cb(void *data, const Efl_Event *ev)
    // Done, but flush request first
    if (request) requests = eina_list_append(requests, request);
 
-   requests = _batch_request_flush(requests, data, pd);
+   requests = _batch_request_flush(requests, obj, pd);
+}
+
+static void
+_manager_content_visible_range_changed_cb(void *data, const Efl_Event *ev)
+{
+   Efl_Ui_Position_Manager_Range_Update *event = ev->info;
+   MY_DATA_GET(data, pd);
+
+   pd->current_range.start_id = event->start_id;
+   pd->current_range.end_id = event->end_id;
+   _visible_range_fetch(data, pd);
 }
 #endif
 
@@ -2084,8 +2087,7 @@ _item_scroll_internal(Eo *obj EINA_UNUSED,
 
 // Exported function
 
-/* The model is asked, not the count last seen: _efl_model_count_changed
- * can leave that one behind. */
+/* The model is asked, not the count the position manager was told. */
 static Eina_Bool
 _item_scroll_index_valid(Efl_Ui_Collection_View_Data *pd, unsigned int index)
 {
@@ -2167,6 +2169,7 @@ _efl_ui_collection_view_position_manager_set(Eo *obj, Efl_Ui_Collection_View_Dat
    // Start watching change on model from here on
    model = pd->model;
    count = model ? efl_model_children_count_get(model) : 0;
+   pd->count = count;
 
    efl_parent_set(pd->manager, obj);
    // the ownership is passed to us: the parent is the only holder left
@@ -2193,64 +2196,222 @@ _efl_ui_collection_view_position_manager_get(const Eo *obj EINA_UNUSED,
 static void _cache_cleanup_above(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd, unsigned int index);
 
 static void
-_efl_model_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
+_manager_splice(Efl_Ui_Collection_View_Data *pd, unsigned int index,
+                unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+   efl_ui_position_manager_entity_items_changed(pd->manager, steps);
+}
+
+// The row that is the last one now is kept with an item, for focus to come in by
+static void
+_last_row_fetch(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd)
 {
    Efl_Ui_Collection_Request *request = NULL;
+   Efl_Ui_Collection_Item_Lookup *last;
    Eina_List *requests = NULL;
+   unsigned int last_index;
+
+   if (!pd->count ||
+       (pd->focus.last && (_lookup_entity_index(pd->focus.last, NULL) + 1 == pd->count)))
+     return;
+
+   /* The row that became the last one may already have its item (it was on
+      screen): asking for it again would build a second one. It is only to be
+      remembered as the last. */
+   last_index = pd->count - 1;
+   last = (void*) eina_rbtree_inline_lookup(pd->cache, &last_index,
+                                            sizeof (last_index), _cache_tree_lookup,
+                                            NULL);
+   if (last && last->item.entity)
+     {
+        _last_entity_update(pd, last->item.entity);
+        return;
+     }
+
+   requests = _request_add(requests, &request, last_index, EINA_TRUE);
+   if (request) requests = eina_list_append(requests, request);
+   _batch_request_flush(requests, obj, pd);
+}
+
+/* A count event that no batch announced is how a model says that its rows
+   changed without saying how: every index may mean another row. */
+static void
+_efl_model_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int count;
    MY_DATA_GET(data, pd);
 
    /* Arrived after the view was taken apart. */
    if (!pd) return;
-   unsigned int count = 0;
 
    count = efl_model_children_count_get(pd->model);
 
-   /* A count that has not changed, announced as changed, is how a model says
-      its children are in a different order: there is no other event for it,
-      and both @ref Efl.Sorted_Model and a sorting @ref Efl.Io.Model send this
-      one for exactly that. Every index means a different child, so nothing
-      filed under an index is about the child it is filed under.
-
-      Only then. A count that really did change is children appended or taken
-      away, and child added and child removed below have already dealt with
-      those precisely -- throwing the cache away for each batch of a long
-      listing would rebuild every visible item over and over. */
-   if (count == pd->last_count)
+   if (!pd->count_due || (count != pd->count))
      {
+        unsigned int old_count = pd->count;
+
         pd->generation++;
+        pd->count = count;
         _cache_cleanup_above(data, pd, 0);
-        if (count)
-          efl_ui_position_manager_entity_item_size_changed(pd->manager, 0, count - 1);
+        if (pd->manager && (old_count || count))
+          _manager_splice(pd, 0, old_count, count);
      }
-   pd->last_count = count;
+   pd->count_due = EINA_FALSE;
 
-   // The last item is not the last item anymore: fetch the one that is
-   if (count && (!pd->focus.last || (_lookup_entity_index(pd->focus.last, NULL) + 1 != count)))
+   _last_row_fetch(data, pd);
+}
+
+/* Moves a request with its rows, if no step touches them: only what comes or
+   leaves before them shifts them. */
+static Eina_Bool
+_request_follow(Efl_Ui_Collection_Request *request, const Eina_Slice *steps)
+{
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, offset = request->offset;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
      {
-        Efl_Ui_Collection_Item_Lookup *last;
-        unsigned int last_index = count - 1;
-
-        /* The row that became the last one may already have its item (it
-           was on screen): asking for it again would build a second one.
-           It is only to be remembered as the last. */
-        last = (void*) eina_rbtree_inline_lookup(pd->cache, &last_index,
-                                                 sizeof (last_index), _cache_tree_lookup,
-                                                 NULL);
-        if (last && last->item.entity)
-          {
-             _last_entity_update(pd, last->item.entity);
-          }
-        else
-          {
-             requests = _request_add(requests, &request, last_index, EINA_TRUE);
-             if (request) requests = eina_list_append(requests, request);
-          }
+        // (the first row after those of the request)
+        if (step[i].index >= offset + request->length) continue;
+        if (step[i].index + step[i].removed > offset) return EINA_FALSE;
+        offset += step[i].added - step[i].removed;
      }
-   requests = _batch_request_flush(requests, data, pd);
+   request->offset = offset;
+   return EINA_TRUE;
+}
 
-   // We are not triggering efl_ui_position_manager_entity_data_access_set as it is can
-   // only be slow, we rely on child added/removed instead (If we were to not rely on
-   // child added/removed we could maybe use count changed)
+/* What is fetched is still wanted at its new place. A request whose rows are
+   not next to each other anymore is left to be answered row by row. */
+static void
+_requests_follow(Efl_Ui_Collection_View_Data *pd, const Eina_Slice *steps)
+{
+   Efl_Ui_Collection_Request *request;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(pd->requests, l, request)
+     {
+        if (!request->scattered && !_request_follow(request, steps))
+          request->scattered = EINA_TRUE;
+     }
+}
+
+/* The rows the view has move with a batch, their items with them. Those that
+   left are let go of, and items that moved away from what is shown are hidden:
+   the position manager only places what is at the indices it shows. */
+static void
+_cache_follow(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *pd,
+              const Eina_Slice *steps)
+{
+   Efl_Ui_Collection_Item_Lookup *lookup;
+   Eina_Array scheduled_release;
+   Eina_Array mark;
+   Eina_Array moved;
+   Eina_Array gone;
+   Eina_Array_Iterator iterator;
+   unsigned int i;
+
+   eina_array_step_set(&mark, sizeof (Eina_Array), 16);
+   eina_array_step_set(&moved, sizeof (Eina_Array), 16);
+   eina_array_step_set(&gone, sizeof (Eina_Array), 16);
+   eina_array_step_set(&scheduled_release, sizeof (Eina_Array), 16);
+
+   _mark_ge((void*) pd->cache, &mark, 0);
+
+   // All that move come out before any goes back, an index is not held twice
+   EINA_ARRAY_ITER_NEXT(&mark, i, lookup, iterator)
+     {
+        if (efl_model_children_steps_index_follow(steps, lookup->index) == lookup->index)
+          continue;
+
+        pd->cache = (void*) eina_rbtree_inline_remove(pd->cache,
+                                                      EINA_RBTREE_GET(lookup),
+                                                      _cache_tree_cmp, NULL);
+        eina_array_push(&moved, lookup);
+     }
+   eina_array_flush(&mark);
+
+   EINA_ARRAY_ITER_NEXT(&moved, i, lookup, iterator)
+     {
+        unsigned int index = efl_model_children_steps_index_follow(steps, lookup->index);
+        Efl_Gfx_Entity *entity = lookup->item.entity;
+
+        if (index == EFL_MODEL_INDEX_GONE)
+          {
+             eina_array_push(&gone, lookup);
+             continue;
+          }
+
+        lookup->index = index;
+        pd->cache = eina_rbtree_inline_insert(pd->cache, EINA_RBTREE_GET(lookup),
+                                              _cache_tree_cmp, NULL);
+        if (!entity ||
+            ((index >= pd->current_range.start_id) && (index < pd->current_range.end_id)))
+          continue;
+
+        // (hiding what has focus would lose it, it is parked instead)
+        if (efl_ui_focus_object_focus_get(entity) ||
+            efl_ui_focus_object_child_focus_get(entity))
+          efl_gfx_entity_position_set(entity, EINA_POSITION2D(-9999, -9999));
+        else
+          efl_gfx_entity_visible_set(entity, EINA_FALSE);
+     }
+
+   eina_array_flush(&moved);
+
+   // Cleaned up last: releasing an item runs callbacks that walk the cache
+   EINA_ARRAY_ITER_NEXT(&gone, i, lookup, iterator)
+     {
+        _item_cleanup(obj, pd->factory, &lookup->item, &scheduled_release);
+        free(lookup);
+     }
+   eina_array_flush(&gone);
+
+   efl_ui_factory_release(pd->factory, eina_array_iterator_new(&scheduled_release));
+   eina_array_flush(&scheduled_release);
+}
+
+static unsigned int
+_first_changed_index(const Eina_Slice *steps)
+{
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, first = UINT_MAX;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+     first = MIN(first, step[i].index);
+   return first;
+}
+
+static void
+_efl_model_children_changed(void *data, const Efl_Event *event)
+{
+   const Eina_Slice *steps = event->info;
+   unsigned int count;
+   MY_DATA_GET(data, pd);
+
+   /* Arrived after the view was taken apart. */
+   if (!pd) return;
+   count = efl_model_children_count_get(pd->model);
+   if (count != pd->count) pd->count_due = EINA_TRUE;
+   pd->count = count;
+
+   _requests_follow(pd, steps);
+   _cache_follow(data, pd, steps);
+
+   if (pd->manager)
+     efl_ui_position_manager_entity_items_changed(pd->manager, *steps);
+#ifndef VIEWPORT_ENABLE
+   // Rows that come or go after those kept around the visible ones change none of them
+   if ((pd->current_range.end_id > pd->current_range.start_id) &&
+       (_first_changed_index(steps) <
+        pd->current_range.end_id +
+        _range_margin(pd->current_range.end_id - pd->current_range.start_id)))
+     _visible_range_fetch(data, pd);
+#endif
+   // Its count event comes after, if the count changed
+   if (!pd->count_due) _last_row_fetch(data, pd);
 }
 
 static void
@@ -2319,191 +2480,10 @@ _cache_cleanup_above(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *p
    eina_array_flush(&scheduled_release);
 }
 
-static void
-_manager_splice(Efl_Ui_Collection_View_Data *pd, unsigned int index,
-                unsigned int removed, unsigned int added)
-{
-   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
-   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
-
-   efl_ui_position_manager_entity_items_changed(pd->manager, steps);
-}
-
-static void
-_efl_model_child_added(void *data, const Efl_Event *event)
-{
-   // At the moment model only append child, but let's try to handle it theorically correct
-   Efl_Model_Children_Event *ev = event->info;
-   MY_DATA_GET(data, pd);
-
-   /* Arrived after the view was taken apart. */
-   if (!pd) return;
-#ifdef VIEWPORT_ENABLE
-   Eina_List *requests = NULL;
-   unsigned int i;
-#endif
-
-   pd->generation++;
-   _cache_cleanup_above(data, pd, ev->index);
-
-   // Check if we really have something to do
-#ifdef VIEWPORT_ENABLE
-   if (!pd->viewport[0]) goto notify_manager;
-
-   // Insert the child in the viewport if necessary
-   for (i = 0; i < 3; i++)
-     {
-        Efl_Ui_Collection_Request *request;
-        unsigned int o;
-        unsigned int j;
-
-        if (ev->index < pd->viewport[i]->offset)
-          {
-             pd->viewport[i]->offset++;
-             continue;
-          }
-        if (pd->viewport[i]->offset + pd->viewport[i]->count < ev->index)
-          {
-             continue;
-          }
-
-        for (j = 2; j > i; j--)
-          {
-             _item_cleanup(pd->factory, &pd->viewport[j]->items[pd->viewport[j]->count - 1]);
-             memmove(&pd->viewport[j]->items[1],
-                     &pd->viewport[j]->items[0],
-                     (pd->viewport[j]->count - 1) * sizeof (Efl_Ui_Collection_Item));
-             pd->viewport[j]->items[0] = pd->viewport[j - 1]->items[pd->viewport[j - 1]->count - 1];
-             pd->viewport[j - 1]->items[pd->viewport[j - 1]->count - 1].entity = NULL;
-             pd->viewport[j - 1]->items[pd->viewport[j - 1]->count - 1].model = NULL;
-          }
-        o = ev->index - pd->viewport[i]->offset;
-        memmove(&pd->viewport[j]->items[o],
-                &pd->viewport[j]->items[o + 1],
-                (pd->viewport[j]->count - 1 - o) * sizeof (Efl_Ui_Collection_Item));
-        pd->viewport[j]->items[o].entity = NULL;
-        pd->viewport[j]->items[o].model = efl_ref(ev->child);
-
-        request = calloc(1, sizeof (Efl_Ui_Collection_Request));
-        if (!request) break;
-        request->offset = ev->index;
-        request->length = 1;
-        request->need_size = EINA_TRUE;
-        request->need_entity = EINA_TRUE;
-
-        requests = eina_list_append(requests, request);
-
-        requests = _batch_request_flush(requests, data, pd);
-
-        break;
-     }
-
- notify_manager:
-#endif
-   _manager_splice(pd, ev->index, 0, 1);
-}
-
-static void
-_efl_model_child_removed(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-   MY_DATA_GET(data, pd);
-
-   /* Arrived after the view was taken apart. */
-   if (!pd) return;
-   Eina_List *requests = NULL;
-#ifdef VIEWPORT_ENABLE
-   unsigned int i;
-#endif
-   unsigned int upper_end;
-   long length;
-   unsigned int count;
-   unsigned int request_length;
-
-   // FIXME: later optimization, instead of reloading everyone, we could actually track index and self
-   // update would be more efficient, but it is also more tricky
-   pd->generation++;
-   _cache_cleanup_above(data, pd, ev->index);
-
-   count = efl_model_children_count_get(event->object);
-   length = pd->current_range.end_id - pd->current_range.start_id;
-   upper_end = MIN(pd->current_range.end_id + _range_margin(length), count);
-
-   // Check if we really have something to do
-#ifdef VIEWPORT_ENABLE
-   if (!pd->viewport[0]) goto notify_manager;
-
-   // Insert the child in the viewport if necessary
-   for (i = 0; i < 3; i++)
-     {
-        Efl_Ui_Collection_Request *request;
-        unsigned int o;
-
-        if (ev->index < pd->viewport[i]->offset)
-          {
-             pd->viewport[i]->offset--;
-             continue;
-          }
-        if (pd->viewport[i]->offset + pd->viewport[i]->count < ev->index)
-          {
-             continue;
-          }
-
-        o = ev->index - pd->viewport[i]->offset;
-        _item_cleanup(pd->factory, &pd->viewport[i]->items[o]);
-        for (; i < 3; i++)
-          {
-             memmove(&pd->viewport[i]->items[o],
-                     &pd->viewport[i]->items[o + 1],
-                     (pd->viewport[i]->count - 1 - o) * sizeof (Efl_Ui_Collection_Item));
-             if (i + 1 < 3)
-               {
-                  pd->viewport[i]->items[pd->viewport[i]->count - 1] = pd->viewport[i + 1]->items[0];
-               }
-             else
-               {
-                  pd->viewport[i]->items[pd->viewport[i]->count - 1].entity = NULL;
-                  pd->viewport[i]->items[pd->viewport[i]->count - 1].model = NULL;
-               }
-             o = 0;
-          }
-
-        request = calloc(1, sizeof (Efl_Ui_Collection_Request));
-        if (!request) break;
-        request->offset = pd->viewport[2]->offset + pd->viewport[i]->count - 1;
-        request->length = 1;
-        request->need_size = EINA_TRUE;
-        request->need_entity = EINA_TRUE;
-
-        requests = eina_list_append(requests, request);
-
-        requests = _batch_request_flush(requests, data, pd);
-
-        break;
-     }
-
- notify_manager:
-#endif
-   request_length = (ev->index < upper_end) ? upper_end - ev->index : 0;
-
-   if (request_length > 0)
-     {
-        Efl_Ui_Collection_Request *request = NULL;
-
-        requests = _request_add(requests, &request, ev->index, EINA_TRUE);
-        request->length = request_length;
-        requests = eina_list_append(requests, request);
-        requests = _batch_request_flush(requests, data, pd);
-     }
-
-   _manager_splice(pd, ev->index, 1, 0);
-}
-
 EFL_CALLBACKS_ARRAY_DEFINE(model_cbs,
                            { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _efl_model_count_changed },
                            { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _efl_model_properties_changed },
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_model_child_removed })
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED, _efl_model_children_changed })
 
 static void
 _efl_ui_collection_view_model_changed(void *data, const Efl_Event *event)
@@ -2600,7 +2580,8 @@ _efl_ui_collection_view_model_changed(void *data, const Efl_Event *event)
                                     efl_loop_model_volatile_make(efl_added));
 
    efl_replace(&pd->model, model);
-   pd->last_count = efl_model_children_count_get(model);
+   pd->count = efl_model_children_count_get(model);
+   pd->count_due = EINA_FALSE;
    efl_event_callback_array_add(pd->model, model_cbs(), data);
 
    if (mselect_made_here) efl_unref(mselect);
