@@ -595,8 +595,7 @@ _efl_filter_model_efl_ui_view_model_set(Eo *obj, Efl_Filter_Model_Data *pd EINA_
    if (!unset || !model || (efl_ui_view_model_get(obj) != model)) return;
 
    // Heard from here, not passed on by the composite this model is
-   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
-   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, obj);
+   _efl_composite_model_announces_own(obj, EINA_TRUE);
    efl_event_callback_array_priority_add(model, source_callbacks(),
                                          EFL_CALLBACK_PRIORITY_BEFORE, obj);
 }

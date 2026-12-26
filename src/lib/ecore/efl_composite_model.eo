@@ -20,6 +20,9 @@ class Efl.Composite_Model extends Efl.Loop_Model implements Efl.Ui.View
            that index is only a hint, and a model that orders its children
            gives $0 for everything from there on. An index set here is then
            not the one that is answered.
+
+           A child whose row left the composed Model answers
+           EFL_MODEL_INDEX_GONE.
          ]]
          set {
          }

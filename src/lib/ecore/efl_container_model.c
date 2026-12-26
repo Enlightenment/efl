@@ -131,7 +131,7 @@ _efl_container_model_efl_ui_view_model_set(Eo *obj, Efl_Container_Model_Data *sd
    if (!unset || !model || (efl_ui_view_model_get(obj) != model)) return;
 
    // Heard from here, not passed on by the composite this model is
-   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
+   _efl_composite_model_announces_own(obj, EINA_FALSE);
    efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
                                    EFL_CALLBACK_PRIORITY_BEFORE,
                                    _efl_container_model_source_children_changed, obj);

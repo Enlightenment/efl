@@ -3446,6 +3446,42 @@ EFL_START_TEST(efl_test_sorted_model_row_added_from_child_added)
 }
 EFL_END_TEST
 
+static void
+_sorted_order_heard(void *data, const Efl_Event *event)
+{
+   char *order = data;
+
+   strcat(order, (event->desc == EFL_MODEL_EVENT_CHILDREN_CHANGED) ? "b" : "a");
+}
+
+// The batch of a child comes after all the listeners had its child,added
+EFL_START_TEST(efl_test_sorted_model_batch_after_reentrant_child_added)
+{
+   Sorted_Reenter heard = { { { 0 }, { 0 }, 0 }, NULL, NULL, 45, 0 };
+   Sorted_Rows rows;
+   char order[8] = "";
+   Eo *base, *sorted, *kids[5];
+
+   base = _sorted_ints_base_rows(5, kids);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _sorted_rows_get(sorted, 5, "pos", &rows);
+
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_order_heard, order);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_order_heard, order);
+   // Added last, so that it is heard first
+   heard.base = base;
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_reenter_added, &heard);
+
+   _sorted_add_k(base, 35, 5);
+   _sorted_turns();
+   ck_assert_int_eq(order[0], 'a');
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 /* A listener that removes a row nobody has been told of yet: it is gone
  * before it was announced, and nothing is said about it. */
 EFL_START_TEST(efl_test_sorted_model_unannounced_row_removed_from_child_added)
@@ -5887,6 +5923,338 @@ EFL_START_TEST(efl_test_sorted_model_remove_while_slice_pending)
 }
 EFL_END_TEST
 
+/* What a source that can name every change raises: a batch of steps. */
+static void
+_batch_raise(Eo *model, const Efl_Model_Children_Step *steps, unsigned int count)
+{
+   Eina_Slice slice;
+
+   slice.len = count * sizeof (Efl_Model_Children_Step);
+   slice.mem = steps;
+   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+}
+
+static void
+_child_index_count_cb(void *data, const Efl_Event *event)
+{
+   Efl_Model_Property_Event *ev = event->info;
+   unsigned int *count = data;
+   Eina_Array_Iterator iterator;
+   const char *property;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
+     {
+        if (eina_streq(property, "child.index")) (*count)++;
+     }
+}
+
+/* The rows of a composite follow the splices and reorders of a batch, a removed one
+ * has no index, and each moved one is told of its index once. */
+EFL_START_TEST(efl_test_composite_model_batch_follows)
+{
+   const unsigned int moved[] = { 4, 2, 3 };
+   Efl_Model_Children_Step steps[2] = {
+      { .index = 1, .removed = 2, .added = 1 },
+      { .index = 2, .removed = 3, .added = 3 },
+   };
+   Pending_Slice ps;
+   unsigned int told[6] = { 0 };
+   unsigned int i;
+   Eo *base, *model, *rows[6];
+
+   steps[1].moved.len = sizeof (moved);
+   steps[1].moved.mem = moved;
+
+   model = _pending_setup(&base, rows, 6);
+   _pending_slice_get(model, 0, 6, &ps);
+   _pending_slice_wait(&ps);
+   for (i = 0; i < 6; i++)
+     {
+        efl_event_callback_add(ps.kids[i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                               _child_index_count_cb, &told[i]);
+     }
+
+   _batch_raise(base, steps, 2);
+
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 0);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[1]), EFL_MODEL_INDEX_GONE);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[2]), EFL_MODEL_INDEX_GONE);
+   // Rows 3 to 5 came to 2 to 4 with the splice, and were then reordered
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[3]), 4);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[4]), 2);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[5]), 3);
+
+   ck_assert_uint_eq(told[0], 0);
+   ck_assert_uint_eq(told[1] + told[2], 0);
+   for (i = 3; i < 6; i++)
+     {
+        ck_assert_uint_eq(told[i], 1);
+     }
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// A slice asked for before a reorder answers the rows asked for, where they went
+EFL_START_TEST(efl_test_composite_model_batch_pending_slice)
+{
+   const unsigned int moved[] = { 3, 2, 1, 0 };
+   Efl_Model_Children_Step step = { .removed = 4, .added = 4 };
+   Pending_Slice ps;
+   Eo *base, *model, *rows[4];
+
+   step.moved.len = sizeof (moved);
+   step.moved.mem = moved;
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 0, 2, &ps);
+   _batch_raise(base, &step, 1);
+   _pending_slice_wait(&ps);
+
+   ck_assert_uint_eq(ps.len, 2);
+   ck_assert_ptr_eq(efl_ui_view_model_get(ps.kids[0]), rows[0]);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 3);
+   ck_assert_ptr_eq(efl_ui_view_model_get(ps.kids[1]), rows[1]);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[1]), 2);
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_stop_cb(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   efl_event_callback_stop(event->object);
+}
+
+// Stopping the batch on the composite does not stop it on its source
+EFL_START_TEST(efl_test_composite_model_batch_stop_is_local)
+{
+   Efl_Model_Children_Step step = { .added = 1 };
+   unsigned int heard = 0;
+   Eo *base, *model;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, _events_count_cb, &heard);
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _events_count_cb, &heard);
+   model = efl_add_ref(EFL_COMPOSITE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _stop_cb, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _stop_cb, NULL);
+
+   _batch_raise(base, &step, 1);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(heard, 2);
+
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* A source that only says its count changed cannot say how: the rows it had are gone,
+ * until they are asked for again. A count after a batch changes nothing. */
+EFL_START_TEST(efl_test_composite_model_bare_count)
+{
+   Pending_Slice ps, again;
+   Eo *base, *model, *rows[4], *row;
+   unsigned int i;
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 0, 4, &ps);
+   _pending_slice_wait(&ps);
+
+   row = efl_model_child_add(base);
+   ck_assert_ptr_nonnull(row);
+   for (i = 0; i < 4; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i);
+     }
+
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   for (i = 0; i < 4; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), EFL_MODEL_INDEX_GONE);
+     }
+
+   _pending_slice_get(model, 1, 2, &again);
+   _pending_slice_wait(&again);
+   ck_assert_ptr_eq(again.kids[0], ps.kids[1]);
+   ck_assert_uint_eq(efl_composite_model_index_get(again.kids[0]), 1);
+   ck_assert_uint_eq(efl_composite_model_index_get(again.kids[1]), 2);
+
+   _pending_slice_unref(&again);
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// A count after a batch that changed no count is about something else
+static void
+_count_preserving_batch_check(const Efl_Model_Children_Step *batch)
+{
+   Pending_Slice ps;
+   Eo *base, *model, *rows[4];
+   unsigned int i;
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 0, 4, &ps);
+   _pending_slice_wait(&ps);
+
+   _batch_raise(base, batch, 1);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   for (i = 0; i < 4; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), EFL_MODEL_INDEX_GONE);
+     }
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+
+EFL_START_TEST(efl_test_composite_model_bare_count_after_reorder)
+{
+   unsigned int moved[2] = { 1, 0 };
+   const Efl_Model_Children_Step step =
+     { .removed = 2, .added = 2, .moved = { .len = sizeof (moved), .mem = moved } };
+
+   _count_preserving_batch_check(&step);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_composite_model_bare_count_after_replace)
+{
+   const Efl_Model_Children_Step step = { .index = 1, .removed = 1, .added = 1 };
+
+   _count_preserving_batch_check(&step);
+}
+EFL_END_TEST
+
+// A retired proxy that was deleted while held is not given out again
+EFL_START_TEST(efl_test_composite_model_deleted_proxy)
+{
+   const Efl_Model_Children_Step step = { .added = 1 };
+   Pending_Slice ps, again, last;
+   Eo *base, *model, *rows[4], *deleted;
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 0, 4, &ps);
+   _pending_slice_wait(&ps);
+
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   deleted = efl_ref(ps.kids[1]);
+   efl_del(deleted);
+   ck_assert(efl_invalidated_get(deleted));
+
+   _pending_slice_get(model, 1, 1, &again);
+   _pending_slice_wait(&again);
+   ck_assert_ptr_ne(again.kids[0], deleted);
+   ck_assert(efl_alive_get(again.kids[0]));
+   ck_assert_uint_eq(efl_composite_model_index_get(again.kids[0]), 1);
+
+   // Nothing that is freed is left in the index
+   _pending_slice_unref(&again);
+   _pending_slice_unref(&ps);
+   efl_unref(deleted);
+   _batch_raise(base, &step, 1);
+
+   _pending_slice_get(model, 2, 1, &last);
+   _pending_slice_wait(&last);
+   ck_assert_uint_eq(efl_composite_model_index_get(last.kids[0]), 2);
+
+   _pending_slice_unref(&last);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* A child event and then a batch that do not tell of the same rows: none of the
+ * rows can be told where it is. */
+static void
+_divergent_batch_check(Efl_Model_Children_Event *ev, const Efl_Event_Description *event,
+                       const Efl_Model_Children_Step *steps, unsigned int count)
+{
+   Pending_Slice ps;
+   Eo *base, *model, *rows[4];
+   unsigned int i;
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 0, 4, &ps);
+   _pending_slice_wait(&ps);
+
+   efl_event_callback_call(base, event, ev);
+   _batch_raise(base, steps, count);
+   for (i = 0; i < 4; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), EFL_MODEL_INDEX_GONE);
+     }
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+
+// As a model that gives an index of no use with its event, then replaces all
+EFL_START_TEST(efl_test_composite_model_batch_replaces_past_events)
+{
+   const Efl_Model_Children_Step step = { .removed = 4, .added = 5 };
+   Efl_Model_Children_Event ev = { 0 };
+
+   _divergent_batch_check(&ev, EFL_MODEL_EVENT_CHILD_ADDED, &step, 1);
+}
+EFL_END_TEST
+
+// No child event can have been about rows as they are after a reorder
+EFL_START_TEST(efl_test_composite_model_batch_splices_after_reorder)
+{
+   unsigned int moved[2] = { 1, 0 };
+   const Efl_Model_Children_Step steps[2] =
+     {
+        { .removed = 2, .added = 2, .moved = { .len = sizeof (moved), .mem = moved } },
+        { .index = 3, .removed = 1 }
+     };
+   Efl_Model_Children_Event ev = { .index = 3 };
+
+   _divergent_batch_check(&ev, EFL_MODEL_EVENT_CHILD_REMOVED, steps, 2);
+}
+EFL_END_TEST
+
+/* A removed row's source may go on changing: the proxy of the row hears none of it. */
+EFL_START_TEST(efl_test_composite_model_removed_proxy_source)
+{
+   Pending_Slice ps;
+   Eo *base, *model, *rows[2], *proxy;
+   unsigned int events = 0;
+
+   model = _pending_setup(&base, rows, 2);
+   _pending_slice_get(model, 0, 2, &ps);
+   _pending_slice_wait(&ps);
+   efl_ref(rows[0]);
+   proxy = efl_ref(ps.kids[0]);
+   efl_model_child_del(base, rows[0]);
+   _pending_slice_unref(&ps);
+   efl_loop_iterate(efl_main_loop_get());
+
+   efl_event_callback_add(proxy, EFL_MODEL_EVENT_CHILD_ADDED, _events_count_cb, &events);
+   efl_event_callback_add(proxy, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                          _events_count_cb, &events);
+   efl_model_child_add(rows[0]);
+   efl_event_callback_call(rows[0], EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(events, 0);
+
+   efl_unref(proxy);
+   efl_unref(rows[0]);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -5910,6 +6278,16 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_pending_slice_insert);
    tcase_add_test(tc, efl_test_composite_model_pending_slice_remove);
    tcase_add_test(tc, efl_test_composite_model_pending_slice_removed_row);
+   tcase_add_test(tc, efl_test_composite_model_batch_follows);
+   tcase_add_test(tc, efl_test_composite_model_batch_pending_slice);
+   tcase_add_test(tc, efl_test_composite_model_batch_stop_is_local);
+   tcase_add_test(tc, efl_test_composite_model_bare_count);
+   tcase_add_test(tc, efl_test_composite_model_bare_count_after_reorder);
+   tcase_add_test(tc, efl_test_composite_model_bare_count_after_replace);
+   tcase_add_test(tc, efl_test_composite_model_deleted_proxy);
+   tcase_add_test(tc, efl_test_composite_model_batch_replaces_past_events);
+   tcase_add_test(tc, efl_test_composite_model_batch_splices_after_reorder);
+   tcase_add_test(tc, efl_test_composite_model_removed_proxy_source);
    tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_added);
    tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_removed);
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
@@ -5963,6 +6341,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_stacked_rows_follow_the_order);
    tcase_add_test(tc, efl_test_sorted_model_source_answers_nothing);
    tcase_add_test(tc, efl_test_sorted_model_row_added_from_child_added);
+   tcase_add_test(tc, efl_test_sorted_model_batch_after_reentrant_child_added);
    tcase_add_test(tc, efl_test_sorted_model_unannounced_row_removed_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_known_row_removed_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_changed_key_waits_for_update);

@@ -104,7 +104,8 @@ _efl_composite_model_properties_mix(Eina_Iterator *super, Eina_Iterator *dyn, Ei
                                                                         \
   snprintf(buf, sizeof (buf), Base"-%p", Parent);                       \
   Remember = efl_key_wref_get(View, buf);                               \
-  if (Remember)                                                         \
+  /* One that was deleted while someone held it is not one to give out */ \
+  if (Remember && efl_alive_get(Remember))                              \
     {                                                                   \
        efl_ref(Remember);                                               \
        return Remember;                                                 \
@@ -114,6 +115,11 @@ _efl_composite_model_properties_mix(Eina_Iterator *super, Eina_Iterator *dyn, Ei
   efl_key_wref_set(View, buf, Remember);               \
   return Remember;
 
+
+/* For a composite class that raises children,changed itself, with its own
+ * indices: the composite under it stops raising the batches of the source, and
+ * its count events too when `count` is set. */
+void _efl_composite_model_announces_own(Eo *obj, Eina_Bool count);
 
 /* The row shown at index, as the object it resolves a slice of one with. */
 typedef Eina_Future *(*Efl_Composite_Model_Row_Get)(Eo *obj, unsigned int index);

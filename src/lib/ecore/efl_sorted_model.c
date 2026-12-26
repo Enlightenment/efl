@@ -544,6 +544,16 @@ _efl_sorted_model_efl_model_children_count_get(const Eo *obj, Efl_Sorted_Model_D
    return _efl_model_children_changes_count(&pd->changes);
 }
 
+/* A change from a listener of a child,added must not raise the batch that child
+ * is part of before all the listeners had the event: _added_announce() does,
+ * once they did, with the change in it. */
+static Eina_Bool
+_sorted_changes_raise(Efl_Sorted_Model_Data *pd, Eo *obj)
+{
+   if (pd->announcing && !pd->changes.raising) return EINA_FALSE;
+   return _efl_model_children_changes_raise(&pd->changes, obj);
+}
+
 /* With an order, the batch of the source is in its indices and not passed on:
  * the one in this model's indices is raised in its place. Without one, this
  * model shows the children where the source has them, and the batch is its
@@ -560,7 +570,7 @@ _efl_sorted_model_source_children_changed(void *data, const Efl_Event *event)
 
    if (!_keys_count(pd))
      _efl_model_children_changes_append(&pd->changes, steps);
-   _efl_model_children_changes_raise(&pd->changes, obj);
+   _sorted_changes_raise(pd, obj);
 }
 
 /* With an order, the count is this model's own, and told of with its batches.
@@ -579,12 +589,12 @@ _efl_sorted_model_source_count_changed(void *data, const Efl_Event *event EINA_U
    pd->source_batched = EINA_FALSE;
    if (!_keys_count(pd))
      {
-        _efl_model_children_changes_raise(&pd->changes, obj);
+        _sorted_changes_raise(pd, obj);
      }
    else
      {
         // A source without batches: what is pending is raised here, count and all
-        if (_efl_model_children_changes_raise(&pd->changes, obj)) return;
+        if (_sorted_changes_raise(pd, obj)) return;
         // Rows waiting for their place are told of by the batch placing them
         if (batched || pd->added) return;
 
@@ -629,8 +639,7 @@ _efl_sorted_model_efl_ui_view_model_set(Eo *obj, Efl_Sorted_Model_Data *pd,
      pd->changes.count = efl_model_children_count_get(efl_super(obj, EFL_SORTED_MODEL_CLASS));
 
    // Heard from here, not passed on by the composite this model is
-   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
-   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, obj);
+   _efl_composite_model_announces_own(obj, EINA_TRUE);
    efl_event_callback_array_priority_add(model, sorted_source_callbacks(),
                                          EFL_CALLBACK_PRIORITY_BEFORE, obj);
 }
