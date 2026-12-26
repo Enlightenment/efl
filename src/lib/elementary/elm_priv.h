@@ -667,9 +667,9 @@ Efl_Model           *_efl_ui_exact_model_find(Efl_Model *model);
 Eina_Bool            _efl_ui_exact_model_row_size_get(Efl_Model *exact,
                                                       unsigned int index,
                                                       Eina_Size2D *size);
-Eina_Bool            _efl_ui_exact_model_removed_height_get(const Efl_Model *exact,
-                                                            const void *event,
-                                                            unsigned int *height);
+void                 _efl_ui_average_model_children_changed(Eo *obj, const Eina_Slice *steps,
+                                                            unsigned long long height,
+                                                            unsigned int measured);
 unsigned int         _efl_ui_exact_model_forgotten_get(const Efl_Model *exact);
 Eina_Bool            _efl_ui_average_model_estimate_get(const Efl_Model *exact,
                                                         unsigned int *height,

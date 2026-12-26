@@ -9,9 +9,10 @@
 // it only compute the average size of an item and answer for that property alone.
 //
 // What an average is over (the heights that were told, and how many rows were
-// told one) is kept here, and follows a row that is removed: the Exact_Model says
-// what the row had, once it has moved its own sizes. It also says when it had
-// to give all its sizes up, and then there is nothing left to average.
+// told one) is kept here, and follows the rows that are removed: once the
+// Exact_Model has moved its own sizes, it says what those of a batch had. It
+// also says when it had to give all its sizes up, and then there is nothing left
+// to average.
 typedef struct _Efl_Ui_Average_Model_Data Efl_Ui_Average_Model_Data;
 struct _Efl_Ui_Average_Model_Data
 {
@@ -48,9 +49,9 @@ struct _Efl_Ui_Average_Model_Update
    unsigned long long *total;
    unsigned long long *seen;
    Efl_Ui_Average_Model_Data *root;
-   Eo *row;
    unsigned int previous;
    unsigned int now;
+   unsigned int index; // of the row, followed through the batches
    // The row left, or the sizes were forgotten, before it was added: there is no row to add it to
    Eina_Bool dropped : 1;
    // (root is NULL once the root is gone: the row, which a ref keeps, outlives it)
@@ -184,7 +185,7 @@ _efl_ui_average_model_prepare(Eo *obj, Efl_Ui_Average_Model_Data *root,
    update->total = total;
    update->now = now;
    update->root = root;
-   update->row = obj;
+   update->index = efl_composite_model_index_get(obj);
 
    // As we are operating asynchronously and we want to make sure that the object
    // survive until the transaction is commited, we will ref the object here
@@ -217,45 +218,47 @@ _efl_ui_average_model_prepare(Eo *obj, Efl_Ui_Average_Model_Data *root,
    return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
 }
 
-static void
-_efl_ui_average_model_child_removed(void *data, const Efl_Event *event)
+// The Exact_Model has moved the sizes: what the removed rows had is given here
+void
+_efl_ui_average_model_children_changed(Eo *obj, const Eina_Slice *steps,
+                                       unsigned long long height, unsigned int measured)
 {
-   Efl_Ui_Average_Model_Data *pd = data;
-   const Efl_Model_Children_Event *ev = event->info;
+   Efl_Ui_Average_Model_Data *pd = efl_data_scope_get(obj, EFL_UI_AVERAGE_MODEL_CLASS);
    Efl_Ui_Average_Model_Update *update;
    Eina_List *l;
-   long long pending = 0, height;
-   unsigned int removed;
-   Eina_Bool seen = EINA_TRUE;
+   long long pending = 0, removed;
+   unsigned int unseen = 0;
 
-   _efl_ui_average_model_forgotten_check(event->object, pd);
+   _efl_ui_average_model_forgotten_check(obj, pd);
    // The revision changes here without a properties changed event: the views
-   // learn of the row leaving from the removal itself, and an event in the
-   // middle of it would be heard before the view has taken the row out.
-   // What the row was told and the loop did not get to yet is in what the
+   // learn of the rows leaving from the batch itself, and an event in the
+   // middle of it would be heard before the view has taken them out.
+   // What a row was told and the loop did not get to yet is in what the
    // Exact_Model took out, but not yet in what is here
    EINA_LIST_FOREACH(pd->pending, l, update)
      {
-        if ((update->row != ev->child) || update->dropped) continue;
+        if (update->dropped) continue;
+        update->index = efl_model_children_steps_index_follow(steps, update->index);
+        if (update->index != EFL_MODEL_INDEX_GONE) continue;
         pending += (long long) update->now - (long long) update->previous;
-        if (update->seen) seen = EINA_FALSE;
+        if (update->seen) unseen++;
         update->dropped = EINA_TRUE;
      }
-   if (!_efl_ui_exact_model_removed_height_get(event->object, ev, &removed)) return;
-   height = (long long) removed - pending;
+   if (!measured) return;
+   removed = (long long) height - pending;
    // What the Exact_Model took out was added here, so there is enough to take out.
    // If there is not, the totals are wrong and are of no use any more.
-   if ((height < 0) || (pd->total.height < (unsigned long long) height) ||
-       (seen && !pd->total.hseen))
+   if ((removed < 0) || (pd->total.height < (unsigned long long) removed) ||
+       (pd->total.hseen < (measured - unseen)))
      {
-        ERR("The average of the heights does not hold the row that was removed: "
+        ERR("The average of the heights does not hold the rows that were removed: "
             "starting it again.");
         memset(&pd->total, 0, sizeof (pd->total));
         _efl_ui_average_model_revise(pd);
         return;
      }
-   pd->total.height -= height;
-   if (seen) pd->total.hseen--;
+   pd->total.height -= removed;
+   pd->total.hseen -= measured - unseen;
    _efl_ui_average_model_revise(pd);
 }
 
@@ -357,14 +360,7 @@ _efl_ui_average_model_efl_object_constructor(Eo *obj, Efl_Ui_Average_Model_Data 
    if (parent && efl_isa(parent, EFL_UI_AVERAGE_MODEL_CLASS))
      pd->parent = efl_data_scope_get(efl_parent_get(obj), EFL_UI_AVERAGE_MODEL_CLASS);
 
-   obj = efl_constructor(efl_super(obj, EFL_UI_AVERAGE_MODEL_CLASS));
-   // (only the root keeps totals) After the Exact_Model's own listener, which
-   // moves the sizes and is the first, and before the ones that are told.
-   if (obj && !pd->parent)
-     efl_event_callback_priority_add(obj, EFL_MODEL_EVENT_CHILD_REMOVED,
-                                     EFL_CALLBACK_PRIORITY_BEFORE,
-                                     _efl_ui_average_model_child_removed, pd);
-   return obj;
+   return efl_constructor(efl_super(obj, EFL_UI_AVERAGE_MODEL_CLASS));
 }
 
 /* What a view that estimates the rows nobody measured of an Average_Model gives

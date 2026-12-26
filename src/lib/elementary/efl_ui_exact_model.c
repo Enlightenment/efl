@@ -30,19 +30,7 @@ struct _Efl_Ui_Exact_Model_Data
       unsigned int width;
       unsigned int height;
    } total_size;
-   // What the last row that was removed had been told (for those that average), and
-   // how many times the sizes were all forgotten
-   // The event that told of it is what says whose it is, so that one that was
-   // stopped before the last listener, and a removal told from a listener of
-   // another, do not give what is another row's. (An event is at the address
-   // of an older one that is over, which is why a new removal first lets go of
-   // what it finds at its address.) The one that was being told
-   // when another began is kept (the removals are not nested more than that).
-   struct {
-      const void *event;
-      unsigned int height;
-      Eina_Bool measured : 1;
-   } removed, outer;
+   // How many times the sizes were all forgotten
    unsigned int forgotten;
 
    struct {
@@ -61,11 +49,13 @@ struct _Efl_Ui_Exact_Model_Data
          Eina_Bool height : 1;
       } dirty;
    } slot[3];
+
+   // A batch changed the count, and the count event that follows it is due
+   Eina_Bool count_due : 1;
 };
 
-static void _efl_ui_exact_model_child_added(void *data, const Efl_Event *event);
-static void _efl_ui_exact_model_child_removed(void *data, const Efl_Event *event);
-static void _efl_ui_exact_model_child_removed_done(void *data, const Efl_Event *event);
+static void _efl_ui_exact_model_children_changed(void *data, const Efl_Event *event);
+static void _efl_ui_exact_model_count_changed(void *data, const Efl_Event *event);
 
 // Before anything that is told of the change (the view, the position manager),
 // the sizes have to be where the rows now are.
@@ -77,8 +67,10 @@ static void _efl_ui_exact_model_child_removed_done(void *data, const Efl_Event *
 #define EFL_UI_EXACT_MODEL_FIRST SHRT_MIN
 
 EFL_CALLBACKS_ARRAY_DEFINE(exact_model_callbacks,
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_ui_exact_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_ui_exact_model_child_removed });
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                             _efl_ui_exact_model_children_changed },
+                           { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                             _efl_ui_exact_model_count_changed });
 
 static Efl_Object *
 _efl_ui_exact_model_efl_object_constructor(Eo *obj, Efl_Ui_Exact_Model_Data *pd)
@@ -94,9 +86,6 @@ _efl_ui_exact_model_efl_object_constructor(Eo *obj, Efl_Ui_Exact_Model_Data *pd)
      {
         efl_event_callback_array_priority_add(obj, exact_model_callbacks(),
                                               EFL_UI_EXACT_MODEL_FIRST, pd);
-        // What was kept of the row that left is for the listeners of the event only
-        efl_event_callback_priority_add(obj, EFL_MODEL_EVENT_CHILD_REMOVED, SHRT_MAX,
-                                        _efl_ui_exact_model_child_removed_done, pd);
      }
    return obj;
 }
@@ -120,7 +109,7 @@ _efl_ui_exact_model_zero_unref(void)
 // While EFL_UI_EXACT_MODEL_STORE_FAIL is set (to anything), the stores fail, but only
 // when EFL_RUN_IN_TREE is set as well (the marker of a run from the build tree, which
 // an installed program has no reason to have): it is not a switch for a release. It is read
-// where a block is stored (which is once per shift of the rows, or for a slot that is given
+// where a block is stored (which is once per batch and block, or for a slot that is given
 // up, and not per size, and next to a compression that costs far more than the lookup), and
 // not once, so that a test can set it around the one call that has to fail.
 static Eina_Bool
@@ -297,7 +286,11 @@ _efl_ui_exact_model_slot_commit(Efl_Ui_Exact_Model_Data *root, unsigned char fou
    root->slot[found].decompressed.height = EINA_FALSE;
    root->slot[found].dirty.width = EINA_FALSE;
    root->slot[found].dirty.height = EINA_FALSE;
-   if (!ok) _efl_ui_exact_model_forget(root);
+   if (!ok)
+     {
+        ERR("Could not store the sizes of the rows: they are all forgotten.");
+        _efl_ui_exact_model_forget(root);
+     }
    return ok;
 }
 
@@ -431,105 +424,6 @@ _efl_ui_exact_model_block_load(Eina_List *l, unsigned int *buffer)
    eina_binbuf_free(tmp);
 }
 
-// A row is inserted at index: every size from there on is one row further, and
-// the row that is now at index has none. Only the blocks from the one holding
-// index on are touched, and the blocks of zeros that the shift does not reach
-// are left alone. False if a block could not be stored: the list is then
-// half moved, and is not to be used.
-static Eina_Bool
-_efl_ui_exact_model_list_insert(Eina_List **compressed, unsigned int index)
-{
-   unsigned int buffer[EFL_UI_EXACT_MODEL_CONTENT];
-   unsigned int block = index / EFL_UI_EXACT_MODEL_CONTENT;
-   unsigned int start = index % EFL_UI_EXACT_MODEL_CONTENT;
-   unsigned int carry = 0, out;
-   Eina_List *l;
-
-   l = eina_list_nth_list(*compressed, block);
-   // Everything from here on is zero, and stays so
-   if (!l) return EINA_TRUE;
-
-   for (;; block++)
-     {
-        Eina_List *next = eina_list_next(l);
-
-        if ((block > (index / EFL_UI_EXACT_MODEL_CONTENT)) && !carry &&
-            (eina_list_data_get(l) == _zero_block))
-          goto advance;
-
-        _efl_ui_exact_model_block_load(l, buffer);
-        out = buffer[EFL_UI_EXACT_MODEL_CONTENT - 1];
-        memmove(buffer + start + 1, buffer + start,
-                (EFL_UI_EXACT_MODEL_CONTENT - 1 - start) * sizeof (unsigned int));
-        buffer[start] = carry;
-        carry = out;
-        if (!_efl_ui_exact_model_block_store(compressed, l, block, buffer))
-          return EINA_FALSE;
-
-     advance:
-        start = 0;
-        if (!next)
-          {
-             // What fell out of the last block is a size too
-             if (carry)
-               {
-                  memset(buffer, 0, sizeof (buffer));
-                  buffer[0] = carry;
-                  if (!_efl_ui_exact_model_block_store(compressed, NULL, block + 1, buffer))
-                    return EINA_FALSE;
-               }
-             break;
-          }
-        l = next;
-     }
-   return EINA_TRUE;
-}
-
-// A row is removed at index: every size after it is one row closer. What the
-// size of the row was is given back. False if a block could not be stored: the
-// list is then half moved, and is not to be used.
-static Eina_Bool
-_efl_ui_exact_model_list_remove(Eina_List *compressed, unsigned int index,
-                                unsigned int *removed_size)
-{
-   unsigned int bufs[2][EFL_UI_EXACT_MODEL_CONTENT];
-   unsigned int block = index / EFL_UI_EXACT_MODEL_CONTENT;
-   unsigned int start = index % EFL_UI_EXACT_MODEL_CONTENT;
-   unsigned int cur = 0;
-   Eina_List *l;
-
-   *removed_size = 0;
-   l = eina_list_nth_list(compressed, block);
-   // Never written, so never measured
-   if (!l) return EINA_TRUE;
-
-   _efl_ui_exact_model_block_load(l, bufs[cur]);
-   *removed_size = bufs[cur][start];
-   for (;; block++)
-     {
-        Eina_List *next = eina_list_next(l);
-        Eina_Bool unchanged;
-
-        _efl_ui_exact_model_block_load(next, bufs[!cur]);
-        unchanged = (block > (index / EFL_UI_EXACT_MODEL_CONTENT)) &&
-          (eina_list_data_get(l) == _zero_block) &&
-          (!next || (eina_list_data_get(next) == _zero_block));
-        if (!unchanged)
-          {
-             memmove(bufs[cur] + start, bufs[cur] + start + 1,
-                     (EFL_UI_EXACT_MODEL_CONTENT - 1 - start) * sizeof (unsigned int));
-             bufs[cur][EFL_UI_EXACT_MODEL_CONTENT - 1] = bufs[!cur][0];
-             if (!_efl_ui_exact_model_block_store(&compressed, l, block, bufs[cur]))
-               return EINA_FALSE;
-          }
-        start = 0;
-        if (!next) break;
-        l = next;
-        cur = !cur;
-     }
-   return EINA_TRUE;
-}
-
 // The widest row of what the list holds (the total width is that of one row,
 // as it is a vertical list that is kept). It is no wider than "known", so as
 // soon as a row is that wide there is no need to look further: when the
@@ -555,8 +449,8 @@ _efl_ui_exact_model_width_max(Eina_List *compressed, unsigned int known)
    return max;
 }
 
-// A block could not be compressed in the middle of a shift, and the lists are
-// no longer in step with the rows. The sizes that are kept are of no use then
+// A block could not be compressed, or nothing says where the rows went: the
+// lists are not in step with the rows. The sizes that are kept are of no use then
 // and a size that is the one of another row is worse than none: they are all
 // forgotten, and every row is one that nobody measured, as it was when the
 // model was made. What the views do for those, they do again.
@@ -565,7 +459,6 @@ _efl_ui_exact_model_forget(Efl_Ui_Exact_Model_Data *root)
 {
    unsigned char i;
 
-   ERR("Could not store the sizes of the rows while moving them: they are all forgotten.");
    _efl_ui_exact_model_compressed_free(root->compressed.width);
    _efl_ui_exact_model_compressed_free(root->compressed.height);
    root->compressed.width = NULL;
@@ -585,93 +478,220 @@ _efl_ui_exact_model_forget(Efl_Ui_Exact_Model_Data *root)
      }
 }
 
-// The sizes follow their rows when one comes or goes. The sizes are kept by
-// index, and the rows after the one that came or went have another one now.
-static void
-_efl_ui_exact_model_shift(Efl_Ui_Exact_Model_Data *root, unsigned int index, Eina_Bool added,
-                          const void *event)
+static Eina_Bool
+_efl_ui_exact_model_block_zero(const unsigned int *buffer)
 {
+   return !buffer[0] &&
+     !memcmp(buffer, buffer + 1,
+             (EFL_UI_EXACT_MODEL_CONTENT - 1) * sizeof (unsigned int));
+}
+
+/* Moves the sizes of one list through a batch. The rows below the block of the
+   first one the batch touches stay where they are, so only the blocks from
+   that one on are expanded, moved in one pass and stored again. What the
+   removed rows had been told is added to "sum" and "measured", and "widest"
+   is the biggest of them. False if the list could not be moved: it is then not
+   in step with the rows and is not to be used. */
+static Eina_Bool
+_efl_ui_exact_model_list_follow(Eina_List **compressed, const Eina_Slice *steps,
+                                unsigned long long *sum, unsigned int *measured,
+                                unsigned int *widest)
+{
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+   unsigned int blocks = eina_list_count(*compressed);
+   unsigned int stored = blocks * EFL_UI_EXACT_MODEL_CONTENT;
+   unsigned int lowest = UINT_MAX, rows, base, end, block, i, j, k;
+   unsigned int *sizes;
+   long long grown = 0, need = 0;
+   Eina_List *l;
+
+   for (i = 0; i < count; i++)
+     {
+        if (step[i].index < lowest) lowest = step[i].index;
+        if (((long long) step[i].index + step[i].removed - grown) > need)
+          need = (long long) step[i].index + step[i].removed - grown;
+        grown += (long long) step[i].added - step[i].removed;
+     }
+   // Nothing but zeros is there, and zeros are what moves
+   if (lowest >= stored) return EINA_TRUE;
+
+   rows = MAX(stored, (unsigned int) need);
+   base = lowest / EFL_UI_EXACT_MODEL_CONTENT;
+   sizes = calloc(rows, sizeof (unsigned int));
+   if (!sizes) return EINA_FALSE;
+   for (l = eina_list_nth_list(*compressed, base), block = base; l; l = eina_list_next(l), block++)
+     _efl_ui_exact_model_block_load(l, sizes + (block * EFL_UI_EXACT_MODEL_CONTENT));
+
+   // One run of splices or one reorder at a time, to see what goes before it does
+   for (i = 0; i < count; i = end)
+     {
+        Eina_Slice run;
+        long long moved = 0;
+
+        end = i + 1;
+        while (!step[i].moved.len && (end < count) && !step[end].moved.len &&
+               (step[end].index >= (step[end - 1].index + step[end - 1].added)))
+          end++;
+        for (j = i; (j < end) && !step[j].moved.len; j++)
+          {
+             // (where the rows the step removes are before the run is applied)
+             unsigned int at = step[j].index - moved;
+
+             for (k = at; (k < at + step[j].removed) && (k < rows); k++)
+               {
+                  unsigned int size = sizes[k] & ~EFL_UI_EXACT_MODEL_MEASURED;
+
+                  if (!(sizes[k] & EFL_UI_EXACT_MODEL_MEASURED)) continue;
+                  *sum += size;
+                  *measured += 1;
+                  *widest = MAX(*widest, size);
+               }
+             moved += (long long) step[j].added - step[j].removed;
+          }
+        run.len = (end - i) * sizeof (Efl_Model_Children_Step);
+        run.mem = step + i;
+        if (!efl_model_children_steps_apply(&run, (void **) &sizes, sizeof (unsigned int),
+                                            &rows, NULL))
+          goto on_error;
+     }
+
+   blocks = (rows + EFL_UI_EXACT_MODEL_CONTENT - 1) / EFL_UI_EXACT_MODEL_CONTENT;
+   if (rows % EFL_UI_EXACT_MODEL_CONTENT)
+     {
+        unsigned int *grown_sizes;
+
+        grown_sizes = realloc(sizes, blocks * EFL_UI_EXACT_MODEL_CONTENT_LENGTH);
+        if (!grown_sizes) goto on_error;
+        sizes = grown_sizes;
+        memset(sizes + rows, 0,
+               ((blocks * EFL_UI_EXACT_MODEL_CONTENT) - rows) * sizeof (unsigned int));
+     }
+   // (no block for what only holds zeros at the end)
+   while ((blocks > base) &&
+          _efl_ui_exact_model_block_zero(sizes + ((blocks - 1) * EFL_UI_EXACT_MODEL_CONTENT)))
+     blocks--;
+
+   for (block = base; block < blocks; block++)
+     {
+        unsigned int *buffer = sizes + (block * EFL_UI_EXACT_MODEL_CONTENT);
+
+        l = eina_list_nth_list(*compressed, block);
+        if (l && (eina_list_data_get(l) == _zero_block) &&
+            _efl_ui_exact_model_block_zero(buffer))
+          continue;
+        if (!_efl_ui_exact_model_block_store(compressed, l, block, buffer))
+          goto on_error;
+     }
+   while (eina_list_count(*compressed) > blocks)
+     {
+        l = eina_list_last(*compressed);
+        if (eina_list_data_get(l) == _zero_block) _efl_ui_exact_model_zero_unref();
+        else eina_binbuf_free(eina_list_data_get(l));
+        *compressed = eina_list_remove_list(*compressed, l);
+     }
+
+   free(sizes);
+   return EINA_TRUE;
+
+ on_error:
+   free(sizes);
+   return EINA_FALSE;
+}
+
+// The first row from which on nothing is kept for any row, stored or expanded
+static unsigned int
+_efl_ui_exact_model_kept_end(const Efl_Ui_Exact_Model_Data *root)
+{
+   unsigned int blocks = MAX(eina_list_count(root->compressed.width),
+                             eina_list_count(root->compressed.height));
    unsigned char i;
 
-   if (!added)
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(root->slot); i++)
+     if (root->slot[i].defined)
+       blocks = MAX(blocks, root->slot[i].start_offset + 1);
+   return blocks * EFL_UI_EXACT_MODEL_CONTENT;
+}
+
+// The sizes are kept by index: they follow their rows through the batch
+static void
+_efl_ui_exact_model_children_changed(void *data, const Efl_Event *event)
+{
+   Efl_Ui_Exact_Model_Data *root = data;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned long long height = 0, width = 0;
+   unsigned int measured = 0, unused = 0, tallest = 0, widest = 0;
+   unsigned int count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+   unsigned int lowest = UINT_MAX, i;
+   long long grown = 0;
+
+   for (i = 0; i < count; i++)
      {
-        // Two events that are being told are not at the same address, so what was kept for
-        // one at this address is of an event that was stopped before the last listener,
-        // and was never let go of: it is not this row's, and not an outer one either
-        if (root->removed.event == event) memset(&root->removed, 0, sizeof (root->removed));
-        if (root->outer.event == event) memset(&root->outer, 0, sizeof (root->outer));
-        // (whatever the last one told is of no use to this one, and what it was told of is kept)
-        root->outer = root->removed;
-        root->removed.measured = EINA_FALSE;
-        root->removed.event = event;
+        grown += (long long) step[i].added - step[i].removed;
+        lowest = MIN(lowest, step[i].index);
      }
+   if (grown) root->count_due = EINA_TRUE;
+
+   // Nothing is kept for the rows the batch moves, or for those after them
+   if (lowest >= _efl_ui_exact_model_kept_end(root)) goto tell_average;
 
    // What is kept expanded in the slots has to be in the list to be moved
    for (i = 0; i < EINA_C_ARRAY_LENGTH(root->slot); i++)
      {
         // (a slot that could not be written is lost, and so is everything else)
-        if (!_efl_ui_exact_model_slot_commit(root, i))
-          {
-             root->removed.measured = EINA_FALSE;
-             return;
-          }
+        if (!_efl_ui_exact_model_slot_commit(root, i)) goto forgotten;
         root->slot[i].defined = EINA_FALSE;
         root->slot[i].usage = 0;
      }
 
-   if (added)
+   if (!_efl_ui_exact_model_list_follow(&root->compressed.width, steps,
+                                        &width, &unused, &widest) ||
+       !_efl_ui_exact_model_list_follow(&root->compressed.height, steps,
+                                        &height, &measured, &tallest))
      {
-        if (!_efl_ui_exact_model_list_insert(&root->compressed.width, index) ||
-            !_efl_ui_exact_model_list_insert(&root->compressed.height, index))
-          _efl_ui_exact_model_forget(root);
+        ERR("Could not store the sizes of the rows while moving them: they are all forgotten.");
+        _efl_ui_exact_model_forget(root);
+        goto forgotten;
      }
-   else
-     {
-        unsigned int w, h;
 
-        root->removed.measured = EINA_FALSE;
-        if (!_efl_ui_exact_model_list_remove(root->compressed.width, index, &w) ||
-            !_efl_ui_exact_model_list_remove(root->compressed.height, index, &h))
-          {
-             _efl_ui_exact_model_forget(root);
-             return;
-          }
-        root->removed.measured = !!(h & EFL_UI_EXACT_MODEL_MEASURED);
-        root->removed.height = h & ~EFL_UI_EXACT_MODEL_MEASURED;
-        if (root->removed.measured) root->total_size.height -= root->removed.height;
-        // The total width is the widest row: only when it was that one is it to be looked for again
-        if ((w & EFL_UI_EXACT_MODEL_MEASURED) &&
-            (w & ~EFL_UI_EXACT_MODEL_MEASURED) >= root->total_size.width)
-          root->total_size.width = _efl_ui_exact_model_width_max(root->compressed.width,
-                                                                 root->total_size.width);
-     }
+   root->total_size.height -= height;
+   // The total width is the widest row: only when it left is it to be looked for again
+   if (widest && (widest >= root->total_size.width))
+     root->total_size.width = _efl_ui_exact_model_width_max(root->compressed.width,
+                                                            root->total_size.width);
+
+ tell_average:
+   if (efl_isa(event->object, EFL_UI_AVERAGE_MODEL_CLASS))
+     _efl_ui_average_model_children_changed(event->object, steps, height, measured);
+   return;
+
+   // (what was measured is gone: the average is told to start over)
+ forgotten:
+   height = 0;
+   measured = 0;
+   goto tell_average;
 }
 
+/* A count event that no batch came before: nothing says which row went where,
+   and a size under the wrong row is worse than none. */
 static void
-_efl_ui_exact_model_child_added(void *data, const Efl_Event *event)
-{
-   const Efl_Model_Children_Event *ev = event->info;
-
-   _efl_ui_exact_model_shift(data, ev->index, EINA_TRUE, NULL);
-}
-
-static void
-_efl_ui_exact_model_child_removed(void *data, const Efl_Event *event)
-{
-   const Efl_Model_Children_Event *ev = event->info;
-
-   _efl_ui_exact_model_shift(data, ev->index, EINA_FALSE, ev);
-}
-
-static void
-_efl_ui_exact_model_child_removed_done(void *data, const Efl_Event *event)
+_efl_ui_exact_model_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
 {
    Efl_Ui_Exact_Model_Data *root = data;
+   unsigned char i;
+   Eina_Bool kept;
 
-   // Told of by every listener: the one that was being told when this began has the rest
-   if (root->removed.event != event->info) return;
-   root->removed = root->outer;
-   memset(&root->outer, 0, sizeof (root->outer));
+   if (root->count_due)
+     {
+        root->count_due = EINA_FALSE;
+        return;
+     }
+
+   kept = root->compressed.width || root->compressed.height;
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(root->slot); i++)
+     kept |= root->slot[i].defined;
+   if (kept) _efl_ui_exact_model_forget(root);
 }
 
 static Eina_Future *
@@ -844,27 +864,6 @@ _efl_ui_exact_model_find(Efl_Model *model)
         model = efl_ui_view_model_get(model);
      }
    return model;
-}
-
-/* What the row that was last removed had been told, for a model that keeps
-   what it was told by itself: its height if it had one (true), and false if
-   it was never measured. Only meant to be asked when the removal is told, which
-   is after the sizes are moved. */
-Eina_Bool
-_efl_ui_exact_model_removed_height_get(const Efl_Model *exact, const void *event,
-                                       unsigned int *height)
-{
-   Efl_Ui_Exact_Model_Data *root = efl_data_scope_get(exact, EFL_UI_EXACT_MODEL_CLASS);
-
-   if (!root || root->parent) return EINA_FALSE;
-   // (what is told of is that of the event, the one that is being told or the one it was in)
-   if (root->removed.event == event && root->removed.measured)
-     *height = root->removed.height;
-   else if (root->outer.event == event && root->outer.measured)
-     *height = root->outer.height;
-   else
-     return EINA_FALSE;
-   return EINA_TRUE;
 }
 
 /* How many times every size was given up (when they could not be moved), for

@@ -521,6 +521,25 @@ _uint_set(Efl_Model *model, const char *property, unsigned int value)
    eina_value_free(v);
 }
 
+// The changes a model names with a batch of steps.
+static void
+_batch_raise(Efl_Model *model, const Efl_Model_Children_Step *steps, unsigned int count)
+{
+   Eina_Slice slice;
+
+   slice.len = count * sizeof (Efl_Model_Children_Step);
+   slice.mem = steps;
+   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+}
+
+static void
+_splice_raise(Efl_Model *model, unsigned int index, unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+
+   _batch_raise(model, &step, 1);
+}
+
 static void
 _row_keep(void *data, const Efl_Event *ev)
 {
@@ -587,6 +606,7 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
    ev.child = row;
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   _splice_raise(base_model, 0, 0, 1);
    efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
    ck_assert_ptr_ne(added, NULL);
    ck_assert_uint_eq(efl_composite_model_index_get(added), 0);
@@ -603,6 +623,7 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
    // And leaves again, from the front
    ev.child = NULL;
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _splice_raise(base_model, 0, 1, 0);
    _many_heights_check(many, MANY_ROWS, MANY_ROWS);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), sum);
 
@@ -610,6 +631,7 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[1030]), 1030);
    ev.index = 1030;
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _splice_raise(base_model, 1030, 1, 0);
    _many_heights_check(many, 1030, MANY_ROWS);
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[1031]), 1030);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), sum - _many_height(1030));
@@ -617,6 +639,7 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
    // The first row leaves
    ev.index = 0;
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _splice_raise(base_model, 0, 1, 0);
    _many_heights_check(many, 1030, 0);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"),
                      sum - _many_height(1030) - _many_height(0));
@@ -1075,6 +1098,7 @@ EFL_START_TEST(efl_ui_exact_model_removed_row_write)
 
    ev.index = 5;
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _splice_raise(base_model, 5, 1, 0);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 130);
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[5]), 0xFFFFFFFF);
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[6]), 5);
@@ -1159,6 +1183,7 @@ _shift_insert(Shift_Rows *sr, unsigned int at, unsigned int h)
    ev.child = row;
    efl_event_callback_add(sr->model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
    efl_event_callback_call(sr->base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   _splice_raise(sr->base, at, 0, 1);
    efl_event_callback_del(sr->model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
    ck_assert_ptr_ne(added, NULL);
    memmove(sr->cur + at + 1, sr->cur + at, (sr->n - at) * sizeof (Eo *));
@@ -1176,6 +1201,7 @@ _shift_remove(Shift_Rows *sr, unsigned int at)
 
    ev.index = at;
    efl_event_callback_call(sr->base, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _splice_raise(sr->base, at, 1, 0);
    efl_unref(sr->cur[at]);
    memmove(sr->cur + at, sr->cur + at + 1, (sr->n - at - 1) * sizeof (Eo *));
    memmove(sr->exp + at, sr->exp + at + 1, (sr->n - at - 1) * sizeof (unsigned int));
@@ -1348,6 +1374,146 @@ EFL_START_TEST(efl_ui_exact_model_remove_widest)
 }
 EFL_END_TEST
 
+// The measured heights of an Exact_Model and of the rows held, by their place
+static void
+_held_check(Eo **held, const unsigned int *index, const unsigned int *height, unsigned int count)
+{
+   unsigned int i;
+
+   for (i = 0; i < count; i++)
+     {
+        ck_assert_uint_eq(efl_composite_model_index_get(held[i]), index[i]);
+        if (index[i] == 0xFFFFFFFF) continue;
+        ck_assert_uint_eq(_property_uint_expected(held[i], "self.height"), height[i]);
+     }
+}
+
+// One batch with rows leaving and coming all over several blocks, then a
+// reorder across a block boundary: each size stays with its row.
+EFL_START_TEST(efl_ui_exact_model_batch)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Model *model;
+   Many_Rows *many = calloc(1, sizeof (Many_Rows));
+   const unsigned int at[] = { 2, 10, 1023, 1030, 2500, 3000 };
+   unsigned int height[] = { 11, 22, 33, 44, 55, 66 };
+   unsigned int index[EINA_C_ARRAY_LENGTH(at)];
+   Eo *held[EINA_C_ARRAY_LENGTH(at)];
+   unsigned int moved[1100], i;
+   // Rows 0 and 1 leave, 5 come at 100, the row of 1030 leaves, 3 come at 3000
+   const Efl_Model_Children_Step splices[] =
+     {
+        { .index = 0, .removed = 2, .added = 0 },
+        { .index = 100, .removed = 0, .added = 5 },
+        { .index = 1033, .removed = 1, .added = 0 },
+        { .index = 3002, .removed = 0, .added = 3 },
+     };
+   const Efl_Model_Children_Step reorder =
+     { .index = 0, .removed = 1100, .added = 1100,
+       .moved = { sizeof (moved), { moved } } };
+
+   model = _many_exact_add(&base_model, many);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(at); i++)
+     {
+        held[i] = many->rows[at[i]];
+        _uint_set(held[i], "self.height", height[i]);
+     }
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 231);
+
+   _batch_raise(base_model, splices, EINA_C_ARRAY_LENGTH(splices));
+   index[0] = 0;
+   index[1] = 8;
+   index[2] = 1026;
+   index[3] = 0xFFFFFFFF;
+   index[4] = 2502;
+   index[5] = 3005;
+   _held_check(held, index, height, EINA_C_ARRAY_LENGTH(at));
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 231 - 44);
+   // A row that came in has no size
+   ck_assert_uint_eq(efl_composite_model_index_get(many->rows[200]), 203);
+   ck_assert_int_eq(_property_error_expected(many->rows[200], "self.height"), EAGAIN);
+
+   // Turned around
+   for (i = 0; i < 1100; i++)
+     {
+        moved[i] = 1099 - i;
+     }
+   _batch_raise(base_model, &reorder, 1);
+   index[0] = 1099;
+   index[1] = 1091;
+   index[2] = 73;
+   _held_check(held, index, height, EINA_C_ARRAY_LENGTH(at));
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 231 - 44);
+
+   _many_free(many, model, base_model);
+   free(many);
+}
+EFL_END_TEST
+
+// A count event that no batch came before does not say where the rows went:
+// every size is forgotten rather than left on another row.
+EFL_START_TEST(efl_ui_average_model_unknown_change)
+{
+   Efl_Generic_Model *base_model;
+   Efl_Model *model;
+   Many_Rows *many = calloc(1, sizeof (Many_Rows));
+   unsigned int i, loops;
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < MANY_ROWS; i++)
+     {
+        efl_model_child_add(base_model);
+     }
+   model = efl_add_ref(EFL_UI_AVERAGE_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base_model));
+   eina_future_then(efl_model_children_slice_get(model, 0, MANY_ROWS), _many_rows_then, many, NULL);
+   for (loops = 0; (loops < 50) && (many->count < MANY_ROWS); loops++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(many->count, MANY_ROWS);
+
+   _uint_set(many->rows[1], "self.height", 10);
+   _uint_set(many->rows[2000], "self.height", 30);
+   for (loops = 0; loops < 8; loops++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 20 * MANY_ROWS);
+
+   // A count event after a batch is not one: two rows come
+   _splice_raise(base_model, 0, 0, 2);
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(_property_uint_expected(many->rows[1], "self.height"), 10);
+
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   // The rows are asked for again, and none has a size
+   for (i = 0; i < 10; i++)
+     {
+        efl_unref(many->rows[i]);
+     }
+   many->count = 0;
+   eina_future_then(efl_model_children_slice_get(model, 0, 10), _many_rows_then, many, NULL);
+   for (loops = 0; (loops < 50) && (many->count < 10); loops++)
+     {
+        ecore_main_loop_iterate();
+     }
+   for (i = 0; i < 10; i++)
+     {
+        ck_assert_int_eq(_property_error_expected(many->rows[i], "self.height"), EAGAIN);
+     }
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 0);
+
+   for (i = 0; i < MANY_ROWS; i++)
+     {
+        efl_unref(many->rows[i]);
+     }
+   free(many);
+   efl_unref(model);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
 // The widest row gets narrower while another widest one is only in a slot
 // that was not stored: the total is the width of that one.
 EFL_START_TEST(efl_ui_exact_model_narrow_widest_other_slot)
@@ -1479,8 +1645,8 @@ EFL_START_TEST(efl_ui_exact_model_remove_widest_alike)
 EFL_END_TEST
 
 // A listener that runs before all the others (the priority of the Exact_Model's
-// own is lower than any other) is told of a removal after the sizes moved, and
-// the row that left is still the row it was until the event is over.
+// own is lower than any other) is told of a batch after the sizes moved, and
+// the row that left has no index by then.
 typedef struct _Removal_Watch Removal_Watch;
 struct _Removal_Watch
 {
@@ -1515,15 +1681,15 @@ EFL_START_TEST(efl_ui_exact_model_remove_event_state)
 
    rw.model = sr->model;
    rw.row = efl_ref(sr->cur[5]);
-   efl_event_callback_priority_add(sr->model, EFL_MODEL_EVENT_CHILD_REMOVED,
+   efl_event_callback_priority_add(sr->model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
                                    EFL_CALLBACK_PRIORITY_BEFORE - 1, _removal_watch, &rw);
    _shift_remove(sr, 5);
-   efl_event_callback_del(sr->model, EFL_MODEL_EVENT_CHILD_REMOVED, _removal_watch, &rw);
+   efl_event_callback_del(sr->model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _removal_watch, &rw);
 
    ck_assert(rw.told);
-   // The total is already without the row, and the row is still the 5th
+   // The total is already without the row
    ck_assert_uint_eq(rw.total_height, 130);
-   ck_assert_uint_eq(rw.index, 5);
+   ck_assert_uint_eq(rw.index, 0xFFFFFFFF);
    ck_assert_uint_eq(efl_composite_model_index_get(rw.row), 0xFFFFFFFF);
    ck_assert_uint_eq(efl_composite_model_index_get(sr->cur[5]), 5);
    ck_assert_uint_eq(_property_uint_expected(sr->cur[5], "self.height"), 16);
@@ -1676,7 +1842,7 @@ struct _Nested_Removal
    Eina_Bool done;
 };
 
-// (listens before the average does)
+// (listens before any other listener but those of the models)
 static void
 _nested_removal(void *data, const Efl_Event *ev EINA_UNUSED)
 {
@@ -1687,8 +1853,8 @@ _nested_removal(void *data, const Efl_Event *ev EINA_UNUSED)
    efl_model_child_del(nr->base, nr->then);
 }
 
-// A listener that comes before the Average_Model removes another row while the
-// first is told of: what the first one had been told is still taken out.
+// A listener removes another row while the first is told of: it is the next
+// batch, and each takes out what its own row had been told.
 EFL_START_TEST(efl_ui_average_model_remove_nested)
 {
    Efl_Model *base_model, *model;
@@ -1724,7 +1890,7 @@ EFL_START_TEST(efl_ui_average_model_remove_nested)
 
    nr.base = base_model;
    nr.then = base_rows->rows[3];
-   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILD_REMOVED, -150, _nested_removal, &nr);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, -150, _nested_removal, &nr);
    efl_model_child_del(base_model, base_rows->rows[0]);
    ck_assert(nr.done);
    for (loops = 0; loops < 8; loops++)
@@ -1733,7 +1899,7 @@ EFL_START_TEST(efl_ui_average_model_remove_nested)
      }
    // The one told 20 is the only one left that was, for the two that are
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 40);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_REMOVED, _nested_removal, &nr);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _nested_removal, &nr);
 
    for (i = 0; i < 4; i++)
      {
@@ -1757,10 +1923,8 @@ _stop_removal(void *data, const Efl_Event *ev)
    efl_event_callback_stop(ev->object);
 }
 
-// A listener stops the removal of a row that was measured before the Average_Model is told of
-// it (and what the Exact_Model kept of that row is never let go of by the end of the event). The
-// removal of a row that was not measured, that comes next from the same place (the event is
-// at the same address), does not take the height of the one before out of the average.
+// A listener that stops the batch of a removal does not keep the sizes and the
+// average of the Exact_Model and the Average_Model from following it.
 EFL_START_TEST(efl_ui_average_model_remove_after_stopped)
 {
    Efl_Model *base_model, *model;
@@ -1794,19 +1958,20 @@ EFL_START_TEST(efl_ui_average_model_remove_after_stopped)
      }
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 60);
 
-   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILD_REMOVED, -150, _stop_removal, &nr);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, -150, _stop_removal, &nr);
    efl_model_child_del(base_model, base_rows->rows[0]);
    ck_assert(nr.done);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_REMOVED, _stop_removal, &nr);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _stop_removal, &nr);
 
-   // (the Average_Model was not told of that one: it still has the 30 over 2 seen rows)
+   // 20 over 1 seen row, for 3
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 60);
    efl_model_child_del(base_model, base_rows->rows[3]);
    for (loops = 0; loops < 8; loops++)
      {
         ecore_main_loop_iterate();
      }
-   // The row that was not measured took nothing out: 30 over 2, for the 2 rows that are left
-   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 30);
+   // The row that was not measured took nothing out: 20 over 1, for the 2 rows left
+   ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 40);
 
    for (i = 0; i < 4; i++)
      {
@@ -1882,5 +2047,7 @@ efl_ui_model(TCase *tc)
    tcase_add_test(tc, efl_ui_average_model_remove_after_stopped);
    tcase_add_test(tc, efl_ui_exact_model_narrow_widest_other_slot);
    tcase_add_test(tc, efl_ui_exact_model_narrower_widest);
+   tcase_add_test(tc, efl_ui_exact_model_batch);
+   tcase_add_test(tc, efl_ui_average_model_unknown_change);
    tcase_add_test(tc, efl_ui_composite_model_source_release);
 }
