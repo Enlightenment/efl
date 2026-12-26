@@ -229,6 +229,88 @@ public static class TestModel {
         Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, received.Action);
     }
 
+    // A removal is told once. Efl.GenericModel does not show the child it
+    // removes, so there is no item to report it with.
+    public static void collection_changed_removal ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var inner = new Efl.GenericModel(loop);
+        var model = new Efl.GenericModel<EmptyViewModel>(inner, loop);
+        var child = inner.AddChild();
+
+        var actions = new System.Collections.Generic.List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        model.CollectionChanged += (sender, e) => actions.Add(e.Action);
+        inner.DelChild(child);
+
+        Test.AssertEquals(1, actions.Count);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions[0]);
+
+        model.Dispose();
+        inner.Dispose();
+    }
+
+    // A sorted model says to read the children again without any child event:
+    // INotifyCollectionChanged handlers hear a Reset.
+    public static void collection_changed_reorder ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var inner = new Efl.GenericModel(loop);
+        inner.AddChild();
+        var sorted = new Efl.SortedModel(loop, inner);
+        var model = new Efl.GenericModel<EmptyViewModel>(sorted, loop);
+
+        var actions = new System.Collections.Generic.List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        model.CollectionChanged += (sender, e) => actions.Add(e.Action);
+        sorted.AppendSortKey("Name", false, false);
+        sorted.UpdateSort();
+
+        Test.AssertEquals(1, actions.Count);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions[0]);
+
+        model.Dispose();
+        sorted.Dispose();
+        inner.Dispose();
+    }
+
+    private class Announcer : Efl.GenericModel
+    {
+        public Announcer(Efl.Object parent) : base(parent) {}
+
+        // As many children come as leave: no count changes with this batch.
+        public void Replace()
+        {
+            var step = new Efl.ModelChildrenStep(removed: 1, added: 1);
+            int size = System.Runtime.InteropServices.Marshal.SizeOf<Efl.ModelChildrenStep>();
+            IntPtr mem = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+
+            System.Runtime.InteropServices.Marshal.StructureToPtr(step, mem, false);
+            OnChildrenChanged(new Efl.ModelChildrenChangedEventArgs
+                              { Arg = new Eina.Slice(mem, (UIntPtr)size) });
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(mem);
+        }
+
+        public void CountOnly() => OnChildrenCountChanged();
+    }
+
+    public static void collection_changed_count_after_replace ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var inner = new Announcer(loop);
+        inner.AddChild();
+        var model = new Efl.GenericModel<EmptyViewModel>(inner, loop);
+
+        var actions = new System.Collections.Generic.List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        model.CollectionChanged += (sender, e) => actions.Add(e.Action);
+        inner.Replace();
+        inner.CountOnly();
+
+        Test.AssertEquals(2, actions.Count);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions[1]);
+
+        model.Dispose();
+        inner.Dispose();
+    }
+
     // The batch is a slice of Efl.ModelChildrenStep, its length in bytes.
     public static void children_changed ()
     {

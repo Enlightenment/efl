@@ -27,6 +27,10 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
    private readonly object subscriptionLock = new object();
    private PropertyChangedEventHandler? propertyChanged;
    private NotifyCollectionChangedEventHandler? collectionChanged;
+   // The child,added or child,removed waiting for its batch, and whether a
+   // batch was heard since the last count.
+   private NotifyCollectionChangedEventArgs? namedChange;
+   private bool batched;
 
    /// <summary>Creates a new model wrapping <c>model</c>.</summary>
    /// <param name="model">The model to be wrapped.</param>
@@ -64,16 +68,76 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
 
    private void OnModelChildAdded(object sender, Efl.ModelChildAddedEventArgs e)
    {
-      RaiseCollectionChanged(NotifyCollectionChangedAction.Add, e.Arg);
+      namedChange = CollectionChangedArgs(NotifyCollectionChangedAction.Add, e.Arg);
    }
 
    private void OnModelChildRemoved(object sender, Efl.ModelChildRemovedEventArgs e)
    {
-      RaiseCollectionChanged(NotifyCollectionChangedAction.Remove, e.Arg);
+      namedChange = CollectionChangedArgs(NotifyCollectionChangedAction.Remove, e.Arg);
    }
 
-   private void RaiseCollectionChanged(NotifyCollectionChangedAction action,
-                                       Efl.ModelChildrenEvent arg)
+   // The batch says where the children went but carries no item: only the one
+   // child that child,added or child,removed just showed can be named.
+   private void OnModelChildrenChanged(object sender, Efl.ModelChildrenChangedEventArgs e)
+   {
+      var named = namedChange;
+      namedChange = null;
+      batched = CountChanged(e.Arg);
+
+      if (named == null || !Describes(e.Arg, named))
+      {
+          named = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+      }
+      RaiseCollectionChanged(named);
+   }
+
+   // A count that no batch came before: the source cannot say what changed.
+   // (a batch that brings as many children as it removes has no count event)
+   private void OnModelChildrenCountChanged(object sender, EventArgs e)
+   {
+      if (!batched)
+      {
+          namedChange = null;
+          RaiseCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+      }
+      batched = false;
+   }
+
+   private static bool CountChanged(Eina.Slice batch)
+   {
+      int size = Marshal.SizeOf<Efl.ModelChildrenStep>();
+      long grown = 0;
+
+      for (int offset = 0; offset < batch.Length; offset += size)
+      {
+          var step = Marshal.PtrToStructure<Efl.ModelChildrenStep>(batch.Mem + offset);
+          grown += (long)step.Added - step.Removed;
+      }
+
+      return grown != 0;
+   }
+
+   // Whether the batch is the one change the args tell of.
+   private static bool Describes(Eina.Slice batch, NotifyCollectionChangedEventArgs args)
+   {
+      if (batch.Length != Marshal.SizeOf<Efl.ModelChildrenStep>())
+      {
+          return false;
+      }
+
+      var step = Marshal.PtrToStructure<Efl.ModelChildrenStep>(batch.Mem);
+      switch (args.Action)
+      {
+          case NotifyCollectionChangedAction.Add:
+              return step.Removed == 0 && step.Added == 1 && step.Index == args.NewStartingIndex;
+          case NotifyCollectionChangedAction.Remove:
+              return step.Removed == 1 && step.Added == 0 && step.Index == args.OldStartingIndex;
+          default:
+              return false;
+      }
+   }
+
+   private void RaiseCollectionChanged(NotifyCollectionChangedEventArgs args)
    {
       var handler = collectionChanged;
       if (handler == null)
@@ -83,7 +147,7 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
 
       try
       {
-          handler(this, CollectionChangedArgs(action, arg));
+          handler(this, args);
       }
       catch (Exception ex)
       {
@@ -151,13 +215,14 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
       }
    }
 
-   /// <summary>Raised when a child is added to or removed from the wrapped model.
+   /// <summary>Raised when the children of the wrapped model change.
    ///
    /// <para>The <see cref="INotifyCollectionChanged"/> half of
-   /// <see cref="ChildAdded"/> and <see cref="ChildRemoved"/>. The item is a
-   /// <typeparamref name="T"/>, as <see cref="GetChildrenAsync"/> yields. The
-   /// listing is asynchronous, so a child arrives when the model says so and
-   /// not when it was asked for.</para>
+   /// <see cref="ChildrenChanged"/>. A single child added or removed that the
+   /// model also showed is reported with its item, a <typeparamref name="T"/>
+   /// as <see cref="GetChildrenAsync"/> yields; any other change, such as a
+   /// reorder or a batch of rows, is a Reset. The listing is asynchronous, so a
+   /// child arrives when the model says so and not when it was asked for.</para>
    /// </summary>
    public event NotifyCollectionChangedEventHandler? CollectionChanged
    {
@@ -166,8 +231,12 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
           {
               if (collectionChanged == null)
               {
+                  namedChange = null;
+                  batched = false;
                   model.ChildAdded += OnModelChildAdded;
                   model.ChildRemoved += OnModelChildRemoved;
+                  model.ChildrenChanged += OnModelChildrenChanged;
+                  model.ChildrenCountChanged += OnModelChildrenCountChanged;
               }
               collectionChanged += value;
           }
@@ -180,6 +249,8 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
               {
                   model.ChildAdded -= OnModelChildAdded;
                   model.ChildRemoved -= OnModelChildRemoved;
+                  model.ChildrenChanged -= OnModelChildrenChanged;
+                  model.ChildrenCountChanged -= OnModelChildrenCountChanged;
               }
           }
       }
