@@ -206,7 +206,8 @@ _efl_container_model_efl_model_properties_get(const Eo *obj EINA_UNUSED,
 {
    EFL_COMPOSITE_MODEL_PROPERTIES_SUPER(props,
                                         obj, EFL_CONTAINER_MODEL_CLASS,
-                                        eina_hash_iterator_key_new(sd->parent->properties));
+                                        sd->parent ? eina_hash_iterator_key_new(sd->parent->properties)
+                                                   : NULL);
    return props;
 }
 

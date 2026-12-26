@@ -196,9 +196,42 @@ EFL_START_TEST(efl_test_container_model_gone_row)
 }
 EFL_END_TEST
 
+// A container that is not the child of another has no property of its own to list
+EFL_START_TEST(efl_test_container_model_root_properties)
+{
+   Efl_Model *base, *model, *wrapper;
+   Eina_Iterator *it;
+   const char *property;
+   unsigned int names = 0;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   efl_model_property_set(base, "name", eina_value_int_new(1));
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+
+   it = efl_model_properties_get(model);
+   EINA_ITERATOR_FOREACH(it, property)
+     {
+        if (!strcmp(property, "name")) names++;
+     }
+   eina_iterator_free(it);
+   ck_assert_uint_eq(names, 1);
+
+   // What composites it asks for its properties as soon as it is set
+   wrapper = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                         efl_ui_view_model_set(efl_added, model));
+   ck_assert(!!wrapper);
+
+   efl_unref(wrapper);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_container_model(TCase *tc)
 {
    tcase_add_test(tc, efl_test_container_model_values);
    tcase_add_test(tc, efl_test_container_model_gone_row);
+   tcase_add_test(tc, efl_test_container_model_root_properties);
 }
