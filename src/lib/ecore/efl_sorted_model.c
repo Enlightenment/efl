@@ -10,6 +10,7 @@
 
 #include "ecore_private.h"
 #include "ecore_internal.h"
+#include "Efl_Internal.h"
 
 /* What Efl.Composite_Model answers for a row that left. */
 #define SORTED_NO_INDEX 0xFFFFFFFF
@@ -73,6 +74,7 @@ struct _Efl_Sorted_Model_Data
    Eina_List    *waiting;     /* Efl_Sorted_Waiter, for the order being built */
    Efl_Sorted_Request *awaiting; /* the build, while it waits for values nobody has yet */
    const Efl_Model_Children_Event *announcing; /* the event this model raises */
+   Efl_Model_Children_Changes changes; /* what the children shown changed by, not told of yet */
 
    /* Efl_Model_Sort_Key *, most significant first. What the children are
       ordered by is `keys`, as they were when sort_update was last called;
@@ -349,6 +351,18 @@ _sorted_handed_add(Eo *child, Efl_Sorted_Model_Data *cpd)
    cpd->registered = EINA_TRUE;
 }
 
+/* The listeners have no index to go by for what changed: everything from the
+ * first child on is told of as replaced. `by` is the number of children that
+ * came, or went when negative. */
+static void
+_sorted_all_changed(Eo *obj, Efl_Sorted_Model_Data *pd, int by)
+{
+   unsigned int count;
+
+   count = efl_model_children_count_get(obj);
+   _efl_model_children_changes_splice(&pd->changes, 0, count - by, count);
+}
+
 /* A child came to the source, so whatever order was worked out is about a
  * set that no longer exists.
  *
@@ -377,6 +391,7 @@ _efl_sorted_model_child_added(void *data, const Efl_Event *event)
    if (!pd->rows)
      {
         ev->index = 0;
+        _sorted_all_changed(event->object, pd, 1);
         return;
      }
 
@@ -385,6 +400,7 @@ _efl_sorted_model_child_added(void *data, const Efl_Event *event)
      {
         _rows_drop(pd);
         ev->index = 0;
+        _sorted_all_changed(event->object, pd, 1);
         return;
      }
 
@@ -424,6 +440,7 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
    if (!pd->rows)
      {
         ev->index = 0;
+        _sorted_all_changed(event->object, pd, -1);
         return;
      }
 
@@ -441,6 +458,7 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
      {
         ev->index = _rows_told_before(pd, position);
         _sorted_stamp_child(ev->child, ev->index);
+        _efl_model_children_changes_splice(&pd->changes, ev->index, 1, 0);
      }
    else if (row || waiting)
      {
@@ -449,6 +467,7 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
    else
      {
         ev->index = 0;
+        _sorted_all_changed(event->object, pd, -1);
      }
 
    if (row)
@@ -463,9 +482,50 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
    if (pd->handed) pd->restamp = EINA_TRUE;
 }
 
+/* With an order, the batch of the source is in its indices and not passed on:
+ * the one in this model's indices is raised in its place. Without one, this
+ * model shows the children where the source has them, and the batch is its
+ * own. */
+static void
+_efl_sorted_model_source_children_changed(void *data, const Efl_Event *event)
+{
+   Eo *obj = data;
+   Efl_Sorted_Model_Data *pd = efl_data_scope_get(obj, EFL_SORTED_MODEL_CLASS);
+
+   if (!_keys_count(pd))
+     _efl_model_children_changes_append(&pd->changes, event->info);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+}
+
+// A source that does not raise children,changed only tells of the count
+static void
+_efl_sorted_model_source_count_changed(void *data, const Efl_Event *event)
+{
+   Efl_Sorted_Model_Data *pd = data;
+
+   _efl_model_children_changes_raise(&pd->changes, event->object);
+}
+
 EFL_CALLBACKS_ARRAY_DEFINE(sorted_callbacks,
                            { EFL_MODEL_EVENT_CHILD_ADDED, _efl_sorted_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_sorted_model_child_removed });
+                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_sorted_model_child_removed },
+                           { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _efl_sorted_model_source_count_changed });
+
+static void
+_efl_sorted_model_efl_ui_view_model_set(Eo *obj, Efl_Sorted_Model_Data *pd EINA_UNUSED,
+                                        Efl_Model *model)
+{
+   Eina_Bool unset = !efl_ui_view_model_get(obj);
+
+   efl_ui_view_model_set(efl_super(obj, EFL_SORTED_MODEL_CLASS), model);
+   if (!unset || !model || (efl_ui_view_model_get(obj) != model)) return;
+
+   // Heard from here, not passed on by the composite this model is
+   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _efl_sorted_model_source_children_changed, obj);
+}
 
 static void
 _efl_sorted_model_efl_object_invalidate(Eo *obj, Efl_Sorted_Model_Data *pd)
@@ -579,6 +639,11 @@ static void
 _efl_sorted_model_efl_object_destructor(Eo *obj, Efl_Sorted_Model_Data *pd)
 {
    Efl_Sorted_Waiter *waiter;
+   Eo *source = efl_ui_view_model_get(obj);
+
+   if (source)
+     efl_event_callback_del(source, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                            _efl_sorted_model_source_children_changed, obj);
 
    if (pd->watching)
      efl_event_callback_array_del(obj, sorted_callbacks(), pd);
@@ -592,6 +657,7 @@ _efl_sorted_model_efl_object_destructor(Eo *obj, Efl_Sorted_Model_Data *pd)
    free(pd->positions);
    pd->positions = NULL;
    _added_flush(pd);
+   _efl_model_children_changes_clear(&pd->changes);
    EINA_LIST_FREE(pd->waiting, waiter)
      {
         eina_promise_reject(waiter->promise, ECANCELED);
@@ -877,6 +943,7 @@ _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
         ev.index = _rows_told_before(pd, position);
         row->announced = EINA_TRUE;
         pd->unannounced--;
+        _efl_model_children_changes_splice(&pd->changes, ev.index, 0, 1);
 
         pd->announcing = &ev;
         efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
@@ -884,6 +951,8 @@ _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
 
         _added_free(added);
      }
+
+   _efl_model_children_changes_raise(&pd->changes, obj);
 }
 
 /* Reads what a child says for each key. A key whose value is not known yet
@@ -1774,6 +1843,7 @@ _sorted_rebuild_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error error)
 
         ev.child = added->child;
         ev.index = 0;
+        _efl_model_children_changes_splice(&pd->changes, 0, 0, 1);
 
         pd->announcing = &ev;
         efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
@@ -1781,6 +1851,7 @@ _sorted_rebuild_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error error)
 
         _added_free(added);
      }
+   _efl_model_children_changes_raise(&pd->changes, obj);
    _rows_drop(pd);
 
    return eina_value_error_init(error);

@@ -2810,6 +2810,65 @@ EFL_START_TEST(efl_test_sorted_model_events_in_a_burst)
 }
 EFL_END_TEST
 
+/* The batches are in the order shown, and a burst of rows that waited for the
+ * order is one. */
+EFL_START_TEST(efl_test_sorted_model_children_changed)
+{
+   Sorted_Rows rows;
+   Children_Seen seen;
+   Eo *base, *sorted, *kids[4];
+
+   base = _sorted_ints_base_rows(4, kids);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _children_seen_watch(sorted, &seen, 4);
+   _sorted_rows_get(sorted, 4, "pos", &rows);
+   ck_assert(!rows.failed);
+
+   /* 20, 30, 40 and 50 are shown; 45 and 25 come: 20, 25, 30, 40, 45, 50 */
+   _sorted_add_k(base, 45, 4);
+   _sorted_add_k(base, 25, 5);
+   ck_assert_uint_eq(seen.events, 0);
+   _sorted_turns();
+   ck_assert_uint_eq(seen.events, 1);
+   ck_assert_uint_eq(seen.steps, 2);
+   _children_seen_check(&seen, 0, 1, 0, 1);
+   _children_seen_check(&seen, 1, 4, 0, 1);
+
+   // The 30 is shown third
+   efl_model_child_del(base, kids[2]);
+   ck_assert_uint_eq(seen.events, 2);
+   _children_seen_check(&seen, 2, 2, 1, 0);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+/* Keys but no order yet: there is no index to be exact about, and all the
+ * children are told of as replaced. */
+EFL_START_TEST(efl_test_sorted_model_children_changed_unordered)
+{
+   Children_Seen seen;
+   Eo *base, *sorted, *kids[2];
+
+   base = _sorted_ints_base_rows(2, kids);
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _children_seen_watch(sorted, &seen, 2);
+
+   _sorted_add_k(base, 45, 2);
+   ck_assert_uint_eq(seen.events, 1);
+   _children_seen_check(&seen, 0, 0, 2, 3);
+   efl_model_child_del(base, kids[0]);
+   ck_assert_uint_eq(seen.events, 2);
+   _children_seen_check(&seen, 1, 0, 3, 2);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 /* With nothing to order by, the children are the source's and so are their
  * indices: nothing is rewritten before the first sort_update, or after the
  * keys were cleared and applied. */
@@ -4983,6 +5042,37 @@ EFL_START_TEST(efl_test_filter_model_source_listeners)
 }
 EFL_END_TEST
 
+// Another listener of the source, which neither way of sorting must cut off
+EFL_START_TEST(efl_test_sorted_model_source_listeners)
+{
+   unsigned int batches = 0, counts = 0;
+   Eo *base, *ordered, *unordered, *row;
+
+   base = _list_base_new(NULL, 0);
+   row = efl_model_child_add(base);
+   unordered = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                           efl_ui_view_model_set(efl_added, base));
+   ordered = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                         efl_ui_view_model_set(efl_added, base),
+                         efl_sortable_model_sort_key_append(efl_added, "value", EINA_FALSE, EINA_FALSE));
+   efl_sortable_model_sort_update(ordered);
+   _settle();
+
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, _events_count_cb, &batches);
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _events_count_cb, &counts);
+   efl_model_child_del(base, row);
+   efl_model_child_add(base);
+   _settle();
+
+   ck_assert_uint_eq(batches, 2);
+   ck_assert_uint_eq(counts, 2);
+
+   efl_unref(ordered);
+   efl_unref(unordered);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 static void
 _filter_kept_row(void *data, const Efl_Event *event)
 {
@@ -5446,6 +5536,9 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_child_added_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_events_in_a_burst);
    tcase_add_test(tc, efl_test_sorted_model_events_without_keys);
+   tcase_add_test(tc, efl_test_sorted_model_children_changed);
+   tcase_add_test(tc, efl_test_sorted_model_children_changed_unordered);
+   tcase_add_test(tc, efl_test_sorted_model_source_listeners);
    tcase_add_test(tc, efl_test_sorted_model_child_removed_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_slice_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_held_child_follows_resort);

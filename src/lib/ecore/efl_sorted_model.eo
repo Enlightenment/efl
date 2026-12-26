@@ -137,6 +137,7 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
       Efl.Object.constructor;
       Efl.Object.destructor;
       Efl.Object.invalidate;
+      Efl.Ui.View.model { set; }
       Efl.Sortable_Model.sort_key_append;
       Efl.Sortable_Model.sort_keys_clear;
       Efl.Sortable_Model.sort_update;
