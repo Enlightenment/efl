@@ -24,5 +24,6 @@
 void efl_test_case_container_model(TCase *tc);
 void efl_test_case_boolean_model(TCase *tc);
 void efl_test_case_observer(TCase *tc);
+void efl_test_case_model_children(TCase *tc);
 
 #endif /* EFL_SUITE_H_ */

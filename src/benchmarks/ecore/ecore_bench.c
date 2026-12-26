@@ -6,6 +6,10 @@
  * adds it to the moment the sorted model tells of it; and what a row that
  * goes costs, up to the answer to the next request for the children.
  *
+ * efl_model_children_steps_apply: what moving an array with one element per
+ * child through a batch of rows added or removed all over, or a reorder,
+ * costs, against one row at a time. And what building such a batch costs.
+ *
  * Efl.Composite_Model.index: what reading the index of a row costs, for a
  * row of a composite over another composite, which asks the one it is
  * over, for a row at the top of a stack of composites, and for a row of a
@@ -15,9 +19,12 @@
 
 #define EFL_BETA_API_SUPPORT 1
 #include <Efl_Core.h>
+/* Not installed: the builder the models raise their events with. */
+#include "Efl_Internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define BENCH_EVENTS 20
 #define BENCH_INDEX_READS 1000000
@@ -208,6 +215,221 @@ _bench_index(void)
    efl_unref(base);
 }
 
+#define BENCH_APPLY_ROUNDS 200
+#define BENCH_BUILD_ROUNDS 20
+
+/* The same steps one row at a time, moving everything behind it each time,
+ * and a reorder through a copy of the range. */
+static int *
+_steps_apply_by_rows(const Efl_Model_Children_Step *step, unsigned int steps,
+                     int *rows, unsigned int *count)
+{
+   unsigned int i, j, k;
+
+   for (i = 0; i < steps; i++)
+     {
+        if (step[i].moved.len)
+          {
+             const unsigned int *moved = step[i].moved.mem;
+             int *range = malloc(step[i].removed * sizeof (int));
+
+             memcpy(range, rows + step[i].index, step[i].removed * sizeof (int));
+             for (j = 0; j < step[i].removed; j++)
+               {
+                  rows[moved[j]] = range[j];
+               }
+             free(range);
+             continue;
+          }
+
+        for (k = 0; k < step[i].removed; k++)
+          {
+             (*count)--;
+             memmove(rows + step[i].index, rows + step[i].index + 1,
+                     (*count - step[i].index) * sizeof (int));
+          }
+        for (k = 0; k < step[i].added; k++)
+          {
+             unsigned int at = step[i].index + k;
+
+             rows = realloc(rows, (*count + 1) * sizeof (int));
+             memmove(rows + at + 1, rows + at, (*count - at) * sizeof (int));
+             rows[at] = 0;
+             (*count)++;
+          }
+     }
+
+   return rows;
+}
+
+static int *
+_rows_new(unsigned int n)
+{
+   int *rows = malloc(n * sizeof (int));
+   unsigned int i;
+
+   for (i = 0; i < n; i++)
+     {
+        rows[i] = i + 1;
+     }
+
+   return rows;
+}
+
+static void
+_bench_steps_apply_one(const char *what, unsigned int n,
+                       const Efl_Model_Children_Step *step, unsigned int steps)
+{
+   Eina_Slice slice = { steps * sizeof (Efl_Model_Children_Step), { step } };
+   double t0, t1, apply = 0.0, one_by_one = 0.0;
+   unsigned int round;
+
+   for (round = 0; round < BENCH_APPLY_ROUNDS; round++)
+     {
+        unsigned int count = n, rows_count = n;
+        void *array = _rows_new(n);
+        int *rows;
+
+        t0 = ecore_time_get();
+        efl_model_children_steps_apply(&slice, &array, sizeof (int), &count, NULL);
+        t1 = ecore_time_get();
+        apply += t1 - t0;
+
+        // Allocated after, so that either array has room to grow in place
+        rows = _rows_new(n);
+        t0 = ecore_time_get();
+        rows = _steps_apply_by_rows(step, steps, rows, &rows_count);
+        t1 = ecore_time_get();
+        one_by_one += t1 - t0;
+
+        if ((count != rows_count) || memcmp(array, rows, count * sizeof (int)))
+          {
+             printf("children steps apply, %s: the two disagree\n", what);
+             exit(1);
+          }
+        free(array);
+        free(rows);
+     }
+
+   printf("children steps apply, %s: %.1f us, one row at a time %.1f us\n", what,
+          (apply * 1000000.0) / BENCH_APPLY_ROUNDS,
+          (one_by_one * 1000000.0) / BENCH_APPLY_ROUNDS);
+}
+
+/* One row in `n / m` of the old ones gets a new one in front of it, or goes. */
+static void
+_bench_steps_apply(unsigned int n, unsigned int m)
+{
+   Efl_Model_Children_Step *steps;
+   unsigned int i, spread = n / m;
+   char what[64];
+
+   steps = calloc(m, sizeof (Efl_Model_Children_Step));
+   for (i = 0; i < m; i++)
+     {
+        steps[i].index = (i * spread) + i;
+        steps[i].added = 1;
+     }
+   snprintf(what, sizeof (what), "%u rows added into %u", m, n);
+   _bench_steps_apply_one(what, n, steps, m);
+
+   for (i = 0; i < m; i++)
+     {
+        steps[i].index = (i * spread) - i;
+        steps[i].added = 0;
+        steps[i].removed = 1;
+     }
+   snprintf(what, sizeof (what), "%u rows removed from %u", m, n);
+   _bench_steps_apply_one(what, n, steps, m);
+
+   free(steps);
+}
+
+static void
+_bench_steps_apply_reorder(unsigned int n)
+{
+   Efl_Model_Children_Step step = { 0 };
+   unsigned int *moved = malloc(n * sizeof (unsigned int));
+   unsigned int i;
+   char what[64];
+
+   for (i = 0; i < n; i++)
+     {
+        moved[i] = n - 1 - i;
+     }
+   step.removed = n;
+   step.added = n;
+   step.moved.len = n * sizeof (unsigned int);
+   step.moved.mem = moved;
+   snprintf(what, sizeof (what), "%u rows reordered", n);
+   _bench_steps_apply_one(what, n, &step, 1);
+
+   free(moved);
+}
+
+/* What appending `m` rows into `m * 10` to a batch costs: all over in order,
+ * or in no order at all. The batch is applied to check it is the same change
+ * as the rows made one at a time. */
+static void
+_bench_steps_build(unsigned int m, Eina_Bool ascending)
+{
+   unsigned int n = m * 10, i, round;
+   unsigned int *at = malloc(m * sizeof (unsigned int));
+   double t0, t1, build = 0.0;
+
+   srand(1);
+   for (i = 0; i < m; i++)
+     {
+        at[i] = ascending ? (i * 11) : ((unsigned int) rand() % (n + i + 1));
+     }
+
+   for (round = 0; round < BENCH_BUILD_ROUNDS; round++)
+     {
+        Efl_Model_Children_Changes changes = { 0 };
+        unsigned int count = n;
+        void *array = _rows_new(n);
+        int *rows;
+        Eina_Slice slice;
+
+        t0 = ecore_time_get();
+        for (i = 0; i < m; i++)
+          {
+             _efl_model_children_changes_splice(&changes, at[i], 0, 1);
+          }
+        t1 = ecore_time_get();
+        build += t1 - t0;
+
+        if (!round)
+          {
+             slice.len = eina_inarray_count(changes.steps) * sizeof (Efl_Model_Children_Step);
+             slice.mem = eina_inarray_nth(changes.steps, 0);
+             efl_model_children_steps_apply(&slice, &array, sizeof (int), &count, NULL);
+
+             rows = _rows_new(n);
+             rows = realloc(rows, (n + m) * sizeof (int));
+             for (i = 0; i < m; i++)
+               {
+                  memmove(rows + at[i] + 1, rows + at[i], (n + i - at[i]) * sizeof (int));
+                  rows[at[i]] = 0;
+               }
+             if ((count != n + m) || memcmp(array, rows, count * sizeof (int)))
+               {
+                  printf("children steps build: the batch is not the change made\n");
+                  exit(1);
+               }
+             free(rows);
+          }
+
+        free(array);
+        _efl_model_children_changes_clear(&changes);
+     }
+
+   printf("children steps build, %u rows %s into %u: %.2f ms\n", m,
+          ascending ? "in order" : "at random", n, (build * 1000.0) / BENCH_BUILD_ROUNDS);
+
+   free(at);
+}
+
 int
 main(void)
 {
@@ -217,6 +439,18 @@ main(void)
    _bench(1000);
    _bench(10000);
    _bench_index();
+   _bench_steps_apply(1000, 10);
+   _bench_steps_apply(10000, 10);
+   _bench_steps_apply(10000, 100);
+   _bench_steps_apply(10000, 1000);
+   _bench_steps_apply(100000, 1000);
+   _bench_steps_apply_reorder(1000);
+   _bench_steps_apply_reorder(100000);
+   _bench_steps_build(1000, EINA_TRUE);
+   _bench_steps_build(10000, EINA_TRUE);
+   _bench_steps_build(50000, EINA_TRUE);
+   _bench_steps_build(1000, EINA_FALSE);
+   _bench_steps_build(10000, EINA_FALSE);
 
    ecore_shutdown();
    efl_object_shutdown();

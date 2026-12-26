@@ -20,6 +20,29 @@ struct Efl.Model_Children_Event {
                                     child may already be gone).]]
 }
 
+struct Efl.Model_Children_Step {
+     [[One step of a @[Efl.Model.children,changed] batch.
+
+       A step is one of two things. When $moved is empty it is a splice:
+       $removed children leave at $index and $added new children take their
+       place. Otherwise it is a reorder: the $removed children from $index
+       are the same as before, in another order.
+
+       @since 1.30
+     ]]
+     index: uint; [[First index the step touches, in the children as the
+                    previous steps of the batch left them.]]
+     removed: uint; [[How many children leave from that index.]]
+     added: uint; [[How many children take their place.]]
+     moved: slice<uint>; [[Empty for a splice. For a reorder, $removed and
+                           $added are equal to its number of elements, and
+                           the element at i is the new index of the child that
+                           was at index + i. As for any slice, its length is
+                           in bytes: $EINA_SLICE_COUNT() gives the number of
+                           elements, as does dividing Eina.Slice.Length by the
+                           size of a uint in C#.]]
+}
+
 interface Efl.Model
 {
    [[Basic Model abstraction.
@@ -254,5 +277,55 @@ interface Efl.Model
                                       the same but their order, and so their
                                       indexes, changed: refresh anything that
                                       is keyed by index.]]
+      children,changed: slice<Efl.Model_Children_Step>;
+         [[How the children changed, as a batch of steps.
+
+           The steps apply in order, each one's indices being in the children
+           as the previous steps left them, and together they describe the
+           change from what was announced before to what is announced now.
+           A run of consecutive splices is ascending: each one starts at or
+           after $index + $added of the previous step. A reorder ends a run.
+           So a listener can apply a whole run in a single pass.
+
+           The event info is an $Eina_Slice of the steps, whose length is in
+           bytes like the one of $moved: $EINA_SLICE_COUNT() gives the number
+           of steps (in C#, divide Eina.Slice.Length by the size of a step).
+           The slice, the steps and their $moved arrays are only there for the
+           duration of the callback: copy what has to be kept.
+
+           The steps say indices and counts only, no child objects. To keep
+           something attached to a child, keep it by index and follow it
+           through the steps: $efl_model_children_steps_index_follow() does
+           it for one index and $efl_model_children_steps_apply() for an
+           array with one element per child. A reorder moves the same children
+           around, so what a listener holds for them must move with them
+           rather than be dropped.
+
+           When the event is raised, @.children_count and
+           @.children_slice_get of the model already answer the state it
+           describes. A change asked of the model while it raises the event,
+           such as @.child_add from a callback, is applied once the dispatch
+           is over and announced by another event: until then the getters
+           keep answering the state being announced, and a child returned by
+           @.child_add has no index yet.
+
+           A model raises one event for one logical change, such as one
+           @.child_add or one batch of a listing, and does not delay
+           synchronous changes.
+
+           @[.children,count,changed] is raised after this event when the
+           count changed, and also when the count becomes known even if it did
+           not change. A reorder alone does not change the count. A model that
+           does not raise this event still raises
+           @[.children,count,changed]: a count event that no
+           @[.children,changed] came before means that the children changed
+           in an unknown way, and every child from the first one on has to be
+           considered replaced.
+
+           A @.children_slice_get that is pending when children change
+           answers the rows that were asked for, wherever they went.
+
+           @since 1.30
+         ]]
    }
 }

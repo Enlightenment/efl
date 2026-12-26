@@ -405,6 +405,17 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
       }
    }
 
+   /// <summary>Event triggered with the batch of changes to the children of the wrapped model.</summary>
+   public event EventHandler<Efl.ModelChildrenChangedEventArgs> ChildrenChanged
+   {
+      add {
+          model.ChildrenChanged += value;
+      }
+      remove {
+          model.ChildrenChanged -= value;
+      }
+   }
+
    /// <summary>Event triggered when the number of children changes.</summary>
    public event EventHandler ChildrenCountChanged
    {

@@ -11,9 +11,6 @@
 #include "ecore_private.h"
 #include "efl_composite_model.eo.h"
 
-// The index of a row that left while a slice that holds it was pending: it is nowhere.
-#define COMPOSITE_GONE 0xFFFFFFFF
-
 typedef struct _Efl_Composite_Model_Data Efl_Composite_Model_Data;
 typedef struct _Efl_Composite_Model_Slice_Request Efl_Composite_Model_Slice_Request;
 
@@ -195,11 +192,11 @@ static unsigned int
 _efl_composite_model_index_get(const Eo *obj EINA_UNUSED, Efl_Composite_Model_Data *pd)
 {
    Eina_Value *fetch;
-   unsigned int r = 0xFFFFFFFF;
+   unsigned int r = EFL_MODEL_INDEX_GONE;
 
    // A row that keeps its own index, or that has left its source, is where it was put.
    if (pd->need_index || !pd->source)
-     return pd->set_index ? pd->index : 0xFFFFFFFF;
+     return pd->set_index ? pd->index : EFL_MODEL_INDEX_GONE;
 
    // The source says where it is, and the index of an event is a hint that does not
    // always say where it went: ask it every time. A composite answers its own property
@@ -208,7 +205,7 @@ _efl_composite_model_index_get(const Eo *obj EINA_UNUSED, Efl_Composite_Model_Da
      return efl_composite_model_index_get(pd->source);
 
    fetch = efl_model_property_get(pd->source, EFL_COMPOSITE_MODEL_CHILD_INDEX);
-   if (!eina_value_uint_convert(fetch, &r)) r = 0xFFFFFFFF;
+   if (!eina_value_uint_convert(fetch, &r)) r = EFL_MODEL_INDEX_GONE;
    eina_value_free(fetch);
 
    return r;
@@ -227,9 +224,9 @@ _pending_shift(Efl_Composite_Model_Data *pd, unsigned int at, Eina_Bool added)
           {
              unsigned int *index = &req->index[i];
 
-             if ((*index == COMPOSITE_GONE) || (*index < at)) continue;
+             if ((*index == EFL_MODEL_INDEX_GONE) || (*index < at)) continue;
              if (added) (*index)++;
-             else if (*index == at) *index = COMPOSITE_GONE;
+             else if (*index == at) *index = EFL_MODEL_INDEX_GONE;
              else (*index)--;
           }
      }
@@ -306,7 +303,7 @@ _efl_composite_model_child_event(Efl_Composite_Model_Data *pd,
    if ((description == EFL_MODEL_EVENT_CHILD_REMOVED) && (cev.child))
      {
         cpd = efl_data_scope_get(cev.child, EFL_COMPOSITE_MODEL_CLASS);
-        if (cpd->set_index) cpd->index = COMPOSITE_GONE;
+        if (cpd->set_index) cpd->index = EFL_MODEL_INDEX_GONE;
      }
 
    // Notify of the index change only after notifying of the removal top avoid overlap
@@ -462,7 +459,7 @@ _efl_composite_gone_add(const Efl_Class *klass, Eo *parent, Efl_Model *view)
    return efl_add_ref(klass, parent,
                       _efl_composite_model_detach(efl_added),
                       efl_ui_view_model_set(efl_added, view),
-                      efl_composite_model_index_set(efl_added, COMPOSITE_GONE),
+                      efl_composite_model_index_set(efl_added, EFL_MODEL_INDEX_GONE),
                       efl_loop_model_volatile_make(efl_added));
 }
 
@@ -483,7 +480,7 @@ _efl_composite_model_then(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
         // Fetch an existing composite model for this model or create a new one if none exist.
         // A row that tells where it is says so itself when it left, and the index of the
         // event that put this one here may only have been a hint.
-        if ((_request_index(req, i) == COMPOSITE_GONE) && !_provides_index(target))
+        if ((_request_index(req, i) == EFL_MODEL_INDEX_GONE) && !_provides_index(target))
           composite = _efl_composite_gone_add(req->self, req->parent, target);
         else
           composite = _efl_composite_lookup(req->self, req->parent, target, _request_index(req, i));

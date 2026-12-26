@@ -68,6 +68,63 @@ EAPI extern Eina_Error EFL_FACTORY_ERROR_NOT_SUPPORTED; /**< Returned error when
 
 EAPI int efl_model_init(void);
 
+/**
+ * @brief The index of a child that is nowhere: it left its model, or has none.
+ *
+ * @since 1.30
+ */
+#define EFL_MODEL_INDEX_GONE 0xFFFFFFFFu
+
+/**
+ * @brief Finds where the child that was at @p index went.
+ *
+ * @param steps The steps of an @c EFL_MODEL_EVENT_CHILDREN_CHANGED event: a
+ *              slice of #Efl_Model_Children_Step.
+ * @param index The index of the child before the event.
+ * @return The index of that child after the event, or
+ *         #EFL_MODEL_INDEX_GONE if it was removed. Passing
+ *         #EFL_MODEL_INDEX_GONE returns it. An index past the last child is
+ *         moved as if there was a child at it.
+ *
+ * The steps have to be as a model raised them. A reorder that is shorter
+ * than it says gives #EFL_MODEL_INDEX_GONE for the children it is missing.
+ *
+ * This is meant for a few indices, such as a focused or a selected child. To
+ * move data kept for every child, use efl_model_children_steps_apply().
+ *
+ * @since 1.30
+ */
+EAPI unsigned int efl_model_children_steps_index_follow(const Eina_Slice *steps,
+                                                        unsigned int index);
+
+/**
+ * @brief Moves the elements of an array with one element per child as the
+ *        children moved.
+ *
+ * @param steps The steps of an @c EFL_MODEL_EVENT_CHILDREN_CHANGED event: a
+ *              slice of #Efl_Model_Children_Step.
+ * @param array The array, allocated with malloc() or @c NULL when @p count is
+ *              0. It is reallocated when it has to grow, and belongs to the
+ *              caller. It is never shrunk.
+ * @param elem_size The size of one element, not 0.
+ * @param count The number of elements of @p array, one per child before the
+ *              event. Updated to the number of children after it.
+ * @param fill The element each added child is given, or @c NULL to set it
+ *             to zero bytes.
+ * @return #EINA_TRUE on success. #EINA_FALSE if a step does not fit in
+ *         @p count children, a reorder is not a permutation, or memory ran
+ *         out: @p array, its elements and @p count are then left as they
+ *         were.
+ *
+ * The elements of removed children are overwritten without notice: release
+ * anything they own before the call.
+ *
+ * @since 1.30
+ */
+EAPI Eina_Bool efl_model_children_steps_apply(const Eina_Slice *steps, void **array,
+                                              unsigned int elem_size, unsigned int *count,
+                                              const void *fill);
+
 
 /**
  * @brief Notifies a property changed event with an @c EFL_MODEL_EVENT_PROPERTIES_CHANGED
