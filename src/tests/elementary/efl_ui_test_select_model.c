@@ -1483,6 +1483,12 @@ EFL_START_TEST(efl_test_select_model_pick_follows_added_row)
    ev.child = efl_model_child_add(base_model);
    ev.index = 0;
    efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   {
+      Efl_Model_Children_Step step = { .added = 1 };
+      Eina_Slice slice = { sizeof (step), { &step } };
+
+      efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+   }
    for (i = 0; i < 16; i++)
      {
         ecore_main_loop_iterate();
@@ -1782,11 +1788,12 @@ EFL_START_TEST(efl_test_select_model_follows_row_added_then_updated)
    _sorted_settle();
    _sorted_pick_check(model, picked, 5, 2, rows);
 
-   // 35 comes, and the same order is asked for again before anything is fetched
+   // 35 comes, and the same order is asked for again before anything is fetched. The
+   // model does not say where its rows went, so nothing is picked anymore.
    _sorted_row_new(base, 35);
    efl_sortable_model_sort_update(sorted);
    _sorted_settle();
-   _sorted_pick_check(model, picked, 6, 3, rows);
+   ck_assert_int_eq(_selected_count(model, NULL), 0);
 
    efl_unref(picked);
    _sorted_rows_free(rows, model, sorted, base);

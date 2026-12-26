@@ -215,6 +215,60 @@ _bench_index(void)
    efl_unref(base);
 }
 
+/* Efl.Boolean_Model: `m` rows inserted all over a model of `n` with a row marked
+ * at the end, told of one by one or in one batch, as an emitter does: a
+ * child,added for each, and children,changed. */
+static void
+_bench_boolean_inserts(unsigned int n, unsigned int m, Eina_Bool one_batch)
+{
+   Efl_Model_Children_Step *steps = calloc(m, sizeof (Efl_Model_Children_Step));
+   Eo *base, *picks, *marked;
+   Eina_Value *v = eina_value_bool_new(EINA_TRUE);
+   double t0, t1;
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < n + m; i++)
+     efl_model_child_add(base);
+   picks = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base),
+                       efl_boolean_model_boolean_add(efl_added, "picked", EINA_FALSE));
+   marked = _row_get(picks, n - 1);
+   eina_future_cancel(efl_model_property_set(marked, "picked", v));
+
+   for (i = 0; i < m; i++)
+     {
+        steps[i].index = (i * (n / m)) + i;
+        steps[i].added = 1;
+     }
+
+   t0 = ecore_time_get();
+   for (i = 0; i < m; i++)
+     {
+        Efl_Model_Children_Event ev = { .index = steps[i].index };
+        Eina_Slice slice = { sizeof (Efl_Model_Children_Step), { steps + i } };
+
+        efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+        if (!one_batch)
+          efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+     }
+   if (one_batch)
+     {
+        Eina_Slice slice = { m * sizeof (Efl_Model_Children_Step), { steps } };
+
+        efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+     }
+   t1 = ecore_time_get();
+
+   printf("boolean model, %u rows inserted into %u, %s: %.2f ms\n", m, n,
+          one_batch ? "one batch" : "one event each", (t1 - t0) * 1000.0);
+
+   efl_unref(marked);
+   efl_unref(picks);
+   efl_unref(base);
+   free(steps);
+}
+
 #define BENCH_APPLY_ROUNDS 200
 #define BENCH_BUILD_ROUNDS 20
 
@@ -444,6 +498,12 @@ main(void)
    _bench_steps_apply(10000, 100);
    _bench_steps_apply(10000, 1000);
    _bench_steps_apply(100000, 1000);
+   _bench_boolean_inserts(10000, 100, EINA_FALSE);
+   _bench_boolean_inserts(10000, 100, EINA_TRUE);
+   _bench_boolean_inserts(100000, 100, EINA_FALSE);
+   _bench_boolean_inserts(100000, 100, EINA_TRUE);
+   _bench_boolean_inserts(100000, 1000, EINA_FALSE);
+   _bench_boolean_inserts(100000, 1000, EINA_TRUE);
    _bench_steps_apply_reorder(1000);
    _bench_steps_apply_reorder(100000);
    _bench_steps_build(1000, EINA_TRUE);

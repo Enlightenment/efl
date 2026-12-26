@@ -2,9 +2,12 @@
 # include <config.h>
 #endif
 
+#include <limits.h>
+
 #include <Efl_Core.h>
 
 #include "ecore_internal.h"
+#include "Efl_Internal.h"
 
 typedef struct _Efl_Boolean_Model_Data Efl_Boolean_Model_Data;
 typedef struct _Efl_Boolean_Model_Value Efl_Boolean_Model_Value;
@@ -14,6 +17,7 @@ struct _Efl_Boolean_Model_Data
 {
    Efl_Boolean_Model_Data *parent;
    Eina_Hash *values;
+   Eina_Bool batched : 1; // a batch told of the next count event
 };
 
 struct _Efl_Boolean_Model_Storage_Range
@@ -246,111 +250,205 @@ _boolean_value_free(void *data)
    free(value);
 }
 
-static Eina_Bool
-_value_bit_get(Efl_Boolean_Model_Value *v, unsigned int index)
-{
-   Efl_Boolean_Model_Storage_Range *sr;
-   unsigned int offset;
-
-   sr = (void*) eina_rbtree_inline_lookup(v->buffers_root, &index, sizeof (unsigned int),
-                                          EINA_RBTREE_CMP_KEY_CB(_storage_range_key), NULL);
-   if (!sr) return !!v->default_value;
-
-   offset = index - sr->offset;
-   return !!(sr->buffer[offset >> 3] & (((unsigned char)1) << (offset & 0x7)));
-}
-
+// Copies n bits between bit arrays that do not overlap, both with a byte of room
+// past the last bit read
 static void
-_value_bit_set(Efl_Boolean_Model_Value *v, unsigned int index, Eina_Bool flag)
+_bits_copy(unsigned char *dst, size_t dpos, const unsigned char *src, size_t spos, size_t n)
 {
-   Efl_Boolean_Model_Storage_Range *sr;
-   unsigned int offset;
+   size_t bytes;
+   unsigned int shift;
 
-   sr = (void*) eina_rbtree_inline_lookup(v->buffers_root, &index, sizeof (unsigned int),
-                                          EINA_RBTREE_CMP_KEY_CB(_storage_range_key), NULL);
-   if (!sr)
+   for (; n && (dpos & 0x7); n--, dpos++, spos++)
      {
-        // Not stored means default, nothing to do when that is what is wanted
-        if (!!v->default_value == !!flag) return;
-        sr = _storage_allocate(v, index, v->default_value);
-        if (!sr) return;
+        if (src[spos >> 3] & (1 << (spos & 0x7))) dst[dpos >> 3] |= (1 << (dpos & 0x7));
+        else dst[dpos >> 3] &= ~(1 << (dpos & 0x7));
      }
 
-   offset = index - sr->offset;
-   if (flag) sr->buffer[offset >> 3] |= ((unsigned char)1) << (offset & 0x7);
-   else sr->buffer[offset >> 3] &= ~(((unsigned char)1) << (offset & 0x7));
+   bytes = n >> 3;
+   shift = spos & 0x7;
+   if (!shift)
+     {
+        memcpy(dst + (dpos >> 3), src + (spos >> 3), bytes);
+     }
+   else
+     {
+        const unsigned char *from = src + (spos >> 3);
+        unsigned char *to = dst + (dpos >> 3);
+        size_t i;
+
+        for (i = 0; i < bytes; i++)
+          to[i] = (from[i] >> shift) | (from[i + 1] << (8 - shift));
+     }
+   dpos += bytes << 3;
+   spos += bytes << 3;
+
+   for (n &= 0x7; n; n--, dpos++, spos++)
+     {
+        if (src[spos >> 3] & (1 << (spos & 0x7))) dst[dpos >> 3] |= (1 << (dpos & 0x7));
+        else dst[dpos >> 3] &= ~(1 << (dpos & 0x7));
+     }
+}
+
+/* A batch moves the bits of the rows that stayed, in one pass for each run of
+ * splices and one for each reorder. The rows added have the default. */
+static void
+_value_steps_apply(Efl_Boolean_Model_Value *v, const Efl_Model_Children_Step *step,
+                   unsigned int steps)
+{
+   const size_t chunk = sizeof (v->last->buffer);
+   unsigned int i, j, end, lowest = UINT_MAX;
+   size_t stored, bits, size, used;
+   unsigned char *src, *dst, *tmp;
+   Efl_Boolean_Model_Storage_Range *sr;
+   Eina_Iterator *it;
+   unsigned char fill = v->default_value ? 0xFF : 0x00;
+
+   if (!v->last) return;
+   stored = v->last->offset + v->last->length;
+
+   // Past the stored ranges every bit is the default, so is what moves there
+   bits = stored;
+   for (i = 0; i < steps; i++)
+     {
+        if (step[i].index < lowest) lowest = step[i].index;
+        bits += step[i].added;
+        if (step[i].moved.len && (((size_t) step[i].index + step[i].removed) > bits))
+          bits = (size_t) step[i].index + step[i].removed;
+     }
+   if (lowest >= stored) return;
+
+   // Whole ranges, and a byte that _bits_copy() may read past the last one
+   size = (((bits + 7) / 8 + chunk - 1) / chunk) * chunk;
+   src = malloc(size + 1);
+   dst = malloc(size + 1);
+   if (!src || !dst)
+     {
+        EINA_LOG_ERR("Could not move the booleans of '%s' with the children.", v->property);
+        goto end;
+     }
+   bits = size * 8;
+   memset(src, fill, size + 1);
+
+   it = eina_rbtree_iterator_infix(v->buffers_root);
+   EINA_ITERATOR_FOREACH(it, sr)
+     memcpy(src + (sr->offset / 8), sr->buffer, chunk);
+   eina_iterator_free(it);
+
+   for (i = 0; i < steps; i = end)
+     {
+        end = i + 1;
+        if (step[i].moved.len)
+          {
+             const unsigned int *moved = step[i].moved.mem;
+
+             memcpy(dst, src, size + 1);
+             for (j = 0; j < step[i].removed; j++)
+               _bits_copy(dst, moved[j], src, (size_t) step[i].index + j, 1);
+          }
+        else
+          {
+             size_t in = 0, out = 0;
+
+             memset(dst, fill, size + 1);
+             while ((end < steps) && !step[end].moved.len &&
+                    (step[end].index >= (step[end - 1].index + step[end - 1].added)))
+               end++;
+             for (j = i; j < end; j++)
+               {
+                  size_t keep = step[j].index - out;
+
+                  keep = MIN(keep, MIN(bits - in, bits - out));
+                  _bits_copy(dst, out, src, in, keep);
+                  in += keep + step[j].removed;
+                  out += keep + step[j].added;
+                  if ((in >= bits) || (out >= bits)) break;
+               }
+             if ((in < bits) && (out < bits))
+               _bits_copy(dst, out, src, in, MIN(bits - in, bits - out));
+          }
+        tmp = src;
+        src = dst;
+        dst = tmp;
+     }
+
+   // The ranges are only needed as far as a bit differs from the default
+   for (used = size; used && (src[used - 1] == fill); used--)
+     {
+     }
+   if ((used * 8) > stored)
+     {
+        if (!_storage_allocate(v, (used * 8) - 1, v->default_value))
+          {
+             EINA_LOG_ERR("Could not move the booleans of '%s' with the children.", v->property);
+             goto end;
+          }
+     }
+
+   it = eina_rbtree_iterator_infix(v->buffers_root);
+   EINA_ITERATOR_FOREACH(it, sr)
+     {
+        if ((sr->offset / 8) < size)
+          memcpy(sr->buffer, src + (sr->offset / 8), chunk);
+        else
+          memset(sr->buffer, fill, chunk);
+     }
+   eina_iterator_free(it);
+
+ end:
+   free(src);
+   free(dst);
 }
 
 static void
-_child_removed(void *data, const Efl_Event *event)
+_children_changed(void *data, const Efl_Event *event)
 {
    Efl_Boolean_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
+   const Eina_Slice *steps = event->info;
    Efl_Boolean_Model_Value *v;
    Eina_Iterator *it;
-   unsigned int total;
 
+   pd->batched = _efl_model_children_steps_count_changed(steps);
    if (!pd->values) return;
-
-   // The child is already gone, so the old last index is where the count is now
-   total = efl_model_children_count_get(event->object);
 
    it = eina_hash_iterator_data_new(pd->values);
    EINA_ITERATOR_FOREACH(it, v)
+     _value_steps_apply(v, steps->mem, EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step));
+   eina_iterator_free(it);
+}
+
+/* A count that no batch came before: the children changed in an unknown way,
+ * and the booleans of the rows there were are of no use. */
+static void
+_children_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Efl_Boolean_Model_Data *pd = data;
+   Efl_Boolean_Model_Storage_Range *sr;
+   Efl_Boolean_Model_Value *v;
+   Eina_Iterator *it, *ranges;
+
+   if (pd->batched)
      {
-        unsigned int i, stored, limit;
+        pd->batched = EINA_FALSE;
+        return;
+     }
+   if (!pd->values) return;
 
-        // Past the last stored range every bit is the default, and so is the one
-        // that moves onto it: only what is stored has to be moved.
-        stored = (v->last) ? (v->last->offset + v->last->length) : 0;
-        limit = (stored < total) ? stored : total;
-
-        // Everything after the removed one is one index closer
-        for (i = ev->index; i < limit; i++)
-          {
-             _value_bit_set(v, i, _value_bit_get(v, i + 1));
-          }
-        // And nobody is at the old end any more
-        _value_bit_set(v, total, !!v->default_value);
+   // The ranges are kept, as an iterator over the booleans may be walking them
+   it = eina_hash_iterator_data_new(pd->values);
+   EINA_ITERATOR_FOREACH(it, v)
+     {
+        ranges = eina_rbtree_iterator_infix(v->buffers_root);
+        EINA_ITERATOR_FOREACH(ranges, sr)
+          memset(sr->buffer, v->default_value ? 0xFF : 0x00, sizeof (sr->buffer));
+        eina_iterator_free(ranges);
      }
    eina_iterator_free(it);
 }
 
-static void
-_child_added(void *data, const Efl_Event *event)
-{
-   Efl_Boolean_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
-   Efl_Boolean_Model_Value *v;
-   Eina_Iterator *it;
-   unsigned int total;
-
-   if (!pd->values) return;
-
-   // The child is already counted, so the last index is the new end
-   total = efl_model_children_count_get(event->object);
-   if (!total) return;
-
-   it = eina_hash_iterator_data_new(pd->values);
-   EINA_ITERATOR_FOREACH(it, v)
-     {
-        unsigned int i, stored;
-
-        // Past the last stored range every bit is the default, and so is the one
-        // that moves onto it: only what is stored has to be moved.
-        stored = (v->last) ? (v->last->offset + v->last->length) : 0;
-        i = total - 1;
-        if (i > stored) i = stored;
-
-        // Everything from the insertion point is now one child further
-        for (; i > ev->index; i--)
-          {
-             _value_bit_set(v, i, _value_bit_get(v, i - 1));
-          }
-        _value_bit_set(v, ev->index, !!v->default_value);
-     }
-   eina_iterator_free(it);
-}
+// SHRT_MIN: the booleans follow the children before anyone is told of them
+EFL_CALLBACKS_ARRAY_DEFINE(boolean_changes_callbacks,
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_changed },
+                           { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _children_count_changed });
 
 static Eo *
 _efl_boolean_model_efl_object_constructor(Eo *obj, Efl_Boolean_Model_Data *pd)
@@ -367,8 +465,7 @@ _efl_boolean_model_efl_object_constructor(Eo *obj, Efl_Boolean_Model_Data *pd)
    if (efl_isa(parent, EFL_BOOLEAN_MODEL_CLASS))
      pd->parent = efl_data_scope_get(parent, EFL_BOOLEAN_MODEL_CLASS);
 
-   efl_event_callback_add(obj, EFL_MODEL_EVENT_CHILD_REMOVED, _child_removed, pd);
-   efl_event_callback_add(obj, EFL_MODEL_EVENT_CHILD_ADDED, _child_added, pd);
+   efl_event_callback_array_priority_add(obj, boolean_changes_callbacks(), SHRT_MIN, pd);
 
    return obj;
 }

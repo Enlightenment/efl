@@ -1150,6 +1150,30 @@ _added_child_keep(void *data, const Efl_Event *ev)
    *kept = efl_ref(cev->child);
 }
 
+/* What a source that can name every change raises: a batch of steps. */
+static void
+_batch_raise(Eo *model, const Efl_Model_Children_Step *steps, unsigned int count)
+{
+   Eina_Slice slice;
+
+   slice.len = count * sizeof (Efl_Model_Children_Step);
+   slice.mem = steps;
+   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+}
+
+/* A row inserted (removed < added) or gone at index, as a model that can do it
+ * announces it: the event of the row, then the batch. */
+static void
+_row_change_raise(Eo *model, Efl_Model_Children_Event *ev, unsigned int removed,
+                  unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = ev->index, .removed = removed, .added = added };
+
+   efl_event_callback_call(model, added ? EFL_MODEL_EVENT_CHILD_ADDED :
+                           EFL_MODEL_EVENT_CHILD_REMOVED, ev);
+   _batch_raise(model, &step, 1);
+}
+
 static Eina_Value
 _insert_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
 {
@@ -1177,7 +1201,7 @@ _insert_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
    ev.index = 2;
    ev.child = row;
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   _row_change_raise(base, &ev, 0, 1);
    efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
 
    // The new row is the one at 2, unmarked, and is not the one that was there
@@ -1310,7 +1334,7 @@ _many_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
    ev.index = 100;
    ev.child = row;
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   _row_change_raise(base, &ev, 0, 1);
    efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
    ck_assert_ptr_ne(added, NULL);
    ck_assert_int_eq(efl_composite_model_index_get(added), 100);
@@ -1320,7 +1344,7 @@ _many_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
    // After it, on the child that is now at 2050 (it was 2049, which carried a mark)
    ev.index = 2050;
    ev.child = NULL;
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
+   _row_change_raise(base, &ev, 1, 0);
 
    for (id = 0; id < MANY; id++)
      {
@@ -5923,17 +5947,6 @@ EFL_START_TEST(efl_test_sorted_model_remove_while_slice_pending)
 }
 EFL_END_TEST
 
-/* What a source that can name every change raises: a batch of steps. */
-static void
-_batch_raise(Eo *model, const Efl_Model_Children_Step *steps, unsigned int count)
-{
-   Eina_Slice slice;
-
-   slice.len = count * sizeof (Efl_Model_Children_Step);
-   slice.mem = steps;
-   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
-}
-
 static void
 _child_index_count_cb(void *data, const Efl_Event *event)
 {
@@ -6255,6 +6268,216 @@ EFL_START_TEST(efl_test_composite_model_removed_proxy_source)
 }
 EFL_END_TEST
 
+#define BITS_ROWS 6000
+#define BITS_ROOM (BITS_ROWS * 2)
+
+/* What the booleans of rows that are followed through steps have to be: an array
+ * with one element per row, moved one row at a time. */
+static void
+_bits_reference_apply(Eina_Bool *bits, const Efl_Model_Children_Step *step, Eina_Bool fill)
+{
+   unsigned int i, j;
+
+   if (step->moved.len)
+     {
+        const unsigned int *moved = step->moved.mem;
+        Eina_Bool *copy = malloc(step->removed * sizeof (Eina_Bool));
+
+        memcpy(copy, bits + step->index, step->removed * sizeof (Eina_Bool));
+        for (i = 0; i < step->removed; i++)
+          {
+             bits[moved[i]] = copy[i];
+          }
+        free(copy);
+        return;
+     }
+
+   for (i = 0; i < step->removed; i++)
+     {
+        memmove(bits + step->index, bits + step->index + 1,
+                (BITS_ROOM - step->index - 1) * sizeof (Eina_Bool));
+        bits[BITS_ROOM - 1] = fill;
+     }
+   for (j = 0; j < step->added; j++)
+     {
+        memmove(bits + step->index + 1, bits + step->index,
+                (BITS_ROOM - step->index - 1) * sizeof (Eina_Bool));
+        bits[step->index] = fill;
+     }
+}
+
+static void
+_bits_check(Eo *model, const char *name, const Eina_Bool *bits, Eina_Bool fill)
+{
+   Eina_Iterator *it;
+   unsigned int *index;
+   unsigned int i, expected = 0, found = 0;
+
+   for (i = 0; i < BITS_ROWS; i++)
+     {
+        if (bits[i] != fill) expected++;
+     }
+
+   it = efl_boolean_model_boolean_iterator_get(model, name, !fill);
+   EINA_ITERATOR_FOREACH(it, index)
+     {
+        ck_assert(bits[*index] != fill);
+        found++;
+     }
+   eina_iterator_free(it);
+   ck_assert_uint_eq(found, expected);
+}
+
+/* The booleans of the rows move with them: through batches of splices anywhere in
+ * the storage, and reorders of any range. */
+static void
+_boolean_batches_check(Eina_Bool fill)
+{
+   Efl_Model_Children_Step steps[8] = { 0 };
+   Eina_Bool *bits;
+   unsigned int *moved;
+   unsigned int round, i, n, count, at;
+   Eo *base, *model;
+
+   bits = malloc(BITS_ROOM * sizeof (Eina_Bool));
+   moved = malloc(BITS_ROWS * sizeof (unsigned int));
+   for (i = 0; i < BITS_ROOM; i++)
+     {
+        bits[i] = fill;
+     }
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < BITS_ROWS; i++)
+     {
+        efl_model_child_add(base);
+     }
+   model = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base),
+                       efl_boolean_model_boolean_add(efl_added, "a", fill));
+   {
+      Pending_Slice ps;
+
+      for (i = 0; i < 4200; i += 37)
+        {
+           _pending_slice_get(model, i, 1, &ps);
+           _pending_slice_wait(&ps);
+           _many_set(ps.kids[0], "a", !fill);
+           bits[i] = !fill;
+           _pending_slice_unref(&ps);
+        }
+   }
+   _bits_check(model, "a", bits, fill);
+
+   srand(1);
+   for (round = 0; round < 300; round++)
+     {
+        // A run of ascending splices
+        n = 1 + (rand() % 6);
+        at = rand() % 700;
+        for (count = 0; count < n; count++)
+          {
+             steps[count] = (Efl_Model_Children_Step) { 0 };
+             steps[count].index = at;
+             steps[count].removed = rand() % 40;
+             steps[count].added = rand() % 40;
+             at += steps[count].added + (rand() % 700);
+             if (at >= BITS_ROWS) { count++; break; }
+          }
+        // And a reorder of some range
+        at = rand() % 4000;
+        steps[count] = (Efl_Model_Children_Step) { 0 };
+        steps[count].index = at;
+        steps[count].removed = steps[count].added = 1 + (rand() % 1000);
+        for (i = 0; i < steps[count].removed; i++)
+          {
+             moved[i] = at + i;
+          }
+        for (i = steps[count].removed - 1; i > 0; i--)
+          {
+             unsigned int j = rand() % (i + 1), swap = moved[i];
+
+             moved[i] = moved[j];
+             moved[j] = swap;
+          }
+        steps[count].moved.len = steps[count].removed * sizeof (unsigned int);
+        steps[count].moved.mem = moved;
+        count++;
+
+        for (i = 0; i < count; i++)
+          {
+             _bits_reference_apply(bits, &steps[i], fill);
+          }
+        _batch_raise(base, steps, count);
+        _bits_check(model, "a", bits, fill);
+     }
+
+   efl_unref(model);
+   efl_unref(base);
+   free(moved);
+   free(bits);
+}
+
+EFL_START_TEST(efl_test_boolean_model_batches_false_default)
+{
+   _boolean_batches_check(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_boolean_model_batches_true_default)
+{
+   _boolean_batches_check(EINA_TRUE);
+}
+EFL_END_TEST
+
+// A count that no batch came before says nothing of where the rows went
+EFL_START_TEST(efl_test_boolean_model_bare_count)
+{
+   unsigned int marked[4];
+   Pending_Slice ps;
+   Eo *base, *model, *rows[4];
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 1, 1, &ps);
+   _pending_slice_wait(&ps);
+   _many_set(ps.kids[0], "marked", EINA_TRUE);
+
+   efl_model_child_add(base);
+   ck_assert_uint_eq(_marked_indexes(model, marked, 4), 1);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(_marked_indexes(model, marked, 4), 0);
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// The booleans are reset by a count after a batch that changed no count
+EFL_START_TEST(efl_test_boolean_model_bare_count_after_reorder)
+{
+   unsigned int moved[2] = { 1, 0 }, marked[4];
+   const Efl_Model_Children_Step step =
+     { .removed = 2, .added = 2, .moved = { .len = sizeof (moved), .mem = moved } };
+   Pending_Slice ps;
+   Eo *base, *model, *rows[4];
+
+   model = _pending_setup(&base, rows, 4);
+   _pending_slice_get(model, 1, 1, &ps);
+   _pending_slice_wait(&ps);
+   _many_set(ps.kids[0], "marked", EINA_TRUE);
+
+   _batch_raise(base, &step, 1);
+   ck_assert_uint_eq(_marked_indexes(model, marked, 4), 1);
+   ck_assert_uint_eq(marked[0], 0);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(_marked_indexes(model, marked, 4), 0);
+
+   _pending_slice_unref(&ps);
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 void
 efl_test_case_boolean_model(TCase *tc)
 {
@@ -6288,6 +6511,10 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_batch_replaces_past_events);
    tcase_add_test(tc, efl_test_composite_model_batch_splices_after_reorder);
    tcase_add_test(tc, efl_test_composite_model_removed_proxy_source);
+   tcase_add_test(tc, efl_test_boolean_model_batches_false_default);
+   tcase_add_test(tc, efl_test_boolean_model_batches_true_default);
+   tcase_add_test(tc, efl_test_boolean_model_bare_count);
+   tcase_add_test(tc, efl_test_boolean_model_bare_count_after_reorder);
    tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_added);
    tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_removed);
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
