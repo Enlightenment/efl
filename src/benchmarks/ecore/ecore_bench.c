@@ -33,7 +33,7 @@
 static unsigned int _heard;
 
 static void
-_child_added_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+_children_changed_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
 {
    _heard++;
 }
@@ -97,7 +97,7 @@ _bench(unsigned int n)
    _children_ask(sorted);
    t1 = ecore_time_get();
 
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_changed_cb, NULL);
    for (i = 0; i < BENCH_EVENTS; i++)
      {
         _row_add(base, (int) (n / 2));
