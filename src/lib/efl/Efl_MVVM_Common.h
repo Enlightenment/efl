@@ -64,6 +64,7 @@ EAPI extern Eina_Error EFL_PROPERTY_ERROR_INVALID_KEY; /**< Returned when the gi
 
 EAPI extern Eina_Error EFL_FACTORY_ERROR_NOT_SUPPORTED; /**< Returned error when factory got a request that it can't fullfil due to a set of unsupported parameters @since 1.22 */
 
+#include "interfaces/efl_model_types.eot.h"
 #include "interfaces/efl_model.eo.h"
 
 EAPI int efl_model_init(void);

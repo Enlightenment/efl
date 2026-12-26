@@ -155,6 +155,7 @@ pub_eo_types_files = [
   'efl_ui_drag_types.eot',
   'efl_types.eot',
   'efl_text_types.eot',
+  'efl_model_types.eot',
 ]
 
 foreach eo_file : pub_eo_types_files

@@ -1,0 +1,23 @@
+parse efl_model;
+struct Efl.Model_Children_Step {
+     [[One step of an @[Efl.Model.children,changed] batch.
+
+       A step is one of two things. When $moved is empty it is a splice:
+       $removed children leave at $index and $added new children take their
+       place. Otherwise it is a reorder: the $removed children from $index
+       are the same as before, in another order.
+
+       @since 1.30
+     ]]
+     index: uint; [[First index the step touches, in the children as the
+                    previous steps of the batch left them.]]
+     removed: uint; [[How many children leave from that index.]]
+     added: uint; [[How many children take their place.]]
+     moved: slice<uint>; [[Empty for a splice. For a reorder, $removed and
+                           $added are equal to its number of elements, and
+                           the element at i is the new index of the child that
+                           was at index + i. As for any slice, its length is
+                           in bytes: $EINA_SLICE_COUNT() gives the number of
+                           elements, as does dividing Eina.Slice.Length by the
+                           size of a uint in C#.]]
+}
