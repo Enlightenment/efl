@@ -535,6 +535,100 @@ _leak_end(Eo *mv, void *data EINA_UNUSED, const Eina_Value v)
 /* Every path of the children lookup hands out one reference, so asking for
  * the same children twice must not leave one behind: once the View_Model and
  * its source are gone, the children of the source must be gone too. */
+static Eina_Value
+_view_rows_keep(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Eo **rows = data;
+   unsigned int i, len;
+   Eo *row;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, row)
+     {
+        rows[i] = efl_ref(row);
+     }
+   ecore_main_loop_quit();
+
+   return v;
+}
+
+/* A row retired by a bare count and then deleted with the rows a batch removes,
+ * while still held: it is not the row given out again. */
+EFL_START_TEST(efl_test_view_model_deleted_row_not_reused)
+{
+   Efl_Model_Children_Step step = { .index = 3, .removed = 1 };
+   Eina_Slice slice = { sizeof (step), { &step } };
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Eo *rows[4] = { NULL }, *again[1] = { NULL };
+   unsigned int i;
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 4; i++)
+     {
+        efl_model_child_add(base_model);
+     }
+   mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                    efl_ui_view_model_set(efl_added, base_model));
+   eina_future_then(efl_model_children_slice_get(mv, 0, 4), _view_rows_keep, rows, NULL);
+   ecore_main_loop_begin();
+
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+   ck_assert(efl_invalidated_get(rows[1]));
+
+   eina_future_then(efl_model_children_slice_get(mv, 1, 1), _view_rows_keep, again, NULL);
+   ecore_main_loop_begin();
+   ck_assert_ptr_ne(again[0], rows[1]);
+   ck_assert(efl_alive_get(again[0]));
+
+   efl_unref(again[0]);
+   for (i = 0; i < 4; i++)
+     {
+        efl_unref(rows[i]);
+     }
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* A row removed by a source that only says where is retired, as one that
+ * child,removed came for is, and those behind it keep their rows. */
+EFL_START_TEST(efl_test_view_model_batch_retires_rows)
+{
+   Efl_Model_Children_Step step = { .index = 1, .removed = 1 };
+   Eina_Slice slice = { sizeof (step), { &step } };
+   Efl_Generic_Model *base_model;
+   Efl_Ui_View_Model *mv;
+   Eo *rows[3] = { NULL };
+   unsigned int i;
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 3; i++)
+     {
+        efl_model_child_add(base_model);
+     }
+   mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                    efl_ui_view_model_set(efl_added, base_model));
+   eina_future_then(efl_model_children_slice_get(mv, 0, 3), _view_rows_keep, rows, NULL);
+   ecore_main_loop_begin();
+   ck_assert_ptr_nonnull(rows[2]);
+
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+
+   ck_assert_ptr_eq(efl_parent_get(rows[0]), mv);
+   ck_assert_ptr_null(efl_parent_get(rows[1]));
+   ck_assert_ptr_eq(efl_parent_get(rows[2]), mv);
+   ck_assert_uint_eq(efl_composite_model_index_get(rows[2]), 1);
+
+   for (i = 0; i < 3; i++)
+     {
+        efl_unref(rows[i]);
+     }
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_test_view_model_children_unref)
 {
    Efl_Generic_Model *base_model, *child, *mv;
@@ -1265,6 +1359,8 @@ void
 efl_ui_test_view_model(TCase *tc)
 {
    tcase_add_test(tc, efl_test_view_model_children_unref);
+   tcase_add_test(tc, efl_test_view_model_batch_retires_rows);
+   tcase_add_test(tc, efl_test_view_model_deleted_row_not_reused);
    tcase_add_test(tc, efl_test_view_model_children_events);
    tcase_add_test(tc, efl_test_view_model_children_changed);
    tcase_add_test(tc, efl_test_view_model_logic_set_owns_value);

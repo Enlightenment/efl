@@ -756,6 +756,36 @@ _efl_ui_view_model_child_removed(void *data, const Efl_Event *event)
    pd->propagating.child_removed = EINA_FALSE;
 }
 
+/* The rows built for children that a batch removes are deleted, as those a
+ * child,removed came for are: the composite left them without an index. */
+static void
+_efl_ui_view_model_children_changed(void *data, const Efl_Event *event)
+{
+   Efl_Ui_View_Model_Data *pd = data;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+   Eina_List *gone = NULL;
+   Eina_List *l;
+   Efl_Object *row;
+
+   for (i = 0; i < count; i++)
+     {
+        if (step[i].removed && !step[i].moved.len) break;
+     }
+   if ((i == count) || !pd->children_bind) return;
+
+   EINA_LIST_FOREACH(pd->rows, l, row)
+     {
+        if ((efl_parent_get(row) == event->object) &&
+            (efl_composite_model_index_get(row) == EFL_MODEL_INDEX_GONE))
+          gone = eina_list_append(gone, row);
+     }
+   // (a row that goes takes itself out of the list)
+   EINA_LIST_FREE(gone, row)
+     efl_del(row);
+}
+
 EFL_CALLBACKS_ARRAY_DEFINE(efl_ui_view_model_intercept,
                            { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _efl_ui_view_model_property_changed },
                            { EFL_MODEL_EVENT_CHILD_ADDED, _efl_ui_view_model_child_added },
@@ -774,6 +804,9 @@ _efl_ui_view_model_efl_object_constructor(Eo *obj, Efl_Ui_View_Model_Data *pd)
 
    // Before anything that forwards our events, which are added at BEFORE: they must only hear them expanded.
    efl_event_callback_array_priority_add(obj, efl_ui_view_model_intercept(), EFL_CALLBACK_PRIORITY_BEFORE - 1, pd);
+   // SHRT_MIN: the rows that left are gone before anyone is told
+   efl_event_callback_priority_add(obj, EFL_MODEL_EVENT_CHILDREN_CHANGED, SHRT_MIN,
+                                   _efl_ui_view_model_children_changed, pd);
 
    return obj;
 }
