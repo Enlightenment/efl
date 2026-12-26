@@ -680,7 +680,7 @@ _children_change_cb(void *data, const Efl_Event *event)
 
    count = efl_model_children_count_get(changer->model);
    changer->added = efl_model_child_add(changer->model);
-   efl_model_child_del(changer->model, changer->victim);
+   if (changer->victim) efl_model_child_del(changer->model, changer->victim);
 
    // Neither is done yet: everybody still sees what is being announced
    ck_assert_ptr_nonnull(changer->added);
@@ -729,6 +729,42 @@ EFL_END_TEST
 EFL_START_TEST(efl_test_generic_model_change_from_child_added)
 {
    _generic_model_change_from_handler(EFL_MODEL_EVENT_CHILD_ADDED);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_composite_model_children_changed)
+{
+   Children_Changer changer = { NULL };
+   Children_Seen middle_seen, top_seen;
+   Eo *base, *middle, *top;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   efl_model_child_add(base);
+   middle = efl_add_ref(EFL_COMPOSITE_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base));
+   top = efl_add_ref(EFL_COMPOSITE_MODEL_CLASS, efl_main_loop_get(),
+                     efl_ui_view_model_set(efl_added, middle));
+   efl_model_child_add(base);
+   changer.model = top;
+   changer.on = EFL_MODEL_EVENT_CHILDREN_CHANGED;
+   _children_seen_watch(middle, &middle_seen, 2);
+   _children_seen_watch(top, &top_seen, 2);
+
+   efl_event_callback_priority_add(top, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_AFTER, _children_change_cb, &changer);
+   efl_model_child_add(base);
+
+   // The change asked from the top waits for the whole stack to have heard
+   ck_assert(changer.done);
+   ck_assert_uint_eq(top_seen.events, 2);
+   ck_assert_uint_eq(middle_seen.events, 2);
+   _children_seen_check(&top_seen, 0, 2, 0, 1);
+   _children_seen_check(&top_seen, 1, 3, 0, 1);
+   ck_assert_uint_eq(efl_model_children_count_get(top), 4);
+
+   efl_unref(top);
+   efl_unref(middle);
+   efl_unref(base);
 }
 EFL_END_TEST
 
@@ -5262,6 +5298,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_generic_model_children_changed);
    tcase_add_test(tc, efl_test_generic_model_change_from_children_changed);
    tcase_add_test(tc, efl_test_generic_model_change_from_child_added);
+   tcase_add_test(tc, efl_test_composite_model_children_changed);
    tcase_add_test(tc, efl_test_composite_model_source_properties_first);
    tcase_add_test(tc, efl_test_composite_model_same_source_again);
    tcase_add_test(tc, efl_test_generic_model_properties_changed_event);

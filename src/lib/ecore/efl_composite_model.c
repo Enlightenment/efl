@@ -351,6 +351,8 @@ _efl_composite_model_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Efl_Composite_Mo
    pd->source = efl_ref(model);
 
    efl_event_callback_array_add(model, composite_callbacks(), pd);
+   // The indices are the source's, which the rows followed one by one above
+   efl_event_callback_forwarder_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, EFL_CALLBACK_PRIORITY_BEFORE, obj);
    efl_event_callback_forwarder_priority_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, EFL_CALLBACK_PRIORITY_BEFORE, obj);
    efl_event_callback_forwarder_priority_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, EFL_CALLBACK_PRIORITY_BEFORE, obj);
 
@@ -628,6 +630,7 @@ _efl_composite_model_efl_object_destructor(Eo *obj, Efl_Composite_Model_Data *pd
    if (pd->source)
      {
         efl_event_callback_array_del(pd->source, composite_callbacks(), pd);
+        efl_event_callback_forwarder_del(pd->source, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
         efl_event_callback_forwarder_del(pd->source, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, obj);
         efl_event_callback_forwarder_del(pd->source, EFL_MODEL_EVENT_PROPERTIES_CHANGED, obj);
 

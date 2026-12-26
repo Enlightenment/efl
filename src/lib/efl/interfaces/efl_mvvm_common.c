@@ -453,6 +453,27 @@ _efl_model_children_changes_reorder(Efl_Model_Children_Changes *changes,
    return EINA_TRUE;
 }
 
+EAPI void
+_efl_model_children_changes_append(Efl_Model_Children_Changes *changes,
+                                   const Eina_Slice *steps)
+{
+   const Efl_Model_Children_Step *step;
+   unsigned int i, count;
+
+   EINA_SAFETY_ON_NULL_RETURN(changes);
+   EINA_SAFETY_ON_NULL_RETURN(steps);
+
+   step = _steps_get(steps, &count);
+   for (i = 0; i < count; i++, step++)
+     {
+        if (step->moved.len)
+          _efl_model_children_changes_reorder(changes, step->index, step->moved.mem,
+                                              step->removed);
+        else
+          _efl_model_children_changes_splice(changes, step->index, step->removed, step->added);
+     }
+}
+
 static void
 _changes_steps_free(Eina_Inarray *steps)
 {

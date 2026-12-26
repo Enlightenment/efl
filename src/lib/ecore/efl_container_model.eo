@@ -45,6 +45,7 @@ class @beta Efl.Container_Model extends Efl.Composite_Model
       Efl.Object.constructor;
       Efl.Object.finalize;
       Efl.Object.destructor;
+      Efl.Ui.View.model { set; }
       Efl.Model.properties { get; }
       Efl.Model.property { set; get; }
       Efl.Model.children_count { get; }

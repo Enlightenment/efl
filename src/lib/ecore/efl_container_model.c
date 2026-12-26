@@ -82,9 +82,71 @@ _efl_container_model_efl_object_finalize(Eo *obj, Efl_Container_Model_Data *sd E
 }
 
 static void
+_efl_container_model_grow(Eo *obj, Efl_Container_Model_Data *sd, unsigned int count);
+
+/* The batch of the source is its own: it is passed on only as long as the
+ * children of this model are the ones of the source. Once values were added,
+ * there are children past the ones of the source, at the indices its new ones
+ * come to: every child is then told of as replaced. */
+static void
+_efl_container_model_source_children_changed(void *data, const Efl_Event *event)
+{
+   Eo *obj = data;
+   Efl_Container_Model_Data *sd = efl_data_scope_get(obj, EFL_CONTAINER_MODEL_CLASS);
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count, before;
+
+   if (!sd->children_count)
+     {
+        _efl_model_children_changes_append(&sd->changes, steps);
+     }
+   else
+     {
+        count = efl_model_children_count_get(event->object);
+        before = count;
+        for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+          {
+             before += step[i].removed - step[i].added;
+          }
+        _efl_model_children_changes_splice(&sd->changes, 0,
+                                           MAX(before, sd->children_count),
+                                           MAX(count, sd->children_count));
+     }
+
+   efl_ref(obj);
+   _efl_model_children_changes_raise(&sd->changes, obj);
+   // A listener of the batch may have added values
+   _efl_container_model_grow(obj, sd, 0);
+   efl_unref(obj);
+}
+
+static void
+_efl_container_model_efl_ui_view_model_set(Eo *obj, Efl_Container_Model_Data *sd EINA_UNUSED,
+                                           Efl_Model *model)
+{
+   Eina_Bool unset = !efl_ui_view_model_get(obj);
+
+   efl_ui_view_model_set(efl_super(obj, EFL_CONTAINER_MODEL_CLASS), model);
+   if (!unset || !model || (efl_ui_view_model_get(obj) != model)) return;
+
+   // Heard from here, not passed on by the composite this model is
+   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _efl_container_model_source_children_changed, obj);
+}
+
+static void
 _efl_container_model_efl_object_destructor(Eo *obj,
                                            Efl_Container_Model_Data *sd)
 {
+   Eo *source = efl_ui_view_model_get(obj);
+
+   if (source)
+     efl_event_callback_del(source, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                            _efl_container_model_source_children_changed, obj);
+   _efl_model_children_changes_clear(&sd->changes);
    eina_hash_free(sd->properties);
 
    efl_destructor(efl_super(obj, EFL_CONTAINER_MODEL_CLASS));

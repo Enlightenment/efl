@@ -804,6 +804,42 @@ _units_setup(Efl_Ui_View_Model **first, Efl_Ui_View_Model **second, Heard heard_
 
 /* A write through a logic is a change: the property is announced, and what
  * is bound to it, once even when the set callback announces it as well. */
+static void
+_view_model_changed_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *count = data;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step), 1);
+   ck_assert_uint_eq(step->index, *count - step->removed);
+   *count += step->added - step->removed;
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), *count);
+}
+
+/* The batches of the source are heard on the view model. */
+EFL_START_TEST(efl_test_view_model_children_changed)
+{
+   Efl_Generic_Model *base_model, *child;
+   Efl_Ui_View_Model *mv;
+   unsigned int count = 0;
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
+                    efl_ui_view_model_set(efl_added, base_model));
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_CHILDREN_CHANGED, _view_model_changed_cb, &count);
+
+   efl_model_child_add(base_model);
+   child = efl_model_child_add(base_model);
+   ck_assert_uint_eq(count, 2);
+   efl_model_child_del(base_model, child);
+   ck_assert_uint_eq(count, 1);
+
+   efl_unref(mv);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_test_view_model_logic_set_raises_changed)
 {
    Efl_Generic_Model *base_model;
@@ -1230,6 +1266,7 @@ efl_ui_test_view_model(TCase *tc)
 {
    tcase_add_test(tc, efl_test_view_model_children_unref);
    tcase_add_test(tc, efl_test_view_model_children_events);
+   tcase_add_test(tc, efl_test_view_model_children_changed);
    tcase_add_test(tc, efl_test_view_model_logic_set_owns_value);
    tcase_add_test(tc, efl_test_view_model_logic_set_data);
    tcase_add_test(tc, efl_test_view_model);

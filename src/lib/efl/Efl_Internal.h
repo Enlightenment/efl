@@ -84,6 +84,10 @@ EAPI Eina_Bool _efl_model_children_changes_reorder(Efl_Model_Children_Changes *c
                                                    unsigned int index,
                                                    const unsigned int *moved,
                                                    unsigned int count);
+/* Appends every step of a batch another model raised: what a model showing the
+ * same children at the same indices tells its own listeners. */
+EAPI void _efl_model_children_changes_append(Efl_Model_Children_Changes *changes,
+                                             const Eina_Slice *steps);
 /* Raises what was appended, if anything, on `model`. Called from a listener of
  * that event, it leaves what was appended for the call going on, which raises
  * it as the next event once every listener has had this one. */

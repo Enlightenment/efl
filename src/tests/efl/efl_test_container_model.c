@@ -389,6 +389,103 @@ EFL_START_TEST(efl_test_container_model_values_over_rows)
 }
 EFL_END_TEST
 
+/* Every batch a model raised, against what it says of its count. */
+typedef struct _Container_Batches Container_Batches;
+struct _Container_Batches
+{
+   Efl_Model_Children_Step step[4];
+   unsigned int count; // the children the batches describe
+   unsigned int events;
+};
+
+static void
+_container_batches_cb(void *data, const Efl_Event *event)
+{
+   Container_Batches *seen = data;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step), 1);
+   ck_assert_uint_lt(seen->events, EINA_C_ARRAY_LENGTH(seen->step));
+   seen->step[seen->events++] = *step;
+   seen->count = seen->count - step->removed + step->added;
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), seen->count);
+}
+
+static void
+_container_step_check(const Container_Batches *seen, unsigned int event,
+                      unsigned int index, unsigned int removed, unsigned int added)
+{
+   ck_assert_uint_gt(seen->events, event);
+   ck_assert_uint_eq(seen->step[event].index, index);
+   ck_assert_uint_eq(seen->step[event].removed, removed);
+   ck_assert_uint_eq(seen->step[event].added, added);
+}
+
+// Without values the children are the ones of the source, and so are the batches
+EFL_START_TEST(efl_test_container_model_source_batch)
+{
+   Container_Batches seen = { 0 }, source = { 0 };
+   Eo *base, *model, *rows[2];
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   rows[0] = efl_model_child_add(base);
+   rows[1] = efl_model_child_add(base);
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base));
+   seen.count = source.count = 2;
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_batches_cb, &seen);
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_batches_cb, &source);
+
+   efl_model_child_del(base, rows[1]);
+   _container_step_check(&seen, 0, 1, 1, 0);
+   _container_step_check(&source, 0, 1, 1, 0);
+
+   // With values past its rows, the source cannot say what changed here
+   _container_ints_add(model, "p", 3);
+   _container_step_check(&seen, 1, 1, 0, 2);
+   efl_model_child_del(base, rows[0]);
+   ck_assert_uint_eq(efl_model_children_count_get(base), 0);
+   ck_assert_uint_eq(efl_model_children_count_get(model), 3);
+   _container_step_check(&seen, 2, 0, 3, 3);
+   _container_step_check(&source, 1, 0, 1, 0);
+
+   efl_unref(model);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_container_change_source_cb(void *data, const Efl_Event *event)
+{
+   unsigned int *calls = data;
+
+   if ((*calls)++) return;
+   ck_assert(!!efl_model_child_add(event->object));
+}
+
+// A change made from a batch is the next one, once every listener had this one
+EFL_START_TEST(efl_test_container_model_nested_batch)
+{
+   Container_Batches seen = { 0 };
+   unsigned int calls = 0;
+   Eo *model;
+
+   model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get());
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _container_change_source_cb, &calls);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_batches_cb, &seen);
+
+   _container_ints_add(model, "p", 5);
+   ck_assert_uint_eq(seen.events, 2);
+   _container_step_check(&seen, 0, 0, 0, 5);
+   _container_step_check(&seen, 1, 0, 5, 5);
+
+   efl_unref(model);
+}
+EFL_END_TEST
+
 void
 efl_test_case_container_model(TCase *tc)
 {
@@ -398,4 +495,6 @@ efl_test_case_container_model(TCase *tc)
    tcase_add_test(tc, efl_test_container_model_children_changed);
    tcase_add_test(tc, efl_test_container_model_grow_over_rows);
    tcase_add_test(tc, efl_test_container_model_values_over_rows);
+   tcase_add_test(tc, efl_test_container_model_source_batch);
+   tcase_add_test(tc, efl_test_container_model_nested_batch);
 }
