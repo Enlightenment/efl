@@ -197,6 +197,33 @@ _group_cache_remove(Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int idx)
    return EINA_FALSE;
 }
 
+// Whether the count items from index on are all plain ones, or all members of
+// one group, in which case their order does not change any group
+static Eina_Bool
+_group_cache_holds(Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int index,
+                   unsigned int count)
+{
+   unsigned int lines, i, consumed = 0;
+   Eina_Bool prev_group = EINA_FALSE;
+
+   if (!pd->group_cache) return EINA_FALSE;
+
+   lines = eina_inarray_count(pd->group_cache);
+   for (i = 0; i < lines; i++)
+     {
+        Group_Cache_Line *line = eina_inarray_nth(pd->group_cache, i);
+
+        // (see _group_cache_insert: the item that ends a group is in no line)
+        if (prev_group && !line->real_group) consumed++;
+        prev_group = line->real_group;
+        if ((index >= consumed + (line->real_group ? 1 : 0)) &&
+            (index + count <= consumed + line->items))
+          return EINA_TRUE;
+        consumed += line->items;
+     }
+   return EINA_FALSE;
+}
+
 // The biggest minimum size of the items that are known. Only the sizes that are
 // known are asked for: nothing is fetched or built for the items that nobody
 // has seen to find out what they would give, and what is said for an item that
@@ -770,8 +797,9 @@ _min_size_added(Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int index, Eina_
      _update_min_size(NULL, pd, index, said);
 }
 
-EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int added_index, Efl_Gfx_Entity *subobj EINA_UNUSED)
+// An item comes at index. Its size is asked for, to know which group it is in.
+static void
+_item_added(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int added_index)
 {
    Efl_Ui_Position_Manager_Size_Batch_Entity size_buffer[1];
    Efl_Ui_Position_Manager_Size_Batch_Result size_result;
@@ -779,19 +807,16 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_added(Eo *obj,
 
    pd->size ++;
 
-   efl_gfx_entity_visible_set(subobj, EINA_FALSE);
    _group_cache_invalidate(obj, pd);
    BATCH_ACCESS_SIZE(pd->callbacks, added_index, added_index + 1, 1, EINA_TRUE, size_buffer);
    // The groups were right before, and still are with the item in its own (sizes are made of them)
    if (clean && _group_cache_insert(pd, added_index, &size_buffer[0]))
      pd->group_cache_dirty = EINA_FALSE;
    _min_size_added(pd, added_index, size_buffer[0].size);
-   _flush_min_size(obj, pd);
-   _schedule_recalc_abs_size(obj, pd);
 }
 
-EOLIAN static void
-_efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_removed(Eo *obj EINA_UNUSED, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int removed_index, Efl_Gfx_Entity *subobj)
+static void
+_item_removed(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, unsigned int removed_index)
 {
    Eina_Bool clean = !pd->group_cache_dirty;
 
@@ -805,10 +830,62 @@ _efl_ui_position_manager_grid_efl_ui_position_manager_entity_item_removed(Eo *ob
         // which is looked for again with the others that went in the meantime.
         pd->min_size_dirty = EINA_TRUE;
      }
+}
+
+/* The groups can follow a batch one item at a time when it only splices, in one
+   ascending run (what a step added is then where it says, whatever the later
+   ones do). Asking for all the sizes again is cheaper when most items changed. */
+static Eina_Bool
+_batch_is_followed(const Efl_Ui_Position_Manager_Grid_Data *pd,
+                   const Efl_Model_Children_Step *step, unsigned int count)
+{
+   unsigned int i, size = pd->size, changed = 0;
+
+   for (i = 0; i < count; i++)
+     {
+        if (step[i].moved.len) return EINA_FALSE;
+        if (i && (step[i].index < (step[i - 1].index + step[i - 1].added))) return EINA_FALSE;
+        changed += step[i].removed + step[i].added;
+        size += step[i].added - step[i].removed;
+     }
+   return changed <= MAX(size / 2, 1);
+}
+
+EOLIAN static void
+_efl_ui_position_manager_grid_efl_ui_position_manager_entity_items_changed(Eo *obj, Efl_Ui_Position_Manager_Grid_Data *pd, Eina_Slice steps)
+{
+   const Efl_Model_Children_Step *step = steps.mem;
+   unsigned int i, j, count = EINA_SLICE_COUNT(steps, Efl_Model_Children_Step);
+   unsigned int new_size;
+
+   EINA_SAFETY_ON_FALSE_RETURN(efl_ui_position_manager_steps_fit(&steps, pd->size, &new_size));
+
+   if (_batch_is_followed(pd, step, count))
+     {
+        for (i = 0; i < count; i++)
+          {
+             for (j = 0; j < step[i].removed; j++)
+               _item_removed(obj, pd, step[i].index);
+             for (j = 0; j < step[i].added; j++)
+               _item_added(obj, pd, step[i].index + j);
+          }
+     }
+   else if ((count == 1) && step[0].moved.len && !pd->group_cache_dirty &&
+            _group_cache_holds(pd, step[0].index, step[0].removed))
+     {
+        // Items of one group (or plain ones) changed places: the groups are as they were
+     }
+   else
+     {
+        pd->size = new_size;
+        _group_cache_invalidate(obj, pd);
+        _group_cache_require(obj, pd);
+     }
+
    pd->prev_run.start_id = MIN(pd->prev_run.start_id, pd->size);
    pd->prev_run.end_id = MIN(pd->prev_run.end_id, pd->size);
+   _flush_min_size(obj, pd);
    _schedule_recalc_abs_size(obj, pd);
-   efl_gfx_entity_visible_set(subobj, EINA_TRUE);
 }
 
 EOLIAN static void

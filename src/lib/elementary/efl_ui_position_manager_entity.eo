@@ -1,4 +1,5 @@
 import efl_ui;
+import efl_model_types;
 
 struct Efl.Ui.Position_Manager.Range_Update {
    [[A structure containing the updated range of visible items in this position manager.
@@ -215,24 +216,23 @@ interface Efl.Ui.Position_Manager.Entity extends Efl.Ui.Layout_Orientable
          }
          return : Eina.Rect; [[Position and Size in canvas coordinates.]]
       }
-      item_added {
-        [[The new item $subobj has been added at the $added_index field.
+      items_changed {
+        [[Items have come, gone or changed order, as the steps of one
+          @[Efl.Model.children,changed] batch say.
 
-         The accessor provided through @.data_access will contain updated
-         Entities.]]
+          The steps have to fit the number of items the manager has: a step
+          does not remove or reorder items that are not there. The accessors
+          provided through @.data_access already answer for the items as
+          they are after the batch.
+
+          The manager places every item of the visible range at its next
+          layout, and moves no other. The entities are the caller's: it
+          hides those that came, and those of items that left or are not in
+          the visible range anymore. No @[.visible_range,changed] is emitted
+          when the range keeps its indices while the items in it change, so
+          the caller has to look at what it shows there again.]]
         params {
-          added_index : uint; [[Where the item now is; the items from there on have moved up by one.]]
-          subobj : Efl.Gfx.Entity @nullable; [[The item's entity, or $null if it has not been built yet.]]
-        }
-      }
-      item_removed {
-        [[The item $subobj previously at position $removed_index has been removed.
-          The accessor provided through @.data_access will contain updated
-          Entities.
-        ]]
-        params {
-          removed_index : uint; [[Where the item was; the items after it have moved down by one.]]
-          subobj : Efl.Gfx.Entity @nullable; [[The item's entity, or $null if it had not been built.]]
+          steps : slice<Efl.Model_Children_Step>; [[The steps, applied in order.]]
         }
       }
       item_size_changed {

@@ -681,6 +681,32 @@ EFL_CALLBACKS_ARRAY_DEFINE(active_item,
   {EFL_EVENT_INVALIDATE, _invalidate_cb},
 )
 
+// The position manager is told of one item that came or left
+static void
+_position_manager_splice(Efl_Ui_Collection_Data *pd, unsigned int index,
+                         unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+   efl_ui_position_manager_entity_items_changed(pd->pos_man, steps);
+}
+
+/* The position manager only places the items of the visible range: one that
+   an insertion or a removal pushed out of it would stay shown where it was. */
+static void
+_item_out_of_range_hide(Efl_Ui_Collection_Data *pd, unsigned int index)
+{
+   Eo *item = eina_list_nth(pd->items, index);
+
+   if (!item) return;
+   // (hiding what has focus would lose it, it is parked instead)
+   if (efl_ui_focus_object_focus_get(item) || efl_ui_focus_object_child_focus_get(item))
+     efl_gfx_entity_position_set(item, EINA_POSITION2D(-9999, -9999));
+   else
+     efl_gfx_entity_visible_set(item, EINA_FALSE);
+}
+
 static Eina_Bool
 register_item(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Item *item)
 {
@@ -719,7 +745,10 @@ unregister_item(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Item *item)
    pd->items = eina_list_remove(pd->items, item);
    pd->selected = eina_list_remove(pd->selected, item);
    efl_event_callback_array_del(item, active_item(), obj);
-   efl_ui_position_manager_entity_item_removed(pd->pos_man, id, item);
+   efl_gfx_entity_visible_set(item, EINA_TRUE);
+   _position_manager_splice(pd, id, 1, 0);
+   if ((id < pd->start_id) && (pd->start_id < pd->end_id))
+     _item_out_of_range_hide(pd, pd->start_id - 1);
    efl_ui_item_container_set(item, NULL);
    efl_canvas_group_member_remove(pd->pan, item);
 
@@ -737,7 +766,10 @@ update_pos_man(Eo *obj EINA_UNUSED, Efl_Ui_Collection_Data *pd, Efl_Gfx_Entity *
         pd->size_accessor.last_index = id;
         pd->size_accessor.current = pd->items;
      }
-   efl_ui_position_manager_entity_item_added(pd->pos_man, id, subobj);
+   efl_gfx_entity_visible_set(subobj, EINA_FALSE);
+   _position_manager_splice(pd, id, 0, 1);
+   if (((unsigned int) id < pd->end_id) && (pd->start_id < pd->end_id))
+     _item_out_of_range_hide(pd, pd->end_id);
 }
 
 static inline Efl_Ui_Item*

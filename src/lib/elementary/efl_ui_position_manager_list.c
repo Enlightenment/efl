@@ -390,92 +390,178 @@ _cache_changes_apply(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd)
    cache_invalidate(obj, pd);
 }
 
-// What is after the items that were asked for moves with them
-static void
-_cache_item_added(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int idx)
+// A size the provider is to be asked for, while a batch is applied
+#define SIZE_UNKNOWN INT_MIN
+
+// What splices done in place may cost before unfolding costs less, counted in
+// moves of the tail. A removal also takes what left out of the sums after it.
+#define SPLICES_IN_PLACE_COST_MAX 56
+#define SPLICE_REMOVAL_COST 7
+
+/*
+ * One splice of the cache in place: what follows it moves in one go, and its
+ * sums only change when something left. The items that came are of no size
+ * until they are asked for.
+ */
+static Eina_Bool
+_cache_splice(Efl_Ui_Position_Manager_List_Data *pd, const Efl_Model_Children_Step *step)
 {
-   int *cache;
+   unsigned int i, index = step->index, added = step->added;
+   unsigned int covered, kept, new_size;
+   int *cache = pd->size_cache;
+   int gone;
 
-   // Not built: the first build will have the item
-   if (!pd->size_cache) return;
-   // What is estimated for the others may not be the same with one more
-   if (pd->estimated) pd->estimate_check = EINA_TRUE;
    // Past what the cache has: asked for with the others that came, when it is needed
-   if (idx >= pd->cache_size) return;
+   if (index >= pd->cache_size) return EINA_TRUE;
 
-   cache = realloc(pd->size_cache, (pd->cache_size + 2) * sizeof (int));
-   if (!cache)
+   covered = MIN(step->removed, pd->cache_size - index);
+   kept = pd->cache_size - index - covered;
+   new_size = index + added + kept;
+   if (!new_size) return EINA_FALSE;
+   gone = cache[index + covered] - cache[index];
+
+   if (new_size > pd->cache_size)
      {
-        cache_invalidate(obj, pd);
-        return;
+        cache = realloc(cache, (new_size + 1) * sizeof (int));
+        if (!cache) return EINA_FALSE;
+        pd->size_cache = cache;
      }
-   pd->size_cache = cache;
+   memmove(cache + index + added + 1, cache + index + covered + 1, kept * sizeof (int));
+   for (i = index + 1; i <= index + added; i++)
+     cache[i] = cache[index];
+   if (gone)
+     for (i = index + added + 1; i <= new_size; i++)
+       cache[i] -= gone;
+   pd->cache_size = new_size;
 
-   // The entries up to idx are where they were, those after are one further.
-   // The item is of no size until it is asked for.
-   memmove(cache + idx + 2, cache + idx + 1, (pd->cache_size - idx) * sizeof (int));
-   cache[idx + 1] = cache[idx];
-   pd->cache_size++;
    if (pd->dirty)
      {
-        if (idx <= pd->dirty_lo)
+        if (pd->dirty_lo >= index + covered)
+          pd->dirty_lo = pd->dirty_lo - covered + added;
+        else if (pd->dirty_lo >= index)
+          pd->dirty_lo = index + added;
+
+        if (pd->dirty_hi >= index + covered)
+          pd->dirty_hi = pd->dirty_hi - covered + added;
+        else if (pd->dirty_hi >= index)
           {
-             pd->dirty_lo++;
-             pd->dirty_hi++;
+             // Nothing before the splice is left to ask when it starts the list
+             if (!index) pd->dirty = EINA_FALSE;
+             else pd->dirty_hi = index - 1;
           }
-        else if (idx <= pd->dirty_hi)
-          {
-             pd->dirty_hi++;
-          }
+        if (pd->dirty_lo > pd->dirty_hi) pd->dirty = EINA_FALSE;
      }
-   _cache_dirty(pd, idx, idx);
+   if (added) _cache_dirty(pd, index, index + added - 1);
+   return EINA_TRUE;
 }
 
-// (pd->size is what is left)
+/*
+ * The items of the cache follow a batch. A few splices are done in place one
+ * after the other. Otherwise the sizes from the first item the batch touches
+ * on are unfolded from the running sum, moved all at once and summed again:
+ * those that came are to be asked for, as are those that were and had not
+ * been asked for again yet.
+ */
 static void
-_cache_item_removed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int idx)
+_cache_batch_apply(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd,
+                   const Eina_Slice *steps, unsigned int old_size)
 {
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+   unsigned int first = UINT_MAX, children = old_size;
+   unsigned int lo = UINT_MAX, hi = 0;
+   unsigned int cost = 0;
+   const int unknown = SIZE_UNKNOWN;
    int *cache = pd->size_cache;
-   int step;
-   unsigned int i;
+   int base, sum, previous, size;
 
+   // Not built: the first build will have the items
    if (!cache) return;
-   // What is estimated for the others may not be the same with one less
+   // What is estimated for the others may not be the same
    if (pd->estimated) pd->estimate_check = EINA_TRUE;
-   // One of those not asked for yet
-   if (idx >= pd->cache_size)
+   for (i = 0; i < count; i++)
+     first = MIN(first, step[i].index);
+   // Nothing the cache has moves: what came is asked for when it is needed
+   if (first >= pd->cache_size) return;
+   if (!pd->size) goto full;
+
+   for (i = 0; (i < count) && (cost <= SPLICES_IN_PLACE_COST_MAX); i++)
      {
-        if (pd->size < pd->cache_size) cache_invalidate(obj, pd);
+        if (step[i].moved.len) break;
+        cost += step[i].removed ? SPLICE_REMOVAL_COST : 1;
+     }
+   if ((i == count) && (cost <= SPLICES_IN_PLACE_COST_MAX))
+     {
+        for (i = 0; i < count; i++)
+          if (!_cache_splice(pd, &step[i])) goto full;
         return;
      }
 
-   step = cache[idx + 1] - cache[idx];
-   memmove(cache + idx + 1, cache + idx + 2, (pd->cache_size - 1 - idx) * sizeof (int));
-   pd->cache_size--;
-   for (i = idx + 1; i <= pd->cache_size; i++)
+   if (old_size > pd->cache_size)
      {
-        cache[i] -= step;
+        cache = realloc(cache, old_size * sizeof (int));
+        if (!cache) goto full;
+        pd->size_cache = cache;
      }
-   if (pd->dirty)
+   base = previous = cache[first];
+   for (i = first; i < pd->cache_size; i++)
      {
-        if (idx < pd->dirty_lo)
-          {
-             pd->dirty_lo--;
-             pd->dirty_hi--;
-          }
-        else if (idx <= pd->dirty_hi)
-          {
-             if (pd->dirty_lo == pd->dirty_hi)
-               {
-                  pd->dirty = EINA_FALSE;
-               }
-             else
-               {
-                  pd->dirty_hi--;
-               }
-          }
+        int next = cache[i + 1];
+
+        cache[i] = next - previous;
+        previous = next;
+        if (pd->dirty && (i >= pd->dirty_lo) && (i <= pd->dirty_hi))
+          cache[i] = SIZE_UNKNOWN;
      }
-   if (!pd->cache_size) cache_invalidate(obj, pd);
+   for (i = pd->cache_size; i < old_size; i++)
+     cache[i] = SIZE_UNKNOWN;
+
+   if (!efl_model_children_steps_apply(steps, (void **) &pd->size_cache, sizeof (int),
+                                       &children, &unknown))
+     goto full;
+   cache = pd->size_cache;
+
+   // What is unknown at the end is asked for with what is appended
+   while ((children > first) && (cache[children - 1] == SIZE_UNKNOWN))
+     children--;
+   cache = realloc(cache, (children + 1) * sizeof (int));
+   if (!cache) goto full;
+   pd->size_cache = cache;
+   pd->cache_size = children;
+   if (!children) goto full;
+
+   // (what is before the first is summed as it was, and dirty as it was)
+   if (pd->dirty && (pd->dirty_lo < first))
+     {
+        lo = pd->dirty_lo;
+        hi = MIN(pd->dirty_hi, first - 1);
+     }
+   // Summed front to back: the size at i is read before the sum takes its place
+   sum = base;
+   size = cache[first];
+   for (i = first; i < children; i++)
+     {
+        int next = (i + 1 < children) ? cache[i + 1] : 0;
+
+        if (size == SIZE_UNKNOWN)
+          {
+             size = 0;
+             lo = MIN(lo, i);
+             hi = i;
+          }
+        sum += size;
+        cache[i + 1] = sum;
+        size = next;
+     }
+   cache[first] = base;
+
+   pd->dirty = (lo <= hi);
+   pd->dirty_lo = lo;
+   pd->dirty_hi = hi;
+   return;
+
+ full:
+   cache_invalidate(obj, pd);
 }
 
 // The items from start to end (included) have another size now.
@@ -798,31 +884,19 @@ _efl_ui_position_manager_list_efl_ui_position_manager_entity_scroll_position_set
 }
 
 EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_added(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int added_index, Efl_Gfx_Entity *subobj)
+_efl_ui_position_manager_list_efl_ui_position_manager_entity_items_changed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, Eina_Slice steps)
 {
-   if (pd->size == 0)
+   unsigned int old_size = pd->size, new_size;
+
+   EINA_SAFETY_ON_FALSE_RETURN(efl_ui_position_manager_steps_fit(&steps, old_size, &new_size));
+
+   if (!old_size)
      {
         pd->prev_run.start_id = 0;
         pd->prev_run.end_id = 0;
      }
-   pd->size ++;
-   if (subobj)
-     {
-        efl_gfx_entity_visible_set(subobj, EINA_FALSE);
-     }
-   _cache_item_added(obj, pd, added_index);
-   schedule_recalc_absolut_size(obj, pd);
-}
-
-EOLIAN static void
-_efl_ui_position_manager_list_efl_ui_position_manager_entity_item_removed(Eo *obj, Efl_Ui_Position_Manager_List_Data *pd, unsigned int removed_index, Efl_Gfx_Entity *subobj)
-{
-   pd->size --;
-   if (subobj)
-     {
-        efl_gfx_entity_visible_set(subobj, EINA_TRUE);
-     }
-   _cache_item_removed(obj, pd, removed_index);
+   pd->size = new_size;
+   _cache_batch_apply(obj, pd, &steps, old_size);
    schedule_recalc_absolut_size(obj, pd);
 }
 

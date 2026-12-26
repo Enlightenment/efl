@@ -88,7 +88,13 @@ _add_item(Eo *obj, Eina_Size2D size)
    eina_inarray_push(arr_size, &size);
 
 
-   efl_ui_position_manager_entity_item_added(position_manager, idx, obj);
+   {
+      Efl_Model_Children_Step step = { .index = idx, .added = 1 };
+      Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+      efl_gfx_entity_visible_set(obj, EINA_FALSE);
+      efl_ui_position_manager_entity_items_changed(position_manager, steps);
+   }
 
    return idx;
 }

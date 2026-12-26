@@ -2320,6 +2320,16 @@ _cache_cleanup_above(Efl_Ui_Collection_View *obj, Efl_Ui_Collection_View_Data *p
 }
 
 static void
+_manager_splice(Efl_Ui_Collection_View_Data *pd, unsigned int index,
+                unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+   efl_ui_position_manager_entity_items_changed(pd->manager, steps);
+}
+
+static void
 _efl_model_child_added(void *data, const Efl_Event *event)
 {
    // At the moment model only append child, but let's try to handle it theorically correct
@@ -2390,7 +2400,7 @@ _efl_model_child_added(void *data, const Efl_Event *event)
 
  notify_manager:
 #endif
-   efl_ui_position_manager_entity_item_added(pd->manager, ev->index, NULL);
+   _manager_splice(pd, ev->index, 0, 1);
 }
 
 static void
@@ -2486,7 +2496,7 @@ _efl_model_child_removed(void *data, const Efl_Event *event)
         requests = _batch_request_flush(requests, data, pd);
      }
 
-   efl_ui_position_manager_entity_item_removed(pd->manager, ev->index, NULL);
+   _manager_splice(pd, ev->index, 1, 0);
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(model_cbs,

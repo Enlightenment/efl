@@ -15,3 +15,11 @@ item_container = executable('collection',
 )
 
 benchmark('item_container', item_container, timeout: 60)
+
+position_manager_bench = executable('position_manager_bench',
+  'position_manager.c',
+  c_args: ['-DEFL_BETA_API_SUPPORT=1'],
+  dependencies: [elementary, ecore_input_evas],
+)
+
+benchmark('position_manager', position_manager_bench, timeout: 120)

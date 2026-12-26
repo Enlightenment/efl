@@ -100,6 +100,29 @@ _batch_request_objects(Api_Callbacks cb , int start_id, int end_id, int len, voi
     EINA_SAFETY_ON_FALSE_RETURN_VAL(object_result.filled_items > 0, v); \
   } while(0);
 
+/* Whether the steps of a batch are about items a list of "size" of them has,
+   and what it has after them. */
+static inline Eina_Bool
+efl_ui_position_manager_steps_fit(const Eina_Slice *steps, unsigned int size,
+                                  unsigned int *new_size)
+{
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+
+   for (i = 0; i < count; i++)
+     {
+        if ((step[i].index > size) || (step[i].removed > (size - step[i].index)))
+          return EINA_FALSE;
+        if (step[i].moved.len && (step[i].added != step[i].removed))
+          return EINA_FALSE;
+        if (step[i].added > (UINT_MAX - (size - step[i].removed)))
+          return EINA_FALSE;
+        size = size - step[i].removed + step[i].added;
+     }
+   *new_size = size;
+   return EINA_TRUE;
+}
+
 static inline void
 vis_change_segment(Api_Callbacks cb, int a, int b, Eina_Bool flag)
 {

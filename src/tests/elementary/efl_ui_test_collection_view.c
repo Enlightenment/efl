@@ -1635,6 +1635,29 @@ _cache_size_cb(void *data EINA_UNUSED, Efl_Ui_Position_Manager_Size_Call_Config 
 
 static Efl_Gfx_Entity *_cache_dummy = NULL;
 
+// The position manager is told that one item came or left at index
+static void
+_splice_tell(Efl_Ui_Position_Manager_Entity *manager, unsigned int index,
+             unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+   Eina_Slice steps = { .len = sizeof (step), .mem = &step };
+
+   efl_ui_position_manager_entity_items_changed(manager, steps);
+}
+
+static void
+_item_added(Efl_Ui_Position_Manager_Entity *manager, unsigned int index)
+{
+   _splice_tell(manager, index, 0, 1);
+}
+
+static void
+_item_removed(Efl_Ui_Position_Manager_Entity *manager, unsigned int index)
+{
+   _splice_tell(manager, index, 1, 0);
+}
+
 // Every item is shown by the same object, which is all there is to move
 static Efl_Ui_Position_Manager_Object_Batch_Result
 _cache_object_cb(void *data EINA_UNUSED, Efl_Ui_Position_Manager_Request_Range range,
@@ -1728,7 +1751,7 @@ EFL_START_TEST(test_efl_ui_position_manager_list_cache_follows)
                         (_cache_count - at) * sizeof (int));
                 _cache_sizes[at] = 5 + (seed >> 16) % 60;
                 _cache_count++;
-                efl_ui_position_manager_entity_item_added(manager, at, NULL);
+                _item_added(manager, at);
                 break;
              }
            case 3: /* removed */
@@ -1740,7 +1763,7 @@ EFL_START_TEST(test_efl_ui_position_manager_list_cache_follows)
                 memmove(_cache_sizes + at, _cache_sizes + at + 1,
                         (_cache_count - at - 1) * sizeof (int));
                 _cache_count--;
-                efl_ui_position_manager_entity_item_removed(manager, at, NULL);
+                _item_removed(manager, at);
                 break;
              }
            default: /* measured again */
@@ -1762,6 +1785,163 @@ EFL_START_TEST(test_efl_ui_position_manager_list_cache_follows)
      }
    _cache_places_check(manager);
    efl_del(manager);
+}
+EFL_END_TEST
+
+/* Batches of several splices and of reorders, as a model raises them, mixed
+   with rows measured again: the list places every row where it is. */
+EFL_START_TEST(test_efl_ui_position_manager_list_batches)
+{
+   Efl_Ui_Win *win;
+   Efl_Ui_Position_Manager_Entity *manager;
+   unsigned int seed = 5, i, round;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   _cache_dummy = efl_add(EFL_UI_BUTTON_CLASS, win);
+   manager = efl_add(EFL_UI_POSITION_MANAGER_LIST_CLASS, win,
+                     efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
+   efl_event_callback_add(manager, EFL_UI_POSITION_MANAGER_ENTITY_EVENT_CONTENT_SIZE_CHANGED,
+                          _cache_content_size, NULL);
+   _cache_content_h = -1;
+   _cache_count = 40;
+   for (i = 0; i < _cache_count; i++)
+     {
+        _cache_sizes[i] = 10 + i;
+     }
+   efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                  NULL, _cache_size_cb, NULL, _cache_count);
+   efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 100, 1));
+   _cache_places_check(manager);
+
+   for (round = 0; round < 300; round++)
+     {
+        Efl_Model_Children_Step steps[16];
+        unsigned int moved[16];
+        unsigned int n = 0, at = 0, k;
+        Eina_Slice slice;
+
+        seed = seed * 1103515245 + 12345;
+        if (!((seed >> 8) % 3))
+          {
+             unsigned int start = (seed >> 12) % _cache_count;
+
+             i = (seed >> 16) % MIN(_cache_count - start, 3);
+             for (k = start; k <= start + i; k++)
+               {
+                  _cache_sizes[k] = 5 + (seed >> 4) % 70;
+               }
+             efl_ui_position_manager_entity_item_size_changed(manager, start, start + i);
+          }
+        seed = seed * 1103515245 + 12345;
+        if (!((seed >> 8) % 4) && (_cache_count >= 2))
+          {
+             int old[16];
+             unsigned int len = 2 + (seed >> 12) % MIN(_cache_count - 1, 14);
+             unsigned int start = (seed >> 20) % (_cache_count - len + 1);
+
+             for (k = 0; k < len; k++)
+               {
+                  // rotated by one and more
+                  moved[k] = start + ((k + 1 + (seed >> 4) % (len - 1)) % len);
+                  old[k] = _cache_sizes[start + k];
+               }
+             for (k = 0; k < len; k++)
+               {
+                  _cache_sizes[moved[k]] = old[k];
+               }
+             memset(steps, 0, sizeof (steps[0]));
+             steps[0].index = start;
+             steps[0].removed = steps[0].added = len;
+             steps[0].moved.len = len * sizeof (unsigned int);
+             steps[0].moved.mem = moved;
+             n = 1;
+          }
+        else
+          {
+             while ((n < EINA_C_ARRAY_LENGTH(steps)) && (at <= _cache_count))
+               {
+                  unsigned int removed, added;
+
+                  seed = seed * 1103515245 + 12345;
+                  at += (seed >> 8) % 8;
+                  if (at > _cache_count) break;
+                  removed = MIN((seed >> 16) % 3, _cache_count - at);
+                  added = (_cache_count < CACHE_MAX_ROWS - 8) ? (seed >> 20) % 3 : 0;
+                  if (!removed && !added) added = (_cache_count < CACHE_MAX_ROWS - 8);
+                  if (!removed && !added) break;
+                  memmove(_cache_sizes + at + added, _cache_sizes + at + removed,
+                          (_cache_count - at - removed) * sizeof (int));
+                  for (k = 0; k < added; k++)
+                    {
+                       _cache_sizes[at + k] = 5 + (seed >> (k + 3)) % 60;
+                    }
+                  _cache_count += added - removed;
+                  memset(steps + n, 0, sizeof (steps[0]));
+                  steps[n].index = at;
+                  steps[n].removed = removed;
+                  steps[n].added = added;
+                  n++;
+                  at += added;
+               }
+          }
+        if (!n) continue;
+        slice.len = n * sizeof (steps[0]);
+        slice.mem = steps;
+        efl_ui_position_manager_entity_items_changed(manager, slice);
+        // Not after every batch: some are to pile up
+        if (!((seed >> 20) % 3)) _cache_places_check(manager);
+     }
+   _cache_places_check(manager);
+   efl_del(manager);
+}
+EFL_END_TEST
+
+/* Steps about items a manager does not have are refused, and change nothing. */
+EFL_START_TEST(test_efl_ui_position_manager_unfit_steps)
+{
+   const Efl_Class *klasses[] = { EFL_UI_POSITION_MANAGER_LIST_CLASS,
+                                  EFL_UI_POSITION_MANAGER_GRID_CLASS };
+   const Efl_Model_Children_Step unfit[] = {
+     { .index = 0, .removed = 11 },
+     { .index = 11, .added = 1 },
+     { .index = 8, .removed = 3, .added = 3 },
+   };
+   Efl_Ui_Win *win;
+   unsigned int i, k;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   _cache_dummy = efl_add(EFL_UI_BUTTON_CLASS, win);
+   _cache_count = 10;
+   for (i = 0; i < _cache_count; i++)
+     {
+        _cache_sizes[i] = 10;
+     }
+
+   for (k = 0; k < EINA_C_ARRAY_LENGTH(klasses); k++)
+     {
+        Efl_Ui_Position_Manager_Entity *manager;
+        Eina_Rect last;
+
+        manager = efl_add(klasses[k], win,
+                          efl_ui_layout_orientation_set(efl_added, EFL_UI_LAYOUT_ORIENTATION_VERTICAL));
+        efl_ui_position_manager_entity_data_access_set(manager, win, NULL, _cache_object_cb, NULL,
+                                                       NULL, _cache_size_cb, NULL, _cache_count);
+        efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 10, 100));
+        last = efl_ui_position_manager_entity_position_single_item(manager, 9);
+        for (i = 0; i < EINA_C_ARRAY_LENGTH(unfit); i++)
+          {
+             Eina_Slice steps = { .len = sizeof (unfit[i]), .mem = unfit + i };
+             Eina_Rect now;
+
+             EXPECT_ERROR_START;
+             efl_ui_position_manager_entity_items_changed(manager, steps);
+             EXPECT_ERROR_END;
+             now = efl_ui_position_manager_entity_position_single_item(manager, 9);
+             ck_assert_int_eq(now.y, last.y);
+             ck_assert_int_eq(now.h, last.h);
+          }
+        efl_del(manager);
+     }
 }
 EFL_END_TEST
 
@@ -1802,7 +1982,7 @@ EFL_START_TEST(test_efl_ui_position_manager_list_partial_fill)
         memmove(_cache_sizes + 5, _cache_sizes + 4, (_cache_count - 4) * sizeof (int));
         _cache_sizes[5] = 30 + i;
         _cache_count++;
-        efl_ui_position_manager_entity_item_added(manager, 5, NULL);
+        _item_added(manager, 5);
      }
    _cache_places_check(manager);
 
@@ -1974,7 +2154,7 @@ _diff_run(unsigned int seed, unsigned int steps, unsigned int range)
                         (_diff_count - at) * sizeof (unsigned int));
                 _diff_measured[at] = (seed >> 20) % 3 ? 0 : 5 + (seed >> 16) % 60;
                 _diff_count++;
-                efl_ui_position_manager_entity_item_added(manager, at, NULL);
+                _item_added(manager, at);
                 break;
              }
            case 2:
@@ -1984,7 +2164,7 @@ _diff_run(unsigned int seed, unsigned int steps, unsigned int range)
                 memmove(_diff_measured + idx, _diff_measured + idx + 1,
                         (_diff_count - idx - 1) * sizeof (unsigned int));
                 _diff_count--;
-                efl_ui_position_manager_entity_item_removed(manager, idx, NULL);
+                _item_removed(manager, idx);
                 break;
              }
            case 4: /* all removed, then some come */
@@ -1993,14 +2173,14 @@ _diff_run(unsigned int seed, unsigned int steps, unsigned int range)
                 while (_diff_count)
                   {
                      _diff_count--;
-                     efl_ui_position_manager_entity_item_removed(manager, _diff_count, NULL);
+                     _item_removed(manager, _diff_count);
                   }
                 _diff_check(win, manager, step);
                 for (i = 0; i < 3; i++)
                   {
                      _diff_measured[i] = 0;
                      _diff_count++;
-                     efl_ui_position_manager_entity_item_added(manager, i, NULL);
+                     _item_added(manager, i);
                   }
                 break;
              }
@@ -2063,7 +2243,7 @@ EFL_START_TEST(test_efl_ui_position_manager_list_estimate_stable)
    memmove(_diff_measured + 301, _diff_measured + 300, (_diff_count - 300) * sizeof (unsigned int));
    _diff_measured[300] = 0;
    _diff_count++;
-   efl_ui_position_manager_entity_item_added(manager, 300, NULL);
+   _item_added(manager, 300);
    ecore_main_loop_iterate();
    efl_ui_position_manager_entity_position_single_item(manager, 0);
    ck_assert_uint_lt(_diff_asked, rows / 4);
@@ -2093,7 +2273,7 @@ EFL_START_TEST(test_efl_ui_position_manager_list_estimate_stable)
    _diff_asked = 0;
    memmove(_diff_measured + 5, _diff_measured + 6, (_diff_count - 6) * sizeof (unsigned int));
    _diff_count--;
-   efl_ui_position_manager_entity_item_removed(manager, 5, NULL);
+   _item_removed(manager, 5);
    ecore_main_loop_iterate();
    efl_ui_position_manager_entity_position_single_item(manager, 0);
    ck_assert_uint_ge(_diff_asked, rows);
@@ -2192,14 +2372,14 @@ _grid_groups_follow(Eina_Bool plain_after_group)
              memmove(_grid_kinds + idx + 1, _grid_kinds + idx, _cache_count - idx);
              _grid_kinds[idx] = kind;
              _cache_count++;
-             efl_ui_position_manager_entity_item_added(manager, idx, item);
+             _item_added(manager, idx);
           }
         else if (_cache_count > 4)
           {
              idx %= _cache_count;
              memmove(_grid_kinds + idx, _grid_kinds + idx + 1, _cache_count - idx - 1);
              _cache_count--;
-             efl_ui_position_manager_entity_item_removed(manager, idx, item);
+             _item_removed(manager, idx);
           }
 
         check = !((seed >> 20) % 2);
@@ -2234,6 +2414,90 @@ EFL_END_TEST
 EFL_START_TEST(test_efl_ui_position_manager_grid_groups_follow_plain_after_group)
 {
    _grid_groups_follow(EINA_TRUE);
+}
+EFL_END_TEST
+
+// A grid given the final items at once places every item as this one does
+static void
+_grid_same_as_fresh(Efl_Ui_Win *win, Efl_Ui_Position_Manager_Entity *manager)
+{
+   Efl_Ui_Position_Manager_Entity *fresh = _grid_manager_add(win);
+   unsigned int i;
+
+   for (i = 0; i < _cache_count; i++)
+     {
+        Eina_Rect a, b;
+
+        if (_grid_kinds[i] == 1) continue;
+        a = efl_ui_position_manager_entity_position_single_item(manager, i);
+        b = efl_ui_position_manager_entity_position_single_item(fresh, i);
+        ck_assert_int_eq(a.x, b.x);
+        ck_assert_int_eq(a.y, b.y);
+        ck_assert_int_eq(a.w, b.w);
+        ck_assert_int_eq(a.h, b.h);
+     }
+   efl_del(fresh);
+}
+
+static void
+_grid_tell(Efl_Ui_Position_Manager_Entity *manager, const Efl_Model_Children_Step *steps,
+           unsigned int count)
+{
+   Eina_Slice slice = { .len = count * sizeof (Efl_Model_Children_Step), .mem = steps };
+
+   efl_ui_position_manager_entity_items_changed(manager, slice);
+}
+
+/* A batch of several steps, and reorders that keep or break the groups */
+EFL_START_TEST(test_efl_ui_position_manager_grid_batches)
+{
+   static const unsigned char start[] = { 0, 0, 1, 2, 2, 2, 1, 2, 2, 2, 2, 2 };
+   static const unsigned char swapped[] = { 0, 0, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2 };
+   // The two groups trade places: 4 items, then 6
+   const unsigned int groups[] = { 8, 9, 10, 11, 2, 3, 4, 5, 6, 7 };
+   const unsigned int members[] = { 5, 3, 4 };
+   const Efl_Model_Children_Step group_swap =
+     { .index = 2, .removed = 10, .added = 10, .moved = { sizeof (groups), { groups } } };
+   const Efl_Model_Children_Step member_turn =
+     { .index = 3, .removed = 3, .added = 3, .moved = { sizeof (members), { members } } };
+   const Efl_Model_Children_Step splices[] =
+     {
+        { .index = 0, .removed = 1, .added = 0 },
+        { .index = 2, .removed = 0, .added = 2 },
+        { .index = 10, .removed = 2, .added = 0 },
+     };
+   Efl_Ui_Position_Manager_Entity *manager;
+   Efl_Ui_Win *win;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   _cache_dummy = efl_add(EFL_UI_BUTTON_CLASS, win);
+   memcpy(_grid_kinds, start, sizeof (start));
+   _cache_count = sizeof (start);
+   manager = _grid_manager_add(win);
+   _grid_same_as_fresh(win, manager);
+
+   // Members of one group changing places ask for no size
+   ecore_main_loop_iterate();
+   _grid_asked = 0;
+   _grid_tell(manager, &member_turn, 1);
+   ck_assert_uint_eq(_grid_asked, 0);
+   ecore_main_loop_iterate();
+   _grid_same_as_fresh(win, manager);
+
+   memcpy(_grid_kinds, swapped, sizeof (swapped));
+   _grid_tell(manager, &group_swap, 1);
+   _grid_same_as_fresh(win, manager);
+
+   // One plain item goes, two members come in the first group, two leave the second
+   {
+      static const unsigned char after[] = { 0, 1, 2, 2, 2, 2, 2, 2, 2, 1, 2 };
+
+      memcpy(_grid_kinds, after, sizeof (after));
+      _cache_count = sizeof (after);
+   }
+   _grid_tell(manager, splices, EINA_C_ARRAY_LENGTH(splices));
+   _grid_same_as_fresh(win, manager);
+   efl_del(manager);
 }
 EFL_END_TEST
 
@@ -2278,7 +2542,7 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_group_header_unmeasured)
                                                   NULL, _unmeasured_size_cb, NULL, 0);
    efl_ui_position_manager_entity_viewport_set(manager, EINA_RECT(0, 0, 200, 300));
    _cache_count = 1;
-   efl_ui_position_manager_entity_item_added(manager, 0, _cache_dummy);
+   _item_added(manager, 0);
    for (step = 0; step < 5; step++)
      {
         ecore_main_loop_iterate();
@@ -2288,7 +2552,7 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_group_header_unmeasured)
 
    _sizes_unmeasured = EINA_TRUE;
    _cache_count = 2;
-   efl_ui_position_manager_entity_item_added(manager, 0, _cache_dummy);
+   _item_added(manager, 0);
    geom = efl_ui_position_manager_entity_position_single_item(manager, 0);
    ck_assert_int_eq(geom.x, 0);
    ck_assert_int_eq(geom.y, 0);
@@ -2324,7 +2588,7 @@ _grid_appends_asked(unsigned int appends, Efl_Ui_Win *win, Efl_Gfx_Entity *item)
      {
         _grid_kinds[_cache_count] = 0;
         _cache_count++;
-        efl_ui_position_manager_entity_item_added(manager, _cache_count - 1, item);
+        _item_added(manager, _cache_count - 1);
         efl_ui_position_manager_entity_position_single_item(manager, _cache_count - 1);
      }
    i = _grid_asked;
@@ -2679,13 +2943,13 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_min_size_goes_down)
    // One of the two biggest goes: nothing changes
    memmove(_cache_sizes + 1, _cache_sizes + 2, 3 * sizeof (int));
    _cache_count--;
-   efl_ui_position_manager_entity_item_removed(manager, 1, _cache_dummy);
+   _item_removed(manager, 1);
    ecore_main_loop_iterate();
    ck_assert_int_eq(efl_ui_position_manager_entity_position_single_item(manager, 0).w, 90);
 
    // The last of them
    _cache_count--;
-   efl_ui_position_manager_entity_item_removed(manager, _cache_count, _cache_dummy);
+   _item_removed(manager, _cache_count);
    ecore_main_loop_iterate();
    ck_assert_int_eq(efl_ui_position_manager_entity_position_single_item(manager, 0).w, 60);
    ck_assert_int_eq(_gridw_min_w, 60);
@@ -2760,7 +3024,7 @@ EFL_START_TEST(test_efl_ui_position_manager_grid_min_size_known_only)
      {
         _cache_sizes[i] = widths[i + 1];
      }
-   efl_ui_position_manager_entity_item_removed(manager, 1, _cache_dummy);
+   _item_removed(manager, 1);
    ecore_main_loop_iterate();
    ck_assert_uint_gt(_known_calls, 0);
    ck_assert_uint_eq(_full_calls, 0);
@@ -3674,11 +3938,14 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_remove_last_row);
    tcase_add_test(tc, test_efl_ui_collection_view_exact_model_jump);
    tcase_add_test(tc, test_efl_ui_position_manager_list_cache_follows);
+   tcase_add_test(tc, test_efl_ui_position_manager_list_batches);
+   tcase_add_test(tc, test_efl_ui_position_manager_unfit_steps);
    tcase_add_test(tc, test_efl_ui_collection_view_many_single_adds);
    tcase_add_test(tc, test_efl_ui_position_manager_list_cache_shared_size);
    tcase_add_test(tc, test_efl_ui_position_manager_list_partial_fill);
    tcase_add_test(tc, test_efl_ui_position_manager_list_differential);
    tcase_add_test(tc, test_efl_ui_position_manager_list_estimate_stable);
+   tcase_add_test(tc, test_efl_ui_position_manager_grid_batches);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_groups_follow);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_groups_follow_plain_after_group);
    tcase_add_test(tc, test_efl_ui_position_manager_grid_group_appends_linear);
