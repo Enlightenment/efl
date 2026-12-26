@@ -4877,6 +4877,112 @@ EFL_START_TEST(efl_test_filter_model_insert_row)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_test_filter_model_children_changed)
+{
+   const int values[] = { 11, 12, 13, 15 };
+   const int kept[] = { 9, 11, 15 };
+   Children_Seen seen;
+   Eo *base, *filter, *top;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_filter_cb);
+   top = efl_add_ref(EFL_COMPOSITE_MODEL_CLASS, efl_main_loop_get(),
+                     efl_ui_view_model_set(efl_added, filter));
+   _children_seen_watch(top, &seen, 0);
+   _settle();
+
+   // The first listing is one batch of the three rows kept
+   ck_assert_uint_eq(seen.events, 1);
+   _children_seen_check(&seen, 0, 0, 0, 3);
+
+   // A row not kept comes and goes: nothing is told
+   _list_row_insert(base, 1, 14, EINA_TRUE);
+   _settle();
+   _list_row_remove(base, 1);
+   ck_assert_uint_eq(seen.events, 1);
+
+   // 9 is kept in front of them, then 13 goes, at its index in the filter
+   _list_row_insert(base, 0, 9, EINA_TRUE);
+   _settle();
+   _list_row_remove(base, 3);
+   ck_assert_uint_eq(seen.events, 3);
+   _children_seen_check(&seen, 1, 0, 0, 1);
+   _children_seen_check(&seen, 2, 2, 1, 0);
+   _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
+
+   efl_unref(top);
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
+/* A source that raises children,changed itself: what is heard is the batch in
+ * the indices of the filter, once. */
+EFL_START_TEST(efl_test_filter_model_source_batch)
+{
+   const int values[] = { 12, 11, 13 };
+   Children_Seen seen;
+   Eo *base, *filter, *rows[3];
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(values); i++)
+     {
+        Eina_Value v = eina_value_int_init(values[i]);
+
+        rows[i] = efl_model_child_add(base);
+        efl_model_property_set(rows[i], "value", &v);
+     }
+   filter = _filter_new(base, _odd_filter_cb);
+   _children_seen_watch(filter, &seen, 0);
+   _settle();
+
+   // 13 is the second of those kept
+   efl_model_child_del(base, rows[2]);
+   ck_assert_uint_eq(seen.events, 2);
+   _children_seen_check(&seen, 0, 0, 0, 2);
+   _children_seen_check(&seen, 1, 1, 1, 0);
+   efl_model_child_del(base, rows[0]);
+   ck_assert_uint_eq(seen.events, 2);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_events_count_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   unsigned int *count = data;
+
+   (*count)++;
+}
+
+// Another listener of the source, which the filter must not cut off
+EFL_START_TEST(efl_test_filter_model_source_listeners)
+{
+   unsigned int batches = 0, counts = 0;
+   Eo *base, *filter, *row;
+
+   base = _list_base_new(NULL, 0);
+   row = efl_model_child_add(base);
+   filter = _filter_new(base, _odd_filter_cb);
+   _settle();
+
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, _events_count_cb, &batches);
+   efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _events_count_cb, &counts);
+   efl_model_child_del(base, row);
+   efl_model_child_add(base);
+   _settle();
+
+   ck_assert_uint_eq(batches, 2);
+   ck_assert_uint_eq(counts, 2);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 static void
 _filter_kept_row(void *data, const Efl_Event *event)
 {
@@ -5319,6 +5425,9 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_remove_pending_slice);
    tcase_add_test(tc, efl_test_filter_model_insert_in_order);
    tcase_add_test(tc, efl_test_filter_model_decided_out_of_order);
+   tcase_add_test(tc, efl_test_filter_model_children_changed);
+   tcase_add_test(tc, efl_test_filter_model_source_batch);
+   tcase_add_test(tc, efl_test_filter_model_source_listeners);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);

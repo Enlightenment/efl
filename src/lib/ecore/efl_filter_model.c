@@ -7,6 +7,7 @@
 #include <Efl_Core.h>
 
 #include "ecore_internal.h"
+#include "Efl_Internal.h"
 
 // The source index of a row that left the source before being decided on
 #define FILTER_NO_INDEX UINT_MAX
@@ -41,6 +42,9 @@ struct _Efl_Filter_Model_Data
       Eina_Free_Cb free_cb;
       unsigned int count;
    } filter;
+
+   // What the children shown changed by, not told of yet
+   Efl_Model_Children_Changes changes;
 
    unsigned int counted;
    unsigned int initial_count;
@@ -241,6 +245,7 @@ _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
         ret = eina_value_bool_init(EINA_FALSE);
         goto end;
      }
+   _efl_model_children_changes_splice(&r->pd->changes, mapping->mapped, 0, 1);
 
    child = _efl_filter_lookup(efl_class_get(r->parent), r->parent, r->child, mapping);
    if (!child) goto end;
@@ -251,6 +256,7 @@ _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
    efl_event_callback_call(r->parent, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
    if (cevt.index + 1 < r->pd->filter.count)
      _filter_children_moved(r->parent, cevt.index);
+   _efl_model_children_changes_raise(&r->pd->changes, r->parent);
    efl_event_callback_call(r->parent, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 
    efl_unref(cevt.child);
@@ -441,6 +447,7 @@ _efl_filter_model_child_removed(void *data, const Efl_Event *event)
    // The listeners count the rows that are shown
    removed = mapping->mapped;
    ev->index = removed;
+   _efl_model_children_changes_splice(&pd->changes, removed, 1, 0);
 
    pd->mapping = eina_rbtree_inline_remove(pd->mapping, EINA_RBTREE_GET(mapping),
                                            _filter_mapping_cmp_cb, NULL);
@@ -470,6 +477,55 @@ EFL_CALLBACKS_ARRAY_DEFINE(filters_callbacks,
                            { EFL_MODEL_EVENT_CHILD_ADDED, _efl_filter_model_child_added },
                            { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_filter_model_child_removed });
 
+/* The batch of the source is in its indices: the one in the filter's is raised
+ * in its place, the removals in it having been heard one by one before. */
+static void
+_efl_filter_model_source_children_changed(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Eo *obj = data;
+   Efl_Filter_Model_Data *pd = efl_data_scope_get(obj, EFL_FILTER_MODEL_CLASS);
+
+   _efl_model_children_changes_raise(&pd->changes, obj);
+}
+
+// A source that does not raise children,changed only tells of the count
+static void
+_efl_filter_model_source_count_changed(void *data, const Efl_Event *event)
+{
+   Efl_Filter_Model_Data *pd = data;
+
+   _efl_model_children_changes_raise(&pd->changes, event->object);
+}
+
+static void
+_efl_filter_model_efl_ui_view_model_set(Eo *obj, Efl_Filter_Model_Data *pd EINA_UNUSED,
+                                        Efl_Model *model)
+{
+   Eina_Bool unset = !efl_ui_view_model_get(obj);
+
+   efl_ui_view_model_set(efl_super(obj, EFL_FILTER_MODEL_CLASS), model);
+   if (!unset || !model || (efl_ui_view_model_get(obj) != model)) return;
+
+   // Heard from here, not passed on by the composite this model is
+   efl_event_callback_forwarder_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, obj);
+   efl_event_callback_priority_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE,
+                                   _efl_filter_model_source_children_changed, obj);
+}
+
+static Efl_Object *
+_efl_filter_model_efl_object_constructor(Eo *obj, Efl_Filter_Model_Data *pd)
+{
+   obj = efl_constructor(efl_super(obj, EFL_FILTER_MODEL_CLASS));
+   if (!obj) return NULL;
+
+   // Ahead of the listeners, as the callbacks that watch the rows are
+   efl_event_callback_priority_add(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, SHRT_MIN,
+                                   _efl_filter_model_source_count_changed, pd);
+
+   return obj;
+}
+
 static void
 _efl_filter_model_initial_clear(Efl_Filter_Model_Data *pd)
 {
@@ -481,8 +537,15 @@ _efl_filter_model_initial_clear(Efl_Filter_Model_Data *pd)
 static void
 _efl_filter_model_efl_object_destructor(Eo *obj, Efl_Filter_Model_Data *pd)
 {
+   Eo *source = efl_ui_view_model_get(obj);
+
+   if (source)
+     efl_event_callback_del(source, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                            _efl_filter_model_source_children_changed, obj);
+
    eina_rbtree_delete(pd->mapping, _rbtree_free_cb, NULL);
    _efl_filter_model_initial_clear(pd);
+   _efl_model_children_changes_clear(&pd->changes);
 
    if (pd->self)
      {
@@ -637,6 +700,7 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
 
         mapping = _filter_mapping_add(pd, source);
         if (!mapping) continue;
+        _efl_model_children_changes_splice(&pd->changes, mapping->mapped, 0, 1);
 
         cevt.index = mapping->mapped;
         cevt.child = _efl_filter_lookup(efl_class_get(o), o, req->targets[i], mapping);
@@ -653,6 +717,7 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
    if (moved_after != FILTER_NO_INDEX)
      _filter_children_moved(o, moved_after);
 
+   _efl_model_children_changes_raise(&pd->changes, o);
    if (pcount != pd->filter.count)
      efl_event_callback_call(o, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 

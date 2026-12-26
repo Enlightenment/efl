@@ -38,7 +38,9 @@ class Efl.Filter_Model extends Efl.Composite_Model
       }
    }
    implements {
+      Efl.Object.constructor;
       Efl.Object.destructor;
+      Efl.Ui.View.model { set; }
       Efl.Model.children_slice_get;
       Efl.Model.children_count { get; }
       Efl.Model.property { get; }
