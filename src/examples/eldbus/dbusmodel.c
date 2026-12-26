@@ -127,28 +127,34 @@ _slice(void *data, const Eina_Value v,
 }
 
 static void
-_on_child_added(void *data EINA_UNUSED, const Efl_Event *event)
+_on_children_changed(void *data EINA_UNUSED, const Efl_Event *event)
 {
-   Efl_Model_Children_Event *ev = event->info;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
 
-   printf("Children Added: %i\n", ev->index);
+   for (i = 0; i < count; i++, step++)
+     {
+        if (step->moved.len)
+          {
+             printf("Children Reordered: %u from %u\n", step->added, step->index);
+             continue;
+          }
+        printf("Children Changed at %u: %u removed, %u added\n",
+               step->index, step->removed, step->added);
+        if (!step->added) continue;
 
-   eina_future_then(efl_model_children_slice_get(event->object, ev->index, 1),
-                    _slice, (void*)(uintptr_t) ev->index);
-}
-
-static void
-_on_child_removed(void *data EINA_UNUSED, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-
-   printf("Children Removed: %u\n", ev->index);
+        /* The index is the one of the step: a later step of the batch could
+           move these children again. An Eldbus model only adds or removes,
+           so it is where they still are. */
+        eina_future_then(efl_model_children_slice_get(event->object, step->index, step->added),
+                         _slice, (void*)(uintptr_t) step->index);
+     }
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(event_cbs,
                            { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _on_properties_changed },
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _on_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _on_child_removed });
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED, _on_children_changed });
 
 static const Ecore_Getopt options = {
   "dbusmodel", /* program name */
