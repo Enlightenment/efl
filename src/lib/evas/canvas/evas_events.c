@@ -82,9 +82,8 @@ _evas_input_cause_current(const Evas_Public_Data *e)
 }
 
 /* An event dispatched from the main loop is the cause of the reactions to
- * it. One dispatched while the canvas reacts to something else, a pointer
- * move evas or a toolkit makes up after a change, is part of that: it has
- * the cause of what it is dispatched from, or none. */
+ * it. An event dispatched while a cause is already pushed, such as a pointer
+ * move evas or a toolkit makes up after a change, inherits that cause. */
 static void
 _evas_input_cause_dispatch_push(Evas_Public_Data *e, unsigned int timestamp)
 {
@@ -94,8 +93,8 @@ _evas_input_cause_dispatch_push(Evas_Public_Data *e, unsigned int timestamp)
    else _evas_input_cause_push(e, timestamp);
 }
 
-/* A change made now: the event the canvas reacts to, if any, is in the next
- * render. The timestamps are compared so that they can wrap around. */
+/* A change made now reacts to the current input event, if any, in the next
+ * render. Timestamps are compared modulo 2^32 so that they can wrap around. */
 void
 _evas_input_cause_change(Evas_Public_Data *e)
 {
@@ -1878,7 +1877,7 @@ _canvas_event_feed_mouse_down_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Da
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -2185,7 +2184,7 @@ _canvas_event_feed_mouse_up_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -2330,7 +2329,7 @@ _canvas_event_feed_mouse_cancel_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_
    *ev = save;
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_cancel_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -2440,7 +2439,7 @@ _canvas_event_feed_mouse_wheel_dispatch(Eo *eo_e, Efl_Input_Pointer_Data *pe)
    _evas_unwalk(e);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_wheel_internal(Eo *eo_e, Efl_Input_Pointer_Data *pe)
 {
@@ -2911,7 +2910,7 @@ nogrep:
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -3068,7 +3067,7 @@ _canvas_event_feed_mouse_in_dispatch(Evas *eo_e, Efl_Input_Pointer_Data *ev)
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_in_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
 {
@@ -3177,7 +3176,7 @@ _canvas_event_feed_mouse_out_dispatch(Evas *eo_e, Efl_Input_Pointer_Data *ev)
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_mouse_out_internal(Evas *eo_e, Efl_Input_Pointer_Data *ev)
 {
@@ -3335,7 +3334,7 @@ _canvas_event_feed_multi_down_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Da
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_multi_down_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -3435,7 +3434,7 @@ _canvas_event_feed_multi_up_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Data
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_multi_up_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -3680,7 +3679,7 @@ _canvas_event_feed_multi_move_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_Da
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_multi_move_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {
@@ -3850,7 +3849,7 @@ _canvas_event_feed_key_down_dispatch(Evas_Public_Data *e, Efl_Input_Key_Data *ev
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_key_down_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
 {
@@ -3956,7 +3955,7 @@ _canvas_event_feed_key_up_dispatch(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_key_up_internal(Evas_Public_Data *e, Efl_Input_Key_Data *ev)
 {
@@ -4141,7 +4140,7 @@ _canvas_event_feed_axis_update_dispatch(Evas_Public_Data *e, Efl_Input_Pointer_D
    if (ev->device) efl_unref(ev->device);
 }
 
-/* The reactions to the event are its effect, see evas_input_cause_push() */
+/* Changes made by the event callbacks react to it, see evas_input_cause_push(). */
 static void
 _canvas_event_feed_axis_update_internal(Evas_Public_Data *e, Efl_Input_Pointer_Data *ev)
 {

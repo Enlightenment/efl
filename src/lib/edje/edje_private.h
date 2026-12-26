@@ -2290,8 +2290,8 @@ struct _Edje_Message
    Edje              *edje;
    unsigned char     *msg;
    int                id;
-   /* The input event the canvas reacted to when the message was sent, its
-    * handling is the effect of too, see evas_input_cause_push() */
+   /* Timestamp of the input event the canvas was reacting to when the
+    * message was sent; meaningful only when has_input_cause is set. */
    unsigned int       input_cause;
    Eina_Bool          has_input_cause : 1;
    Eina_Bool          in_tmp_msgq :  1;

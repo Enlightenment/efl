@@ -1662,7 +1662,9 @@ EAPI Eina_Bool ecore_wl2_window_resizing_get(Ecore_Wl2_Window *window);
  *
  * If the compositor supports efl_input_ack_v1, the input events the
  * application has handled by now are what the next commit that carries a
- * buffer tells the compositor the new content reflects.
+ * buffer tells the compositor the new content reflects. Their timestamps
+ * are in milliseconds on the same 32-bit wrapping clock as the Wayland input
+ * events.
  *
  * @param window The window whose state we want to latch
  *
@@ -1686,12 +1688,15 @@ EAPI void ecore_wl2_window_update_begin(Ecore_Wl2_Window *window);
  *
  * @param window The window whose update began
  * @param reflects EINA_FALSE if the update reflects no input
- * @param time The time of the latest input event it reflects, as the event
- *        gave it
+ * @param timestamp Timestamp of the latest input event the update reflects,
+ *        in milliseconds on the same 32-bit wrapping clock as the Wayland
+ *        input event timestamps (wl_pointer, wl_keyboard, wl_touch). It is
+ *        sent unchanged to efl_input_ack_v1.set_time. Ignored when reflects
+ *        is EINA_FALSE.
  *
  * @since 1.30
  */
-EAPI void ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int time);
+EAPI void ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int timestamp);
 
 # endif
 

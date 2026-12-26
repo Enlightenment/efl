@@ -910,9 +910,10 @@ _edje_message_handle(Edje_Message *em)
    embryo_program_vm_pop(em->edje->collection->script);
 }
 
-/* What a message makes change is the effect of the input event it was sent
- * in reaction to, a transition it starts included. The canvas is held, as
- * what the message calls may delete the window. */
+/* Handling the message is the effect of the input event the canvas was
+ * reacting to when the message was sent, including any transition the
+ * message starts. Hold the canvas because callbacks the message runs may
+ * destroy the window. */
 void
 _edje_message_process(Edje_Message *em)
 {

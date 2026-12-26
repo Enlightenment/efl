@@ -1800,11 +1800,11 @@ ecore_wl2_window_update_begin(Ecore_Wl2_Window *window)
 }
 
 EAPI void
-ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int time)
+ecore_wl2_window_update_input_set(Ecore_Wl2_Window *window, Eina_Bool reflects, unsigned int timestamp)
 {
    EINA_SAFETY_ON_NULL_RETURN(window);
 
-   window->input_ack.latched = time;
+   window->input_ack.latched = timestamp;
    window->input_ack.latched_valid = reflects;
 }
 

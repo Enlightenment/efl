@@ -466,9 +466,10 @@ struct _Evas_Public_Data
    Evas_Modifier  modifiers;
    Evas_Lock      locks;
    unsigned int   last_timestamp;
-   /* The input events changes react to, see evas_input_cause_push(): the
-    * timestamps pushed, the latest of the changes not rendered yet, and the
-    * latest of those the render under way took */
+   /* Input events the current changes react to, see
+    * evas_input_cause_push(): the pushed timestamps, the latest cause among
+    * the changes not rendered yet, and the latest cause taken by the render
+    * in progress. */
    Eina_Inarray  *input_cause_stack;
    struct
      {
