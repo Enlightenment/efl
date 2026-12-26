@@ -44,6 +44,7 @@ struct _Efl_Ui_Select_Model_Data
    // Set while the unselects that going to none asks for are applied: they are not a manual
    // deselection, and nothing takes the place of what they unselect
    Eina_Bool clearing : 1;
+   Eina_Bool batched : 1; // a batch told of the next count event
 };
 
 typedef struct
@@ -149,54 +150,79 @@ _pick_set(Efl_Ui_Select_Model_Data *pd, unsigned int index, unsigned int seq)
    eina_inarray_insert_at(pd->picks, at, &pick);
 }
 
-// A row came (added) or went at index: the rows above are one further or one closer
-static void
-_picks_shift(Efl_Ui_Select_Model_Data *pd, unsigned int index, Eina_Bool added)
+static int
+_picks_cmp(const void *a, const void *b)
 {
-   Eina_Bool found;
-   unsigned int at, i, count;
+   const Select_Pick *pa = a;
+   const Select_Pick *pb = b;
+
+   return (pa->index > pb->index) - (pa->index < pb->index);
+}
+
+// The picks go where their rows went, and those of the rows that left are dropped
+static void
+_picks_follow(Efl_Ui_Select_Model_Data *pd, const Eina_Slice *steps)
+{
+   unsigned int i, kept = 0, count, last = 0;
+   Eina_Bool sorted = EINA_TRUE;
 
    if (!pd->picks) return;
-   at = _picks_find(pd, index, &found);
-   if (found && !added) eina_inarray_remove_at(pd->picks, at);
    count = eina_inarray_count(pd->picks);
-   for (i = at; i < count; i++)
+   for (i = 0; i < count; i++)
      {
-        Select_Pick *p = eina_inarray_nth(pd->picks, i);
+        Select_Pick pick = *(Select_Pick *) eina_inarray_nth(pd->picks, i);
 
-        if (added)
-          {
-             p->index++;
-          }
-        else
-          {
-             p->index--;
-          }
+        pick.index = efl_model_children_steps_index_follow(steps, pick.index);
+        if (pick.index == EFL_MODEL_INDEX_GONE) continue;
+        if (pick.index < last) sorted = EINA_FALSE;
+        last = pick.index;
+        *(Select_Pick *) eina_inarray_nth(pd->picks, kept++) = pick;
      }
+   while (eina_inarray_count(pd->picks) > kept)
+     eina_inarray_pop(pd->picks);
+   // Only a reorder changes which of two picks comes first
+   if (!sorted) eina_inarray_sort(pd->picks, _picks_cmp);
 }
 
+// The composite gave the rows that left no index: they are not selected nor to fall back to
 static void
-_efl_ui_select_model_child_added(void *data, const Efl_Event *event)
+_removed_rows_drop(Eo *obj, Efl_Ui_Select_Model_Data *pd)
 {
-   Efl_Ui_Select_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
-
-   if (!pd->parent) _picks_shift(pd, ev->index, EINA_TRUE);
-}
-
-static void
-_efl_ui_select_model_child_removed(void *data, const Efl_Event *event)
-{
-   Efl_Ui_Select_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
-
-   if (!pd->parent) _picks_shift(pd, ev->index, EINA_FALSE);
-   // A row that left is not what to fall back to
-   if (pd->fallback_model && (ev->child == pd->fallback_model))
+   if (pd->fallback_model &&
+       (efl_composite_model_index_get(pd->fallback_model) == EFL_MODEL_INDEX_GONE))
      efl_replace(&pd->fallback_model, NULL);
-   if (ev->child == pd->last_model)
-     _efl_ui_select_model_apply_last_model(event->object, pd, NULL);
+   if (pd->last_model &&
+       (efl_composite_model_index_get(pd->last_model) == EFL_MODEL_INDEX_GONE))
+     _efl_ui_select_model_apply_last_model(obj, pd, NULL);
 }
+
+static void
+_efl_ui_select_model_children_changed(void *data, const Efl_Event *event)
+{
+   Efl_Ui_Select_Model_Data *pd = data;
+
+   pd->batched = _efl_model_children_steps_count_changed(event->info);
+   if (!pd->parent) _picks_follow(pd, event->info);
+   _removed_rows_drop(event->object, pd);
+}
+
+static void
+_efl_ui_select_model_children_count_changed(void *data, const Efl_Event *event)
+{
+   Efl_Ui_Select_Model_Data *pd = data;
+
+   // No batch came before: nothing says which row went where
+   if (!pd->batched && pd->picks) eina_inarray_flush(pd->picks);
+   pd->batched = EINA_FALSE;
+   _removed_rows_drop(event->object, pd);
+}
+
+// SHRT_MIN: the selection follows the children before anyone is told of them
+EFL_CALLBACKS_ARRAY_DEFINE(select_changes_callbacks,
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                             _efl_ui_select_model_children_changed },
+                           { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
+                             _efl_ui_select_model_children_count_changed });
 
 static Eo*
 _efl_ui_select_model_efl_object_constructor(Eo *obj,
@@ -208,8 +234,7 @@ _efl_ui_select_model_efl_object_constructor(Eo *obj,
 
    efl_boolean_model_boolean_add(obj, "selected", EINA_FALSE);
 
-   efl_event_callback_add(obj, EFL_MODEL_EVENT_CHILD_ADDED, _efl_ui_select_model_child_added, pd);
-   efl_event_callback_add(obj, EFL_MODEL_EVENT_CHILD_REMOVED, _efl_ui_select_model_child_removed, pd);
+   efl_event_callback_array_priority_add(obj, select_changes_callbacks(), SHRT_MIN, pd);
 
    /* Same default as Efl.Ui.Collection: unselecting what is selected is
       allowed until someone says otherwise. */

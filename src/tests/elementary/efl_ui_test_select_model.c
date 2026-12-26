@@ -1328,6 +1328,148 @@ _rows_free(Efl_Model *model, Efl_Model *base, Eo **rows)
 }
 
 // A fallback whose row leaves the model is no fallback any more.
+/* The changes a model that can name them raises: a batch of steps. */
+static void
+_select_batch_raise(Efl_Model *model, unsigned int index, unsigned int removed,
+                    unsigned int added, const unsigned int *moved)
+{
+   Efl_Model_Children_Step step = { .index = index, .removed = removed, .added = added };
+   Eina_Slice slice = { sizeof (step), { &step } };
+
+   if (moved)
+     {
+        step.moved.len = removed * sizeof (unsigned int);
+        step.moved.mem = moved;
+     }
+   efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+}
+
+static unsigned int
+_child_selected_get(Efl_Model *model)
+{
+   Eina_Value *value = efl_model_property_get(model, "child.selected");
+   unsigned long index = EFL_MODEL_INDEX_GONE;
+
+   if (eina_value_type_get(value) != EINA_VALUE_TYPE_ERROR)
+     ck_assert(eina_value_ulong_convert(value, &index));
+   eina_value_free(value);
+
+   return index;
+}
+
+/* The selected row and the fallback leave with a batch that says nothing but
+ * where: neither is kept. */
+EFL_START_TEST(efl_test_select_model_batch_removes_selected_and_fallback)
+{
+   Efl_Model *base_model, *model;
+   Eo *rows[4] = { NULL, NULL, NULL, NULL };
+   unsigned int i;
+
+   model = _rows_model_new(&base_model, rows, EFL_UI_SELECT_MODE_SINGLE);
+   efl_ui_selectable_fallback_selection_set(model, rows[1]);
+   _row_select(rows[2]);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(_child_selected_get(model), 2);
+
+   // A row in front of the selected one, then the fallback goes
+   _select_batch_raise(base_model, 0, 0, 1, NULL);
+   ck_assert_uint_eq(_child_selected_get(model), 3);
+   _select_batch_raise(base_model, 2, 1, 0, NULL);
+   ck_assert_ptr_null(efl_ui_selectable_fallback_selection_get(model));
+   ck_assert_uint_eq(_child_selected_get(model), 2);
+
+   // And the selected one
+   _select_batch_raise(base_model, 2, 1, 0, NULL);
+   ck_assert_uint_eq(_child_selected_get(model), EFL_MODEL_INDEX_GONE);
+   ck_assert_ptr_null(efl_ui_selectable_last_selected_get(model));
+
+   _rows_free(model, base_model, rows);
+}
+EFL_END_TEST
+
+// A pick waiting for a clear goes with its row through a reorder
+EFL_START_TEST(efl_test_select_model_pick_follows_reorder)
+{
+   const unsigned int moved[] = { 2, 1, 0 };
+   Efl_Model *base_model, *model;
+   Eo *rows[4] = { NULL, NULL, NULL, NULL };
+   unsigned int i, first = 99;
+
+   model = _rows_model_new(&base_model, rows, EFL_UI_SELECT_MODE_MULTI);
+   _row_select(rows[2]);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_NONE);
+   efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
+   _row_select(rows[2]);
+   _select_batch_raise(base_model, 0, 3, 3, moved);
+   for (i = 0; i < 16; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_int_eq(_selected_count(model, &first), 1);
+   ck_assert_int_eq(first, 0);
+   ck_assert_uint_eq(efl_composite_model_index_get(rows[2]), 0);
+
+   _rows_free(model, base_model, rows);
+}
+EFL_END_TEST
+
+// A source that only says its count changed may have replaced every row
+EFL_START_TEST(efl_test_select_model_bare_count_clears)
+{
+   Efl_Model *base_model, *model;
+   Eo *rows[4] = { NULL, NULL, NULL, NULL };
+   unsigned int i;
+
+   model = _rows_model_new(&base_model, rows, EFL_UI_SELECT_MODE_SINGLE);
+   efl_ui_selectable_fallback_selection_set(model, rows[1]);
+   _row_select(rows[2]);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(_child_selected_get(model), 2);
+
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(_child_selected_get(model), EFL_MODEL_INDEX_GONE);
+   ck_assert_ptr_null(efl_ui_selectable_fallback_selection_get(model));
+   ck_assert_int_eq(_selected_count(model, NULL), 0);
+
+   _rows_free(model, base_model, rows);
+}
+EFL_END_TEST
+
+// The picks are dropped by a count after a batch that changed no count
+EFL_START_TEST(efl_test_select_model_bare_count_after_reorder)
+{
+   unsigned int moved[2] = { 1, 0 };
+   Efl_Model *base_model, *model;
+   Eo *rows[4] = { NULL, NULL, NULL, NULL };
+   unsigned int i;
+
+   model = _rows_model_new(&base_model, rows, EFL_UI_SELECT_MODE_SINGLE);
+   _row_select(rows[0]);
+   for (i = 0; i < 12; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+
+   _select_batch_raise(base_model, 0, 2, 2, moved);
+   ck_assert_uint_eq(_child_selected_get(model), 1);
+   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   ck_assert_uint_eq(_child_selected_get(model), EFL_MODEL_INDEX_GONE);
+
+   _rows_free(model, base_model, rows);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_test_select_model_removed_fallback)
 {
    Efl_Model *base_model, *model;
@@ -2390,6 +2532,10 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_none_multi_pick_same_turn);
    tcase_add_test(tc, efl_test_select_model_fallback_after_direct_unselect);
    tcase_add_test(tc, efl_test_select_model_removed_fallback);
+   tcase_add_test(tc, efl_test_select_model_batch_removes_selected_and_fallback);
+   tcase_add_test(tc, efl_test_select_model_pick_follows_reorder);
+   tcase_add_test(tc, efl_test_select_model_bare_count_clears);
+   tcase_add_test(tc, efl_test_select_model_bare_count_after_reorder);
    tcase_add_test(tc, efl_test_select_model_none_clears_without_manual_deselection);
    tcase_add_test(tc, efl_test_select_model_multi_repick_after_clear);
    tcase_add_test(tc, efl_test_select_model_single_repick_after_clear);
