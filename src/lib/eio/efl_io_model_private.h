@@ -97,11 +97,13 @@ struct _Efl_Io_Model_Data
    Eina_List *parent;
    Eina_List *files; // Efl_Io_Model_Info
    Eina_Hash *by_path; // the same entries, to answer "have I got this one already"
+   Efl_Model_Children_Changes changes; // of files, not told of yet
 
    Eina_Error error;
 
    Eina_Bool listed : 1;
    Eina_Bool sort_dirty : 1; /**< entries arrived since the last ordering */
+   Eina_Bool count_announced : 1; /**< a count event was raised for the children */
 };
 
 #endif

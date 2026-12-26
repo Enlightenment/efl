@@ -17,6 +17,7 @@
 
 #include "ecore_internal.h"
 #include "eio_private.h"
+#include "Efl_Internal.h"
 #include "efl_io_model_private.h"
 
 #define MY_CLASS EFL_IO_MODEL_CLASS
@@ -126,6 +127,13 @@ _eio_file_error_cb(void *data, Eio_File *handler, int error)
    pd->request.move = NULL;
 }
 
+
+static void
+_efl_io_model_count_announce(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   pd->count_announced = EINA_TRUE;
+   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
 
 /* Whether an entry is one the listing already has.
  *
@@ -252,8 +260,10 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
    _added_remember(pd, mi);
 
    // Notify of the new child being added
+   _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   _efl_io_model_count_announce(obj, pd);
 
  end:
    eina_stringshare_del(spath);
@@ -338,8 +348,10 @@ _model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *
    pd->files = eina_list_remove_list(pd->files, l);
    _added_forget(pd, mi);
 
+   _efl_model_children_changes_splice(&pd->changes, cevt.index, 1, 0);
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_REMOVED, &cevt);
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   _efl_io_model_count_announce(obj, pd);
 
    efl_unref(cevt.child);
 
@@ -1062,10 +1074,11 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
    Efl_Io_Model_Data *pd;
    Efl_Model_Children_Event cevt = { 0 };
    Eina_Array_Iterator iterator;
-   unsigned int i;
+   unsigned int i, before;
 
    pd = efl_data_scope_get(obj, EFL_IO_MODEL_CLASS);
    if (!pd) return ;
+   before = eina_list_count(pd->files);
 
    EINA_ARRAY_ITER_NEXT(entries, i, info, iterator)
      {
@@ -1107,6 +1120,7 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
         pd->files = eina_list_append(pd->files, mi);
         _added_remember(pd, mi);
 
+        _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
         efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
      }
 
@@ -1115,7 +1129,11 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
    if (pd->sort_keys && eina_array_count(pd->sort_keys))
      pd->sort_dirty = EINA_TRUE;
 
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   /* A count event that no batch came before means the children changed in an
+      unknown way: all that was listed may already be here from the monitor. */
+   if ((eina_list_count(pd->files) != before) || !pd->count_announced)
+     _efl_io_model_count_announce(obj, pd);
 }
 
 static void _efl_io_model_sort_flush(Eo *obj, Efl_Io_Model_Data *pd);
@@ -1998,6 +2016,7 @@ _efl_io_model_efl_object_destructor(Eo *obj , Efl_Io_Model_Data *priv)
    priv->info = NULL;
 
    _added_index_drop(priv);
+   _efl_model_children_changes_clear(&priv->changes);
 
    EINA_LIST_FREE(priv->files, info)
      _efl_io_model_info_free(info, EINA_FALSE);

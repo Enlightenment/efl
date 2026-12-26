@@ -119,6 +119,29 @@ _children_removed_cb(void *data EINA_UNUSED, const Efl_Event* event)
 
 static Eina_Bool started_up = EINA_FALSE;
 
+/* How many children the batches of children,changed add up to, and how many
+   of them left: the model has to agree while it tells of them. */
+static unsigned int changes_count = 0;
+static unsigned int changes_removed = 0;
+
+static void
+_children_changed_cb(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   unsigned int i;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        ck_assert_uint_eq(step[i].moved.len, 0);
+        ck_assert_uint_le(step[i].index + step[i].removed, changes_count);
+        changes_count += step[i].added - step[i].removed;
+        changes_removed += step[i].removed;
+     }
+
+   ck_assert_uint_eq(efl_model_children_count_get(event->object), changes_count);
+}
+
 /* Waiting for an event that never comes is a failure, not a hang: say so
    here rather than leaving the suite to be killed from outside. */
 static Eina_Bool
@@ -223,6 +246,9 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
 
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_ADDED, &_children_added_cb, filemodel);
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_REMOVED, &_children_removed_cb, NULL);
+   changes_count = 0;
+   changes_removed = 0;
+   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, &_children_changed_cb, NULL);
 
    /* Asking for the count is what starts the listing and puts the monitor in
       place; the file goes in once that has happened. */
@@ -237,6 +263,9 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
    ecore_timer_del(give_up);
    give_up = NULL;
 
+   // The file added was asked to go
+   ck_assert_uint_eq(changes_removed, 1);
+   ck_assert_uint_eq(changes_count, efl_model_children_count_get(filemodel));
    efl_del(filemodel);
 
    ck_assert_msg(started_up, "the file the monitor should have seen was never made");
@@ -274,6 +303,8 @@ static Ecore_Timer *listing_gate_poll = NULL;
 static volatile Eina_Bool listing_gate_open = EINA_FALSE;
 static Eina_Bool listing_pool_full = EINA_FALSE;
 static unsigned int listing_count_at_release = 0;
+static unsigned int listing_counts_unannounced = 0;
+static unsigned int listing_batches_seen = 0;
 
 /* Runs on a worker thread, and keeps it until the gate is opened, or until
    whoever is shutting ecore down cancels it: a test that fails before it
@@ -303,6 +334,8 @@ _gate_poll_cb(void *data)
    /* Nothing the listing found can be in the count yet. */
    listing_count_at_release = count;
    listing_gate_open = EINA_TRUE;
+   // A listing that adds nothing may tell of nothing: this is what ends it then
+   listing_quiet = ecore_timer_add(2.0, _listing_quiet_cb, NULL);
    listing_gate_poll = NULL;
    return ECORE_CALLBACK_CANCEL;
 }
@@ -378,6 +411,10 @@ _listing_properties_changed_cb(void *data, const Efl_Event *event)
 static void
 _listing_count_changed_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
 {
+   // A count with no batch before it says that the children were replaced
+   if (listing_batches_seen == changes_count) listing_counts_unannounced++;
+   listing_batches_seen = changes_count;
+
    /* What the monitor reports before the gate opens says nothing about the
       listing. After it, the listing is over when the changes stop coming. */
    if (!listing_gate_open) return;
@@ -386,7 +423,8 @@ _listing_count_changed_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UN
    listing_quiet = ecore_timer_add(0.5, _listing_quiet_cb, NULL);
 }
 
-EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
+static void
+_listing_while_files_appear(unsigned int base_files)
 {
    Eo *filemodel;
    int threads;
@@ -398,11 +436,14 @@ EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
    test_dirname = get_eio_test_file_tmp_dir();
    fail_if(test_dirname == NULL);
 
-   _listing_files_make("base", LISTING_BASE_FILES);
+   _listing_files_make("base", base_files);
 
    listing_gate_open = EINA_FALSE;
    listing_pool_full = EINA_FALSE;
    listing_count_at_release = 0;
+   changes_count = 0;
+   listing_counts_unannounced = 0;
+   listing_batches_seen = 0;
 
    /* One thread is left free, for the stat. */
    for (threads = ecore_thread_max_get() - 1; threads > 0; threads--)
@@ -413,7 +454,9 @@ EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
                        efl_event_callback_add(efl_added, EFL_MODEL_EVENT_PROPERTIES_CHANGED,
                                               _listing_properties_changed_cb, efl_added),
                        efl_event_callback_add(efl_added, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                                              _listing_count_changed_cb, NULL));
+                                              _listing_count_changed_cb, NULL),
+                       efl_event_callback_add(efl_added, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                              _children_changed_cb, NULL));
    fail_if(!filemodel);
 
    efl_model_children_count_get(filemodel);
@@ -435,12 +478,26 @@ EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
                  "the monitor reported %u of the %u late files",
                  listing_count_at_release, LISTING_LATE_FILES);
    ck_assert_uint_eq(efl_model_children_count_get(filemodel),
-                     LISTING_BASE_FILES + LISTING_LATE_FILES);
+                     base_files + LISTING_LATE_FILES);
+   ck_assert_uint_eq(changes_count, base_files + LISTING_LATE_FILES);
 
    efl_del(filemodel);
    ecore_file_recursive_rm(test_dirname);
    eina_tmpstr_del(test_dirname);
    test_dirname = NULL;
+}
+
+EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
+{
+   _listing_while_files_appear(LISTING_BASE_FILES);
+}
+EFL_END_TEST
+
+// Everything the listing reads is already there: it says nothing new
+EFL_START_TEST(efl_io_model_test_listing_adds_nothing)
+{
+   _listing_while_files_appear(0);
+   ck_assert_uint_eq(listing_counts_unannounced, 0);
 }
 EFL_END_TEST
 
@@ -449,4 +506,5 @@ efl_io_model_test_monitor_add(TCase *tc)
 {
    tcase_add_test(tc, efl_io_model_test_test_monitor_add);
    tcase_add_test(tc, efl_io_model_test_listing_while_files_appear);
+   tcase_add_test(tc, efl_io_model_test_listing_adds_nothing);
 }
