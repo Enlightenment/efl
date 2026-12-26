@@ -603,6 +603,45 @@ efl_net_socket4(int domain, int type, int protocol, Eina_Bool close_on_exec)
    return fd;
 }
 
+static void
+_efl_net_ip_getaddrinfo_cancelled(void *data)
+{
+   struct addrinfo **results = data;
+
+   freeaddrinfo(*results);
+   *results = NULL;
+}
+
+/* getaddrinfo() for the threads ecore_thread_cancel() may cancel: it must not
+ * be cancelled. The unwinding of a cancellation through glibc's getaddrinfo()
+ * runs its cleanups through libgcc_s, whose calls back into _Unwind_*() are
+ * bound to libunwind when eina loaded it first: the thread crashes, or leaves
+ * the lock of getaddrinfo() taken and every later call blocks. A cancellation
+ * requested meanwhile acts right after it, so it does not stay pending on the
+ * thread for its next job.
+ */
+static int
+_efl_net_ip_getaddrinfo(const char *host, const char *port,
+                        const struct addrinfo *hints, struct addrinfo **results)
+{
+   Eina_Bool cancellable = EINA_FALSE;
+   int r;
+
+   eina_thread_cancellable_set(EINA_FALSE, &cancellable);
+   r = getaddrinfo(host, port, hints, results);
+   eina_thread_cancellable_set(cancellable, NULL);
+
+   if (r != 0)
+     eina_thread_cancel_checkpoint();
+   else
+     {
+        EINA_THREAD_CLEANUP_PUSH(_efl_net_ip_getaddrinfo_cancelled, results);
+        eina_thread_cancel_checkpoint();
+        EINA_THREAD_CLEANUP_POP(EINA_FALSE);
+     }
+   return r;
+}
+
 typedef struct _Efl_Net_Ip_Resolve_Async_Data
 {
    Efl_Net_Ip_Resolve_Async_Cb cb;
@@ -630,7 +669,7 @@ _efl_net_ip_resolve_async_run(void *data, Ecore_Thread *thread EINA_UNUSED)
    while (EINA_TRUE)
      {
         DBG("resolving host='%s' port='%s'", d->host, d->port);
-        d->gai_error = getaddrinfo(d->host, d->port, d->hints, &d->result);
+        d->gai_error = _efl_net_ip_getaddrinfo(d->host, d->port, d->hints, &d->result);
         if (d->gai_error == 0) break;
         if (d->gai_error == EAI_AGAIN) continue;
         if ((d->gai_error == EAI_SYSTEM) && (errno == EINTR)) continue;
@@ -977,7 +1016,7 @@ _efl_net_ip_resolve_and_connect(const char *host, const char *port, int type, in
    if (strchr(host, ':')) hints.ai_family = AF_INET6;
 
    do
-     r = getaddrinfo(host, port, &hints, &results);
+     r = _efl_net_ip_getaddrinfo(host, port, &hints, &results);
    while ((r == EAI_AGAIN) || ((r == EAI_SYSTEM) && (errno == EINTR)));
 
    if (r != 0)
@@ -1196,7 +1235,7 @@ _efl_net_ip_connect_async_run_socks4(Efl_Net_Ip_Connect_Async_Data *d, const cha
    if (!proxy_port) proxy_port = "1080";
 
    do
-     r = getaddrinfo(host, port, &hints, &results);
+     r = _efl_net_ip_getaddrinfo(host, port, &hints, &results);
    while ((r == EAI_AGAIN) || ((r == EAI_SYSTEM) && (errno == EINTR)));
    if (r != 0)
      {
@@ -1296,7 +1335,7 @@ _efl_net_ip_connect_async_run_socks4a(Efl_Net_Ip_Connect_Async_Data *d, const ch
 
    /* we just resolve the port number here */
    do
-     r = getaddrinfo(NULL, port, &hints, &results);
+     r = _efl_net_ip_getaddrinfo(NULL, port, &hints, &results);
    while ((r == EAI_AGAIN) || ((r == EAI_SYSTEM) && (errno == EINTR)));
    if (r != 0)
      {
@@ -1784,7 +1823,7 @@ _efl_net_ip_connect_async_run_socks5(Efl_Net_Ip_Connect_Async_Data *d, const cha
    if (!proxy_port) proxy_port = "1080";
 
    do
-     r = getaddrinfo(host, port, &hints, &results);
+     r = _efl_net_ip_getaddrinfo(host, port, &hints, &results);
    while ((r == EAI_AGAIN) || ((r == EAI_SYSTEM) && (errno == EINTR)));
    if (r != 0)
      {
@@ -1907,7 +1946,7 @@ _efl_net_ip_connect_async_run_socks5h(Efl_Net_Ip_Connect_Async_Data *d, const ch
 
                        /* we just resolve the port number here */
                        do
-                         r = getaddrinfo(NULL, port, &hints, &results);
+                         r = _efl_net_ip_getaddrinfo(NULL, port, &hints, &results);
                        while ((r == EAI_AGAIN) || ((r == EAI_SYSTEM) && (errno == EINTR)));
                        if (r != 0)
                          {

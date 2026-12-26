@@ -529,6 +529,35 @@ EFL_START_TEST(ecore_test_ecore_con_dns_lookup)
 }
 EFL_END_TEST
 
+/* Deleting a dialer cancels its connect job, at any point of it as the
+ * growing delays spread the deletions: the job may be inside getaddrinfo().
+ * The empty proxy keeps the job from waiting for the libproxy helper. */
+EFL_START_TEST(ecore_test_efl_net_dialer_tcp_del_while_resolving)
+{
+   int i;
+
+   for (i = 0; i < 300; i++)
+     {
+        Eo *dialer;
+        double start;
+
+        dialer = efl_add(EFL_NET_DIALER_TCP_CLASS, efl_main_loop_get(),
+                         efl_net_dialer_proxy_set(efl_added, ""));
+        ck_assert_int_eq(efl_net_dialer_dial(dialer, "127.0.0.1:1"), 0);
+        /* spin without iterating the main loop: the delete lands while the job resolves */
+        start = ecore_time_get() + (i / 1000000.0);
+        while (ecore_time_get() < start)
+          {
+          }
+
+        start = ecore_time_get();
+        efl_del(dialer);
+        ck_assert_msg((ecore_time_get() - start) < 0.5,
+                      "deleting dialer %d waited for its job", i);
+     }
+}
+EFL_END_TEST
+
 #ifdef EFL_NET_SERVER_UNIX_CLASS
 /* A socket file nobody listens on: bound, then closed without being removed. */
 static void
@@ -676,5 +705,6 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_con_ssl_available);
    tcase_add_test(tc, ecore_test_ecore_con_dns);
    tcase_add_test(tc, ecore_test_ecore_con_dns_lookup);
+   tcase_add_test(tc, ecore_test_efl_net_dialer_tcp_del_while_resolving);
    tcase_add_test(tc, ecore_test_ecore_con_shutdown_bef_init);
 }
