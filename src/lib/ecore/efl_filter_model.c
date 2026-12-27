@@ -23,6 +23,19 @@ struct _Efl_Filter_Model_Mapping
    EINA_REFCOUNT;
 };
 
+typedef struct _Efl_Filter_Request Efl_Filter_Request;
+typedef struct _Efl_Filter_Batch Efl_Filter_Batch;
+
+/* The rows one batch of the source added. The filter answers for each in its
+ * own time: they are told of together once it has for all of them. */
+struct _Efl_Filter_Batch
+{
+   EINA_INLIST;
+
+   unsigned int undecided;
+   Eina_Bool closed : 1;   // the source told of all the rows of its batch
+};
+
 typedef struct _Efl_Filter_Model_Data Efl_Filter_Model_Data;
 struct _Efl_Filter_Model_Data
 {
@@ -30,8 +43,10 @@ struct _Efl_Filter_Model_Data
 
    Eina_Rbtree *mapping;
 
-   // The rows added that are not decided on yet
+   // The rows added that are not told of yet
    Eina_Inlist *requests;
+   Eina_Inlist *batches; // Efl_Filter_Batch
+   Efl_Filter_Batch *open; // the one the source is still adding rows to
    // Where the source now has each of the rows it had when counting started,
    // until they are decided on
    unsigned int *initial;
@@ -56,6 +71,7 @@ struct _Efl_Filter_Model_Data
    Eina_Bool counting_started : 1;
    Eina_Bool source_batched : 1; // the source's batch told of its next count event
    Eina_Bool listing : 1;        // the rows the source had are being decided on
+   Eina_Bool announcing : 1;     // rows are being told of one by one, ahead of their batch
    Eina_Bool processed : 1;
 };
 
@@ -202,14 +218,15 @@ struct _Efl_Filter_Removed
    unsigned int index;
 };
 
-typedef struct _Efl_Filter_Request Efl_Filter_Request;
 struct _Efl_Filter_Request
 {
    EINA_INLIST;
    Efl_Filter_Model_Data *pd;
+   Efl_Filter_Batch *batch;
    Efl_Model *parent;
    Efl_Model *child;
    unsigned int index;
+   Eina_Bool accepted : 1;
 };
 
 static Efl_Filter_Model *
@@ -240,42 +257,12 @@ _efl_filter_lookup(const Efl_Class *klass,
 static Eina_Value
 _efl_filter_model_filter(Eo *o EINA_UNUSED, void *data, const Eina_Value v)
 {
-   Efl_Filter_Model_Mapping *mapping;
-   Efl_Filter_Model *child;
-   Efl_Model_Children_Event cevt = { 0 };
    Efl_Filter_Request *r = data;
-   Eina_Value ret = v;
    Eina_Bool result = EINA_FALSE;
 
-   if (!eina_value_bool_get(&v, &result)) goto end;
-   if (!result) goto end;
-   if (r->index == FILTER_NO_INDEX) goto end;
+   if (eina_value_bool_get(&v, &result)) r->accepted = result;
 
-   mapping = _filter_mapping_add(r->pd, r->index);
-   if (!mapping)
-     {
-        ret = eina_value_bool_init(EINA_FALSE);
-        goto end;
-     }
-   _efl_model_children_changes_splice(&r->pd->changes, mapping->mapped, 0, 1);
-
-   child = _efl_filter_lookup(efl_class_get(r->parent), r->parent, r->child, mapping);
-   if (!child) goto end;
-
-   cevt.index = mapping->mapped;
-   cevt.child = child;
-
-   efl_event_callback_call(r->parent, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-   if (cevt.index + 1 < r->pd->filter.count)
-     _filter_children_moved(r->parent, cevt.index);
-   _efl_model_children_changes_raise(&r->pd->changes, r->parent);
-
-   efl_unref(cevt.child);
-
-   ret = eina_value_bool_init(EINA_TRUE);
-
- end:
-   return ret;
+   return v;
 }
 
 /* A view takes the listing as done from the first count event: once all that
@@ -290,16 +277,108 @@ _filter_count_settle(Eo *obj, Efl_Filter_Model_Data *pd)
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 }
 
+static int
+_filter_request_cmp(const void *a, const void *b)
+{
+   const Efl_Filter_Request *ra = *(const Efl_Filter_Request * const *) a;
+   const Efl_Filter_Request *rb = *(const Efl_Filter_Request * const *) b;
+
+   return (ra->index > rb->index) - (ra->index < rb->index);
+}
+
+static void
+_filter_request_free(Efl_Filter_Model_Data *pd, Efl_Filter_Request *r)
+{
+   pd->requests = eina_inlist_remove(pd->requests, EINA_INLIST_GET(r));
+   efl_unref(r->child);
+   free(r);
+}
+
+/* All the filter answers for the rows of one batch are in: the ones it keeps
+ * are told of in the order of the source, in one batch. */
+static void
+_filter_batch_apply(Eo *obj, Efl_Filter_Model_Data *pd, Efl_Filter_Batch *batch)
+{
+   Efl_Filter_Request *r, **all = NULL;
+   unsigned int i, n = 0, size = 0, moved_after = FILTER_NO_INDEX;
+   Eina_Bool alive = !efl_invalidating_get(obj) && !efl_invalidated_get(obj);
+   Eina_Bool outer = pd->announcing;
+
+   pd->batches = eina_inlist_remove(pd->batches, EINA_INLIST_GET(batch));
+   if (pd->open == batch) pd->open = NULL;
+
+   EINA_INLIST_FOREACH(pd->requests, r)
+     {
+        if (r->batch == batch) size++;
+     }
+   if (size) all = malloc(size * sizeof (Efl_Filter_Request *));
+   EINA_INLIST_FOREACH(pd->requests, r)
+     {
+        if (all && (r->batch == batch)) all[n++] = r;
+     }
+   if (n) qsort(all, n, sizeof (Efl_Filter_Request *), _filter_request_cmp);
+
+   if (alive)
+     {
+        pd->announcing = EINA_TRUE;
+
+        // The requests stay listed, so that a listener removing rows moves them
+        for (i = 0; i < n; i++)
+          {
+             Efl_Filter_Model_Mapping *mapping;
+             Efl_Model_Children_Event cevt = { 0 };
+
+             r = all[i];
+             if (!r->accepted || (r->index == FILTER_NO_INDEX)) continue;
+
+             mapping = _filter_mapping_add(pd, r->index);
+             if (!mapping) continue;
+             _efl_model_children_changes_splice(&pd->changes, mapping->mapped, 0, 1);
+             r->accepted = EINA_FALSE;
+
+             cevt.index = mapping->mapped;
+             cevt.child = _efl_filter_lookup(efl_class_get(obj), obj, r->child, mapping);
+             if (!cevt.child) continue;
+
+             efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+             if ((cevt.index + 1 < pd->filter.count) && (cevt.index < moved_after))
+               moved_after = cevt.index;
+             efl_unref(cevt.child);
+          }
+        pd->announcing = outer;
+     }
+
+   for (i = 0; i < n; i++)
+     {
+        _filter_request_free(pd, all[i]);
+     }
+   free(all);
+   free(batch);
+
+   if (!alive) return;
+
+   // Once for the whole batch, so that filling it stays linear
+   if (moved_after != FILTER_NO_INDEX)
+     _filter_children_moved(obj, moved_after);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   _filter_count_settle(obj, pd);
+}
+
+// Shot for each row, whether it was answered or not
 static void
 _efl_filter_model_filter_clean(Eo *o EINA_UNUSED, void *data, const Eina_Future *dead_future EINA_UNUSED)
 {
    Efl_Filter_Request *r = data;
+   Efl_Filter_Model_Data *pd = r->pd;
+   Efl_Filter_Batch *batch = r->batch;
+   Eo *obj = r->parent;
 
-   r->pd->requests = eina_inlist_remove(r->pd->requests, EINA_INLIST_GET(r));
-   _filter_count_settle(r->parent, r->pd);
-   efl_unref(r->parent);
-   efl_unref(r->child);
-   free(r);
+   // What is left of it is for the batch, which must not keep the model alive
+   r->parent = NULL;
+   batch->undecided--;
+   if (batch->closed && !batch->undecided)
+     _filter_batch_apply(obj, pd, batch);
+   efl_unref(obj);
 }
 
 static Eina_Value
@@ -426,7 +505,20 @@ _efl_filter_model_child_added(void *data, const Efl_Event *event)
    r = calloc(1, sizeof (Efl_Filter_Request));
    if (!r) return ;
 
+   if (!pd->open)
+     {
+        pd->open = calloc(1, sizeof (Efl_Filter_Batch));
+        if (!pd->open)
+          {
+             free(r);
+             return ;
+          }
+        pd->batches = eina_inlist_append(pd->batches, EINA_INLIST_GET(pd->open));
+     }
+
    r->pd = pd;
+   r->batch = pd->open;
+   r->batch->undecided++;
    r->index = ev->index;
    r->parent = efl_ref(event->object);
    pd->requests = eina_inlist_append(pd->requests, EINA_INLIST_GET(r));
@@ -542,16 +634,27 @@ EFL_CALLBACKS_ARRAY_DEFINE(filters_callbacks,
                            { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_filter_model_child_removed });
 
 /* The batch of the source is in its indices: the one in the filter's is raised
- * in its place, the removals in it having been heard one by one before. */
+ * in its place, with the rows it added once the filter has answered for them. */
 static void
 _efl_filter_model_source_children_changed(void *data, const Efl_Event *event)
 {
    Eo *obj = data;
    Efl_Filter_Model_Data *pd = efl_data_scope_get(obj, EFL_FILTER_MODEL_CLASS);
    const Eina_Slice *steps = event->info;
+   Efl_Filter_Batch *batch = pd->open;
 
    pd->source_batched = _efl_model_children_steps_count_changed(steps);
+   pd->open = NULL;
+   if (batch) batch->closed = EINA_TRUE;
+
+   // Told of by whoever is telling of rows one by one
+   if (pd->announcing) return;
+
+   /* The rows that left are told of now; the rows that came are once the
+      filter has answered for them */
    _efl_model_children_changes_raise(&pd->changes, obj);
+   if (batch && !batch->undecided)
+     _filter_batch_apply(obj, pd, batch);
 }
 
 /* The count of the filter is its own, and told of with its batches. The event
@@ -566,14 +669,26 @@ _efl_filter_model_source_count_changed(void *data, const Efl_Event *event EINA_U
    Eina_Bool batched = pd->source_batched;
 
    pd->source_batched = EINA_FALSE;
+   // Told of by whoever is telling of rows one by one
+   if (pd->announcing) return;
    // A source without batches: what is pending is raised here, count and all
    if (_efl_model_children_changes_raise(&pd->changes, obj)) return;
 
    if (pd->counting_started)
      {
+        Efl_Filter_Batch *batch = pd->open;
+
         if (batched)
           {
              _filter_count_settle(obj, pd);
+             return;
+          }
+        // A source without batches: its rows are told of together from here
+        if (batch)
+          {
+             pd->open = NULL;
+             batch->closed = EINA_TRUE;
+             if (!batch->undecided) _filter_batch_apply(obj, pd, batch);
              return;
           }
         pd->changes.count_known = EINA_TRUE;
@@ -638,6 +753,18 @@ _efl_filter_model_efl_object_destructor(Eo *obj, Efl_Filter_Model_Data *pd)
         pd->removed = eina_list_remove_list(pd->removed, pd->removed);
         efl_unref(later->child);
         free(later);
+     }
+   // The batches whose answers never all came in
+   while (pd->requests)
+     {
+        _filter_request_free(pd, EINA_INLIST_CONTAINER_GET(pd->requests, Efl_Filter_Request));
+     }
+   while (pd->batches)
+     {
+        Efl_Filter_Batch *batch = EINA_INLIST_CONTAINER_GET(pd->batches, Efl_Filter_Batch);
+
+        pd->batches = eina_inlist_remove(pd->batches, pd->batches);
+        free(batch);
      }
    _efl_filter_model_initial_clear(pd);
    _efl_model_children_changes_clear(&pd->changes);
@@ -769,6 +896,7 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
    Eina_Value request = EINA_VALUE_EMPTY;
    unsigned int moved_after = FILTER_NO_INDEX;
 
+   pd->announcing = EINA_TRUE;
    EINA_VALUE_ARRAY_FOREACH(&v, len, i, request)
      {
         Efl_Filter_Model_Mapping *mapping;
@@ -799,6 +927,8 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
           moved_after = cevt.index;
         efl_unref(cevt.child);
      }
+
+   pd->announcing = EINA_FALSE;
 
    // Once for the whole listing, so that filling it stays linear
    if (moved_after != FILTER_NO_INDEX)

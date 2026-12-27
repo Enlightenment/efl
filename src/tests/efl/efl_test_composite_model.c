@@ -6265,6 +6265,150 @@ _held_decide(int value, Eina_Bool keep)
    _settle();
 }
 
+static void
+_value_add(Eo *base, int value)
+{
+   Eina_Value v = eina_value_int_init(value);
+   Eo *row = efl_model_child_add(base);
+
+   efl_model_property_set(row, "value", &v);
+   eina_value_flush(&v);
+}
+
+static Eo *
+_value_sorted_new(Eo *base)
+{
+   Eo *sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                            efl_ui_view_model_set(efl_added, base),
+                            efl_sortable_model_sort_key_append(efl_added, "value",
+                                                               EINA_FALSE, EINA_FALSE));
+
+   efl_sortable_model_sort_update(sorted);
+   return sorted;
+}
+
+typedef struct _Filter_Batches Filter_Batches;
+struct _Filter_Batches
+{
+   unsigned int batches, added, reorders;
+};
+
+static void
+_filter_batches_cb(void *data, const Efl_Event *event)
+{
+   Filter_Batches *seen = data;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i;
+
+   seen->batches++;
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+     {
+        if (step[i].moved.len) seen->reorders++;
+        else seen->added += step[i].added;
+     }
+}
+
+static const int _by_tens[] = { 1, 2, 3, 4, 5 };
+
+/* The rows of one batch of the source are one batch of the filter, once it has
+ * answered for all of them, and in the order of the source whatever the order
+ * of the answers. */
+EFL_START_TEST(efl_test_filter_model_one_batch_per_source_batch)
+{
+   Filter_Batches seen = { 0 };
+   Eo *base, *sorted, *filter;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _value_add(base, 2);
+   _value_add(base, 4);
+   sorted = _value_sorted_new(base);
+   filter = _filter_new(sorted, _held_filter_cb);
+   _settle();
+   _held_decide(4, EINA_TRUE);
+   _held_decide(2, EINA_TRUE);
+   _settle();
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_batches_cb, &seen);
+
+   _value_add(base, 3);
+   _value_add(base, 5);
+   _value_add(base, 1);
+   _settle();
+   // Answered the last one first
+   _held_decide(5, EINA_TRUE);
+   _held_decide(3, EINA_TRUE);
+   _settle();
+   ck_assert_uint_eq(seen.batches, 0);
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 2);
+   _held_decide(1, EINA_TRUE);
+   _settle();
+   ck_assert_uint_eq(seen.batches, 1);
+   ck_assert_uint_eq(seen.added, 3);
+   _filter_expect(filter, _by_tens, 5);
+
+   efl_unref(filter);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+typedef struct _Filter_Reentry Filter_Reentry;
+struct _Filter_Reentry
+{
+   Eo *base, *victim;
+   char order[16];
+};
+
+static void
+_reentry_order_cb(void *data, const Efl_Event *event)
+{
+   Filter_Reentry *seen = data;
+
+   if (strlen(seen->order) < (sizeof (seen->order) - 1))
+     strcat(seen->order, (event->desc == EFL_MODEL_EVENT_CHILDREN_CHANGED) ? "b" : "a");
+}
+
+static void
+_reentry_remove_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Filter_Reentry *seen = data;
+   Eo *victim = seen->victim;
+
+   if (!victim) return;
+   seen->victim = NULL;
+   efl_model_child_del(seen->base, victim);
+}
+
+/* A listener that removes a row from the child,added of another does not get
+ * the batch told of before all have had that event. */
+EFL_START_TEST(efl_test_filter_model_row_removed_from_child_added)
+{
+   const int left[] = { 20 };
+   Filter_Reentry seen = { 0 };
+   Eo *base, *filter, *victim;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _value_add(base, 20);
+   victim = efl_model_child_add(base);
+   efl_model_property_set(victim, "value", eina_value_int_new(30));
+   filter = _filter_new(base, _all_filter_cb);
+   seen.base = base;
+   seen.victim = victim;
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _reentry_order_cb, &seen);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reentry_order_cb, &seen);
+   // Added last, so that it is heard first
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _reentry_remove_cb, &seen);
+   _settle();
+
+   ck_assert_str_eq(seen.order, "ab");
+   _filter_expect(filter, left, 1);
+
+   efl_unref(filter);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+
 /* Rows decided in another order than the source has them. */
 EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
 {
@@ -6975,6 +7119,8 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_nested_batch);
    tcase_add_test(tc, efl_test_filter_model_count_known);
    tcase_add_test(tc, efl_test_filter_model_nested_slice);
+   tcase_add_test(tc, efl_test_filter_model_one_batch_per_source_batch);
+   tcase_add_test(tc, efl_test_filter_model_row_removed_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
