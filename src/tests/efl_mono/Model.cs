@@ -249,20 +249,30 @@ public static class TestModel {
         inner.Dispose();
     }
 
-    // A sorted model says to read the children again without any child event:
+    // A sorted model tells where its children went without any child event:
     // INotifyCollectionChanged handlers hear a Reset.
     public static void collection_changed_reorder ()
     {
         Efl.Loop loop = Efl.App.AppMain;
         var inner = new Efl.GenericModel(loop);
-        inner.AddChild();
+        foreach (var name in new[] { "b", "a" })
+        {
+            var child = (Efl.IModel)inner.AddChild();
+            child.SetProperty("Name", new Eina.Value(name));
+        }
         var sorted = new Efl.SortedModel(loop, inner);
         var model = new Efl.GenericModel<EmptyViewModel>(sorted, loop);
 
         var actions = new System.Collections.Generic.List<System.Collections.Specialized.NotifyCollectionChangedAction>();
         model.CollectionChanged += (sender, e) => actions.Add(e.Action);
+        // An order nobody has seen has nothing to move
+        sorted.GetChildrenSlice(0, 2);
         sorted.AppendSortKey("Name", false, false);
         sorted.UpdateSort();
+        for (int i = 0; i < 100 && actions.Count == 0; ++i)
+        {
+            loop.Iterate();
+        }
 
         Test.AssertEquals(1, actions.Count);
         Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions[0]);
