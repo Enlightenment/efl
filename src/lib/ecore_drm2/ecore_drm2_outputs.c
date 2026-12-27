@@ -945,8 +945,6 @@ next:
         sym_drmModeFreeConnector(conn);
      }
 
-   sym_drmModeFreeResources(res);
-
    EINA_LIST_FOREACH_SAFE(dev->outputs, l, ll, output)
      {
         Eina_Bool disconnected = EINA_TRUE;
@@ -972,6 +970,7 @@ next:
         _output_event_send(output);
      }
    free(connected);
+   sym_drmModeFreeResources(res);
 }
 
 static void

@@ -70,6 +70,13 @@ _fake_free_resources(drmModeResPtr ptr EINA_UNUSED)
 {
 }
 
+/* What libdrm frees is not there to read any more. */
+static void
+_fake_free_resources_wiped(drmModeResPtr ptr)
+{
+   memset(ptr, 0, sizeof(*ptr));
+}
+
 static void
 _fake_free_connector(drmModeConnectorPtr ptr EINA_UNUSED)
 {
@@ -310,6 +317,44 @@ EFL_START_TEST(ecore_test_drm2_output_modes_without_crtc)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_outputs_update_follows_connector)
+{
+   Ecore_Drm2_Device dev;
+   Ecore_Drm2_Output output;
+   Ecore_Drm2_Output_Mode mode;
+
+   memset(&dev, 0, sizeof(dev));
+   memset(&output, 0, sizeof(output));
+   memset(&mode, 0, sizeof(mode));
+   output.conn_id = FAKE_CONN_ID;
+   output.current_mode = &mode;
+   output.primary = EINA_TRUE;
+   output.connected = EINA_TRUE;
+   output.enabled = EINA_TRUE;
+   dev.outputs = eina_list_append(NULL, &output);
+   sym_drmModeFreeResources = _fake_free_resources_wiped;
+
+   _fake_kms_reset();
+   _outputs_update(&dev);
+   ck_assert(output.connected);
+   ck_assert(output.enabled);
+
+   _fake_kms_reset();
+   _fake_conn.connection = DRM_MODE_DISCONNECTED;
+   _outputs_update(&dev);
+   ck_assert(!output.connected);
+   ck_assert(!output.enabled);
+
+   _fake_kms_reset();
+   _outputs_update(&dev);
+   ck_assert(output.connected);
+   ck_assert(output.enabled);
+
+   sym_drmModeFreeResources = _fake_free_resources;
+   eina_list_free(dev.outputs);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_outputs(TCase *tc)
 {
@@ -320,4 +365,5 @@ ecore_test_ecore_drm2_outputs(TCase *tc)
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_without_bound_encoder);
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_skips_taken_crtcs);
    tcase_add_test(tc, ecore_test_drm2_output_modes_without_crtc);
+   tcase_add_test(tc, ecore_test_drm2_outputs_update_follows_connector);
 }
