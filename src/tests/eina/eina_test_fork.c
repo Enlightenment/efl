@@ -307,7 +307,7 @@ EFL_END_TEST
 
 #ifdef HAVE_FORK
 #define FORK_THREAD_ROUNDS 50
-#define FORK_CHILD_TIMEOUT_MS 5000
+#define FORK_CHILD_TIMEOUT_MS EFL_TEST_FORK_CHILD_TIMEOUT_MS
 
 static int _worker_stop;
 
@@ -694,25 +694,6 @@ _busy_run(void *data)
    return NULL;
 }
 
-/* Reads the one byte verdict of a child, giving it FORK_CHILD_TIMEOUT_MS. */
-static Eina_Bool
-_busy_verdict_read(int fd)
-{
-   struct timespec pause = { 0, 1000 * 1000 };
-   char verdict = 0;
-   int i;
-
-   for (i = 0; i < FORK_CHILD_TIMEOUT_MS; i++)
-     {
-        ssize_t n = read(fd, &verdict, 1);
-
-        if (n == 1) return verdict == 'K';
-        if ((n == 0) || ((n < 0) && (errno != EAGAIN))) return EINA_FALSE;
-        nanosleep(&pause, NULL);
-     }
-   return EINA_FALSE;
-}
-
 /* Threads run @p op nonstop while the main thread forks. Every child runs
  * @p op itself and reports 'K' through a pipe. Returns how many children
  * reported. */
@@ -753,7 +734,7 @@ _busy_fork_run_shaped(void (*op)(void *data, unsigned int i), void *data,
           }
         ck_assert_int_ne(pid, -1);
         close(fds[1]);
-        if (_busy_verdict_read(fds[0])) good++;
+        if (efl_test_fork_verdict_read(fds[0])) good++;
         else kill(pid, SIGKILL);
         close(fds[0]);
         waitpid(pid, NULL, 0);
@@ -870,7 +851,7 @@ EFL_START_TEST(eina_test_fork_log_print_cb)
      }
    ck_assert_int_ne(pid, -1);
    close(fds[1]);
-   ok = _busy_verdict_read(fds[0]);
+   ok = efl_test_fork_verdict_read(fds[0]);
    if (!ok) kill(pid, SIGKILL);
    close(fds[0]);
    waitpid(pid, NULL, 0);
@@ -1167,7 +1148,7 @@ _held_fork_run(void (*enter)(void), void (*child_op)(void))
      }
    ck_assert_int_ne(pid, -1);
    close(fds[1]);
-   ok = _busy_verdict_read(fds[0]);
+   ok = efl_test_fork_verdict_read(fds[0]);
    if (!ok) kill(pid, SIGKILL);
    close(fds[0]);
    waitpid(pid, NULL, 0);
@@ -1519,7 +1500,7 @@ EFL_START_TEST(eina_test_fork_debug_plain_fork)
           }
         ck_assert_int_ne(pid, -1);
         close(fds[1]);
-        if (_busy_verdict_read(fds[0])) good++;
+        if (efl_test_fork_verdict_read(fds[0])) good++;
         else kill(pid, SIGKILL);
         close(fds[0]);
         waitpid(pid, NULL, 0);
@@ -1625,7 +1606,7 @@ EFL_START_TEST(eina_test_fork_debug_fd_reuse)
      }
    ck_assert_int_ne(pid, -1);
    close(verdict[1]);
-   ok = _busy_verdict_read(verdict[0]);
+   ok = efl_test_fork_verdict_read(verdict[0]);
    if (!ok) kill(pid, SIGKILL);
    close(verdict[0]);
    waitpid(pid, NULL, 0);
