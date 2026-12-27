@@ -1277,6 +1277,32 @@ EFL_START_TEST(eina_test_fork_pending_futures_held)
 EFL_END_TEST
 
 static void
+_value_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   void *mem[4];
+   unsigned int j;
+
+   /* Each size has its own pool, made with the first allocation and deleted
+    * with the last free. */
+   for (j = 0; j < 4; j++)
+     {
+        mem[j] = eina_value_inner_alloc(16 * (j + 1));
+     }
+   for (j = 0; j < 4; j++)
+     {
+        eina_value_inner_free(16 * (j + 1), mem[j]);
+     }
+}
+
+/* The pools of eina_value are made and deleted under its lock, and every
+ * pool takes a place in the fork registry. */
+EFL_START_TEST(eina_test_fork_value_busy)
+{
+   ck_assert_uint_eq(_busy_fork_run(_value_op, NULL), FORK_BUSY_FORKS);
+}
+EFL_END_TEST
+
+static void
 _thread_queue_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
 {
    Eina_Thread_Queue *queue = eina_thread_queue_new();
@@ -1326,6 +1352,7 @@ eina_test_fork(TCase *tc)
    tcase_add_test(tc, eina_test_fork_mempool_busy);
    tcase_add_test(tc, eina_test_fork_one_big_mempool_busy);
    tcase_add_test(tc, eina_test_fork_small_locks_busy);
+   tcase_add_test(tc, eina_test_fork_value_busy);
    tcase_add_test(tc, eina_test_fork_thread_queue_busy);
    tcase_add_test(tc, eina_test_fork_freeq_held);
    tcase_add_test(tc, eina_test_fork_pending_futures_held);
