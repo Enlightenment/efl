@@ -152,7 +152,7 @@ _efl_io_model_count_announce(Eo *obj, Efl_Io_Model_Data *pd)
  * hundred bytes an entry, five megabytes of the twenty-one a fifty-thousand
  * entry listing costs -- and the question is only asked again when the
  * monitor reports a new file, one at a time. That is answered by the walk
- * over the children in _efl_model_evt_added_ecore_cb, which is there
+ * over the children in _model_child_new, which is there
  * regardless and is the check that actually decides; this one is an early
  * out.
  *
@@ -190,6 +190,82 @@ _added_forget(Efl_Io_Model_Data *pd, Efl_Io_Model_Info *mi)
    eina_hash_del(pd->by_path, mi->path, mi);
 }
 
+static void
+_efl_io_model_monitored_free(Efl_Io_Model_Monitored *monitored)
+{
+   eina_stringshare_del(monitored->path);
+   free(monitored);
+}
+
+static void
+_efl_io_model_monitored_clear(Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Monitored *monitored;
+
+   eina_hash_free(pd->monitored_added);
+   pd->monitored_added = NULL;
+   EINA_LIST_FREE(pd->monitored, monitored)
+     {
+        _efl_io_model_monitored_free(monitored);
+     }
+}
+
+static void _efl_io_model_monitored_apply(Eo *obj, Efl_Io_Model_Data *pd);
+static Eina_List *_efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added);
+static void _efl_io_model_sort_later(Eo *obj, Efl_Io_Model_Data *pd);
+
+static Eina_Value
+_efl_io_model_monitored_job(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   _efl_io_model_monitored_apply(obj, efl_data_scope_get(obj, EFL_IO_MODEL_CLASS));
+   return v;
+}
+
+/* The monitor reports one file per event: what it reports in one iteration of
+ * the main loop is applied together, to be told of as one batch. */
+static void
+_efl_io_model_monitored_queue(Eo *obj, Efl_Io_Model_Data *pd, const char *path,
+                              Eina_File_Type type, Eina_Bool removed)
+{
+   Efl_Io_Model_Monitored *monitored;
+   Eina_List *pending = NULL;
+
+   monitored = calloc(1, sizeof (Efl_Io_Model_Monitored));
+   if (!monitored) return;
+
+   monitored->path = eina_stringshare_add(path);
+   monitored->type = type;
+   monitored->removed = removed;
+
+   if (pd->monitored_added)
+     pending = eina_hash_find(pd->monitored_added, monitored->path);
+   // Reported twice before being applied
+   if (pending && !removed)
+     {
+        _efl_io_model_monitored_free(monitored);
+        return;
+     }
+
+   if (!pd->monitored)
+     efl_future_then(obj, efl_loop_job(efl_loop_get(obj)),
+                     .success = _efl_io_model_monitored_job);
+
+   if (!pd->monitored_added) pd->monitored_added = eina_hash_stringshared_new(NULL);
+
+   /* Gone before anybody heard of it: the creation is forgotten. The removal
+      stays, as the listing may have found the entry on its own. */
+   if (pending)
+     {
+        eina_hash_del_by_key(pd->monitored_added, monitored->path);
+        _efl_io_model_monitored_free(eina_list_data_get(pending));
+        pd->monitored = eina_list_remove_list(pd->monitored, pending);
+     }
+
+   pd->monitored = eina_list_append(pd->monitored, monitored);
+   if (!removed)
+     eina_hash_set(pd->monitored_added, monitored->path, eina_list_last(pd->monitored));
+}
+
 /**
  *  Callbacks
  *  Ecore Events
@@ -200,11 +276,7 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
    Eio_Monitor_Event *ev = event;
    Efl_Io_Model *obj = data;
    Efl_Io_Model_Data *pd;
-   Efl_Model_Children_Event cevt = {0};
-   Efl_Io_Model_Info *mi;
-   Eina_List *l;
-   Eina_Stringshare *spath = NULL;
-   char *path = NULL;
+   char *path;
 
    pd = efl_data_scope_get(obj, EFL_IO_MODEL_CLASS);
    EINA_SAFETY_ON_NULL_RETURN_VAL(pd, EINA_TRUE);
@@ -214,32 +286,42 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
 
    if (ev->monitor != pd->monitor) return EINA_TRUE;
 
-   if (_already_added(pd, ev->filename))
-     return EINA_TRUE;
-
    path = ecore_file_dir_get(ev->filename);
-   if (!eina_streq(pd->path, path))
-     goto end;
+   if (eina_streq(pd->path, path))
+     /* The event already says which of the two it is -- that is the
+        difference between the two monitor types this function accepts -- so
+        there is no need to guess, and no stat() to avoid guessing with. */
+     _efl_io_model_monitored_queue(obj, pd, ev->filename,
+                                   (type == EIO_MONITOR_DIRECTORY_CREATED) ?
+                                   EINA_FILE_DIR : EINA_FILE_REG,
+                                   EINA_FALSE);
+   free(path);
 
-   spath = eina_stringshare_add(ev->filename);
+   return EINA_TRUE;
+}
+
+// The entry for what the monitor saw appear, unless it is not one to list
+static Efl_Io_Model_Info *
+_model_child_new(Efl_Io_Model_Data *pd, Eina_Stringshare *path, Eina_File_Type type)
+{
+   Efl_Io_Model_Info *mi;
+   Eina_List *l;
+
+   if (_already_added(pd, path)) return NULL;
 
    EINA_LIST_FOREACH(pd->files, l, mi)
      {
-        if (mi->path == spath)
-          goto end;
+        if (mi->path == path) return NULL;
      }
 
    mi = calloc(1, sizeof (Efl_Io_Model_Info));
-   if (!mi) goto end;
+   if (!mi) return NULL;
 
-   mi->path_length = eina_stringshare_strlen(spath);
-   mi->path = eina_stringshare_ref(spath);
+   mi->path_length = eina_stringshare_strlen(path);
+   mi->path = eina_stringshare_ref(path);
    mi->name_start = eina_stringshare_strlen(pd->path) + 1;
    mi->name_length = mi->path_length - mi->name_start;
-   /* The event already says which of the two it is -- that is the difference
-      between the two monitor types this function accepts -- so there is no
-      need to guess, and no stat() to avoid guessing with. */
-   mi->type = (type == EIO_MONITOR_DIRECTORY_CREATED) ? EINA_FILE_DIR : EINA_FILE_REG;
+   mi->type = type;
    mi->parent_ref = EINA_FALSE;
    mi->child_ref = EINA_TRUE;
 
@@ -252,24 +334,10 @@ _efl_model_evt_added_ecore_cb(void *data, int type, void *event)
      {
         eina_stringshare_replace(&mi->path, NULL);
         free(mi);
-        goto end;
+        return NULL;
      }
 
-   cevt.index = eina_list_count(pd->files);
-   pd->files = eina_list_append(pd->files, mi);
-   _added_remember(pd, mi);
-
-   // Notify of the new child being added
-   _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-   _efl_model_children_changes_raise(&pd->changes, obj);
-   _efl_io_model_count_announce(obj, pd);
-
- end:
-   eina_stringshare_del(spath);
-   free(path);
-
-   return EINA_TRUE;
+   return mi;
 }
 
 /* The child model for one entry of the listing, made if it has not been asked
@@ -350,13 +418,70 @@ _model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *
 
    _efl_model_children_changes_splice(&pd->changes, cevt.index, 1, 0);
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_REMOVED, &cevt);
-   _efl_model_children_changes_raise(&pd->changes, obj);
-   _efl_io_model_count_announce(obj, pd);
 
    efl_unref(cevt.child);
 
    // This will only trigger the data destruction if no object is referencing them.
    _efl_io_model_info_free(mi, EINA_FALSE);
+}
+
+// Tells of the changes made to the listing since it had that many entries
+static void
+_efl_io_model_changes_announce(Eo *obj, Efl_Io_Model_Data *pd, unsigned int before)
+{
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   if (eina_list_count(pd->files) != before)
+     _efl_io_model_count_announce(obj, pd);
+}
+
+static void
+_efl_io_model_monitored_apply(Eo *obj, Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Monitored *monitored;
+   Efl_Io_Model_Info *mi;
+   Eina_List *queued = pd->monitored, *added = NULL;
+   unsigned int before = eina_list_count(pd->files);
+
+   // What is reported from now on goes in the next batch
+   pd->monitored = NULL;
+   eina_hash_free(pd->monitored_added);
+   pd->monitored_added = NULL;
+
+   efl_ref(obj);
+   // A sort asked for by a listener comes once all is in
+   pd->applying = EINA_TRUE;
+   EINA_LIST_FREE(queued, monitored)
+     {
+        if (efl_invalidated_get(obj) || efl_invalidating_get(obj))
+          {
+             // nothing left to keep up to date
+          }
+        else if (monitored->removed)
+          {
+             _model_child_remove(obj, pd, monitored->path);
+          }
+        else
+          {
+             mi = _model_child_new(pd, monitored->path, monitored->type);
+             if (mi) added = eina_list_append(added, mi);
+          }
+        _efl_io_model_monitored_free(monitored);
+     }
+
+   added = _efl_io_model_entries_add(pd, added);
+   EINA_LIST_FREE(added, mi)
+     {
+        Efl_Model_Children_Event cevt = { .index = mi->position };
+
+        if (efl_invalidated_get(obj) || efl_invalidating_get(obj)) continue;
+        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+     }
+   pd->applying = EINA_FALSE;
+
+   _efl_io_model_changes_announce(obj, pd, before);
+   // Appended out of order: the reorder follows
+   if (pd->sort_dirty) _efl_io_model_sort_later(obj, pd);
+   efl_unref(obj);
 }
 
 static Eina_Bool
@@ -365,7 +490,6 @@ _efl_model_evt_deleted_ecore_cb(void *data, int type, void *event)
    Eio_Monitor_Event *ev = event;
    Efl_Io_Model *obj = data;
    Efl_Io_Model_Data *pd;
-   Eina_Stringshare *spath = NULL;
 
    pd = efl_data_scope_get(obj, EFL_IO_MODEL_CLASS);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(pd, EINA_TRUE);
@@ -375,9 +499,7 @@ _efl_model_evt_deleted_ecore_cb(void *data, int type, void *event)
 
    if (ev->monitor != pd->monitor) return EINA_TRUE;
 
-   spath = eina_stringshare_add(ev->filename);
-   _model_child_remove(obj, pd, spath);
-   eina_stringshare_del(spath);
+   _efl_io_model_monitored_queue(obj, pd, ev->filename, EINA_FILE_UNKNOWN, EINA_TRUE);
 
    return EINA_TRUE;
 }
@@ -400,6 +522,7 @@ _eio_done_unlink_cb(void *data, Eio_File *handler EINA_UNUSED)
 {
    Efl_Io_Model *child = data, *parent;
    Efl_Io_Model_Data *child_pd, *pd;
+   unsigned int before;
 
    parent = efl_parent_get(child);
    EINA_SAFETY_ON_NULL_RETURN(parent);
@@ -408,7 +531,9 @@ _eio_done_unlink_cb(void *data, Eio_File *handler EINA_UNUSED)
    pd = efl_data_scope_get(parent, MY_CLASS);
    EINA_SAFETY_ON_NULL_RETURN(parent);
 
+   before = eina_list_count(pd->files);
    _model_child_remove(parent, pd, child_pd->path);
+   _efl_io_model_changes_announce(parent, pd, before);
    _eio_del_cleanup(child);
 }
 
@@ -1576,6 +1701,71 @@ _efl_io_model_sort_wants_stat(Efl_Io_Model_Data *pd)
    return EINA_FALSE;
 }
 
+/* Whether new entries can be put where the order has them right away: the
+ * list is in order, and all the keys read is known of a new one. */
+static Eina_Bool
+_efl_io_model_order_keeps(Efl_Io_Model_Data *pd)
+{
+   unsigned int i;
+
+   if (!pd->sort_keys || pd->sort_dirty || !_efl_io_model_sort_keys_resolve(pd))
+     return EINA_FALSE;
+
+   for (i = 0; i < _sorting_key_count; i++)
+     {
+        if (_sort_field_needs_stat(_sorting_keys[i].field)) return EINA_FALSE;
+     }
+
+   return !_efl_io_model_sort_wants_stat(pd);
+}
+
+/* Adds entries to the listing, merging them into their places where the order
+ * allows it and appending them otherwise, which leaves the order stale. Each
+ * one remembers the index it got, and the list comes back in ascending
+ * indices. */
+static Eina_List *
+_efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added)
+{
+   Efl_Io_Model_Info *mi;
+   Eina_List *l, *at = pd->files;
+   unsigned int index = 0;
+
+   if (!added) return NULL;
+
+   if (_efl_io_model_order_keeps(pd))
+     {
+        added = eina_list_sort(added, 0, _efl_io_model_sort_cb);
+     }
+   else
+     {
+        if (pd->sort_keys && eina_array_count(pd->sort_keys))
+          pd->sort_dirty = EINA_TRUE;
+        at = NULL;
+        index = eina_list_count(pd->files);
+     }
+
+   EINA_LIST_FOREACH(added, l, mi)
+     {
+        while (at && (_efl_io_model_sort_cb(eina_list_data_get(at), mi) <= 0))
+          {
+             at = eina_list_next(at);
+             index++;
+          }
+        if (at) pd->files = eina_list_prepend_relative_list(pd->files, mi, at);
+        else pd->files = eina_list_append(pd->files, mi);
+        _added_remember(pd, mi);
+        mi->position = index;
+        _efl_model_children_changes_splice(&pd->changes, index, 0, 1);
+        index++;
+     }
+
+   free(_sorting_keys);
+   _sorting_keys = NULL;
+   _sorting_key_count = 0;
+
+   return added;
+}
+
 /* Where each entry is, to tell where a sort takes it. */
 static void
 _efl_io_model_positions_record(Efl_Io_Model_Data *pd)
@@ -1625,7 +1815,7 @@ static void
 _efl_io_model_sort_apply(Eo *obj, Efl_Io_Model_Data *pd)
 {
    // A batch being told of keeps its order: the sort comes after it
-   if (pd->changes.raising)
+   if (pd->changes.raising || pd->applying)
      {
         pd->sort_dirty = EINA_TRUE;
         _efl_io_model_sort_later(obj, pd);
@@ -1795,6 +1985,7 @@ _efl_io_model_efl_model_monitor_del(Efl_Io_Model_Data *priv)
         eio_monitor_del(priv->monitor);
         priv->monitor = NULL;
      }
+   _efl_io_model_monitored_clear(priv);
 }
 
 /*

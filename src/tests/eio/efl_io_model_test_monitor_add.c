@@ -501,10 +501,238 @@ EFL_START_TEST(efl_io_model_test_listing_adds_nothing)
 }
 EFL_END_TEST
 
+/* What one iteration of the main loop saw happen to the directory is told of
+ * in one batch. */
+typedef struct _Heard Heard;
+struct _Heard
+{
+   Efl_Model_Children_Step steps[4];
+   unsigned int step_count;
+   unsigned int batches;
+   unsigned int counts;
+   unsigned int added;
+   unsigned int reorders;
+};
+
+static void
+_heard_quiet_again(void)
+{
+   if (listing_quiet) ecore_timer_del(listing_quiet);
+   listing_quiet = ecore_timer_add(0.5, _listing_quiet_cb, NULL);
+}
+
+static void
+_heard_batch(void *data, const Efl_Event *event)
+{
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   Heard *heard = data;
+   unsigned int i;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        fail_if(heard->step_count >= EINA_C_ARRAY_LENGTH(heard->steps));
+        heard->steps[heard->step_count++] = step[i];
+        if (step[i].moved.len) heard->reorders++;
+     }
+   heard->batches++;
+   _heard_quiet_again();
+}
+
+static void
+_heard_count(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   ((Heard *) data)->counts++;
+   _heard_quiet_again();
+}
+
+static void
+_heard_added(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   ((Heard *) data)->added++;
+}
+
+static void
+_heard_wait(void)
+{
+   _heard_quiet_again();
+   give_up = ecore_timer_add(60.0, _give_up_cb, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(give_up);
+   give_up = NULL;
+}
+
+static void
+_file_make(const char *name)
+{
+   Eina_Tmpstr *path = get_full_path(test_dirname, name);
+   FILE *f = fopen(path, "w");
+
+   fail_if(!f);
+   fclose(f);
+   eina_tmpstr_del(path);
+}
+
+static void
+_file_remove(const char *name)
+{
+   Eina_Tmpstr *path = get_full_path(test_dirname, name);
+
+   fail_if(unlink(path));
+   eina_tmpstr_del(path);
+}
+
+// A listed directory holding m.txt, ordered by name
+static Eo *
+_heard_model_new(Heard *heard)
+{
+   Eo *filemodel;
+
+   test_dirname = get_eio_test_file_tmp_dir();
+   fail_if(test_dirname == NULL);
+   _file_make("m.txt");
+
+   filemodel = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                       efl_io_model_path_set(efl_added, test_dirname));
+   fail_if(!filemodel);
+   efl_sortable_model_sort_key_append(filemodel, "filename", EINA_FALSE, EINA_FALSE);
+   efl_sortable_model_sort_update(filemodel);
+
+   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, _heard_batch, heard);
+   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _heard_count, heard);
+   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_ADDED, _heard_added, heard);
+
+   efl_model_children_count_get(filemodel);
+   _heard_wait();
+   ck_assert_uint_eq(efl_model_children_count_get(filemodel), 1);
+   memset(heard, 0, sizeof (Heard));
+
+   return filemodel;
+}
+
+static Eina_Value
+_names_join(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Eina_Strbuf *names = data;
+   unsigned int i, len;
+   Eo *child;
+
+   fail_if(eina_value_type_get(&v) != EINA_VALUE_TYPE_ARRAY);
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
+     {
+        Eina_Value *filename = efl_model_property_get(child, "filename");
+        char *str = eina_value_to_string(filename);
+
+        eina_strbuf_append_printf(names, "%s ", str);
+        free(str);
+        eina_value_free(filename);
+     }
+   return v;
+}
+
+static void
+_heard_model_check(Eo *filemodel, const char *expected)
+{
+   Eina_Strbuf *names = eina_strbuf_new();
+
+   eina_future_then(efl_model_children_slice_get(filemodel, 0, 0), _names_join, names, NULL);
+   _heard_wait();
+   ck_assert_str_eq(eina_strbuf_string_get(names), expected);
+   eina_strbuf_free(names);
+}
+
+static void
+_heard_model_del(Eo *filemodel)
+{
+   efl_del(filemodel);
+   ecore_file_recursive_rm(test_dirname);
+   eina_tmpstr_del(test_dirname);
+   test_dirname = NULL;
+}
+
+// New files take their place in the order, whether or not somebody asks
+EFL_START_TEST(efl_io_model_test_monitor_burst_is_one_batch)
+{
+   Heard heard = { 0 };
+   Eo *filemodel = _heard_model_new(&heard);
+
+   _file_make("z.txt");
+   _file_make("c.txt");
+   _file_make("a.txt");
+   _heard_wait();
+
+   ck_assert_uint_eq(heard.batches, 1);
+   ck_assert_uint_eq(heard.step_count, 2);
+   ck_assert_uint_eq(heard.steps[0].index, 0);
+   ck_assert_uint_eq(heard.steps[0].added, 2);
+   ck_assert_uint_eq(heard.steps[1].index, 3);
+   ck_assert_uint_eq(heard.steps[1].added, 1);
+   ck_assert_uint_eq(heard.counts, 1);
+   ck_assert_uint_eq(heard.added, 3);
+
+   _heard_model_check(filemodel, "a.txt c.txt m.txt z.txt ");
+   _heard_model_del(filemodel);
+}
+EFL_END_TEST
+
+/* A size is not known from the monitor: the file is appended, and the reorder
+ * that puts it in its place follows without anybody asking. */
+EFL_START_TEST(efl_io_model_test_monitor_size_sort_follows)
+{
+   Heard heard = { 0 };
+   Eo *filemodel = _heard_model_new(&heard);
+   Eina_Tmpstr *path;
+   FILE *f;
+
+   path = get_full_path(test_dirname, "m.txt");
+   f = fopen(path, "w");
+   fail_if(!f);
+   fputs("eleven bytes", f);
+   fclose(f);
+   eina_tmpstr_del(path);
+   efl_sortable_model_sort_keys_clear(filemodel);
+   efl_sortable_model_sort_key_append(filemodel, "size", EINA_FALSE, EINA_FALSE);
+   efl_sortable_model_sort_update(filemodel);
+   _heard_wait();
+   memset(&heard, 0, sizeof (Heard));
+
+   _file_make("z.txt");
+   _heard_wait();
+
+   ck_assert_uint_eq(heard.added, 1);
+   ck_assert_uint_eq(heard.reorders, 1);
+   _heard_model_check(filemodel, "z.txt m.txt ");
+   _heard_model_del(filemodel);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_io_model_test_monitor_burst_replaces)
+{
+   Heard heard = { 0 };
+   Eo *filemodel = _heard_model_new(&heard);
+
+   // One that comes and goes, and one written over
+   _file_make("x.txt");
+   _file_remove("x.txt");
+   _file_remove("m.txt");
+   _file_make("m.txt");
+   _heard_wait();
+
+   ck_assert_uint_eq(heard.added, 1);
+   ck_assert_uint_eq(heard.counts, 0);
+   ck_assert_uint_eq(heard.batches, 1);
+   _heard_model_check(filemodel, "m.txt ");
+   _heard_model_del(filemodel);
+}
+EFL_END_TEST
+
 void
 efl_io_model_test_monitor_add(TCase *tc)
 {
    tcase_add_test(tc, efl_io_model_test_test_monitor_add);
    tcase_add_test(tc, efl_io_model_test_listing_while_files_appear);
    tcase_add_test(tc, efl_io_model_test_listing_adds_nothing);
+   tcase_add_test(tc, efl_io_model_test_monitor_burst_is_one_batch);
+   tcase_add_test(tc, efl_io_model_test_monitor_burst_replaces);
+   tcase_add_test(tc, efl_io_model_test_monitor_size_sort_follows);
 }

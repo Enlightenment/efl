@@ -31,6 +31,15 @@ struct _Efl_Io_Model_Filter
    Eina_Bool hidden_visible : 1;
 };
 typedef struct _Efl_Io_Model_Info                 Efl_Io_Model_Info;
+typedef struct _Efl_Io_Model_Monitored            Efl_Io_Model_Monitored;
+
+// What the monitor reported, waiting to be applied with what came with it
+struct _Efl_Io_Model_Monitored
+{
+   Eina_Stringshare *path;
+   Eina_File_Type type;
+   Eina_Bool removed : 1;
+};
 
 typedef struct _Efl_Io_Model_Monitor_Data         Efl_Io_Model_Monitor_Data;
 struct _Efl_Io_Model_Monitor_Data
@@ -55,7 +64,8 @@ struct _Efl_Io_Model_Info
 
    Eina_File_Type type;
 
-   /* Where the entry was before the sort going on moved it. */
+   /* Where the entry was before the sort going on moved it, or where a new
+      one went. */
    unsigned int position;
 
    /* What readdir could not say, filled in by the stat walk a sort starts
@@ -96,6 +106,8 @@ struct _Efl_Io_Model_Data
    Efl_Io_Model_Monitor_Data mon;
 
    Eio_Monitor *monitor; // Notification stuff
+   Eina_List *monitored; // Efl_Io_Model_Monitored, in the order reported
+   Eina_Hash *monitored_added; // path -> the node of its creation in monitored
    // FIXME: would be interesting to figure a more efficient structure for holding files
    Eina_List *parent;
    Eina_List *files; // Efl_Io_Model_Info
@@ -107,6 +119,7 @@ struct _Efl_Io_Model_Data
    Eina_Bool listed : 1;
    Eina_Bool sort_dirty : 1; /**< entries arrived since the last ordering */
    Eina_Bool count_announced : 1; /**< a count event was raised for the children */
+   Eina_Bool applying : 1; /**< what the monitor reported is being applied */
 };
 
 #endif
