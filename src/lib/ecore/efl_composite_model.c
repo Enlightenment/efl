@@ -26,6 +26,7 @@ struct _Efl_Composite_Model_Data
 
    unsigned int index;
    unsigned int child_events; // child,added and removed applied since the last batch
+   int child_events_grown; // how many more children they left
 
    Eina_Bool need_index : 1;
    Eina_Bool set_index : 1;
@@ -283,6 +284,7 @@ _efl_composite_model_child_event(Efl_Composite_Model_Data *pd,
    eina_array_step_set(&mark, sizeof (Eina_Array), 8);
 
    pd->child_events++;
+   pd->child_events_grown += (description == EFL_MODEL_EVENT_CHILD_ADDED) ? 1 : -1;
    pd->told = EINA_TRUE;
 
    _pending_shift(pd, ev->index, description == EFL_MODEL_EVENT_CHILD_ADDED);
@@ -522,9 +524,11 @@ _proxies_retire_all(Efl_Composite_Model_Data *pd)
 }
 
 /* Whether the child,added and child,removed that came before a batch are the whole of
- * its splices: as many rows as they come and go, and before any reorder. */
+ * its splices, all before any reorder. A batch says what they come to: a row
+ * that came and left is in two events and in no step, so it may have fewer rows
+ * than there were events, and grows the model by as much. */
 static Eina_Bool
-_child_events_cover(unsigned int events, const Efl_Model_Children_Step *step,
+_child_events_cover(unsigned int events, int grown, const Efl_Model_Children_Step *step,
                     unsigned int count)
 {
    unsigned int i, rows = 0;
@@ -539,9 +543,10 @@ _child_events_cover(unsigned int events, const Efl_Model_Children_Step *step,
           }
         if (reordered) return EINA_FALSE;
         rows += step[i].removed + step[i].added;
+        grown -= (int) step[i].added - (int) step[i].removed;
      }
 
-   return rows == events;
+   return !grown && (rows <= events);
 }
 
 /* The batch of the source, applied to the proxies and the pending slices, then raised
@@ -561,7 +566,7 @@ _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
    Eina_Array_Iterator iterator;
    Eo *obj = pd->self;
 
-   if (applied && !_child_events_cover(pd->child_events, step, count))
+   if (applied && !_child_events_cover(pd->child_events, pd->child_events_grown, step, count))
      {
         // Replacing everything is how a model says it, any other batch is a bug
         if ((count == 1) && !step->index)
@@ -571,6 +576,7 @@ _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
         _proxies_retire_all(pd);
      }
    pd->child_events = 0;
+   pd->child_events_grown = 0;
    pd->told = _efl_model_children_steps_count_changed(steps);
 
    eina_array_step_set(&renumbered, sizeof (Eina_Array), 8);
@@ -617,6 +623,7 @@ _efl_composite_model_source_count_changed(void *data, const Efl_Event *event EIN
 
    pd->told = EINA_FALSE;
    pd->child_events = 0;
+   pd->child_events_grown = 0;
    if (!told) _proxies_retire_all(pd);
 
    if (!pd->own_count)

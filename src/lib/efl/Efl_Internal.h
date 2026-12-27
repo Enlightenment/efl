@@ -95,11 +95,12 @@ EAPI void _efl_model_children_changes_append(Efl_Model_Children_Changes *changes
                                              const Eina_Slice *steps);
 /* The children there are once what was appended is raised. */
 EAPI unsigned int _efl_model_children_changes_count(const Efl_Model_Children_Changes *changes);
-/* Raises what was appended, if anything, on `model`. Called from a listener of
+/* Raises what was appended, if anything, on `model`. Splices that undo each
+ * other are still a batch, with no step: what was told with child,added and
+ * child,removed for them is then accounted for. Called from a listener of
  * that event, it leaves what was appended for the call going on, which raises
  * it as the next event once every listener has had this one. EINA_TRUE if the
- * listeners are told of a batch, by this call or by the one going on: nothing
- * appended, or only changes that undo each other, tells nothing. */
+ * listeners are told of a batch, by this call or by the one going on. */
 EAPI Eina_Bool _efl_model_children_changes_raise(Efl_Model_Children_Changes *changes,
                                                  Eo *model);
 /* Forgets what was appended. */

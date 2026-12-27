@@ -528,23 +528,21 @@ _efl_model_children_changes_raise(Efl_Model_Children_Changes *changes, Eo *model
      {
         Eina_Inarray *steps = changes->steps;
         unsigned int before = changes->count;
+        Eina_Slice slice;
 
         changes->steps = NULL;
         changes->run_start = 0;
         changes->count = _steps_count_after(steps, before);
-        if (eina_inarray_count(steps))
-          {
-             Eina_Slice slice;
 
-             slice.len = eina_inarray_count(steps) * sizeof (Efl_Model_Children_Step);
-             slice.mem = eina_inarray_nth(steps, 0);
-             told = EINA_TRUE;
-             efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
-             if (changes->owns_count && (changes->count != before))
-               {
-                  changes->count_known = EINA_TRUE;
-                  efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-               }
+        // Splices that undid each other leave a batch with no step
+        slice.len = eina_inarray_count(steps) * sizeof (Efl_Model_Children_Step);
+        slice.mem = slice.len ? eina_inarray_nth(steps, 0) : NULL;
+        told = EINA_TRUE;
+        efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+        if (changes->owns_count && (changes->count != before))
+          {
+             changes->count_known = EINA_TRUE;
+             efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
           }
         _changes_steps_free(steps);
      }

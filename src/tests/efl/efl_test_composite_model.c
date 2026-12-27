@@ -3923,6 +3923,90 @@ EFL_START_TEST(efl_test_sorted_model_keys_cleared_with_a_row_waiting)
 EFL_END_TEST
 
 static void
+_one_added_del_cb(void *data, const Efl_Event *event)
+{
+   Eo **base = data;
+   const Efl_Model_Children_Event *ev = event->info;
+   Eo *row = ev->child;
+
+   if (!*base) return;
+   // Down to the row of the model everything else is over
+   while (efl_isa(row, EFL_COMPOSITE_MODEL_CLASS))
+     {
+        row = efl_ui_view_model_get(row);
+     }
+   efl_model_child_del(*base, row);
+   *base = NULL;
+}
+
+static void
+_errors_count(const Eina_Log_Domain *d, Eina_Log_Level level,
+              const char *file, const char *fnc, int line, const char *fmt,
+              void *data, va_list args)
+{
+   unsigned int *errors = data;
+
+   if (level <= EINA_LOG_LEVEL_ERR) (*errors)++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, NULL, args);
+}
+
+/* Rows come to a sorted model under a composite, and a listener removes one of
+ * them as it is told of it: what is left of the batch is less than the child
+ * events told of, or nothing, and the composite keeps the rows it had. */
+static void
+_added_row_removed_under_a_composite(unsigned int added)
+{
+   static const int keys[] = { 10, 30 };
+   Pending_Slice before;
+   Eo *base, *sorted, *top, *victim;
+   unsigned int i, errors = 0;
+
+   sorted = _sorted_shown(keys, 2, &base);
+   top = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
+                     efl_ui_view_model_set(efl_added, sorted),
+                     efl_boolean_model_boolean_add(efl_added, "marked", EINA_FALSE));
+   efl_model_children_count_get(top);
+   _pending_slice_get(top, 0, 2, &before);
+   _pending_slice_wait(&before);
+   victim = base;
+   efl_event_callback_add(top, EFL_MODEL_EVENT_CHILD_ADDED, _one_added_del_cb, &victim);
+   eina_log_print_cb_set(_errors_count, &errors);
+
+   for (i = 0; i < added; i++)
+     {
+        _sorted_add_k(base, 40 + (int) i, 2 + i);
+     }
+   _sorted_turns();
+   ck_assert_ptr_null(victim);
+   // Another one, told of by a batch that says no more than its child event
+   _sorted_add_k(base, 20, 2 + added);
+   _sorted_turns();
+
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_uint_eq(errors, 0);
+   ck_assert_uint_eq(efl_model_children_count_get(top), 2 + added);
+   ck_assert_uint_eq(efl_composite_model_index_get(before.kids[0]), 0);
+   ck_assert_uint_eq(efl_composite_model_index_get(before.kids[1]), 2);
+
+   _pending_slice_unref(&before);
+   efl_unref(top);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+
+EFL_START_TEST(efl_test_sorted_model_added_row_removed_under_a_composite)
+{
+   _added_row_removed_under_a_composite(1);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_test_sorted_model_burst_row_removed_under_a_composite)
+{
+   _added_row_removed_under_a_composite(2);
+}
+EFL_END_TEST
+
+static void
 _clear_on_batch(void *data EINA_UNUSED, const Efl_Event *event)
 {
    const Eina_Slice *steps = event->info;
@@ -7287,6 +7371,8 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting);
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting_resorted);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_with_a_row_waiting);
+   tcase_add_test(tc, efl_test_sorted_model_added_row_removed_under_a_composite);
+   tcase_add_test(tc, efl_test_sorted_model_burst_row_removed_under_a_composite);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_from_a_batch);
    tcase_add_test(tc, efl_test_sorted_model_events_without_keys);
    tcase_add_test(tc, efl_test_sorted_model_children_changed);

@@ -253,12 +253,13 @@ EFL_START_TEST(efl_test_model_children_changes_splices)
    _step_check(record.steps + 1, 1, 0, 3);
    _step_check(record.steps + 2, 10, 1, 0);
 
-   // A child added then removed was never there
+   // A child added then removed was never there: the batch is empty
    ck_assert(_efl_model_children_changes_splice(&record.changes, 1, 0, 1));
    ck_assert(_efl_model_children_changes_splice(&record.changes, 1, 1, 0));
    record.events = 0;
    _efl_model_children_changes_raise(&record.changes, model);
-   ck_assert_uint_eq(record.events, 0);
+   ck_assert_uint_eq(record.events, 1);
+   ck_assert_uint_eq(record.count, 0);
 
    // A splice over two others swallows them and what is in between
    ck_assert(_efl_model_children_changes_splice(&record.changes, 1, 1, 0));
@@ -389,10 +390,12 @@ EFL_START_TEST(efl_test_model_children_changes_count)
    ck_assert_uint_eq(counts, 1);
    ck_assert(!_efl_model_children_changes_raise(&record.changes, model));
 
-   // A child added and removed again: nothing to tell
+   // A child added and removed again: an empty batch, and no count event
    ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 0, 1));
    ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 1, 0));
-   ck_assert(!_efl_model_children_changes_raise(&record.changes, model));
+   ck_assert(_efl_model_children_changes_raise(&record.changes, model));
+   ck_assert_uint_eq(record.count, 0);
+   ck_assert_uint_eq(counts, 1);
 
    // As many as before: no count event
    ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 1, 1));

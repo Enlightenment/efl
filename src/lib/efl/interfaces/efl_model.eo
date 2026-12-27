@@ -259,6 +259,9 @@ interface Efl.Model
       children,changed: slice<Efl.Model_Children_Step>;
          [[How the children changed, as a batch of steps.
 
+           A batch may have no step: what changed since the last one undid
+           itself, as a child added and removed again before being told of.
+
            The steps apply in order, each one's indices being in the children
            as the previous steps left them, and together they describe the
            change from what was announced before to what is announced now.
