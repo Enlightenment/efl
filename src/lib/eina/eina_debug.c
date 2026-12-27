@@ -758,6 +758,12 @@ eina_debug_fork_reset(void)
    extern Eina_Bool fork_resetting;
 
    fork_resetting = EINA_TRUE;
+   /* The parent's other threads do not exist in the child: one of them
+    * may have held these locks at fork time, and none of them will ever
+    * leave the thread list. */
+   eina_spinlock_new(&_eina_debug_lock);
+   eina_spinlock_new(&_eina_debug_thread_lock);
+   _eina_debug_thread_active_num = 0;
    eina_debug_shutdown();
    eina_debug_init();
    fork_resetting = EINA_FALSE;
