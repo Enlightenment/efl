@@ -1153,11 +1153,8 @@ _efl_io_model_children_list_cleanup(Eo *o, void *data, const Eina_Future *dead_f
    /* The last batch is in, so this is the order the directory actually has.
       Worth saying so even if nobody has asked for a slice yet: a view that
       showed a partial listing is looking at a stale one. */
-   if (pd->sort_dirty)
-     {
-        _efl_io_model_sort_flush(o, pd);
-        efl_event_callback_call(o, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-     }
+   if (!efl_invalidating_get(o) && !efl_invalidated_get(o))
+     _efl_io_model_sort_flush(o, pd);
 }
 
 /* Ordering the listing without building it.
@@ -1485,11 +1482,6 @@ _efl_io_model_stat_walk_end(void *data, Ecore_Thread *thread EINA_UNUSED)
 
    _efl_io_model_sort_apply(walk->model, pd);
 
-   /* Say the count changed although it has not: it is the only thing a view
-      listens to that means "read the children again", and the order is not
-      the one it was shown before the walk. */
-   efl_event_callback_call(walk->model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-
  done:
    _efl_io_model_stat_walk_free(walk);
 }
@@ -1584,6 +1576,45 @@ _efl_io_model_sort_wants_stat(Efl_Io_Model_Data *pd)
    return EINA_FALSE;
 }
 
+/* Where each entry is, to tell where a sort takes it. */
+static void
+_efl_io_model_positions_record(Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Info *info;
+   Eina_List *l;
+   unsigned int i = 0;
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     {
+        info->position = i++;
+     }
+}
+
+/* Appends the reorder that brought the entries from the recorded positions to
+ * the ones they have now. */
+static void
+_efl_io_model_reorder_append(Efl_Io_Model_Data *pd)
+{
+   Efl_Io_Model_Info *info;
+   Eina_List *l;
+   unsigned int *moved;
+   unsigned int i = 0;
+
+   moved = malloc(eina_list_count(pd->files) * sizeof (unsigned int));
+   if (!moved) return;
+
+   EINA_LIST_FOREACH(pd->files, l, info)
+     {
+        moved[info->position] = i++;
+     }
+
+   _efl_model_children_changes_reorder(&pd->changes, 0, moved, i);
+   free(moved);
+}
+
+static void
+_efl_io_model_sort_later(Eo *obj, Efl_Io_Model_Data *pd);
+
 /* Sorted in place.
  *
  * eina_list_sort rearranges the nodes and every node keeps the entry it was
@@ -1593,6 +1624,14 @@ _efl_io_model_sort_wants_stat(Efl_Io_Model_Data *pd)
 static void
 _efl_io_model_sort_apply(Eo *obj, Efl_Io_Model_Data *pd)
 {
+   // A batch being told of keeps its order: the sort comes after it
+   if (pd->changes.raising)
+     {
+        pd->sort_dirty = EINA_TRUE;
+        _efl_io_model_sort_later(obj, pd);
+        return;
+     }
+
    pd->sort_dirty = EINA_FALSE;
 
    if (!pd->sort_keys || !_efl_io_model_sort_keys_resolve(pd)) return;
@@ -1605,22 +1644,43 @@ _efl_io_model_sort_apply(Eo *obj, Efl_Io_Model_Data *pd)
      _efl_io_model_stat_walk_start(obj, pd);
 
    if (eina_list_count(pd->files) >= 2)
-     pd->files = eina_list_sort(pd->files, 0, _efl_io_model_sort_cb);
+     {
+        _efl_io_model_positions_record(pd);
+        pd->files = eina_list_sort(pd->files, 0, _efl_io_model_sort_cb);
+        _efl_io_model_reorder_append(pd);
+     }
 
    free(_sorting_keys);
    _sorting_keys = NULL;
    _sorting_key_count = 0;
+
+   _efl_model_children_changes_raise(&pd->changes, obj);
 }
 
 /* A listing arrives in pieces, and ordering each piece as it lands means
  * sorting the whole directory once per batch -- for a big one, most of the
  * time spent reading it. The order is put off instead until something wants
- * to look at it, which is a slice, and once more when the listing ends. */
+ * to look at it, which is a slice, and once more when the listing ends. The
+ * sort tells where each entry went as one reorder. */
 static void
 _efl_io_model_sort_flush(Eo *obj, Efl_Io_Model_Data *pd)
 {
    if (!pd->sort_dirty) return;
    _efl_io_model_sort_apply(obj, pd);
+}
+
+static Eina_Value
+_efl_io_model_sort_job(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   _efl_io_model_sort_flush(obj, efl_data_scope_get(obj, EFL_IO_MODEL_CLASS));
+   return v;
+}
+
+static void
+_efl_io_model_sort_later(Eo *obj, Efl_Io_Model_Data *pd EINA_UNUSED)
+{
+   efl_future_then(obj, efl_loop_job(efl_loop_get(obj)),
+                   .success = _efl_io_model_sort_job);
 }
 
 static void
@@ -1647,11 +1707,6 @@ _efl_io_model_efl_sortable_model_sort_update(Eo *obj, Efl_Io_Model_Data *pd)
    pd->sort_keys = _efl_model_sort_keys_copy(pd->sort_keys_described);
 
    _efl_io_model_sort_apply(obj, pd);
-
-   /* Say the count changed although it has not: it is the only thing a view
-      listens to that means "read the children again", and after a re-sort
-      every index means a different entry. */
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 }
 
 /**
@@ -1893,22 +1948,40 @@ _efl_io_model_efl_model_child_del(Eo *obj EINA_UNUSED,
 /**
  * Children Slice Get
  */
+// The rows asked for are resolved once the order they were seen in is told of
+static Eina_Value
+_efl_io_model_slice_sorted(Eo *obj, void *data, const Eina_Value v EINA_UNUSED)
+{
+   Eina_Value *array = data;
+   Eina_Value r = *array;
+
+   _efl_io_model_sort_flush(obj, efl_data_scope_get(obj, EFL_IO_MODEL_CLASS));
+   *array = EINA_VALUE_EMPTY;
+
+   return r;
+}
+
+static void
+_efl_io_model_slice_free(Eo *obj EINA_UNUSED, void *data, const Eina_Future *dead EINA_UNUSED)
+{
+   Eina_Value *array = data;
+
+   eina_value_flush(array);
+   free(array);
+}
+
 static Eina_Future *
 _efl_io_model_efl_model_children_slice_get(Eo *obj, Efl_Io_Model_Data *pd,
                                            unsigned int start, unsigned int count)
 {
    Eina_Future_Scheduler *scheduler = NULL;
    Eina_Value array = EINA_VALUE_EMPTY;
+   Eina_Value *held;
    Eina_List *ls = NULL;
 
    // If called on an invalidated model, we won't have a scheduler
    scheduler = efl_loop_future_scheduler_get(obj);
    if (!scheduler) return NULL;
-
-   /* Somebody is about to look at the order, so this is where it has to be
-      right. Any ordering put off while the listing was arriving is done now,
-      once, rather than once for every batch that landed. */
-   _efl_io_model_sort_flush(obj, pd);
 
    if (count == 0)
      {
@@ -1936,7 +2009,25 @@ _efl_io_model_efl_model_children_slice_get(Eo *obj, Efl_Io_Model_Data *pd,
         ls = eina_list_next(ls);
      }
 
-   return eina_future_resolved(scheduler, array);
+   if (!pd->sort_dirty) return eina_future_resolved(scheduler, array);
+
+   /* Somebody is about to look at the order, so this is where it has to be
+      right: the sort put off while the listing arrived is run from a job, as
+      telling of it from here would change the model inside its getter. The
+      rows asked for are the ones at these indices now, wherever it takes
+      them. */
+   held = malloc(sizeof (Eina_Value));
+   if (!held)
+     {
+        eina_value_flush(&array);
+        return eina_future_rejected(scheduler, ENOMEM);
+     }
+   *held = array;
+
+   return efl_future_then(obj, efl_loop_job(efl_loop_get(obj)),
+                          .success = _efl_io_model_slice_sorted,
+                          .free = _efl_io_model_slice_free,
+                          .data = held);
 }
 
 

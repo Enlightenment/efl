@@ -154,9 +154,8 @@ class TestIoModel
     }
 
     /// <summary>The model is an Efl.ISortableModel and orders its own listing:
-    /// the keys only describe the order, and UpdateSort applies it and says so
-    /// with a change of the children count, whether or not the count
-    /// changed.</summary>
+    /// the keys only describe the order, and UpdateSort applies it and says
+    /// where the children went.</summary>
     public static void io_model_sorts_itself()
     {
         string dir = MakeTree(50);
@@ -169,7 +168,7 @@ class TestIoModel
             Test.AssertEquals((uint)51, CountChildren(model, 51));
 
             var changed = 0;
-            model.ChildrenCountChanged += (object sender, EventArgs e) => { changed++; };
+            model.ChildrenChanged += (object sender, Efl.ModelChildrenChangedEventArgs e) => { changed++; };
 
             model.AppendSortKey("filename", false, true);
             Test.AssertEquals(0, changed);
@@ -178,9 +177,10 @@ class TestIoModel
             Test.AssertEquals(1, changed);
             Test.AssertEquals((uint)51, model.ChildrenCount);
 
+            // With no key left the order stays, and there is nothing to tell
             model.ClearSortKeys();
             model.UpdateSort();
-            Test.AssertEquals(2, changed);
+            Test.AssertEquals(1, changed);
 
             model.Dispose();
         }

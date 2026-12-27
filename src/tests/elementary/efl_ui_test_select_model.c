@@ -20,6 +20,10 @@
 # include "config.h"
 #endif
 
+#include <Ecore.h>
+#include <Eio.h>
+#include <unistd.h>
+
 #include "efl_ui_suite.h"
 
 static const int child_number = 3;
@@ -2514,9 +2518,198 @@ EFL_START_TEST(efl_test_state_model_stacks_with_select_model)
 }
 EFL_END_TEST
 
+#define IO_FILES 600
+
+static Ecore_Timer *_io_quiet_timer;
+
+static Eina_Bool
+_io_quiet(void *data EINA_UNUSED)
+{
+   _io_quiet_timer = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_io_changed(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   if (_io_quiet_timer) ecore_timer_del(_io_quiet_timer);
+   _io_quiet_timer = ecore_timer_add(0.3, _io_quiet, NULL);
+}
+
+// Runs the loop until the model has said nothing for a moment
+static void
+_io_wait_quiet(Eo *model)
+{
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _io_changed, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _io_changed, NULL);
+   _io_changed(NULL, NULL);
+   ecore_main_loop_begin();
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _io_changed, NULL);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _io_changed, NULL);
+}
+
+typedef struct _Io_Pick Io_Pick;
+struct _Io_Pick
+{
+   Eo *picked;
+   char name[32];
+   Eina_Bool asked;
+};
+
+static void
+_io_name_get(Eo *row, char *name, size_t size)
+{
+   Eina_Value *filename = efl_model_property_get(row, "filename");
+   char *str = eina_value_to_string(filename);
+
+   ck_assert_ptr_ne(str, NULL);
+   snprintf(name, size, "%s", str);
+   free(str);
+   eina_value_free(filename);
+}
+
+static Eina_Value
+_io_pick_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Io_Pick *pick = data;
+   Eo *row = NULL;
+
+   ck_assert(eina_value_array_get(&v, 3, &row));
+   pick->picked = efl_ref(row);
+   _io_name_get(row, pick->name, sizeof (pick->name));
+   _row_select(row);
+   return v;
+}
+
+// A view shows the first rows as soon as some are listed, and one is picked
+static void
+_io_first_batch(void *data, const Efl_Event *event)
+{
+   Io_Pick *pick = data;
+
+   if (pick->asked || (efl_model_children_count_get(event->object) < 5)) return;
+   pick->asked = EINA_TRUE;
+   eina_future_then(efl_model_children_slice_get(event->object, 0, 5),
+                    _io_pick_then, pick, NULL);
+}
+
+static Eina_Value
+_io_row_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Eo **row = data;
+   Eo *child = NULL;
+
+   ck_assert(eina_value_array_get(&v, 0, &child));
+   *row = efl_ref(child);
+   ecore_main_loop_quit();
+   return v;
+}
+
+// The one selected row is the file that was picked, at the index it now has
+static void
+_io_pick_check(Eo *model, const Io_Pick *pick)
+{
+   unsigned int first = 0;
+   Eina_Value *selected;
+   Eina_Bool value = EINA_FALSE;
+   Eo *row = NULL;
+   char name[32];
+
+   ck_assert_int_eq(_selected_count(model, &first), 1);
+   ck_assert_uint_eq(efl_composite_model_index_get(pick->picked), first);
+   eina_future_then(efl_model_children_slice_get(model, first, 1), _io_row_then, &row, NULL);
+   ecore_main_loop_begin();
+   _io_name_get(row, name, sizeof (name));
+   ck_assert_str_eq(name, pick->name);
+   selected = efl_model_property_get(row, "selected");
+   ck_assert(eina_value_bool_get(selected, &value));
+   ck_assert(value);
+   eina_value_free(selected);
+   efl_unref(row);
+}
+
+// Named by the parent process, which removes it even if the test failed
+static char _io_dir[PATH_MAX];
+
+static void
+_io_dir_name(void)
+{
+   snprintf(_io_dir, sizeof (_io_dir), "%s/efl_select_io_%d",
+            eina_environment_tmp_get(), (int) getpid());
+}
+
+static void
+_io_dir_remove(void)
+{
+   char path[PATH_MAX];
+   unsigned int i;
+
+   for (i = 0; i < IO_FILES; i++)
+     {
+        snprintf(path, sizeof (path), "%s/f%u", _io_dir, i);
+        unlink(path);
+     }
+   rmdir(_io_dir);
+}
+
+/* A file picked while a sorted listing arrives stays picked when the listing is
+ * put in order, and when it is sorted by size. */
+EFL_START_TEST(efl_test_select_model_follows_io_sort)
+{
+   Io_Pick pick = { 0 };
+   char path[PATH_MAX];
+   Eo *io, *model;
+   unsigned int i, at;
+
+   ck_assert_int_eq(mkdir(_io_dir, 0700), 0);
+   for (i = 0; i < IO_FILES; i++)
+     {
+        FILE *f;
+
+        snprintf(path, sizeof (path), "%s/f%u", _io_dir, i);
+        f = fopen(path, "wb");
+        ck_assert_ptr_ne(f, NULL);
+        // Sizes that follow neither the names nor the order of the listing
+        for (at = 0; at < ((i * 37) % 101); at++)
+          {
+             fputc('x', f);
+          }
+        fclose(f);
+     }
+
+   io = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                efl_io_model_path_set(efl_added, _io_dir));
+   efl_sortable_model_sort_key_append(io, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(io);
+   model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, io));
+   efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _io_first_batch, &pick);
+   efl_model_children_count_get(model);
+
+   _io_wait_quiet(model);
+   ck_assert_ptr_ne(pick.picked, NULL);
+   ck_assert_uint_eq(efl_model_children_count_get(model), IO_FILES);
+   _io_pick_check(model, &pick);
+
+   efl_sortable_model_sort_keys_clear(io);
+   efl_sortable_model_sort_key_append(io, "size", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_key_append(io, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(io);
+   _io_wait_quiet(model);
+   _io_pick_check(model, &pick);
+
+   efl_unref(pick.picked);
+   efl_unref(model);
+   efl_del(io);
+}
+EFL_END_TEST
+
 void
 efl_ui_test_select_model(TCase *tc)
 {
+   tcase_add_unchecked_fixture(tc, _io_dir_name, _io_dir_remove);
    tcase_add_test(tc, efl_test_select_model_clear_after_all_select);
    tcase_add_test(tc, efl_test_select_model);
    tcase_add_test(tc, efl_test_select_model_selects_the_first);
@@ -2554,6 +2747,7 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_sorted_key_changed_until_update);
    tcase_add_test(tc, efl_test_select_model_follows_row_added_from_child_added);
    tcase_add_test(tc, efl_test_select_model_follows_row_added_then_updated);
+   tcase_add_test(tc, efl_test_select_model_follows_io_sort);
    tcase_add_test(tc, efl_test_select_model_pick_of_removed_row);
    tcase_add_test(tc, efl_test_select_model_none_drops_the_picks);
    tcase_add_test(tc, efl_test_state_model_defaults);

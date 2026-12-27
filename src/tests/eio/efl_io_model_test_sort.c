@@ -116,6 +116,10 @@ _count_changed(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
    quiet_timer = ecore_timer_add(0.3, _quiet, NULL);
 }
 
+EFL_CALLBACKS_ARRAY_DEFINE(change_events,
+                           { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _count_changed },
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED, _count_changed });
+
 /* Runs the loop until the model has said nothing for a moment. Asking for the
  * count is what starts a listing. */
 static void
@@ -123,8 +127,7 @@ _wait_quiet(Efl_Io_Model *model)
 {
    Ecore_Timer *bail;
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _count_changed, NULL);
+   efl_event_callback_array_add(model, change_events(), NULL);
    efl_model_children_count_get(model);
 
    if (quiet_timer) ecore_timer_del(quiet_timer);
@@ -138,8 +141,7 @@ _wait_quiet(Efl_Io_Model *model)
         quiet_timer = NULL;
      }
 
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _count_changed, NULL);
+   efl_event_callback_array_del(model, change_events(), NULL);
 }
 
 typedef struct _Names Names;
@@ -226,35 +228,13 @@ _update(Efl_Io_Model *model)
    _wait_quiet(model);
 }
 
-static unsigned int stat_events = 0;
-
-static void
-_stat_walk_done(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
-{
-   /* The first is the update itself, which says it synchronously. The second
-      is the walk that read the sizes or the times, done. */
-   if (++stat_events >= 2) ecore_main_loop_quit();
-}
-
 /* sort_update for a key the listing cannot answer: it is read afterwards, and
  * the order is made again when it is known. */
 static void
 _update_with_stat(Efl_Io_Model *model)
 {
-   Ecore_Timer *bail;
-
-   stat_events = 0;
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _stat_walk_done, NULL);
    efl_sortable_model_sort_update(model);
-
-   bail = ecore_timer_add(10.0, _quiet, NULL);
-   ecore_main_loop_begin();
-   ecore_timer_del(bail);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _stat_walk_done, NULL);
-
-   ck_assert_uint_ge(stat_events, 2);
+   _wait_quiet(model);
 }
 
 EFL_START_TEST(efl_io_model_test_sort_is_sortable)
@@ -597,13 +577,11 @@ EFL_START_TEST(efl_io_model_test_sort_keys_describe_until_update)
 
    /* And applied, which says every index means another child although the
       count is the same. */
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _count_changed, NULL);
+   efl_event_callback_array_add(model, change_events(), NULL);
    events = count_events;
    efl_sortable_model_sort_update(model);
-   ck_assert_uint_gt(count_events, events);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _count_changed, NULL);
+   ck_assert_uint_eq(count_events, events + 1);
+   efl_event_callback_array_del(model, change_events(), NULL);
    if (quiet_timer)
      {
         ecore_timer_del(quiet_timer);
@@ -776,6 +754,275 @@ EFL_START_TEST(efl_io_model_test_sort_while_listing)
 }
 EFL_END_TEST
 
+/* What a model told of its reorders: the children it moved, and whether the
+ * names at the indices it says agree with what was there. */
+typedef struct _Reorder Reorder;
+struct _Reorder
+{
+   unsigned int events, reorders, counts;
+   unsigned int moved[64];
+   unsigned int len;
+};
+
+static void
+_reorder_batch(void *data, const Efl_Event *ev)
+{
+   Reorder *heard = data;
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+
+   heard->events++;
+   if (!step->moved.len) return;
+
+   heard->reorders++;
+   ck_assert_uint_eq(EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step), 1);
+   ck_assert_uint_eq(step->index, 0);
+   heard->len = EINA_SLICE_COUNT(step->moved, unsigned int);
+   ck_assert_uint_le(heard->len, EINA_C_ARRAY_LENGTH(heard->moved));
+   memcpy(heard->moved, step->moved.mem, step->moved.len);
+}
+
+static void
+_reorder_count(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Reorder *heard = data;
+
+   heard->counts++;
+}
+
+static void
+_reorder_watch(Efl_Io_Model *model, Reorder *heard)
+{
+   memset(heard, 0, sizeof (*heard));
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reorder_batch, heard);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _reorder_count, heard);
+}
+
+static void
+_moved_check(const Names *before, const Names *after, const Reorder *heard)
+{
+   unsigned int i;
+
+   ck_assert_uint_eq(heard->len, before->count);
+   for (i = 0; i < heard->len; i++)
+     {
+        ck_assert_str_eq(after->name[heard->moved[i]], before->name[i]);
+     }
+}
+
+/* A new order is one reorder that says where each child went, and no count:
+ * the number of them is the same. */
+EFL_START_TEST(efl_io_model_test_sort_tells_one_reorder)
+{
+   Efl_Io_Model *model;
+   Names *before, *after;
+   Reorder heard;
+
+   _fixture_build();
+   model = _model_new(EFL_IO_LISTING_CONTENT_ALL);
+   before = calloc(1, sizeof (Names));
+   after = calloc(1, sizeof (Names));
+   fail_if(!before || !after);
+
+   _names_get(model, before);
+   _reorder_watch(model, &heard);
+   efl_sortable_model_sort_key_append(model, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(model);
+   ck_assert_uint_eq(heard.reorders, 1);
+   ck_assert_uint_eq(heard.counts, 0);
+   _names_get(model, after);
+   _moved_check(before, after, &heard);
+
+   // The same order again moves nothing, and tells nothing
+   efl_sortable_model_sort_update(model);
+   ck_assert_uint_eq(heard.events, 1);
+
+   *before = *after;
+   efl_sortable_model_sort_keys_clear(model);
+   efl_sortable_model_sort_key_append(model, "filename", EINA_TRUE, EINA_TRUE);
+   efl_sortable_model_sort_update(model);
+   _names_get(model, after);
+   _moved_check(before, after, &heard);
+
+   free(before);
+   free(after);
+   efl_del(model);
+   _fixture_clean();
+}
+EFL_END_TEST
+
+static void
+_reorder_again(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int *done = data;
+
+   if (!step->moved.len || (*done)++) return;
+   efl_sortable_model_sort_keys_clear(ev->object);
+   efl_sortable_model_sort_key_append(ev->object, "filename", EINA_TRUE, EINA_TRUE);
+   efl_sortable_model_sort_update(ev->object);
+}
+
+/* An order asked for from the handler of a reorder comes after it, as another
+ * one, and not inside it. */
+EFL_START_TEST(efl_io_model_test_sort_from_a_batch)
+{
+   static const char * const descending[] = {
+      "zdir", "page10.txt", "page2.txt", "Page1.txt", "noext", "b.md", "Adir", "a.md"
+   };
+   Efl_Io_Model *model;
+   Reorder heard;
+   unsigned int done = 0;
+
+   _fixture_build();
+   model = _model_new(EFL_IO_LISTING_CONTENT_ALL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reorder_again, &done);
+   _reorder_watch(model, &heard);
+
+   efl_sortable_model_sort_key_append(model, "filename", EINA_FALSE, EINA_TRUE);
+   efl_sortable_model_sort_update(model);
+   _wait_quiet(model);
+   ck_assert_uint_eq(heard.reorders, 2);
+   _names_check(model, descending, EINA_C_ARRAY_LENGTH(descending));
+
+   efl_del(model);
+   _fixture_clean();
+}
+EFL_END_TEST
+
+typedef struct _Listing_Ask Listing_Ask;
+struct _Listing_Ask
+{
+   Names *names;      /* what a slice asked while listing was answered */
+   unsigned int asked, answered;
+   unsigned int at[2]; /* where the rows asked for went since */
+   Eina_Bool reordered_first;
+   Reorder heard;
+};
+
+static Eina_Value
+_listing_slice_done(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Listing_Ask *ask = data;
+   unsigned int i, len;
+   Eo *child;
+
+   ask->answered++;
+   ask->reordered_first = !!ask->heard.reorders;
+   ask->names->count = 0;
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
+     {
+        Eina_Value *filename = efl_model_property_get(child, "filename");
+        char *str = eina_value_to_string(filename);
+
+        snprintf(ask->names->name[ask->names->count++], NAME_MAX, "%s", str);
+        free(str);
+        eina_value_free(filename);
+     }
+
+   return v;
+}
+
+static void
+_listing_batch(void *data, const Efl_Event *ev)
+{
+   Listing_Ask *ask = data;
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i;
+
+   if (ask->asked)
+     {
+        for (i = 0; i < 2; i++)
+          {
+             ask->at[i] = efl_model_children_steps_index_follow(steps, ask->at[i]);
+          }
+        return;
+     }
+   if (step->moved.len || (efl_model_children_count_get(ev->object) < 2)) return;
+   ask->asked++;
+   ask->at[0] = 0;
+   ask->at[1] = 1;
+   eina_future_then(efl_model_children_slice_get(ev->object, 0, 2),
+                    _listing_slice_done, ask, NULL);
+}
+
+/* A slice asked for while the listing is out of order is answered with the
+ * rows asked for, after the reorder that moved them. */
+EFL_START_TEST(efl_io_model_test_sort_slice_while_listing)
+{
+   Listing_Ask ask = { 0 };
+   Efl_Io_Model *model;
+   Eina_Tmpstr *path;
+   unsigned int i;
+
+   test_dirname = get_eio_test_file_tmp_dir();
+   fail_if(test_dirname == NULL);
+   for (i = 0; i < 40; i++)
+     {
+        char name[32];
+        FILE *f;
+
+        snprintf(name, sizeof(name), "n%u", i);
+        path = get_full_path(test_dirname, name);
+        f = fopen(path, "wb");
+        fail_if(!f);
+        fclose(f);
+        eina_tmpstr_del(path);
+     }
+
+   ask.names = calloc(1, sizeof (Names));
+   fail_if(!ask.names);
+   model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
+                   efl_io_model_path_set(efl_added, test_dirname));
+   fail_if(!model);
+   efl_sortable_model_sort_key_append(model, "filename", EINA_TRUE, EINA_TRUE);
+   efl_sortable_model_sort_update(model);
+   _reorder_watch(model, &ask.heard);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _listing_batch, &ask);
+   _wait_quiet(model);
+
+   ck_assert_uint_eq(ask.answered, 1);
+   ck_assert(ask.reordered_first);
+   ck_assert_uint_eq(ask.names->count, 2);
+   // The ones that were at 0 and 1, wherever the order took them
+   {
+      Names *after = calloc(1, sizeof (Names));
+
+      fail_if(!after);
+      _names_get(model, after);
+      ck_assert_uint_ge(ask.heard.reorders, 1);
+      ck_assert_uint_eq(after->count, 40);
+      for (i = 0; i < 40; i++)
+        {
+           char name[32];
+
+           snprintf(name, sizeof(name), "n%u", 39 - i);
+           ck_assert_str_eq(after->name[i], name);
+        }
+      ck_assert_str_eq(ask.names->name[0], after->name[ask.at[0]]);
+      ck_assert_str_eq(ask.names->name[1], after->name[ask.at[1]]);
+      free(after);
+   }
+
+   free(ask.names);
+   efl_del(model);
+   for (i = 0; i < 40; i++)
+     {
+        char name[32];
+
+        snprintf(name, sizeof(name), "n%u", i);
+        path = get_full_path(test_dirname, name);
+        unlink(path);
+        eina_tmpstr_del(path);
+     }
+   rmdir(test_dirname);
+   eina_tmpstr_del(test_dirname);
+   test_dirname = NULL;
+}
+EFL_END_TEST
+
 /* A model that goes with keys that were described and never applied, or
  * applied and then replaced, leaves nothing behind. This is for valgrind. */
 EFL_START_TEST(efl_io_model_test_sort_keys_are_released)
@@ -813,4 +1060,7 @@ efl_io_model_test_sort(TCase *tc)
    tcase_add_test(tc, efl_io_model_test_sort_empty_and_single);
    tcase_add_test(tc, efl_io_model_test_sort_while_listing);
    tcase_add_test(tc, efl_io_model_test_sort_keys_are_released);
+   tcase_add_test(tc, efl_io_model_test_sort_tells_one_reorder);
+   tcase_add_test(tc, efl_io_model_test_sort_from_a_batch);
+   tcase_add_test(tc, efl_io_model_test_sort_slice_while_listing);
 }

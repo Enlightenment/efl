@@ -55,6 +55,9 @@ struct _Efl_Io_Model_Info
 
    Eina_File_Type type;
 
+   /* Where the entry was before the sort going on moved it. */
+   unsigned int position;
+
    /* What readdir could not say, filled in by the stat walk a sort starts
       when one of its keys needs it. NULL until then, and still NULL after
       it if the entry went away or could not be read -- which is what
