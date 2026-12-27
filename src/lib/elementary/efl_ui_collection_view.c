@@ -2831,7 +2831,7 @@ _efl_ui_collection_view_efl_object_invalidate(Eo *obj,
     *
     * Its events are delivered to handlers that reach straight for this data,
     * and this data is about to stop existing. A directory that is still
-    * being read goes on saying child,added long after the view that asked
+    * being read goes on saying children,changed long after the view that asked
     * for it has been taken apart -- through the whole composite chain, one
     * event per entry -- and the first line of the handler dereferences what
     * is no longer there. Nothing was ever detaching these. */

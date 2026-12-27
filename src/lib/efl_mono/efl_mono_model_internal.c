@@ -114,24 +114,18 @@ _efl_mono_model_internal_efl_model_properties_get(const Eo *obj EINA_UNUSED, Efl
 }
 
 /* Makes the child one of the model's and tells of it. A child added from a
- * handler of child,added or children,changed waits for them to be over, so
+ * handler of children,changed waits for it to be over, so
  * that all the listeners see the same children. */
 static void
 _efl_mono_model_internal_child_append(Eo *obj, Efl_Mono_Model_Internal_Data *pd,
                                       Efl_Mono_Model_Internal_Child_Data *pcd)
 {
-  Efl_Model_Children_Event cevt = { 0 };
-
   pcd->index = eina_array_count_get(pd->items);
   eina_array_push (pd->items, pcd);
 
-  cevt.index = pcd->index;
-  cevt.child = pcd->child;
-
-  _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
+  _efl_model_children_changes_splice(&pd->changes, pcd->index, 0, 1);
 
   pd->changes.dispatching = EINA_TRUE;
-  efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
   _efl_model_children_changes_raise(&pd->changes, obj);
   pd->changes.dispatching = EINA_FALSE;
 

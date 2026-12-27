@@ -211,7 +211,7 @@ _efl_io_model_monitored_clear(Efl_Io_Model_Data *pd)
 }
 
 static void _efl_io_model_monitored_apply(Eo *obj, Efl_Io_Model_Data *pd);
-static Eina_List *_efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added);
+static void _efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added);
 static void _efl_io_model_sort_later(Eo *obj, Efl_Io_Model_Data *pd);
 
 static Eina_Value
@@ -381,11 +381,10 @@ _efl_io_model_child_build(Eo *obj, Efl_Io_Model_Data *pd, Eina_List *ls)
 }
 
 static void
-_model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *path)
+_model_child_remove(Efl_Io_Model_Data *pd, Eina_Stringshare *path)
 {
    Efl_Io_Model_Info *mi;
    Eina_List *l;
-   Efl_Model_Children_Event cevt = { 0 };
    unsigned int i = 0;
 
    // FIXME: Linear search is pretty slow
@@ -399,13 +398,6 @@ _model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *
    if (i >= eina_list_count(pd->files))
      return;
 
-   cevt.index = i;
-   /* The child goes with the event, made now if nothing had asked for it yet.
-      The index cannot stand in for it: by the time anybody is told, the entry
-      is out of the list and that index is somebody else's. This is the last
-      moment the removed child can be handed to anyone, so hand it over. */
-   cevt.child = _efl_io_model_child_build(obj, pd, l);
-
    /* Out of the list before anybody is told about it.
     *
     * Being told is when a view asks for a slice -- a collection view flushes
@@ -416,11 +408,7 @@ _model_child_remove(Efl_Io_Model *obj, Efl_Io_Model_Data *pd, Eina_Stringshare *
    pd->files = eina_list_remove_list(pd->files, l);
    _added_forget(pd, mi);
 
-   _efl_model_children_changes_splice(&pd->changes, cevt.index, 1, 0);
-   efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_REMOVED, &cevt);
-
-   efl_unref(cevt.child);
-
+   _efl_model_children_changes_splice(&pd->changes, i, 1, 0);
    // This will only trigger the data destruction if no object is referencing them.
    _efl_io_model_info_free(mi, EINA_FALSE);
 }
@@ -458,7 +446,7 @@ _efl_io_model_monitored_apply(Eo *obj, Efl_Io_Model_Data *pd)
           }
         else if (monitored->removed)
           {
-             _model_child_remove(obj, pd, monitored->path);
+             _model_child_remove(pd, monitored->path);
           }
         else
           {
@@ -468,14 +456,7 @@ _efl_io_model_monitored_apply(Eo *obj, Efl_Io_Model_Data *pd)
         _efl_io_model_monitored_free(monitored);
      }
 
-   added = _efl_io_model_entries_add(pd, added);
-   EINA_LIST_FREE(added, mi)
-     {
-        Efl_Model_Children_Event cevt = { .index = mi->position };
-
-        if (efl_invalidated_get(obj) || efl_invalidating_get(obj)) continue;
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-     }
+   _efl_io_model_entries_add(pd, added);
    pd->applying = EINA_FALSE;
 
    _efl_io_model_changes_announce(obj, pd, before);
@@ -532,7 +513,7 @@ _eio_done_unlink_cb(void *data, Eio_File *handler EINA_UNUSED)
    EINA_SAFETY_ON_NULL_RETURN(parent);
 
    before = eina_list_count(pd->files);
-   _model_child_remove(parent, pd, child_pd->path);
+   _model_child_remove(pd, child_pd->path);
    _efl_io_model_changes_announce(parent, pd, before);
    _eio_del_cleanup(child);
 }
@@ -1197,9 +1178,8 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
    Eina_File_Direct_Info *info;
    Efl_Model *obj = data;
    Efl_Io_Model_Data *pd;
-   Efl_Model_Children_Event cevt = { 0 };
    Eina_Array_Iterator iterator;
-   unsigned int i, before;
+   unsigned int i, before, index;
 
    pd = efl_data_scope_get(obj, EFL_IO_MODEL_CLASS);
    if (!pd) return ;
@@ -1239,14 +1219,11 @@ _efl_io_model_children_list(void *data, Eina_Array *entries)
         mi->parent_ref = EINA_FALSE;
         mi->child_ref = EINA_TRUE;
 
-        cevt.index = eina_list_count(pd->files);
-        cevt.child = NULL;
-
+        index = eina_list_count(pd->files);
         pd->files = eina_list_append(pd->files, mi);
         _added_remember(pd, mi);
 
-        _efl_model_children_changes_splice(&pd->changes, cevt.index, 0, 1);
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
+        _efl_model_children_changes_splice(&pd->changes, index, 0, 1);
      }
 
    /* What was ordered a moment ago is out of date as soon as this batch
@@ -1720,17 +1697,16 @@ _efl_io_model_order_keeps(Efl_Io_Model_Data *pd)
 }
 
 /* Adds entries to the listing, merging them into their places where the order
- * allows it and appending them otherwise, which leaves the order stale. Each
- * one remembers the index it got, and the list comes back in ascending
- * indices. */
-static Eina_List *
+ * allows it and appending them otherwise, which leaves the order stale. Frees
+ * the list. */
+static void
 _efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added)
 {
    Efl_Io_Model_Info *mi;
    Eina_List *l, *at = pd->files;
    unsigned int index = 0;
 
-   if (!added) return NULL;
+   if (!added) return;
 
    if (_efl_io_model_order_keeps(pd))
      {
@@ -1754,7 +1730,6 @@ _efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added)
         if (at) pd->files = eina_list_prepend_relative_list(pd->files, mi, at);
         else pd->files = eina_list_append(pd->files, mi);
         _added_remember(pd, mi);
-        mi->position = index;
         _efl_model_children_changes_splice(&pd->changes, index, 0, 1);
         index++;
      }
@@ -1762,8 +1737,7 @@ _efl_io_model_entries_add(Efl_Io_Model_Data *pd, Eina_List *added)
    free(_sorting_keys);
    _sorting_keys = NULL;
    _sorting_key_count = 0;
-
-   return added;
+   eina_list_free(added);
 }
 
 /* Where each entry is, to tell where a sort takes it. */

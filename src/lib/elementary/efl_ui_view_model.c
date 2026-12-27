@@ -32,11 +32,6 @@ struct _Efl_Ui_View_Model_Data
    Efl_Model *source; // The model whose changes we relay, see _efl_ui_view_model_source_changed
    Efl_Ui_View_Model_Emission *emitting; // Innermost event we are emitting ourselves, so that we do not intercept it again
    Eina_Bool announcing_set : 1; // The next change is the announcement of a successful set
-
-   struct {
-      Eina_Bool child_added : 1;
-      Eina_Bool child_removed : 1;
-   } propagating; // Boolean to prevent reentrance event emission on the same object
    Eina_Bool children_bind : 1; // Define if child object should be automatically bound
 };
 
@@ -687,77 +682,8 @@ _efl_ui_view_model_child_lookup(Efl_Ui_View_Model_Data *pd, Efl_Object *parent, 
    EFL_COMPOSITE_REMEMBER_RETURN(co, view);
 }
 
-static void
-_efl_ui_view_model_child_added(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-   Efl_Model_Children_Event nevt = { 0 };
-   Efl_Ui_View_Model_Data *pd = data;
-   Efl_Ui_View_Model *co;
-
-   if (pd->propagating.child_added) return ;
-   if (!pd->children_bind) return;
-   if (!ev->child) return;
-
-   pd->propagating.child_added = EINA_TRUE;
-
-   // Our strategy is to rebuild a new Child_Add and cancel the current one.
-   efl_event_callback_stop(event->object);
-
-   co = _efl_ui_view_model_child_lookup(pd, event->object, ev->child);
-   if (!co)
-     {
-        pd->propagating.child_added = EINA_FALSE;
-        return;
-     }
-
-   nevt.index = ev->index;
-   nevt.child = co;
-
-   efl_event_callback_call(event->object, EFL_MODEL_EVENT_CHILD_ADDED, &nevt);
-   efl_unref(co);
-
-   pd->propagating.child_added = EINA_FALSE;
-}
-
-static void
-_efl_ui_view_model_child_removed(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-   Efl_Model_Children_Event nevt = { 0 };
-   Efl_Ui_View_Model_Data *pd = data;
-   Efl_Ui_View_Model *co;
-
-   if (pd->propagating.child_removed) return ;
-   if (!pd->children_bind) return;
-   if (!ev->child) return;
-
-   pd->propagating.child_removed = EINA_TRUE;
-
-   // Our strategy is to rebuild a new Child_Add and cancel the current one.
-   efl_event_callback_stop(event->object);
-
-   co = _efl_ui_view_model_child_lookup(pd, event->object, ev->child);
-   if (!co)
-     {
-        pd->propagating.child_removed = EINA_FALSE;
-        return;
-     }
-
-   nevt.index = ev->index;
-   nevt.child = co;
-
-   efl_event_callback_call(event->object, EFL_MODEL_EVENT_CHILD_REMOVED, &nevt);
-
-   // The object is being destroyed, there is no point in us keeping the ViewModel proxy alive.
-   efl_unref(co);
-   efl_del(co);
-
-   pd->propagating.child_removed = EINA_FALSE;
-}
-
-/* The rows built for children that a batch removes are deleted, as those a
- * child,removed came for are: the composite left them without an index. */
+/* The rows built for children that a batch removes are deleted: the composite
+ * left them without an index. */
 static void
 _efl_ui_view_model_children_changed(void *data, const Efl_Event *event)
 {
@@ -787,9 +713,7 @@ _efl_ui_view_model_children_changed(void *data, const Efl_Event *event)
 }
 
 EFL_CALLBACKS_ARRAY_DEFINE(efl_ui_view_model_intercept,
-                           { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _efl_ui_view_model_property_changed },
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_ui_view_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_ui_view_model_child_removed })
+                           { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _efl_ui_view_model_property_changed })
 
 static Efl_Object *
 _efl_ui_view_model_efl_object_constructor(Eo *obj, Efl_Ui_View_Model_Data *pd)

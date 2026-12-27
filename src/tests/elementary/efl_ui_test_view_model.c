@@ -591,8 +591,8 @@ EFL_START_TEST(efl_test_view_model_deleted_row_not_reused)
 }
 EFL_END_TEST
 
-/* A row removed by a source that only says where is retired, as one that
- * child,removed came for is, and those behind it keep their rows. */
+/* A row removed by a source that only says where is retired, and those behind
+ * it keep their rows. */
 EFL_START_TEST(efl_test_view_model_batch_retires_rows)
 {
    Efl_Model_Children_Step step = { .index = 1, .removed = 1 };

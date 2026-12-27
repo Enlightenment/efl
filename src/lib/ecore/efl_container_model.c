@@ -181,7 +181,6 @@ _efl_container_model_grow(Eo *obj, Efl_Container_Model_Data *sd, unsigned int co
    efl_ref(obj);
    while (sd->wanted_count > sd->children_count)
      {
-        unsigned int i, first = sd->children_count;
         unsigned int end = sd->wanted_count;
         // The rows of the source are children already
         unsigned int before = efl_model_children_count_get(obj);
@@ -192,14 +191,6 @@ _efl_container_model_grow(Eo *obj, Efl_Container_Model_Data *sd, unsigned int co
           _efl_model_children_changes_splice(&sd->changes, before, 0, end - before);
 
         sd->changes.dispatching = EINA_TRUE;
-        for (i = MAX(first, before); i < end; ++i)
-          {
-             Efl_Model_Children_Event cevt = { 0 };
-
-             cevt.index = i;
-
-             efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &cevt);
-          }
         _efl_model_children_changes_raise(&sd->changes, obj);
         sd->changes.dispatching = EINA_FALSE;
 

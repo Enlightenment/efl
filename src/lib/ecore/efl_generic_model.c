@@ -165,25 +165,17 @@ _efl_generic_model_efl_model_children_count_get(const Eo *obj EINA_UNUSED, Efl_G
    return eina_list_count(pd->childrens);
 }
 
-/* Tells of one child that came or went: child,added or child,removed, then
- * children,changed. A change asked from either waits, so that the listeners of
- * both see the same children. children,count,changed comes last, as it always
- * did, and what is asked from there is done at once. */
+/* Tells of one child that came or went. A change asked from children,changed
+ * waits, so that all its listeners see the same children.
+ * children,count,changed comes last, as it always did, and what is asked from
+ * there is done at once. */
 static void
 _efl_generic_model_announce(Eo *obj, Efl_Generic_Model_Data *sd,
-                            const Efl_Event_Description *description,
-                            unsigned int index, Eo *child)
+                            unsigned int index, Eo *child, Eina_Bool removal)
 {
-   Eina_Bool removal = (description == EFL_MODEL_EVENT_CHILD_REMOVED);
-   Efl_Model_Children_Event cevt = { 0 };
-
-   cevt.index = index;
-   if (!removal) cevt.child = child;
-
    _efl_model_children_changes_splice(&sd->changes, index, removal ? 1 : 0, removal ? 0 : 1);
 
    sd->changes.dispatching = EINA_TRUE;
-   efl_event_callback_call(obj, description, &cevt);
    _efl_model_children_changes_raise(&sd->changes, obj);
    if (removal) efl_parent_set(child, NULL);
    sd->changes.dispatching = EINA_FALSE;
@@ -197,7 +189,7 @@ _efl_generic_model_child_append(Eo *obj, Efl_Generic_Model_Data *sd, Eo *child)
    unsigned int index = eina_list_count(sd->childrens);
 
    sd->childrens = eina_list_append(sd->childrens, child);
-   _efl_generic_model_announce(obj, sd, EFL_MODEL_EVENT_CHILD_ADDED, index, child);
+   _efl_generic_model_announce(obj, sd, index, child, EINA_FALSE);
 }
 
 static void
@@ -212,7 +204,7 @@ _efl_generic_model_child_remove(Eo *obj, Efl_Generic_Model_Data *sd, Eo *child)
         if (data == child)
           {
              sd->childrens = eina_list_remove_list(sd->childrens, l);
-             _efl_generic_model_announce(obj, sd, EFL_MODEL_EVENT_CHILD_REMOVED, i, child);
+             _efl_generic_model_announce(obj, sd, i, child, EINA_TRUE);
              break;
           }
         ++i;

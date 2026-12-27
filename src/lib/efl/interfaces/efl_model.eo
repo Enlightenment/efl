@@ -10,8 +10,8 @@ struct Efl.Model_Property_Event {
 }
 
 struct Efl.Model_Children_Event {
-     [[Every time a child is added the event @[Efl.Model.child,added] is dispatched
-       passing along this structure.
+     [[A child and its place in a model. @Efl.Model no longer uses it, see
+       @[Efl.Model.children,changed].
 
        @since 1.24
      ]]
@@ -222,7 +222,7 @@ interface Efl.Model
               Adds a new child to this model's own list of children.
               Depending on the implementation it may be a placeholder until
               it has something to hold. Once the child is effectively added
-              the event @[Efl.Model.child,added] is raised and the child is
+              @[Efl.Model.children,changed] is raised and the child is
               kept alongside the others.
             ]]
             return: Efl.Object @nullable; [[Child object, or $null if this model does not
@@ -232,8 +232,8 @@ interface Efl.Model
             [[Remove a child.
 
               Removes a child from this model's own list of children. Once
-              the child is effectively removed the event
-              @[Efl.Model.child,removed] is raised to give listeners a chance
+              the child is effectively removed
+              @[Efl.Model.children,changed] is raised to give listeners a chance
               to perform any cleanup and/or update references.
             ]]
             params {
@@ -246,21 +246,13 @@ interface Efl.Model
       properties,changed: Efl.Model_Property_Event; [[Event dispatched when
                                                       properties list is
                                                       available.]]
-      child,added @beta: Efl.Model_Children_Event; [[Event dispatched when new child is added.]]
-      child,removed @beta: Efl.Model_Children_Event; [[Event dispatched when child is removed.]]
-      children,count,changed: void; [[Event dispatched when children count is finished.
+      children,count,changed: void; [[Event dispatched when the number of
+                                      children becomes known or changes.
 
-                                      It is also raised when the children were
-                                      reordered. If the count read after the event
-                                      is the same as before it, the children are
-                                      the same but their order, and so their
-                                      indexes, changed: refresh anything that
-                                      is keyed by index.]]
+                                      @[.children,changed] says which children
+                                      came, left or moved, and comes first.]]
       children,changed: slice<Efl.Model_Children_Step>;
          [[How the children changed, as a batch of steps.
-
-           A batch may have no step: what changed since the last one undid
-           itself, as a child added and removed again before being told of.
 
            The steps apply in order, each one's indices being in the children
            as the previous steps left them, and together they describe the

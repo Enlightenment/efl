@@ -386,28 +386,6 @@ public class GenericModel<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMe
       }
    }
 
-   /// <summary>Event triggered when a child is added from the wrapped model.</summary>
-   public event EventHandler<Efl.ModelChildAddedEventArgs> ChildAdded
-   {
-      add {
-          model.ChildAdded += value;
-      }
-      remove {
-          model.ChildAdded -= value;
-      }
-   }
-
-   /// <summary>Event triggered when a child is removed from the wrapped model.</summary>
-   public event EventHandler<Efl.ModelChildRemovedEventArgs> ChildRemoved
-   {
-      add {
-          model.ChildRemoved += value;
-      }
-      remove {
-          model.ChildRemoved -= value;
-      }
-   }
-
    /// <summary>Event triggered with the batch of changes to the children of the wrapped model.</summary>
    public event EventHandler<Efl.ModelChildrenChangedEventArgs> ChildrenChanged
    {

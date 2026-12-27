@@ -84,8 +84,8 @@ class Efl.Io.Model extends Efl.Loop_Model implements Efl.Sortable_Model
       listing already read, so ordering by it builds no child and does no I/O.
       $[size], $[mtime], $[atime] and $[ctime] need a $[stat()] of each entry,
       which one walk over the listing reads after the order was asked for: the
-      order is made again when it is done, and $[children,count,changed] says
-      so. A key that is none of these is a value no entry has. The keys apply
+      order is made again when it is done, and @[Efl.Model.children,changed]
+      says so. A key that is none of these is a value no entry has. The keys apply
       at @Efl.Sortable_Model.sort_update, and an entry that comes afterwards
       is not put in order before the next one.
 
