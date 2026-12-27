@@ -23,6 +23,15 @@
 #endif
 
 #include <Eina.h>
+#ifdef HAVE_FORK
+# ifdef __cplusplus
+extern "C" {
+# endif
+# include <eina_internal.h>
+# ifdef __cplusplus
+}
+# endif
+#endif
 
 #ifndef EINA_UNUSED
 
@@ -193,6 +202,20 @@ _efl_test_use(int argc, const char **argv, const char *test_case)
 }
 
 #ifdef HAVE_FORK
+/* fork() as an eina user must do it: the locks of eina are held across it and
+ * handed over to the child. */
+static EINA_UNUSED pid_t
+efl_test_fork_eina(void)
+{
+   pid_t pid;
+
+   eina_fork_prepare();
+   pid = fork();
+   if (pid) eina_fork_parent();
+   else eina_fork_child();
+   return pid;
+}
+
 static int
 _efl_test_fork_has(SRunner *sr)
 {

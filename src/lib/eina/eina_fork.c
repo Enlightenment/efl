@@ -1,0 +1,248 @@
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
+
+#include <stdlib.h>
+
+#include "Eina.h"
+#include "eina_private.h"
+#include "eina_internal.h"
+
+/*
+ * Groups are kept in creation order. The lock and the TLS flag are the only
+ * state shared with a fork: the forking thread holds the lock from
+ * eina_fork_prepare() until eina_fork_parent() or eina_fork_child().
+ */
+
+typedef enum
+{
+   FORK_PREPARE,
+   FORK_PARENT,
+   FORK_CHILD
+} Fork_Phase;
+
+struct _Eina_Fork_Group
+{
+   EINA_INLIST;
+   Eina_Inlist *participants;
+   const char *name;
+};
+
+struct _Eina_Fork_Participant
+{
+   EINA_INLIST;
+   Eina_Fork_Group *group;
+   Eina_Fork_Cb prepare;
+   Eina_Fork_Cb parent;
+   Eina_Fork_Cb child;
+   const void *data;
+};
+
+static Eina_Inlist *_fork_groups = NULL;
+static Eina_Lock _fork_lock;
+static Eina_TLS _fork_in_callback;
+static int _fork_log_dom = -1;
+
+#ifdef ERR
+# undef ERR
+#endif
+#define ERR(...) EINA_LOG_DOM_ERR(_fork_log_dom, __VA_ARGS__)
+
+static const int _fork_callback_marker = 0;
+
+static Eina_Bool
+_fork_in_callback_is(void)
+{
+   return eina_tls_get(_fork_in_callback) != NULL;
+}
+
+static void
+_fork_group_free(Eina_Fork_Group *group)
+{
+   Eina_Fork_Participant *p;
+
+   while (group->participants)
+     {
+        p = EINA_INLIST_CONTAINER_GET(group->participants, Eina_Fork_Participant);
+        group->participants = eina_inlist_remove(group->participants, EINA_INLIST_GET(p));
+        free(p);
+     }
+   _fork_groups = eina_inlist_remove(_fork_groups, EINA_INLIST_GET(group));
+   free(group);
+}
+
+static void
+_fork_group_run(Eina_Fork_Group *group, Fork_Phase phase)
+{
+   Eina_Fork_Participant *p;
+   Eina_Fork_Cb cb;
+
+   EINA_INLIST_FOREACH(group->participants, p)
+     {
+        if (phase == FORK_PREPARE) cb = p->prepare;
+        else if (phase == FORK_PARENT) cb = p->parent;
+        else cb = p->child;
+        if (cb) cb((void *)p->data);
+     }
+}
+
+Eina_Bool
+eina_fork_init(void)
+{
+   _fork_log_dom = eina_log_domain_register("eina_fork", EINA_LOG_COLOR_DEFAULT);
+   if (_fork_log_dom < 0)
+     {
+        EINA_LOG_ERR("Could not register log domain: eina_fork");
+        return EINA_FALSE;
+     }
+   if (!eina_lock_new(&_fork_lock))
+     goto log_fail;
+   if (!eina_tls_new(&_fork_in_callback))
+     {
+        eina_lock_free(&_fork_lock);
+        goto log_fail;
+     }
+   return EINA_TRUE;
+
+log_fail:
+   eina_log_domain_unregister(_fork_log_dom);
+   _fork_log_dom = -1;
+   return EINA_FALSE;
+}
+
+Eina_Bool
+eina_fork_shutdown(void)
+{
+   while (_fork_groups)
+     {
+        Eina_Fork_Group *group = EINA_INLIST_CONTAINER_GET(_fork_groups, Eina_Fork_Group);
+
+        ERR("fork group '%s' still registered at shutdown, deleted", group->name);
+        _fork_group_free(group);
+     }
+   eina_tls_free(_fork_in_callback);
+   eina_lock_free(&_fork_lock);
+   eina_log_domain_unregister(_fork_log_dom);
+   _fork_log_dom = -1;
+   return EINA_TRUE;
+}
+
+EINA_API Eina_Fork_Group *
+eina_fork_group_add(const char *name)
+{
+   Eina_Fork_Group *group;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(name, NULL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(_fork_in_callback_is(), NULL);
+
+   group = calloc(1, sizeof(*group));
+   if (!group)
+     return NULL;
+   group->name = name;
+
+   eina_lock_take(&_fork_lock);
+   _fork_groups = eina_inlist_append(_fork_groups, EINA_INLIST_GET(group));
+   eina_lock_release(&_fork_lock);
+
+   return group;
+}
+
+EINA_API void
+eina_fork_group_del(Eina_Fork_Group *group)
+{
+   EINA_SAFETY_ON_NULL_RETURN(group);
+   EINA_SAFETY_ON_TRUE_RETURN(_fork_in_callback_is());
+
+   eina_lock_take(&_fork_lock);
+   _fork_group_free(group);
+   eina_lock_release(&_fork_lock);
+}
+
+EINA_API Eina_Fork_Participant *
+eina_fork_participant_add(Eina_Fork_Group *group,
+                          Eina_Fork_Cb prepare,
+                          Eina_Fork_Cb parent,
+                          Eina_Fork_Cb child,
+                          const void *data)
+{
+   Eina_Fork_Participant *p;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(group, NULL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(_fork_in_callback_is(), NULL);
+
+   p = calloc(1, sizeof(*p));
+   if (!p)
+     return NULL;
+   p->group = group;
+   p->prepare = prepare;
+   p->parent = parent;
+   p->child = child;
+   p->data = data;
+
+   eina_lock_take(&_fork_lock);
+   group->participants = eina_inlist_append(group->participants, EINA_INLIST_GET(p));
+   eina_lock_release(&_fork_lock);
+
+   return p;
+}
+
+EINA_API void
+eina_fork_participant_del(Eina_Fork_Participant *p)
+{
+   EINA_SAFETY_ON_NULL_RETURN(p);
+   EINA_SAFETY_ON_TRUE_RETURN(_fork_in_callback_is());
+
+   eina_lock_take(&_fork_lock);
+   p->group->participants = eina_inlist_remove(p->group->participants, EINA_INLIST_GET(p));
+   eina_lock_release(&_fork_lock);
+   free(p);
+}
+
+EINA_API void
+eina_fork_prepare(void)
+{
+   Eina_Fork_Group *group;
+
+   eina_lock_take(&_fork_lock);
+   eina_tls_set(_fork_in_callback, &_fork_callback_marker);
+   EINA_INLIST_REVERSE_FOREACH(_fork_groups, group)
+     _fork_group_run(group, FORK_PREPARE);
+#ifdef EINA_HAVE_DEBUG_THREADS
+   /* Taken last, so the callbacks above may still lock. Held across the fork
+    * so no thread is inside the tracking list when the child gets a copy. */
+   pthread_mutex_lock(&_eina_tracking_lock);
+#endif
+}
+
+EINA_API void
+eina_fork_parent(void)
+{
+   Eina_Fork_Group *group;
+
+#ifdef EINA_HAVE_DEBUG_THREADS
+   pthread_mutex_unlock(&_eina_tracking_lock);
+#endif
+   EINA_INLIST_FOREACH(_fork_groups, group)
+     _fork_group_run(group, FORK_PARENT);
+   eina_tls_set(_fork_in_callback, NULL);
+   eina_lock_release(&_fork_lock);
+}
+
+EINA_API void
+eina_fork_child(void)
+{
+   Eina_Fork_Group *group;
+
+#ifdef EINA_HAVE_DEBUG_THREADS
+   /* A plain mutex, taken by eina_fork_prepare() in the thread that forked,
+    * which is the thread of the child. */
+   pthread_mutex_unlock(&_eina_tracking_lock);
+#endif
+   EINA_INLIST_FOREACH(_fork_groups, group)
+     _fork_group_run(group, FORK_CHILD);
+   eina_tls_set(_fork_in_callback, NULL);
+   /* Not released: with debug threads the lock is owned by the thread id the
+    * forking thread had in its parent, releasing it from the child fails,
+    * and the next fork of the child would wait for it forever. */
+   eina_lock_fork_reinit(&_fork_lock, EINA_FALSE);
+}

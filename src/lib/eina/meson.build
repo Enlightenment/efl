@@ -145,6 +145,7 @@ eina_src = files([
 'eina_file_common.h',
 'eina_file_common.c',
 'eina_fnmatch.c',
+'eina_fork.c',
 'eina_fp.c',
 'eina_hamster.c',
 'eina_hash.c',
