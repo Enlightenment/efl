@@ -1609,7 +1609,6 @@ EFL_END_TEST
 EFL_START_TEST(efl_test_select_model_pick_follows_added_row)
 {
    Efl_Model *base_model, *model;
-   Efl_Model_Children_Event ev = { 0 };
    Eo *rows[4] = { NULL, NULL, NULL, NULL };
    unsigned int i, first = 99;
 
@@ -1626,9 +1625,7 @@ EFL_START_TEST(efl_test_select_model_pick_follows_added_row)
    _row_select(rows[2]);
    // a row comes in at the front, before the picked one (the generic model appends, and
    // says so; then the row is said to be at the front)
-   ev.child = efl_model_child_add(base_model);
-   ev.index = 0;
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   ck_assert_ptr_ne(efl_model_child_add(base_model), NULL);
    {
       Efl_Model_Children_Step step = { .added = 1 };
       Eina_Slice slice = { sizeof (step), { &step } };
@@ -1889,9 +1886,9 @@ _sorted_listener_adds(void *data, const Efl_Event *ev EINA_UNUSED)
    _sorted_row_new(listener->base, 45);
 }
 
-// A listener that adds a row from the event of another is told of it in its turn, and the
-// pick stays on its row for both.
-EFL_START_TEST(efl_test_select_model_follows_row_added_from_child_added)
+// A listener that adds a row from a batch is told of it in its turn, and the pick stays
+// on its row for both.
+EFL_START_TEST(efl_test_select_model_follows_row_added_from_batch)
 {
    Efl_Model *base, *sorted, *model;
    Eo *rows[SORTED_ROWS] = { NULL }, *base_rows[5], *picked;
@@ -1905,14 +1902,14 @@ EFL_START_TEST(efl_test_select_model_follows_row_added_from_child_added)
    _sorted_settle();
    _sorted_pick_check(model, picked, 5, 2, rows);
 
-   // 35 comes, and from its event 45: 20, 30, 35, 40, 45, 50 and 60
+   // 35 comes, and from its batch 45: 20, 30, 35, 40, 45, 50 and 60
    listener.base = base;
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_listener_adds, &listener);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_listener_adds, &listener);
    _sorted_row_new(base, 35);
    _sorted_settle();
    ck_assert_uint_eq(listener.heard, 2);
    _sorted_pick_check(model, picked, 7, 3, rows);
-   efl_event_callback_del(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_listener_adds, &listener);
+   efl_event_callback_del(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_listener_adds, &listener);
 
    efl_unref(picked);
    _sorted_rows_free(rows, model, sorted, base);
@@ -2400,22 +2397,13 @@ EFL_START_TEST(efl_test_state_model_root_passes_through)
 }
 EFL_END_TEST
 
-static void
-_state_added_keep(void *data, const Efl_Event *ev)
-{
-   Efl_Model_Children_Event *cev = ev->info;
-   Eo **kept = data;
-
-   *kept = efl_ref(cev->child);
-}
-
 /* Efl.Generic_Model only appends, so the child is really added, at the end,
  * and the one that moves things is a real removal above the marked rows. Both
  * change the count and the indexes together. */
 EFL_START_TEST(efl_test_state_model_add_remove_keeps_states)
 {
-   Eo *base = _state_base_new(5), *model, *row, *added = NULL;
-   State_Kids k;
+   Eo *base = _state_base_new(5), *model, *row, *added;
+   State_Kids k, all;
 
    model = efl_add_ref(EFL_UI_STATE_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base));
@@ -2425,11 +2413,10 @@ EFL_START_TEST(efl_test_state_model_add_remove_keeps_states)
    eina_future_then(_state_set(k.kids[2], "marked", eina_value_bool_init(EINA_TRUE)),
                     _state_ignore, NULL, NULL);
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _state_added_keep, &added);
    row = efl_model_child_add(base);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _state_added_keep, &added);
    ck_assert_ptr_ne(row, NULL);
-   ck_assert_ptr_ne(added, NULL);
+   _state_kids_get(model, 6, &all);
+   added = all.kids[5];
    ck_assert_ptr_eq(efl_ui_view_model_get(added), row);
    ck_assert_uint_eq(efl_model_children_count_get(base), 6);
    ck_assert_uint_eq(efl_model_children_count_get(model), 6);
@@ -2452,7 +2439,7 @@ EFL_START_TEST(efl_test_state_model_add_remove_keeps_states)
    ck_assert(!_state_get(k.kids[3], "marked"));
    ck_assert(!_state_get(added, "marked"));
 
-   efl_unref(added);
+   _state_kids_unref(&all);
    _state_kids_unref(&k);
    efl_unref(model);
    efl_unref(base);
@@ -2745,7 +2732,7 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model_follows_row_in_sorted_model);
    tcase_add_test(tc, efl_test_select_model_follows_row_in_sorted_model_burst);
    tcase_add_test(tc, efl_test_select_model_sorted_key_changed_until_update);
-   tcase_add_test(tc, efl_test_select_model_follows_row_added_from_child_added);
+   tcase_add_test(tc, efl_test_select_model_follows_row_added_from_batch);
    tcase_add_test(tc, efl_test_select_model_follows_row_added_then_updated);
    tcase_add_test(tc, efl_test_select_model_follows_io_sort);
    tcase_add_test(tc, efl_test_select_model_pick_of_removed_row);

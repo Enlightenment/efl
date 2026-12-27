@@ -540,13 +540,106 @@ _splice_raise(Efl_Model *model, unsigned int index, unsigned int removed, unsign
    _batch_raise(model, &step, 1);
 }
 
-static void
-_row_keep(void *data, const Efl_Event *ev)
-{
-   Efl_Model_Children_Event *cev = ev->info;
-   Eo **kept = data;
+// A source that can put a row anywhere: it shows the rows of a list
+static Eina_List *_insert_rows;
 
-   *kept = efl_ref(cev->child);
+static Eina_Future *
+_insert_slice_get(Eo *obj, void *pd EINA_UNUSED, unsigned int start, unsigned int count)
+{
+   Eina_Value v = EINA_VALUE_EMPTY;
+   unsigned int i;
+
+   eina_value_array_setup(&v, EINA_VALUE_TYPE_OBJECT, 4);
+   for (i = start; i < start + count; i++)
+     {
+        eina_value_array_append(&v, eina_list_nth(_insert_rows, i));
+     }
+   return efl_loop_future_resolved(obj, v);
+}
+
+static unsigned int
+_insert_count_get(const Eo *obj EINA_UNUSED, void *pd EINA_UNUSED)
+{
+   return eina_list_count(_insert_rows);
+}
+
+static Eina_Bool
+_insert_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+                  EFL_OBJECT_OP_FUNC(efl_model_children_slice_get, _insert_slice_get),
+                  EFL_OBJECT_OP_FUNC(efl_model_children_count_get, _insert_count_get));
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class_Description insert_desc = {
+   EO_VERSION, "Test_Insert_Model", EFL_CLASS_TYPE_REGULAR, 0, _insert_initializer, NULL, NULL
+};
+
+static void
+_insert_row(Efl_Model *base, unsigned int at)
+{
+   Eo *row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
+
+   ck_assert_ptr_ne(row, NULL);
+   if (at < eina_list_count(_insert_rows))
+     _insert_rows = eina_list_prepend_relative_list(_insert_rows, row,
+                                                    eina_list_nth_list(_insert_rows, at));
+   else
+     _insert_rows = eina_list_append(_insert_rows, row);
+   _splice_raise(base, at, 0, 1);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static void
+_remove_row(Efl_Model *base, unsigned int at)
+{
+   _insert_rows = eina_list_remove_list(_insert_rows, eina_list_nth_list(_insert_rows, at));
+   _splice_raise(base, at, 1, 0);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static Efl_Model *
+_insert_base_new(unsigned int count)
+{
+   Efl_Model *base;
+   unsigned int i;
+
+   base = efl_add_ref(efl_class_new(&insert_desc, EFL_GENERIC_MODEL_CLASS, NULL),
+                      efl_main_loop_get());
+   ck_assert_ptr_ne(base, NULL);
+   for (i = 0; i < count; i++)
+     {
+        _insert_row(base, i);
+     }
+   return base;
+}
+
+static void
+_insert_base_del(Efl_Model *base)
+{
+   _insert_rows = eina_list_free(_insert_rows);
+   efl_unref(base);
+}
+
+// The one row at index
+static Eo *
+_row_get(Efl_Model *model, unsigned int index)
+{
+   Many_Rows *many = calloc(1, sizeof (Many_Rows));
+   unsigned int loops;
+   Eo *row;
+
+   eina_future_then(efl_model_children_slice_get(model, index, 1), _many_rows_then, many, NULL);
+   for (loops = 0; (loops < 50) && !many->count; loops++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(many->count, 1);
+   row = many->rows[0];
+   free(many);
+   return row;
 }
 
 // Rows of every kind of size: those of the original index i keep _many_height(i).
@@ -569,18 +662,13 @@ _many_heights_check(Many_Rows *many, unsigned int skip, unsigned int skip2)
 // whichever block it was in and goes to, and the row that came in has none.
 EFL_START_TEST(efl_ui_exact_model_insert_remove)
 {
-   Efl_Generic_Model *base_model;
+   Efl_Model *base_model;
    Efl_Model *model;
-   Efl_Model_Children_Event ev = { 0 };
    Many_Rows *many = calloc(1, sizeof (Many_Rows));
-   Eo *row, *added = NULL;
+   Eo *added;
    unsigned int i, loops, sum = 0;
 
-   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
-   for (i = 0; i < MANY_ROWS; i++)
-     {
-        efl_model_child_add(base_model);
-     }
+   base_model = _insert_base_new(MANY_ROWS);
    model = efl_add_ref(EFL_UI_EXACT_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base_model));
    ck_assert(!!model);
@@ -600,15 +688,9 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
      }
    _many_heights_check(many, MANY_ROWS, MANY_ROWS);
 
-   // In front of the others, as a model that can insert announces it
-   row = efl_add(EFL_GENERIC_MODEL_CLASS, base_model);
-   ev.index = 0;
-   ev.child = row;
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
-   _splice_raise(base_model, 0, 0, 1);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
-   ck_assert_ptr_ne(added, NULL);
+   // In front of the others
+   _insert_row(base_model, 0);
+   added = _row_get(model, 0);
    ck_assert_uint_eq(efl_composite_model_index_get(added), 0);
    ck_assert_int_eq(_property_error_expected(added, "self.height"), EAGAIN);
    ck_assert_int_eq(_property_error_expected(added, "self.width"), EAGAIN);
@@ -621,25 +703,19 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
    _many_heights_check(many, MANY_ROWS, MANY_ROWS);
 
    // And leaves again, from the front
-   ev.child = NULL;
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-   _splice_raise(base_model, 0, 1, 0);
+   _remove_row(base_model, 0);
    _many_heights_check(many, MANY_ROWS, MANY_ROWS);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), sum);
 
    // A row of the second block leaves: those after are one closer
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[1030]), 1030);
-   ev.index = 1030;
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-   _splice_raise(base_model, 1030, 1, 0);
+   _remove_row(base_model, 1030);
    _many_heights_check(many, 1030, MANY_ROWS);
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[1031]), 1030);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), sum - _many_height(1030));
 
    // The first row leaves
-   ev.index = 0;
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-   _splice_raise(base_model, 0, 1, 0);
+   _remove_row(base_model, 0);
    _many_heights_check(many, 1030, 0);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"),
                      sum - _many_height(1030) - _many_height(0));
@@ -651,7 +727,7 @@ EFL_START_TEST(efl_ui_exact_model_insert_remove)
      }
    free(many);
    efl_unref(model);
-   efl_unref(base_model);
+   _insert_base_del(base_model);
 }
 EFL_END_TEST
 
@@ -1068,7 +1144,6 @@ EFL_START_TEST(efl_ui_exact_model_removed_row_write)
 {
    Efl_Generic_Model *base_model;
    Efl_Model *model;
-   Efl_Model_Children_Event ev = { 0 };
    Many_Rows *many = calloc(1, sizeof (Many_Rows));
    Eina_Value told = eina_value_uint_init(500);
    Eina_Error err = -1;
@@ -1096,8 +1171,6 @@ EFL_START_TEST(efl_ui_exact_model_removed_row_write)
      }
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 145);
 
-   ev.index = 5;
-   efl_event_callback_call(base_model, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
    _splice_raise(base_model, 5, 1, 0);
    ck_assert_uint_eq(_property_uint_expected(model, "total.height"), 130);
    ck_assert_uint_eq(efl_composite_model_index_get(many->rows[5]), 0xFFFFFFFF);
@@ -1175,17 +1248,10 @@ _shift_height(Shift_Rows *sr, unsigned int at, unsigned int h)
 static void
 _shift_insert(Shift_Rows *sr, unsigned int at, unsigned int h)
 {
-   Efl_Model_Children_Event ev = { 0 };
-   Eo *row = efl_add(EFL_GENERIC_MODEL_CLASS, sr->base);
-   Eo *added = NULL;
+   Eo *added;
 
-   ev.index = at;
-   ev.child = row;
-   efl_event_callback_add(sr->model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
-   efl_event_callback_call(sr->base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
-   _splice_raise(sr->base, at, 0, 1);
-   efl_event_callback_del(sr->model, EFL_MODEL_EVENT_CHILD_ADDED, _row_keep, &added);
-   ck_assert_ptr_ne(added, NULL);
+   _insert_row(sr->base, at);
+   added = _row_get(sr->model, at);
    memmove(sr->cur + at + 1, sr->cur + at, (sr->n - at) * sizeof (Eo *));
    memmove(sr->exp + at + 1, sr->exp + at, (sr->n - at) * sizeof (unsigned int));
    sr->cur[at] = added;
@@ -1197,11 +1263,7 @@ _shift_insert(Shift_Rows *sr, unsigned int at, unsigned int h)
 static void
 _shift_remove(Shift_Rows *sr, unsigned int at)
 {
-   Efl_Model_Children_Event ev = { 0 };
-
-   ev.index = at;
-   efl_event_callback_call(sr->base, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-   _splice_raise(sr->base, at, 1, 0);
+   _remove_row(sr->base, at);
    efl_unref(sr->cur[at]);
    memmove(sr->cur + at, sr->cur + at + 1, (sr->n - at - 1) * sizeof (Eo *));
    memmove(sr->exp + at, sr->exp + at + 1, (sr->n - at - 1) * sizeof (unsigned int));
@@ -1218,11 +1280,7 @@ _shift_new(unsigned int n)
    ck_assert_uint_le(n, MANY_ROWS);
    sr->cur = calloc(n + 16, sizeof (Eo *));
    sr->exp = calloc(n + 16, sizeof (unsigned int));
-   sr->base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
-   for (i = 0; i < n; i++)
-     {
-        efl_model_child_add(sr->base);
-     }
+   sr->base = _insert_base_new(n);
    sr->model = efl_add_ref(EFL_UI_EXACT_MODEL_CLASS, efl_main_loop_get(),
                            efl_ui_view_model_set(efl_added, sr->base));
    ck_assert(!!sr->model);
@@ -1254,7 +1312,7 @@ _shift_free(Shift_Rows *sr)
    free(sr->cur);
    free(sr->exp);
    efl_unref(sr->model);
-   efl_unref(sr->base);
+   _insert_base_del(sr->base);
    free(sr);
 }
 

@@ -23,10 +23,9 @@ struct _Efl_Composite_Model_Data
    Efl_Model *source;
    Eina_Rbtree *indexed;
    Eina_Inlist *pending; // Efl_Composite_Model_Slice_Request not answered yet
+   Eina_Array *to_tell; // renumbered proxies, when the class tells of them
 
    unsigned int index;
-   unsigned int child_events; // child,added and removed applied since the last batch
-   int child_events_grown; // how many more children they left
 
    Eina_Bool need_index : 1;
    Eina_Bool set_index : 1;
@@ -37,6 +36,7 @@ struct _Efl_Composite_Model_Data
    Eina_Bool told : 1; // of the change the next count event of the source is about
    Eina_Bool own_batches : 1; // the class raises its own children,changed
    Eina_Bool own_count : 1; // and its own children,count,changed
+   Eina_Bool defers_renumbered : 1; // and tells of the proxies a batch moved
 };
 
 struct _Efl_Composite_Model_Slice_Request
@@ -78,20 +78,6 @@ _children_indexed_key(const Efl_Composite_Model_Data *node,
    if (node->index > (unsigned int) *key) return 1;
    if (node->index < (unsigned int) *key) return -1;
    return 0;
-}
-
-// Marks every child whose index is at or above lower.
-static void
-_mark_from(Efl_Composite_Model_Data *root, Eina_Array *mark, const unsigned int lower)
-{
-   if (!root) return ;
-
-   if (root->index >= lower)
-     {
-        eina_array_push(mark, root);
-        _mark_from((void*) EINA_RBTREE_GET(root)->son[1], mark, lower);
-     }
-   _mark_from((void*) EINA_RBTREE_GET(root)->son[0], mark, lower);
 }
 
 // Whether a model lists "child.index" among its properties: it is a composite, or a model
@@ -209,7 +195,7 @@ _efl_composite_model_index_get(const Eo *obj EINA_UNUSED, Efl_Composite_Model_Da
    Eina_Value *fetch;
    unsigned int r = EFL_MODEL_INDEX_GONE;
 
-   // A row that keeps its own index, or that has left its source, is where it was put.
+   // A row that keeps its own index is where it was put.
    if (pd->need_index || !pd->source)
      return pd->set_index ? pd->index : EFL_MODEL_INDEX_GONE;
 
@@ -247,135 +233,6 @@ _efl_composite_model_row_proxy(const Efl_Class *klass, Eo *parent, Efl_Model *vi
      }
 
    return proxy;
-}
-
-// A row came (added) or went at index at: move the rows that pending slices hold.
-static void
-_pending_shift(Efl_Composite_Model_Data *pd, unsigned int at, Eina_Bool added)
-{
-   Efl_Composite_Model_Slice_Request *req;
-   unsigned int i;
-
-   EINA_INLIST_FOREACH(pd->pending, req)
-     {
-        for (i = 0; i < req->count; i++)
-          {
-             unsigned int *index = &req->index[i];
-
-             if ((*index == EFL_MODEL_INDEX_GONE) || (*index < at)) continue;
-             if (added) (*index)++;
-             else if (*index == at) *index = EFL_MODEL_INDEX_GONE;
-             else (*index)--;
-          }
-     }
-}
-
-static void
-_efl_composite_model_child_event(Efl_Composite_Model_Data *pd,
-                                 const Efl_Model_Children_Event *ev,
-                                 const Efl_Event_Description *description)
-{
-   Efl_Composite_Model_Data *cpd;
-   Efl_Model_Children_Event cev = { 0 };
-   Eina_Array mark;
-   Eina_Array_Iterator iterator;
-   unsigned int i;
-
-   eina_array_step_set(&mark, sizeof (Eina_Array), 8);
-
-   pd->child_events++;
-   pd->child_events_grown += (description == EFL_MODEL_EVENT_CHILD_ADDED) ? 1 : -1;
-   pd->told = EINA_TRUE;
-
-   _pending_shift(pd, ev->index, description == EFL_MODEL_EVENT_CHILD_ADDED);
-
-   // A child added at an index pushes the one that was there, and all above it, one further.
-   // This has to be done before looking for the new child, or the old one at that index is it.
-   if (description == EFL_MODEL_EVENT_CHILD_ADDED)
-     {
-        _mark_from((void*) pd->indexed, &mark, ev->index);
-        EINA_ARRAY_ITER_NEXT(&mark, i, cpd, iterator)
-          {
-             cpd->index++;
-             efl_ref(cpd->self);
-          }
-     }
-
-   cev.index = ev->index;
-   if (ev->child)
-     {
-        cev.child = _efl_composite_model_row_proxy(efl_class_get(pd->self),
-                                                   pd->self, ev->child, ev->index);
-     }
-   else
-     {
-        cpd = (void*) eina_rbtree_inline_lookup(pd->indexed, &cev.index, sizeof (unsigned int),
-                                                EINA_RBTREE_CMP_KEY_CB(_children_indexed_key), NULL);
-        if (cpd) cev.child = efl_ref(cpd->self);
-     }
-
-   if (description == EFL_MODEL_EVENT_CHILD_REMOVED)
-     {
-        if (cev.child)
-          {
-             cpd = efl_data_scope_get(cev.child, EFL_COMPOSITE_MODEL_CLASS);
-
-             // Remove child from lookup tree if it exist before triggering anything further
-             pd->indexed = eina_rbtree_inline_remove(pd->indexed, EINA_RBTREE_GET(cpd),
-                                                     EINA_RBTREE_CMP_NODE_CB(_children_indexed_cmp), NULL);
-             cpd->inserted = EINA_FALSE;
-             _source_listen_stop(cpd);
-             efl_replace(&cpd->source, NULL);
-          }
-
-        // Everything above the removed one is one closer
-        _mark_from((void*) pd->indexed, &mark, ev->index + 1);
-        EINA_ARRAY_ITER_NEXT(&mark, i, cpd, iterator)
-          {
-             cpd->index--;
-             efl_ref(cpd->self);
-          }
-     }
-
-   efl_event_callback_call(pd->self, description, &cev);
-
-   // The row that went has no place in the model any more. Its index would
-   // still be the one of the row that is now there, and what is written
-   // under it would be written to that one. (Only after the event, whose
-   // listeners may still ask which row it was.)
-   if ((description == EFL_MODEL_EVENT_CHILD_REMOVED) && (cev.child))
-     {
-        cpd = efl_data_scope_get(cev.child, EFL_COMPOSITE_MODEL_CLASS);
-        if (cpd->set_index) cpd->index = EFL_MODEL_INDEX_GONE;
-     }
-
-   // Notify of the index change only after notifying of the removal top avoid overlap
-   EINA_ARRAY_ITER_NEXT(&mark, i, cpd, iterator)
-      {
-         efl_model_properties_changed(cpd->self, EFL_COMPOSITE_MODEL_CHILD_INDEX);
-         efl_unref(cpd->self);
-      }
-   eina_array_flush(&mark);
-
-   efl_unref(cev.child);
-}
-
-static void
-_efl_composite_model_child_added(void *data, const Efl_Event *event)
-{
-   Efl_Composite_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
-
-   _efl_composite_model_child_event(pd, ev, EFL_MODEL_EVENT_CHILD_ADDED);
-}
-
-static void
-_efl_composite_model_child_removed(void *data, const Efl_Event *event)
-{
-   Efl_Composite_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
-
-   _efl_composite_model_child_event(pd, ev, EFL_MODEL_EVENT_CHILD_REMOVED);
 }
 
 // The proxies with an index in [lower, upper), by ascending index
@@ -523,36 +380,23 @@ _proxies_retire_all(Efl_Composite_Model_Data *pd)
      _proxy_retire(pd, (void*) pd->indexed);
 }
 
-/* Whether the child,added and child,removed that came before a batch are the whole of
- * its splices, all before any reorder. A batch says what they come to: a row
- * that came and left is in two events and in no step, so it may have fewer rows
- * than there were events, and grows the model by as much. */
-static Eina_Bool
-_child_events_cover(unsigned int events, int grown, const Efl_Model_Children_Step *step,
-                    unsigned int count)
+static void
+_renumbered_tell(Eina_Array *renumbered)
 {
-   unsigned int i, rows = 0;
-   Eina_Bool reordered = EINA_FALSE;
+   Efl_Composite_Model_Data *cpd;
+   Eina_Array_Iterator iterator;
+   unsigned int i;
 
-   for (i = 0; i < count; i++)
+   EINA_ARRAY_ITER_NEXT(renumbered, i, cpd, iterator)
      {
-        if (step[i].moved.len)
-          {
-             reordered = EINA_TRUE;
-             continue;
-          }
-        if (reordered) return EINA_FALSE;
-        rows += step[i].removed + step[i].added;
-        grown -= (int) step[i].added - (int) step[i].removed;
+        cpd->renumbered = EINA_FALSE;
+        efl_model_properties_changed(cpd->self, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+        efl_unref(cpd->self);
      }
-
-   return !grown && (rows <= events);
 }
 
 /* The batch of the source, applied to the proxies and the pending slices, then raised
- * on this model. The splices a source also raised child,added or child,removed for are
- * applied already: only its reorders are left. Where those events and the batch do not
- * tell of the same rows, none of the proxies can be trusted. */
+ * on this model. */
 static void
 _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
 {
@@ -560,23 +404,11 @@ _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
    const Eina_Slice *steps = event->info;
    const Efl_Model_Children_Step *step = steps->mem;
    unsigned int i, end, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
-   Eina_Bool applied = !!pd->child_events;
    Efl_Composite_Model_Data *cpd;
    Eina_Array renumbered;
    Eina_Array_Iterator iterator;
    Eo *obj = pd->self;
 
-   if (applied && !_child_events_cover(pd->child_events, pd->child_events_grown, step, count))
-     {
-        // Replacing everything is how a model says it, any other batch is a bug
-        if ((count == 1) && !step->index)
-          DBG("The batch of %p replaces more than its child events told of.", event->object);
-        else
-          ERR("The batch of %p is not what its child events told of.", event->object);
-        _proxies_retire_all(pd);
-     }
-   pd->child_events = 0;
-   pd->child_events_grown = 0;
    pd->told = _efl_model_children_steps_count_changed(steps);
 
    eina_array_step_set(&renumbered, sizeof (Eina_Array), 8);
@@ -593,7 +425,6 @@ _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
         while ((end < count) && !step[end].moved.len &&
                (step[end].index >= (step[end - 1].index + step[end - 1].added)))
           end++;
-        if (applied) continue;
         _proxies_splice(pd, step + i, end - i, &renumbered);
         _pending_follow(pd, step + i, end - i);
      }
@@ -603,17 +434,25 @@ _efl_composite_model_source_children_changed(void *data, const Efl_Event *event)
    if (!pd->own_batches)
      efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_CHANGED, event->info);
 
-   EINA_ARRAY_ITER_NEXT(&renumbered, i, cpd, iterator)
+   // A class that keeps its own order tells once that follows the source
+   if (pd->defers_renumbered && eina_array_count(&renumbered))
      {
-        cpd->renumbered = EINA_FALSE;
-        efl_model_properties_changed(cpd->self, EFL_COMPOSITE_MODEL_CHILD_INDEX);
-        efl_unref(cpd->self);
+        if (!pd->to_tell) pd->to_tell = eina_array_new(8);
+        EINA_ARRAY_ITER_NEXT(&renumbered, i, cpd, iterator)
+          {
+             if (pd->to_tell) eina_array_push(pd->to_tell, cpd);
+             else efl_unref(cpd->self);
+          }
+     }
+   else if (!pd->defers_renumbered)
+     {
+        _renumbered_tell(&renumbered);
      }
    eina_array_flush(&renumbered);
    efl_unref(obj);
 }
 
-/* A count event that no batch or child event came before: the source cannot say how its
+/* A count event that no batch came before: the source cannot say how its
  * children changed, so every row it had is taken to have left. */
 static void
 _efl_composite_model_source_count_changed(void *data, const Efl_Event *event EINA_UNUSED)
@@ -622,8 +461,6 @@ _efl_composite_model_source_count_changed(void *data, const Efl_Event *event EIN
    Eina_Bool told = pd->told;
 
    pd->told = EINA_FALSE;
-   pd->child_events = 0;
-   pd->child_events_grown = 0;
    if (!told) _proxies_retire_all(pd);
 
    if (!pd->own_count)
@@ -639,9 +476,20 @@ _efl_composite_model_announces_own(Eo *obj, Eina_Bool count)
    pd->own_count = !!count;
 }
 
-EFL_CALLBACKS_ARRAY_DEFINE(composite_callbacks,
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_composite_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_composite_model_child_removed });
+void
+_efl_composite_model_renumbered_tell(Eo *obj)
+{
+   Efl_Composite_Model_Data *pd = efl_data_scope_get(obj, EFL_COMPOSITE_MODEL_CLASS);
+   Eina_Array *to_tell = pd->to_tell;
+
+   if (!to_tell) return;
+   // A listener may make the source change again, or delete the model
+   pd->to_tell = NULL;
+   efl_ref(obj);
+   _renumbered_tell(to_tell);
+   eina_array_free(to_tell);
+   efl_unref(obj);
+}
 
 EFL_CALLBACKS_ARRAY_DEFINE(composite_change_callbacks,
                            { EFL_MODEL_EVENT_CHILDREN_CHANGED,
@@ -653,8 +501,15 @@ static void
 _source_listen_stop(Efl_Composite_Model_Data *pd)
 {
    if (!pd->source) return;
-   efl_event_callback_array_del(pd->source, composite_callbacks(), pd);
    efl_event_callback_array_del(pd->source, composite_change_callbacks(), pd);
+}
+
+void
+_efl_composite_model_renumbered_defer(Eo *obj)
+{
+   Efl_Composite_Model_Data *pd = efl_data_scope_get(obj, EFL_COMPOSITE_MODEL_CLASS);
+
+   pd->defers_renumbered = EINA_TRUE;
 }
 
 static void
@@ -669,7 +524,6 @@ _efl_composite_model_efl_ui_view_model_set(Eo *obj EINA_UNUSED, Efl_Composite_Mo
    pd->source = efl_ref(model);
    pd->self = obj;
 
-   efl_event_callback_array_add(model, composite_callbacks(), pd);
    // Ahead of the source's other listeners, and of those a class adds after this one,
    // so that the proxies are in place when those are told
    efl_event_callback_array_priority_add(model, composite_change_callbacks(),
@@ -990,6 +844,19 @@ _efl_composite_model_efl_model_child_del(Eo *obj EINA_UNUSED,
 static void
 _efl_composite_model_efl_object_destructor(Eo *obj, Efl_Composite_Model_Data *pd)
 {
+   // What was left to tell is of a model that goes away
+   if (pd->to_tell)
+     {
+        Efl_Composite_Model_Data *cpd;
+
+        while ((cpd = eina_array_pop(pd->to_tell)))
+          {
+             efl_unref(cpd->self);
+          }
+        eina_array_free(pd->to_tell);
+        pd->to_tell = NULL;
+     }
+
    if (pd->source)
      {
         _source_listen_stop(pd);

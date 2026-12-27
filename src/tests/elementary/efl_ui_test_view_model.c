@@ -674,26 +674,58 @@ EFL_START_TEST(efl_test_view_model_children_unref)
 EFL_END_TEST
 
 static int _added_count, _removed_count;
-static Efl_Object *_added_view_child;
 
-static void
-_view_child_added(void *data EINA_UNUSED, const Efl_Event *event)
+// The one child at index, without keeping a reference on it
+typedef struct _Child_Get Child_Get;
+struct _Child_Get
 {
-   Efl_Model_Children_Event *ev = event->info;
+   Efl_Object *child;
+   Eina_Bool done;
+};
 
-   _added_count++;
-   ck_assert(!!ev->child);
-   ck_assert(efl_isa(ev->child, EFL_UI_VIEW_MODEL_CLASS));
-   if (_added_count == 1) _added_view_child = ev->child;
+static Eina_Value
+_child_get_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Child_Get *get = data;
+   unsigned int i, len;
+   Eo *c;
+
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, c)
+     {
+        get->child = c;
+     }
+   get->done = EINA_TRUE;
+   return v;
+}
+
+static Efl_Object *
+_child_get(Eo *model, unsigned int index)
+{
+   Child_Get get = { NULL, EINA_FALSE };
+   unsigned int i;
+
+   eina_future_then(efl_model_children_slice_get(model, index, 1), _child_get_then, &get);
+   for (i = 0; (i < 20) && !get.done; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert(get.done);
+   ck_assert_ptr_nonnull(get.child);
+   return get.child;
 }
 
 static void
-_view_child_removed(void *data EINA_UNUSED, const Efl_Event *event)
+_view_children_changed(void *data EINA_UNUSED, const Efl_Event *event)
 {
-   Efl_Model_Children_Event *ev = event->info;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   unsigned int i;
 
-   _removed_count++;
-   ck_assert_ptr_eq(ev->child, _added_view_child);
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        _added_count += step[i].added;
+        _removed_count += step[i].removed;
+     }
 }
 
 /* The children the View_Model announces when the source gains or loses one go
@@ -706,24 +738,24 @@ EFL_START_TEST(efl_test_view_model_children_events)
    Efl_Ui_View_Model *mv;
    Efl_Object *added_wref = NULL, *kept_wref = NULL, *proxy_wref = NULL;
    Eina_Value v = eina_value_int_init(1);
+   Efl_Object *view_child;
 
    base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
    mv = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
                     efl_ui_view_model_set(efl_added, base_model));
    ck_assert_int_eq(efl_ui_view_model_children_bind_get(mv), EINA_TRUE);
-   efl_event_callback_add(mv, EFL_MODEL_EVENT_CHILD_ADDED, _view_child_added, NULL);
-   efl_event_callback_add(mv, EFL_MODEL_EVENT_CHILD_REMOVED, _view_child_removed, NULL);
+   efl_event_callback_add(mv, EFL_MODEL_EVENT_CHILDREN_CHANGED, _view_children_changed, NULL);
 
    _added_count = _removed_count = 0;
-   _added_view_child = NULL;
 
    added = efl_model_child_add(base_model);
    ck_assert(!!added);
    efl_wref_add(added, &added_wref);
    efl_model_property_set(added, "p", &v);
    ck_assert_int_eq(_added_count, 1);
-   ck_assert_ptr_nonnull(_added_view_child);
-   efl_wref_add(_added_view_child, &proxy_wref);
+   view_child = _child_get(mv, 0);
+   ck_assert(efl_isa(view_child, EFL_UI_VIEW_MODEL_CLASS));
+   efl_wref_add(view_child, &proxy_wref);
 
    kept = efl_model_child_add(base_model);
    efl_wref_add(kept, &kept_wref);
@@ -824,16 +856,6 @@ _set_and_wait(Efl_Ui_View_Model *mv, const char *property, int value)
 }
 
 static Efl_Ui_View_Model *rows_view[2][3];
-static int rows_count[2];
-
-static void
-_row_added(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-   int *which = data;
-
-   rows_view[*which][rows_count[*which]++] = ev->child;
-}
 
 /* A weather-like setup: two views over the same source, three rows each,
  * the first with a view-level "unit" that derived properties follow. */
@@ -843,11 +865,9 @@ _units_setup(Efl_Ui_View_Model **first, Efl_Ui_View_Model **second, Heard heard_
    static const char *temperature_sources[] = { "celsius", "unit" };
    static const char *now_sources[] = { "now_celsius", "unit" };
    static const char *unit_sources[] = { NULL };
-   static int which[2] = { 0, 1 };
    Efl_Generic_Model *base_model;
    int i, v;
 
-   rows_count[0] = rows_count[1] = 0;
    _unit_stored = 0;
    _unit_set_raises = EINA_FALSE;
    memset(heard_rows, 0, sizeof (Heard) * 6);
@@ -855,12 +875,10 @@ _units_setup(Efl_Ui_View_Model **first, Efl_Ui_View_Model **second, Heard heard_
    base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
    *first = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
                         efl_ui_view_model_set(efl_added, base_model));
-   efl_event_callback_add(*first, EFL_MODEL_EVENT_CHILD_ADDED, _row_added, &which[0]);
    if (second)
      {
         *second = efl_add_ref(EFL_UI_VIEW_MODEL_CLASS, efl_main_loop_get(),
                               efl_ui_view_model_set(efl_added, base_model));
-        efl_event_callback_add(*second, EFL_MODEL_EVENT_CHILD_ADDED, _row_added, &which[1]);
      }
 
    ck_assert_int_eq(efl_ui_view_model_property_logic_add(*first, "unit",
@@ -881,13 +899,11 @@ _units_setup(Efl_Ui_View_Model **first, Efl_Ui_View_Model **second, Heard heard_
         ck_assert(!!child);
         efl_model_property_set(child, "celsius", &value);
      }
-   ck_assert_int_eq(rows_count[0], 3);
-   if (second) ck_assert_int_eq(rows_count[1], 3);
-
    for (v = 0; v < (second ? 2 : 1); ++v)
      {
         for (i = 0; i < 3; ++i)
           {
+             rows_view[v][i] = _child_get(v ? *second : *first, i);
              efl_event_callback_add(rows_view[v][i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
                                     _heard_changed, &heard_rows[v][i]);
           }
@@ -1128,14 +1144,6 @@ EFL_END_TEST
 static Efl_Ui_View_Model *_row_victim, *_view_victim;
 
 static void
-_sub_added(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-
-   *(Efl_Object **) data = ev->child;
-}
-
-static void
 _delete_victims(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
 {
    if (_row_victim) efl_del(_row_victim);
@@ -1151,15 +1159,15 @@ EFL_START_TEST(efl_test_view_model_row_tree)
    Efl_Generic_Model *base_model;
    Efl_Ui_View_Model *mv;
    Heard heard_rows[2][3], heard_view = { 0 }, heard_sub = { 0 };
-   Efl_Ui_View_Model *sub = NULL;
+   Efl_Ui_View_Model *sub;
    int i;
 
    base_model = _units_setup(&mv, NULL, heard_rows);
    ck_assert_int_eq(efl_ui_view_model_property_string_add(mv, "unit_text", "unit ${unit}", NULL, NULL), 0);
 
    /* A row of a row. */
-   efl_event_callback_add(rows_view[0][0], EFL_MODEL_EVENT_CHILD_ADDED, _sub_added, &sub);
    efl_model_child_add(efl_ui_view_model_get(rows_view[0][0]));
+   sub = _child_get(rows_view[0][0], 0);
    ck_assert_ptr_nonnull(sub);
    efl_event_callback_add(sub, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_sub);
    efl_event_callback_add(mv, EFL_MODEL_EVENT_PROPERTIES_CHANGED, _heard_changed, &heard_view);

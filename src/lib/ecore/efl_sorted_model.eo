@@ -25,10 +25,9 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
      listeners were told.
 
      What that costs: the child that came is the only one asked for its keys,
-     and none of the others is fetched (a source whose @[Efl.Model.child,added]
-     does not say which child came is asked for that one, once for each). The
-     rest is a pass over the rows, which are plain numbers, and one notification
-     for each child that was handed out and is shown elsewhere because of it:
+     and none of the others is fetched (the source is asked for it, once for
+     each). The rest is a pass over the rows, which are plain numbers, and one
+     notification for each child that was handed out and is shown elsewhere because of it:
      linear in the number of children for each one that comes or goes, with a
      small constant, and not a fetch of every child. The order is made from
      scratch, fetching every child, for the first request and for the first one
@@ -57,8 +56,8 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
      Every index this model gives is the one a child is shown at, and not the
      one the source has it at. That is the index of the children it hands out,
      @Efl.Composite_Model.index and the "child.index" property alike, and the
-     one that comes with @[Efl.Model.child,added] and @[Efl.Model.child,removed].
-     A child that was handed out is told to be elsewhere, by
+     ones in the steps of @[Efl.Model.children,changed]. A child that was
+     handed out is told to be elsewhere, by
      @[Efl.Model.properties,changed] on "child.index", when a child that came
      is placed in front of it, when a later request for the children finds
      that a child went in front of it or that the order has put it somewhere
@@ -66,39 +65,26 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
      it had not been told of either when it was handed out before the first
      order. Asked, it says where it is shown now, told or not.
 
-     What is raised for a child that comes or goes is told at the index the
-     children of this model have, so that a listener which keeps one entry per
-     child, as @Efl.Boolean_Model does for its bits, shifts the right ones:
+     What @[Efl.Model.children,changed] tells of the children that come and go
+     is in the indices the children of this model have:
 
-     - @[Efl.Model.child,removed] is raised when the source removes the child,
-       with the index it was shown at, which counts every child that came or
-       went before it, whether or not the children were asked for since.
-       A child that was not announced yet is dropped without a word: nobody
-       was told of it.
-     - @[Efl.Model.child,added] is raised once the child is placed, which needs
-       the child to be fetched and so is not within the call that added it to
-       the source: the model asks the source for its children itself, and a
-       listener hears it from a later turn of the main loop. Children that
-       came in the meantime are told in the order they came, each at the index
-       it has among the ones told before it, which is looked at when its turn
-       comes: a listener that adds or removes a child while it is told of one
-       is told of that in its turn, and is not told of a child that goes
-       before it was told of.
-     - Both are shown indices, and $0 when there is no order to say them by:
-       before the children were asked for the first time, or after they could
-       not be had. A listener takes $0 there as "everything from this index on
-       may have moved". After @Efl.Sortable_Model.sort_update the listeners
-       still know the order they were told of, and what comes or goes is told
-       against it until the children are asked for again, which applies the
-       new keys.
-     - The event is the source's, index included, while there are no keys.
-     - A child that changes where it is shown without coming or going, because
-       a property it is ordered by changed and @Efl.Sortable_Model.sort_update
-       was called, is not announced as one: the model raises
-       $[children,count,changed] and each child that was handed out is told
-       by @[Efl.Model.properties,changed] on "child.index". What keeps an entry
-       per index, as @Efl.Boolean_Model does, keeps it on the index and does not
-       follow the child to the new one.
+     - A child the source removes is told of at the index it was shown at,
+       which counts every child that came or went before it, whether or not
+       the children were asked for since. A child that was not told of yet is
+       dropped without a word.
+     - A child that came is told of once it is placed, which needs the child to
+       be fetched and so is not within the call that added it to the source:
+       the model asks the source for its children itself, and a listener hears
+       it from a later turn of the main loop. Children that came in the
+       meantime are told in one batch.
+     - When there is no order to give an index by, before the children were
+       asked for the first time or after they could not be had, all the
+       children are told of as replaced. After
+       @Efl.Sortable_Model.sort_update the listeners still know the order they
+       were told of, and what comes or goes is told against it until the
+       children are asked for again, which applies the new keys.
+     - While there are no keys, the steps are the source's.
+     - A new order for the same children is told as a reorder.
 
      This class is in beta: how it tells of what comes and goes, and when it
      waits for values, may still change.
@@ -134,7 +120,6 @@ class @beta Efl.Sorted_Model extends Efl.Composite_Model implements Efl.Sortable
       }
    }
    implements {
-      Efl.Object.constructor;
       Efl.Object.destructor;
       Efl.Object.invalidate;
       Efl.Ui.View.model { set; }

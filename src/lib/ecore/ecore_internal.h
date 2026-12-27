@@ -120,6 +120,12 @@ _efl_composite_model_properties_mix(Eina_Iterator *super, Eina_Iterator *dyn, Ei
  * indices: the composite under it stops raising the batches of the source, and
  * its count events too when `count` is set. */
 void _efl_composite_model_announces_own(Eo *obj, Eina_Bool count);
+/* For such a class that answers where the children are from its own order,
+ * which it follows a batch of the source with after the composite has: it calls
+ * _efl_composite_model_renumbered_tell() once it has, to have the children
+ * the batch moved told where they are. */
+void _efl_composite_model_renumbered_defer(Eo *obj);
+void _efl_composite_model_renumbered_tell(Eo *obj);
 
 /* The row shown at index, as the object it resolves a slice of one with. */
 typedef Eina_Future *(*Efl_Composite_Model_Row_Get)(Eo *obj, unsigned int index);

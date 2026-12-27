@@ -15,12 +15,6 @@
 /* What Efl.Composite_Model answers for a row that left. */
 #define SORTED_NO_INDEX 0xFFFFFFFF
 
-/* The events of the source are heard before any other callback of this
- * object, whenever the other was added: callbacks of one priority run newest
- * first, so no priority above this one is safe from one added later, and the
- * lowest there is cannot be preceded. */
-#define SORTED_FIRST SHRT_MIN
-
 /* A permutation of another model's children.
  *
  * Each child has a row, in the order they are shown: the index the source
@@ -38,13 +32,6 @@ typedef struct _Efl_Sorted_Model_Data Efl_Sorted_Model_Data;
 typedef struct _Efl_Sorted_Row Efl_Sorted_Row;
 typedef struct _Efl_Sorted_Added Efl_Sorted_Added;
 typedef struct _Efl_Sorted_Request Efl_Sorted_Request;
-typedef struct _Efl_Sorted_Removed Efl_Sorted_Removed;
-
-struct _Efl_Sorted_Removed
-{
-   Eo           *child;
-   unsigned int  index;
-};
 
 struct _Efl_Sorted_Row
 {
@@ -80,9 +67,7 @@ struct _Efl_Sorted_Model_Data
    unsigned int *positions;   /* where each source index is shown, when valid */
    Eina_List    *waiting;     /* Efl_Sorted_Waiter, for the order being built */
    Efl_Sorted_Request *awaiting; /* the build, while it waits for values nobody has yet */
-   const Efl_Model_Children_Event *announcing; /* the event this model raises */
    Efl_Model_Children_Changes changes; /* what the children shown changed by, not told of yet */
-   Eina_List    *removed;     /* Efl_Sorted_Removed, made while a batch was raised */
 
    /* Efl_Model_Sort_Key *, most significant first. What the children are
       ordered by is `keys`, as they were when sort_update was last called;
@@ -111,7 +96,6 @@ struct _Efl_Sorted_Model_Data
    Eina_Bool     ordered : 1;    /* the rows fit the children and have stamped them */
    Eina_Bool     resort : 1;     /* sort_update was called: the next order is made from scratch */
    Eina_Bool     stamped : 1;    /* children were given an index by an order */
-   Eina_Bool     watching : 1;
    Eina_Bool     positions_valid : 1;
    Eina_Bool     registered : 1; /* a child that is in `handed` of the model above */
    Eina_Bool     restamp : 1;    /* children given out may be elsewhere than they were told */
@@ -427,34 +411,20 @@ _sorted_all_changed(Efl_Sorted_Model_Data *pd, int by)
    _efl_model_children_changes_splice(&pd->changes, 0, count, count + by);
 }
 
-/* A child came to the source, so whatever order was worked out is about a
- * set that no longer exists.
- *
- * The event comes with the index the source uses, and whoever listens counts
- * the children as this model shows them. Where a child is shown is only
- * known once it is ordered with the others, so this model holds the event
- * back, and raises it itself from there (_added_announce) at the index
- * the child has by then. It is stopped here, before any other listener
- * hears it, which is why this runs ahead of all of them.
- *
- * With no order the listeners know of, there is no index to be exact about:
- * the event goes on at 0, and a listener takes it that everything from there
- * on may have moved. */
+/* A child came to the source at `source`, so whatever order was worked out
+ * is about a set that no longer exists. Where the child is shown is only known
+ * once it is ordered with the others, so it waits, and is told of from there
+ * (_added_announce). With no order the listeners know of, there is no index
+ * to be exact about: the children are all told of as replaced. */
 static void
-_efl_sorted_model_child_added(void *data, const Efl_Event *event)
+_sorted_source_added(Efl_Sorted_Model_Data *pd, unsigned int source)
 {
-   Efl_Sorted_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
    Efl_Sorted_Added *added;
 
-   if (ev == pd->announcing) return;
-
    _order_stale(pd);
-   if (!_keys_count(pd)) return;
 
    if (!pd->rows)
      {
-        ev->index = 0;
         _sorted_all_changed(pd, 1);
         return;
      }
@@ -463,19 +433,14 @@ _efl_sorted_model_child_added(void *data, const Efl_Event *event)
    if (!added)
      {
         _rows_drop(pd);
-        ev->index = 0;
         _sorted_all_changed(pd, 1);
         return;
      }
 
-   _sources_shift(pd, ev->index, 1, EINA_TRUE);
+   _sources_shift(pd, source, 1, EINA_TRUE);
 
-   added->child = efl_ref(ev->child);
-   added->source = ev->index;
+   added->source = source;
    pd->added = eina_inlist_append(pd->added, EINA_INLIST_GET(added));
-
-   efl_event_callback_stop(event->object);
-   _sorted_rebuild_start(event->object, pd);
 }
 
 /* A child left the source. A child the listeners were told of goes where they
@@ -487,25 +452,18 @@ _efl_sorted_model_child_added(void *data, const Efl_Event *event)
  * next time they are asked for. What is being worked out at the moment is
  * about children of which one is gone, and starts over. */
 static void
-_efl_sorted_model_child_removed(void *data, const Efl_Event *event)
+_sorted_source_removed(Efl_Sorted_Model_Data *pd, unsigned int source)
 {
-   Efl_Sorted_Model_Data *pd = data;
-   Efl_Model_Children_Event *ev = event->info;
    Efl_Sorted_Row *row;
    Efl_Sorted_Added *added;
-   unsigned int source = ev->index;
    unsigned int position = 0;
    Eina_Bool waiting = EINA_FALSE;
 
-   if (ev == pd->announcing) return;
-
    pd->generation++;
    _sorted_awaiting_kick(pd);
-   if (!_keys_count(pd)) return;
 
    if (!pd->rows)
      {
-        ev->index = 0;
         _sorted_all_changed(pd, -1);
         return;
      }
@@ -521,20 +479,9 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
      }
 
    if (row && row->announced)
-     {
-        ev->index = _rows_told_before(pd, position);
-        _sorted_stamp_child(ev->child, ev->index);
-        _efl_model_children_changes_splice(&pd->changes, ev->index, 1, 0);
-     }
-   else if (row || waiting)
-     {
-        efl_event_callback_stop(event->object);
-     }
-   else
-     {
-        ev->index = 0;
-        _sorted_all_changed(pd, -1);
-     }
+     _efl_model_children_changes_splice(&pd->changes, _rows_told_before(pd, position), 1, 0);
+   else if (!row && !waiting)
+     _sorted_all_changed(pd, -1);
 
    if (row)
      {
@@ -547,45 +494,6 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
 
    _sources_shift(pd, source, -1, EINA_FALSE);
    if (pd->handed) pd->restamp = EINA_TRUE;
-
-   // In the middle of a batch: told of just before the one it goes with
-   if (pd->changes.raising && pd->changes.steps)
-     {
-        Efl_Sorted_Removed *later = malloc(sizeof (Efl_Sorted_Removed));
-
-        if (!later) return;
-        later->child = efl_ref(ev->child);
-        later->index = ev->index;
-        pd->removed = eina_list_append(pd->removed, later);
-        efl_event_callback_stop(event->object);
-     }
-}
-
-/* Ahead of the listeners of a batch: the rows removed while the one before
- * was raised are told of one by one, as the others were. */
-static void
-_efl_sorted_model_removed_replay(void *data, const Efl_Event *event)
-{
-   Efl_Sorted_Model_Data *pd = data;
-   Efl_Sorted_Removed *later;
-
-   while (pd->removed)
-     {
-        const Efl_Model_Children_Event *outer = pd->announcing;
-        Efl_Model_Children_Event ev;
-
-        later = eina_list_data_get(pd->removed);
-        pd->removed = eina_list_remove_list(pd->removed, pd->removed);
-        ev.child = later->child;
-        ev.index = later->index;
-
-        pd->announcing = &ev;
-        efl_event_callback_call(event->object, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-        pd->announcing = outer;
-
-        efl_unref(later->child);
-        free(later);
-     }
 }
 
 static unsigned int
@@ -597,16 +505,6 @@ _efl_sorted_model_efl_model_children_count_get(const Eo *obj, Efl_Sorted_Model_D
    // While a batch is raised, the children it describes
    if (pd->changes.raising) return pd->changes.count;
    return _efl_model_children_changes_count(&pd->changes);
-}
-
-/* A change from a listener of a child,added must not raise the batch that child
- * is part of before all the listeners had the event: _added_announce() does,
- * once they did, with the change in it. */
-static Eina_Bool
-_sorted_changes_raise(Efl_Sorted_Model_Data *pd, Eo *obj)
-{
-   if (pd->announcing && !pd->changes.raising) return EINA_FALSE;
-   return _efl_model_children_changes_raise(&pd->changes, obj);
 }
 
 // The children the source had at these indices are elsewhere in it now
@@ -648,7 +546,8 @@ _efl_sorted_model_source_children_changed(void *data, const Efl_Event *event)
 
    const Eina_Slice *steps = event->info;
    const Efl_Model_Children_Step *step = steps->mem;
-   unsigned int i;
+   unsigned int i, k;
+   Eina_Bool came = EINA_FALSE;
 
    pd->source_batched = _efl_model_children_steps_count_changed(steps);
 
@@ -658,13 +557,30 @@ _efl_sorted_model_source_children_changed(void *data, const Efl_Event *event)
      }
    else
      {
-        // The splices were followed one by one already, the reorders are only here
         for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
           {
-             if (step[i].moved.len) _sources_reorder(pd, step + i);
+             if (step[i].moved.len)
+               {
+                  _sources_reorder(pd, step + i);
+                  continue;
+               }
+             for (k = 0; k < step[i].removed; k++)
+               {
+                  _sorted_source_removed(pd, step[i].index);
+               }
+             for (k = 0; k < step[i].added; k++)
+               {
+                  _sorted_source_added(pd, step[i].index + k);
+                  came = EINA_TRUE;
+               }
           }
+        // Once all are known, which fetches them together
+        if (came && pd->rows) _sorted_rebuild_start(obj, pd);
      }
-   _sorted_changes_raise(pd, obj);
+   efl_ref(obj);
+   _efl_model_children_changes_raise(&pd->changes, obj);
+   _efl_composite_model_renumbered_tell(obj);
+   efl_unref(obj);
 }
 
 /* With an order, the count is this model's own, and told of with its batches.
@@ -683,12 +599,12 @@ _efl_sorted_model_source_count_changed(void *data, const Efl_Event *event EINA_U
    pd->source_batched = EINA_FALSE;
    if (!_keys_count(pd))
      {
-        _sorted_changes_raise(pd, obj);
+        _efl_model_children_changes_raise(&pd->changes, obj);
      }
    else
      {
         // A source without batches: what is pending is raised here, count and all
-        if (_sorted_changes_raise(pd, obj)) return;
+        if (_efl_model_children_changes_raise(&pd->changes, obj)) return;
         // Rows waiting for their place are told of by the batch placing them
         if (batched || pd->added) return;
 
@@ -711,10 +627,6 @@ _efl_sorted_model_source_count_changed(void *data, const Efl_Event *event EINA_U
    efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
 }
 
-EFL_CALLBACKS_ARRAY_DEFINE(sorted_callbacks,
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _efl_sorted_model_child_added },
-                           { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_sorted_model_child_removed });
-
 EFL_CALLBACKS_ARRAY_DEFINE(sorted_source_callbacks,
                            { EFL_MODEL_EVENT_CHILDREN_CHANGED, _efl_sorted_model_source_children_changed },
                            { EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _efl_sorted_model_source_count_changed });
@@ -734,6 +646,7 @@ _efl_sorted_model_efl_ui_view_model_set(Eo *obj, Efl_Sorted_Model_Data *pd,
 
    // Heard from here, not passed on by the composite this model is
    _efl_composite_model_announces_own(obj, EINA_TRUE);
+   _efl_composite_model_renumbered_defer(obj);
    efl_event_callback_array_priority_add(model, sorted_source_callbacks(),
                                          EFL_CALLBACK_PRIORITY_BEFORE, obj);
 }
@@ -755,19 +668,6 @@ _efl_sorted_model_efl_object_invalidate(Eo *obj, Efl_Sorted_Model_Data *pd)
      }
 
    efl_invalidate(efl_super(obj, EFL_SORTED_MODEL_CLASS));
-}
-
-static Efl_Object *
-_efl_sorted_model_efl_object_constructor(Eo *obj, Efl_Sorted_Model_Data *pd)
-{
-   obj = efl_constructor(efl_super(obj, EFL_SORTED_MODEL_CLASS));
-   if (!obj) return NULL;
-
-   pd->watching = efl_event_callback_array_priority_add(obj, sorted_callbacks(),
-                                                        SORTED_FIRST, pd);
-   efl_event_callback_priority_add(obj, EFL_MODEL_EVENT_CHILDREN_CHANGED, SORTED_FIRST,
-                                   _efl_sorted_model_removed_replay, pd);
-   return obj;
 }
 
 static void
@@ -983,22 +883,11 @@ _efl_sorted_model_efl_object_destructor(Eo *obj, Efl_Sorted_Model_Data *pd)
    if (source)
      efl_event_callback_array_del(source, sorted_source_callbacks(), obj);
 
-   if (pd->watching)
-     efl_event_callback_array_del(obj, sorted_callbacks(), pd);
-
    _efl_model_sort_keys_free(pd->keys);
    pd->keys = NULL;
    _efl_model_sort_keys_free(pd->described);
    pd->described = NULL;
 
-   while (pd->removed)
-     {
-        Efl_Sorted_Removed *later = eina_list_data_get(pd->removed);
-
-        pd->removed = eina_list_remove_list(pd->removed, pd->removed);
-        efl_unref(later->child);
-        free(later);
-     }
    _rows_free(pd);
    free(pd->positions);
    pd->positions = NULL;
@@ -1184,7 +1073,7 @@ _sorted_unstamp(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
 
 /* Hand back the slice the caller asked for, translated through the order.
  * `told` says that start counts the children the listeners were told of, and
- * not the ones that wait for their child,added. */
+ * not the ones that wait to be. */
 static Eina_Future *
 _slice_fetch(Eo *obj, Efl_Sorted_Model_Data *pd,
              unsigned int start, unsigned int count, Eina_Bool told)
@@ -1301,15 +1190,10 @@ _added_sort(Efl_Sorted_Model_Data *pd)
    _sorting_positions = NULL;
 }
 
-/* Raises child,added for every child that waits for it, one after the other:
- * each at the index it has among the children that were told of before it,
- * which is looked at as its turn comes, as a listener that adds or removes
- * a child in between changes it. A listener may ask for the children from
- * here, so this is done once nothing is half done. */
+/* Tells of every child that waits to be, in one batch. */
 static void
 _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
 {
-   const Efl_Model_Children_Event *outer = pd->announcing;
    Efl_Sorted_Added *added;
    Efl_Sorted_Row *row;
    unsigned int position;
@@ -1317,8 +1201,6 @@ _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
    _added_sort(pd);
    while ((added = _added_next_placed(pd)))
      {
-        Efl_Model_Children_Event ev;
-
         pd->added = eina_inlist_remove(pd->added, EINA_INLIST_GET(added));
 
         row = _rows_find(pd, added->source, &position);
@@ -1329,16 +1211,9 @@ _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
              continue;
           }
 
-        ev.child = added->child;
-        ev.index = _rows_told_before(pd, position);
         row->announced = EINA_TRUE;
         pd->unannounced--;
-        _efl_model_children_changes_splice(&pd->changes, ev.index, 0, 1);
-
-        pd->announcing = &ev;
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
-        pd->announcing = outer;
-
+        _efl_model_children_changes_splice(&pd->changes, _rows_told_before(pd, position), 0, 1);
         _added_free(added);
      }
 
@@ -2398,8 +2273,7 @@ static Eina_Value
 _sorted_rebuild_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error error)
 {
    Efl_Sorted_Model_Data *pd = efl_data_scope_get(obj, EFL_SORTED_MODEL_CLASS);
-   const Efl_Model_Children_Event *outer = pd->announcing;
-   Efl_Sorted_Added *added;
+   unsigned int count = 0;
 
    pd->rebuilding = EINA_FALSE;
    // Without a child waiting, the order there is stays the one the listeners have
@@ -2407,21 +2281,13 @@ _sorted_rebuild_failed(Eo *obj, void *data EINA_UNUSED, const Eina_Error error)
 
    while ((error != ECANCELED) && pd->added)
      {
-        Efl_Model_Children_Event ev;
+        Efl_Sorted_Added *added = EINA_INLIST_CONTAINER_GET(pd->added, Efl_Sorted_Added);
 
-        added = EINA_INLIST_CONTAINER_GET(pd->added, Efl_Sorted_Added);
         pd->added = eina_inlist_remove(pd->added, pd->added);
-
-        ev.child = added->child;
-        ev.index = 0;
-        _efl_model_children_changes_splice(&pd->changes, 0, 0, 1);
-
-        pd->announcing = &ev;
-        efl_event_callback_call(obj, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
-        pd->announcing = outer;
-
         _added_free(added);
+        count++;
      }
+   _efl_model_children_changes_splice(&pd->changes, 0, 0, count);
    _efl_model_children_changes_raise(&pd->changes, obj);
    _rows_drop(pd);
 
@@ -2455,9 +2321,6 @@ _sorted_child_index(const Eo *obj, Efl_Sorted_Model_Data *pd, unsigned int sourc
    Eo *parent;
 
    if (!pd->is_child || (source == SORTED_NO_INDEX)) return source;
-
-   /* It is leaving, and is where the removal says it was. */
-   if (!efl_ui_view_model_get(obj)) return pd->mapped;
 
    parent = efl_parent_get(obj);
    if (!efl_isa(parent, EFL_SORTED_MODEL_CLASS)) return source;

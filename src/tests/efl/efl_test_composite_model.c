@@ -1140,14 +1140,105 @@ _marked_get(Eo *child)
    return _marked_named_get(child, "marked");
 }
 
-static void
-_added_child_keep(void *data, const Efl_Event *ev)
-{
-   Efl_Model_Children_Event *cev = ev->info;
-   Eo **kept = data;
+/* A source that inserts and removes rows anywhere, which Efl.Generic_Model,
+ * only appending, cannot. */
+static Eina_List *list_rows;
 
-   // Volatile children go once nobody holds them
-   *kept = efl_ref(cev->child);
+static Eina_Future *
+_list_model_slice_get(Eo *obj, void *pd EINA_UNUSED, unsigned int start, unsigned int count)
+{
+   Eina_Value v = EINA_VALUE_EMPTY;
+   unsigned int i;
+
+   eina_value_array_setup(&v, EINA_VALUE_TYPE_OBJECT, 4);
+   for (i = start; i < start + count; i++)
+     {
+        eina_value_array_append(&v, eina_list_nth(list_rows, i));
+     }
+   return efl_loop_future_resolved(obj, v);
+}
+
+static unsigned int
+_list_model_count_get(const Eo *obj EINA_UNUSED, void *pd EINA_UNUSED)
+{
+   return eina_list_count(list_rows);
+}
+
+static Eina_Bool
+_list_model_initializer(Efl_Class *klass)
+{
+   EFL_OPS_DEFINE(ops,
+                  EFL_OBJECT_OP_FUNC(efl_model_children_slice_get, _list_model_slice_get),
+                  EFL_OBJECT_OP_FUNC(efl_model_children_count_get, _list_model_count_get));
+
+   return efl_class_functions_set(klass, &ops, NULL);
+}
+
+static const Efl_Class_Description list_model_desc = {
+   EO_VERSION, "Test_List_Model", EFL_CLASS_TYPE_REGULAR, 0, _list_model_initializer, NULL, NULL
+};
+
+static void
+_list_batch_raise(Eo *base, unsigned int at, unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = at, .removed = removed, .added = added };
+   Eina_Slice slice = { sizeof (step), { &step } };
+
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
+}
+
+static void
+_list_row_insert(Eo *base, unsigned int at, int value)
+{
+   Eina_Value v = eina_value_int_init(value);
+   Eo *row;
+
+   row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
+   efl_model_property_set(row, "value", &v);
+   eina_value_flush(&v);
+
+   if (at < eina_list_count(list_rows))
+     list_rows = eina_list_prepend_relative_list(list_rows, row,
+                                                 eina_list_nth_list(list_rows, at));
+   else
+     list_rows = eina_list_append(list_rows, row);
+
+   _list_batch_raise(base, at, 0, 1);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static void
+_list_row_remove(Eo *base, unsigned int at)
+{
+   list_rows = eina_list_remove_list(list_rows, eina_list_nth_list(list_rows, at));
+   _list_batch_raise(base, at, 1, 0);
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+}
+
+static Eo *
+_list_base_new(const int *values, unsigned int count)
+{
+   Eo *base;
+   unsigned int i;
+
+   eina_list_free(list_rows);
+   list_rows = NULL;
+   base = efl_add_ref(efl_class_new(&list_model_desc, EFL_GENERIC_MODEL_CLASS, NULL),
+                      efl_main_loop_get());
+   ck_assert_ptr_ne(base, NULL);
+   for (i = 0; i < count; i++)
+     {
+        _list_row_insert(base, i, values[i]);
+     }
+   return base;
+}
+
+static void
+_list_base_del(Eo *base)
+{
+   eina_list_free(list_rows);
+   list_rows = NULL;
+   efl_unref(base);
 }
 
 /* What a source that can name every change raises: a batch of steps. */
@@ -1161,27 +1252,97 @@ _batch_raise(Eo *model, const Efl_Model_Children_Step *steps, unsigned int count
    efl_event_callback_call(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
 }
 
-/* A row inserted (removed < added) or gone at index, as a model that can do it
- * announces it: the event of the row, then the batch. */
-static void
-_row_change_raise(Eo *model, Efl_Model_Children_Event *ev, unsigned int removed,
-                  unsigned int added)
-{
-   Efl_Model_Children_Step step = { .index = ev->index, .removed = removed, .added = added };
+#define PENDING_MAX 8
 
-   efl_event_callback_call(model, added ? EFL_MODEL_EVENT_CHILD_ADDED :
-                           EFL_MODEL_EVENT_CHILD_REMOVED, ev);
+typedef struct _Pending_Slice Pending_Slice;
+struct _Pending_Slice
+{
+   Eo *kids[PENDING_MAX];
+   unsigned int len;
+   Eina_Bool done;
+};
+
+static Eina_Value
+_pending_slice_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
+{
+   Pending_Slice *ps = data;
+   unsigned int i, len;
+   Eo *c;
+
+   ps->done = EINA_TRUE;
+   if (eina_value_type_get(&v) != EINA_VALUE_TYPE_ARRAY) return v;
+   EINA_VALUE_ARRAY_FOREACH(&v, len, i, c)
+     {
+        if (i < PENDING_MAX) ps->kids[i] = efl_ref(c);
+     }
+   ps->len = len;
+   return v;
+}
+
+static void
+_pending_slice_get(Eo *model, unsigned int start, unsigned int count, Pending_Slice *ps)
+{
+   memset(ps, 0, sizeof (*ps));
+   eina_future_then(efl_model_children_slice_get(model, start, count),
+                    _pending_slice_then, ps, NULL);
+   // Not answered yet: the source answers on the loop
+   ck_assert(!ps->done);
+}
+
+static void
+_pending_slice_wait(Pending_Slice *ps)
+{
+   unsigned int i;
+
+   for (i = 0; (i < 20) && !ps->done; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert(ps->done);
+}
+
+static void
+_pending_slice_unref(Pending_Slice *ps)
+{
+   unsigned int i;
+
+   for (i = 0; i < PENDING_MAX; i++)
+     {
+        efl_unref(ps->kids[i]);
+     }
+   memset(ps, 0, sizeof (*ps));
+}
+
+static void
+_row_change_raise(Eo *model, unsigned int at, unsigned int removed, unsigned int added)
+{
+   Efl_Model_Children_Step step = { .index = at, .removed = removed, .added = added };
+
    _batch_raise(model, &step, 1);
+}
+
+// The one child at index, from inside a callback of the running loop
+static Eo *
+_child_at(Eo *model, unsigned int index)
+{
+   Pending_Slice ps;
+   Eo *child;
+
+   _pending_slice_get(model, index, 1, &ps);
+   _pending_slice_wait(&ps);
+   ck_assert_uint_eq(ps.len, 1);
+   child = efl_ref(ps.kids[0]);
+   _pending_slice_unref(&ps);
+   return child;
 }
 
 static Eina_Value
 _insert_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
 {
-   Efl_Model_Children_Event ev = { 0 };
    Eo *base = efl_ui_view_model_get(model);
    Eo *kids[5] = { NULL };
    Eo *sources[5] = { NULL };
-   Eo *row, *added = NULL;
+   Eo *added;
    unsigned int i, len;
    Eo *c;
 
@@ -1196,18 +1357,14 @@ _insert_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
    efl_model_property_set(kids[2], "marked", eina_value_bool_new(EINA_TRUE));
    ck_assert(_marked_get(kids[2]));
 
-   // A new row in the middle, announced the way a model that can insert does it
-   row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
-   ev.index = 2;
-   ev.child = row;
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
-   _row_change_raise(base, &ev, 0, 1);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
+   // A new row in the middle
+   _list_row_insert(base, 2, 0);
+   added = _child_at(model, 2);
 
    // The new row is the one at 2, unmarked, and is not the one that was there
    ck_assert_ptr_ne(added, NULL);
    ck_assert_ptr_ne(added, kids[2]);
-   ck_assert_ptr_eq(efl_ui_view_model_get(added), row);
+   ck_assert_ptr_eq(efl_ui_view_model_get(added), eina_list_nth(list_rows, 2));
    ck_assert_int_eq(efl_composite_model_index_get(added), 2);
    ck_assert(!_marked_get(added));
 
@@ -1229,8 +1386,7 @@ _insert_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
 
 /* A child inserted in front of the others pushes them one index further, and
  * the marks go with the children rather than staying at their index.
- * Efl.Generic_Model only appends, so the insertion is announced the way a
- * model that can insert does it. */
+ * Efl.Generic_Model only appends, so the source is a list that can insert. */
 EFL_START_TEST(efl_test_boolean_model_insert)
 {
    Efl_Generic_Model *base_model;
@@ -1238,10 +1394,10 @@ EFL_START_TEST(efl_test_boolean_model_insert)
    Eina_Future *future;
    int i;
 
-   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   base_model = _list_base_new(NULL, 0);
    for (i = 0; i < 5; i++)
      {
-        ck_assert(!!efl_model_child_add(base_model));
+        _list_row_insert(base_model, i, 0);
      }
 
    model = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
@@ -1256,7 +1412,7 @@ EFL_START_TEST(efl_test_boolean_model_insert)
    ecore_main_loop_begin();
 
    efl_unref(model);
-   efl_unref(base_model);
+   _list_base_del(base_model);
 }
 EFL_END_TEST
 
@@ -1308,11 +1464,9 @@ _many_set(Eo *child, const char *name, Eina_Bool value)
 static Eina_Value
 _many_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
 {
-   Efl_Model_Children_Event ev = { 0 };
    Eo *base = efl_ui_view_model_get(model);
    Eo **kids = calloc(MANY, sizeof (Eo *));
-   Eo *row;
-   Eo *added = NULL;
+   Eo *added;
    unsigned int i, len, id;
    Eo *c;
 
@@ -1330,21 +1484,14 @@ _many_check(Eo *model, void *data EINA_UNUSED, const Eina_Value v)
      }
 
    // In front of the first border
-   row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
-   ev.index = 100;
-   ev.child = row;
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
-   _row_change_raise(base, &ev, 0, 1);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_ADDED, _added_child_keep, &added);
-   ck_assert_ptr_ne(added, NULL);
+   _list_row_insert(base, 100, 0);
+   added = _child_at(model, 100);
    ck_assert_int_eq(efl_composite_model_index_get(added), 100);
    ck_assert(!_marked_named_get(added, "a"));
    ck_assert(_marked_named_get(added, "b"));
 
    // After it, on the child that is now at 2050 (it was 2049, which carried a mark)
-   ev.index = 2050;
-   ev.child = NULL;
-   _row_change_raise(base, &ev, 1, 0);
+   _list_row_remove(base, 2050);
 
    for (id = 0; id < MANY; id++)
      {
@@ -1401,10 +1548,10 @@ EFL_START_TEST(efl_test_boolean_model_many)
    Eina_Future *future;
    int i;
 
-   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   base_model = _list_base_new(NULL, 0);
    for (i = 0; i < MANY; i++)
      {
-        ck_assert(!!efl_model_child_add(base_model));
+        _list_row_insert(base_model, i, 0);
      }
 
    model = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
@@ -1420,7 +1567,7 @@ EFL_START_TEST(efl_test_boolean_model_many)
    ecore_main_loop_begin();
 
    efl_unref(model);
-   efl_unref(base_model);
+   _list_base_del(base_model);
 }
 EFL_END_TEST
 
@@ -1531,67 +1678,6 @@ EFL_END_TEST
 // A slice that was asked for before rows came or went in front of it. The source
 // answers with the rows it had when asked, so their composites must take the index
 // those rows have now, not the one they had when the slice was asked for.
-#define PENDING_MAX 8
-
-typedef struct _Pending_Slice Pending_Slice;
-struct _Pending_Slice
-{
-   Eo *kids[PENDING_MAX];
-   unsigned int len;
-   Eina_Bool done;
-};
-
-static Eina_Value
-_pending_slice_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_UNUSED)
-{
-   Pending_Slice *ps = data;
-   unsigned int i, len;
-   Eo *c;
-
-   ps->done = EINA_TRUE;
-   if (eina_value_type_get(&v) != EINA_VALUE_TYPE_ARRAY) return v;
-   EINA_VALUE_ARRAY_FOREACH(&v, len, i, c)
-     {
-        if (i < PENDING_MAX) ps->kids[i] = efl_ref(c);
-     }
-   ps->len = len;
-   return v;
-}
-
-static void
-_pending_slice_get(Eo *model, unsigned int start, unsigned int count, Pending_Slice *ps)
-{
-   memset(ps, 0, sizeof (*ps));
-   eina_future_then(efl_model_children_slice_get(model, start, count),
-                    _pending_slice_then, ps, NULL);
-   // Not answered yet: the source answers on the loop
-   ck_assert(!ps->done);
-}
-
-static void
-_pending_slice_wait(Pending_Slice *ps)
-{
-   unsigned int i;
-
-   for (i = 0; (i < 20) && !ps->done; i++)
-     {
-        ecore_main_loop_iterate();
-     }
-   ck_assert(ps->done);
-}
-
-static void
-_pending_slice_unref(Pending_Slice *ps)
-{
-   unsigned int i;
-
-   for (i = 0; i < PENDING_MAX; i++)
-     {
-        efl_unref(ps->kids[i]);
-     }
-   memset(ps, 0, sizeof (*ps));
-}
-
 static Eo *
 _pending_setup(Eo **base, Eo **rows, unsigned int n)
 {
@@ -1631,9 +1717,8 @@ _marked_indexes(Eo *model, unsigned int *out, unsigned int max)
 
 EFL_START_TEST(efl_test_composite_model_pending_slice_insert)
 {
-   Efl_Model_Children_Event ev = { 0 };
    Pending_Slice held, ps;
-   Eo *base, *model, *rows[6], *row;
+   Eo *base, *model, *rows[6];
    unsigned int marked[4];
 
    model = _pending_setup(&base, rows, 6);
@@ -1645,10 +1730,8 @@ EFL_START_TEST(efl_test_composite_model_pending_slice_insert)
 
    // Rows 3 and 4 are asked for, then a row comes in front of them
    _pending_slice_get(model, 3, 2, &ps);
-   row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
-   ev.index = 0;
-   ev.child = row;
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
+   ck_assert_ptr_ne(efl_add(EFL_GENERIC_MODEL_CLASS, base), NULL);
+   _row_change_raise(base, 0, 0, 1);
    ck_assert_int_eq(efl_composite_model_index_get(held.kids[0]), 5);
    _pending_slice_wait(&ps);
 
@@ -1731,62 +1814,6 @@ EFL_START_TEST(efl_test_composite_model_pending_slice_removed_row)
    _pending_slice_unref(&ps);
    efl_unref(model);
    efl_unref(base);
-}
-EFL_END_TEST
-
-/* A composite over a composite does not keep the index of its rows: the rows
- * it is made of say it. The index that comes with an event is a hint, which a
- * model that orders its rows may give as 0 for "from here on", so it moves
- * nothing and finds nobody. */
-static void
-_stacked_hint_check(const Efl_Event_Description *description)
-{
-   Efl_Model_Children_Event ev = { 0 };
-   Pending_Slice lower, ps;
-   Eo *base, *model, *upper, *rows[4];
-   unsigned int i;
-
-   model = _pending_setup(&base, rows, 4);
-   upper = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
-                       efl_ui_view_model_set(efl_added, model));
-   _pending_slice_get(model, 0, 3, &lower);
-   _pending_slice_wait(&lower);
-   _pending_slice_get(upper, 0, 3, &ps);
-   _pending_slice_wait(&ps);
-   ck_assert_uint_eq(ps.len, 3);
-
-   /* Nothing changed in the rows, and a hint that everything may have. */
-   efl_event_callback_call(model, description, &ev);
-
-   for (i = 0; i < 3; i++)
-     {
-        Eina_Value *p = efl_model_property_get(ps.kids[i], "child.index");
-        unsigned int idx = 0xFFFFFFFF;
-
-        ck_assert_ptr_eq(efl_ui_view_model_get(ps.kids[i]), lower.kids[i]);
-        ck_assert_uint_eq(efl_composite_model_index_get(lower.kids[i]), i);
-        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i);
-        ck_assert(eina_value_uint_convert(p, &idx));
-        ck_assert_uint_eq(idx, i);
-        eina_value_free(p);
-     }
-
-   _pending_slice_unref(&ps);
-   _pending_slice_unref(&lower);
-   efl_unref(upper);
-   efl_unref(model);
-   efl_unref(base);
-}
-
-EFL_START_TEST(efl_test_composite_model_stacked_asks_its_source_added)
-{
-   _stacked_hint_check(EFL_MODEL_EVENT_CHILD_ADDED);
-}
-EFL_END_TEST
-
-EFL_START_TEST(efl_test_composite_model_stacked_asks_its_source_removed)
-{
-   _stacked_hint_check(EFL_MODEL_EVENT_CHILD_REMOVED);
 }
 EFL_END_TEST
 
@@ -1876,15 +1903,18 @@ typedef struct _Gone_Watch Gone_Watch;
 struct _Gone_Watch
 {
    Eo *row;
-   unsigned int during;
+   unsigned int at, during;
    unsigned int told;
 };
 
 static void
-_gone_watch_removed(void *data, const Efl_Event *event EINA_UNUSED)
+_gone_watch_batch(void *data, const Efl_Event *event)
 {
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
    Gone_Watch *gw = data;
 
+   gw->at = step->index;
    gw->during = efl_composite_model_index_get(gw->row);
    gw->told++;
 }
@@ -1904,12 +1934,13 @@ _gone_remove_check(Eo *model, Eo *base, Eo **rows, Pending_Slice *ps,
    gw.row = ps->kids[shown];
    ck_assert_ptr_ne(gw.row, NULL);
    ck_assert_uint_eq(efl_composite_model_index_get(gw.row), shown);
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_REMOVED, _gone_watch_removed, &gw);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _gone_watch_batch, &gw);
    efl_model_child_del(base, rows[at]);
-   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILD_REMOVED, _gone_watch_removed, &gw);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _gone_watch_batch, &gw);
 
    ck_assert_uint_eq(gw.told, 1);
-   ck_assert_uint_eq(gw.during, shown);
+   ck_assert_uint_eq(gw.at, shown);
+   ck_assert_uint_eq(gw.during, 0xFFFFFFFF);
    ck_assert_uint_eq(efl_composite_model_index_get(gw.row), 0xFFFFFFFF);
 }
 
@@ -1991,8 +2022,14 @@ EFL_START_TEST(efl_test_filter_model_count_after_replace)
      }
 
    efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _count_heard, &counts);
+   // Once for the row taken out, once for dropping all as the change is unknown
    _replace_then_count_raise(base);
-   ck_assert_uint_eq(counts, 1);
+   ck_assert_uint_eq(counts, 2);
+   for (i = 0; (i < 50) && efl_model_children_count_get(filter) < 3; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(efl_model_children_count_get(filter), 3);
 
    efl_unref(filter);
    efl_unref(base);
@@ -2713,32 +2750,36 @@ struct _Sorted_Events
    Eina_Bool    slice_in_added;
 };
 
+// Each row of a batch in turn, at the index it has in the steps
 static void
-_sorted_event_added(void *data, const Efl_Event *ev)
+_sorted_event_changed(void *data, const Efl_Event *ev)
 {
    Sorted_Events *heard = data;
-   Efl_Model_Children_Event *ce = ev->info;
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, k;
 
-   heard->added_heard++;
-   heard->added_index = ce->index;
-   heard->added_count = efl_model_children_count_get(ev->object);
-   if (heard->slice_in_added)
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
      {
-        memset(&heard->rows, 0, sizeof (heard->rows));
-        heard->rows.property = "pos";
-        eina_future_then(efl_model_children_slice_get(ev->object, 0, heard->added_count),
-                         _sorted_rows_then, &heard->rows, NULL);
+        for (k = 0; k < step[i].removed; k++)
+          {
+             heard->removed_heard++;
+             heard->removed_index = step[i].index;
+          }
+        for (k = 0; k < step[i].added; k++)
+          {
+             heard->added_heard++;
+             heard->added_index = step[i].index + k;
+             heard->added_count = efl_model_children_count_get(ev->object);
+             if (heard->slice_in_added)
+               {
+                  memset(&heard->rows, 0, sizeof (heard->rows));
+                  heard->rows.property = "pos";
+                  eina_future_then(efl_model_children_slice_get(ev->object, 0, heard->added_count),
+                                   _sorted_rows_then, &heard->rows, NULL);
+               }
+          }
      }
-}
-
-static void
-_sorted_event_removed(void *data, const Efl_Event *ev)
-{
-   Sorted_Events *heard = data;
-   Efl_Model_Children_Event *ce = ev->info;
-
-   heard->removed_heard++;
-   heard->removed_index = ce->index;
 }
 
 static Eo *
@@ -2778,7 +2819,7 @@ _sorted_add_k(Eo *base, int k, int pos)
 /* A row is announced at the index it is shown at, whatever place the source
  * gave it, and once the order that places it is known: the index of the
  * event is the one a view of the sorted model uses. */
-EFL_START_TEST(efl_test_sorted_model_child_added_shown_index)
+EFL_START_TEST(efl_test_sorted_model_row_added_shown_index)
 {
    Sorted_Events heard = { 0 };
    Sorted_Rows rows;
@@ -2787,7 +2828,7 @@ EFL_START_TEST(efl_test_sorted_model_child_added_shown_index)
    base = _sorted_ints_base(4);
    sorted = _sorted_ascending_k(base);
    efl_sortable_model_sort_update(sorted);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
 
    _sorted_rows_get(sorted, 4, "pos", &rows);
    ck_assert(!rows.failed);
@@ -2831,26 +2872,29 @@ struct _Sorted_Told
 };
 
 static void
-_sorted_told_added(void *data, const Efl_Event *ev)
+_sorted_told_changed(void *data, const Efl_Event *ev)
 {
    Sorted_Told *told = data;
-   Efl_Model_Children_Event *ce = ev->info;
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, k;
 
-   told->what[told->len] = 'a';
-   told->index[told->len++] = ce->index;
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+     {
+        for (k = 0; k < step[i].removed; k++)
+          {
+             told->what[told->len] = 'r';
+             told->index[told->len++] = step[i].index;
+          }
+        for (k = 0; k < step[i].added; k++)
+          {
+             told->what[told->len] = 'a';
+             told->index[told->len++] = step[i].index + k;
+          }
+     }
 }
 
-static void
-_sorted_told_removed(void *data, const Efl_Event *ev)
-{
-   Sorted_Told *told = data;
-   Efl_Model_Children_Event *ce = ev->info;
-
-   told->what[told->len] = 'r';
-   told->index[told->len++] = ce->index;
-}
-
-/* Everything that comes and goes in one turn is told one at a time, each at
+/* Everything that comes and goes in one turn is told, each row at
  * the index it has once the ones told before it are counted: a listener that
  * moves its own state by those indices ends up with the shown order. A row
  * that comes and goes before it was told of is not told of at all. */
@@ -2864,8 +2908,7 @@ EFL_START_TEST(efl_test_sorted_model_events_in_a_burst)
    base = _sorted_ints_base_rows(4, kids);
    sorted = _sorted_ascending_k(base);
    efl_sortable_model_sort_update(sorted);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_told_added, &told);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_REMOVED, _sorted_told_removed, &told);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_told_changed, &told);
 
    _sorted_rows_get(sorted, 4, "pos", &rows);
    ck_assert(!rows.failed);
@@ -2979,7 +3022,7 @@ EFL_START_TEST(efl_test_sorted_model_events_without_keys)
 
    base = _sorted_ints_base(4);
    sorted = _sorted_ascending_k(base);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
 
    eina_value_setup(&v, EINA_VALUE_TYPE_INT);
    eina_value_set(&v, 1);
@@ -3006,6 +3049,7 @@ EFL_START_TEST(efl_test_sorted_model_count_after_replace)
    Children_Seen seen;
    Sorted_Rows rows;
    Eo *base, *sorted, *kids[2];
+   unsigned int i;
 
    base = _sorted_ints_base_rows(2, kids);
    sorted = _sorted_ascending_k(base);
@@ -3013,9 +3057,15 @@ EFL_START_TEST(efl_test_sorted_model_count_after_replace)
    _children_seen_watch(sorted, &seen, 2);
    _sorted_rows_get(sorted, 2, "pos", &rows);
 
+   // The row taken out goes at once, the one put in once it is placed
    _replace_then_count_raise(base);
    ck_assert_uint_eq(seen.events, 1);
-   _children_seen_check(&seen, 0, 0, 2, 2);
+   _children_seen_check(&seen, 0, 1, 1, 0);
+   for (i = 0; (i < 50) && efl_model_children_count_get(sorted) < 2; i++)
+     {
+        ecore_main_loop_iterate();
+     }
+   ck_assert_uint_eq(efl_model_children_count_get(sorted), 2);
 
    efl_unref(sorted);
    efl_unref(base);
@@ -3024,7 +3074,7 @@ EFL_END_TEST
 
 /* The row that goes is reported where the sorted model showed it, whatever
  * went before it and whether or not anybody asked for the rows since. */
-EFL_START_TEST(efl_test_sorted_model_child_removed_shown_index)
+EFL_START_TEST(efl_test_sorted_model_row_removed_shown_index)
 {
    Sorted_Events heard = { 0 };
    Sorted_Rows rows;
@@ -3033,7 +3083,7 @@ EFL_START_TEST(efl_test_sorted_model_child_removed_shown_index)
    base = _sorted_ints_base_rows(4, kids);
    sorted = _sorted_ascending_k(base);
    efl_sortable_model_sort_update(sorted);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_REMOVED, _sorted_event_removed, &heard);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
 
    _sorted_rows_get(sorted, 4, "pos", &rows);
    ck_assert(!rows.failed);
@@ -3067,7 +3117,7 @@ EFL_END_TEST
  * the model registered for itself, unless that is made to come first: what
  * the view asks for from there is answered with the order and the count the
  * model has now. */
-EFL_START_TEST(efl_test_sorted_model_slice_from_child_added)
+EFL_START_TEST(efl_test_sorted_model_slice_from_a_batch)
 {
    Sorted_Events heard = { 0 };
    Eina_Value v = EINA_VALUE_EMPTY;
@@ -3078,7 +3128,7 @@ EFL_START_TEST(efl_test_sorted_model_slice_from_child_added)
    sorted = _sorted_ascending_k(base);
    heard.slice_in_added = EINA_TRUE;
    efl_sortable_model_sort_update(sorted);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
 
    _sorted_rows_get(sorted, 4, "pos", &rows);
    ck_assert(!rows.failed);
@@ -3436,13 +3486,11 @@ struct _Sorted_Reenter
 };
 
 static void
-_sorted_reenter_added(void *data, const Efl_Event *ev)
+_sorted_reenter_changed(void *data, const Efl_Event *ev)
 {
    Sorted_Reenter *heard = data;
-   Efl_Model_Children_Event *ce = ev->info;
 
-   heard->told.what[heard->told.len] = 'a';
-   heard->told.index[heard->told.len++] = ce->index;
+   _sorted_told_changed(&heard->told, ev);
    if (heard->heard++) return;
    if (heard->k) _sorted_add_k(heard->base, heard->k, 6);
    if (heard->victim) efl_model_child_del(heard->base, heard->victim);
@@ -3462,14 +3510,14 @@ _sorted_reenter_setup(Sorted_Reenter *heard, Eo **kids, Eo **sorted)
    ck_assert(!rows.failed);
 
    heard->base = base;
-   efl_event_callback_add(*sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_reenter_added, heard);
-   efl_event_callback_add(*sorted, EFL_MODEL_EVENT_CHILD_REMOVED, _sorted_told_removed, heard);
+   efl_event_callback_add(*sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_reenter_changed,
+                          heard);
    return base;
 }
 
-/* A listener that adds a row while it is told of another: the new one waits
- * for its turn, and is told at the index it has once the first is in. */
-EFL_START_TEST(efl_test_sorted_model_row_added_from_child_added)
+/* A listener that adds a row while it is told of another: the new one is told
+ * by the next batch, at the index it has once the first is in. */
+EFL_START_TEST(efl_test_sorted_model_row_added_from_batch)
 {
    Sorted_Reenter heard = { { { 0 }, { 0 }, 0 }, NULL, NULL, 45, 0 };
    Sorted_Rows rows;
@@ -3497,79 +3545,9 @@ EFL_START_TEST(efl_test_sorted_model_row_added_from_child_added)
 }
 EFL_END_TEST
 
-static void
-_sorted_order_heard(void *data, const Efl_Event *event)
-{
-   char *order = data;
-
-   strcat(order, (event->desc == EFL_MODEL_EVENT_CHILDREN_CHANGED) ? "b" : "a");
-}
-
-// The batch of a child comes after all the listeners had its child,added
-EFL_START_TEST(efl_test_sorted_model_batch_after_reentrant_child_added)
-{
-   Sorted_Reenter heard = { { { 0 }, { 0 }, 0 }, NULL, NULL, 45, 0 };
-   Sorted_Rows rows;
-   char order[8] = "";
-   Eo *base, *sorted, *kids[5];
-
-   base = _sorted_ints_base_rows(5, kids);
-   sorted = _sorted_ascending_k(base);
-   efl_sortable_model_sort_update(sorted);
-   _sorted_rows_get(sorted, 5, "pos", &rows);
-
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_order_heard, order);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_order_heard, order);
-   // Added last, so that it is heard first
-   heard.base = base;
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_reenter_added, &heard);
-
-   _sorted_add_k(base, 35, 5);
-   _sorted_turns();
-   ck_assert_int_eq(order[0], 'a');
-
-   efl_unref(sorted);
-   efl_unref(base);
-}
-EFL_END_TEST
-
-/* A listener that removes a row nobody has been told of yet: it is gone
- * before it was announced, and nothing is said about it. */
-EFL_START_TEST(efl_test_sorted_model_unannounced_row_removed_from_child_added)
-{
-   Sorted_Reenter heard = { { { 0 }, { 0 }, 0 }, NULL, NULL, 0, 0 };
-   Sorted_Rows rows;
-   Eo *base, *sorted, *kids[5];
-   Eina_Value v = EINA_VALUE_EMPTY;
-
-   base = _sorted_reenter_setup(&heard, kids, &sorted);
-
-   _sorted_add_k(base, 25, 5);
-   eina_value_setup(&v, EINA_VALUE_TYPE_INT);
-   eina_value_set(&v, 35);
-   heard.victim = _sorted_row_add(base, "k", &v, 6);
-   eina_value_flush(&v);
-   _sorted_turns();
-
-   ck_assert_uint_eq(heard.told.len, 1);
-   ck_assert(heard.told.what[0] == 'a');
-   ck_assert_uint_eq(heard.told.index[0], 2);
-
-   _sorted_rows_get(sorted, 6, "pos", &rows);
-   ck_assert(!rows.failed);
-   ck_assert_uint_eq(rows.len, 6);
-   ck_assert_int_eq(rows.values[2], 5);
-   ck_assert_int_eq(rows.values[3], 2);
-
-   efl_unref(sorted);
-   efl_unref(base);
-}
-EFL_END_TEST
-
-/* A listener that removes a row it knows while another waits to be told of:
- * the row that goes is told where the listener has it, which does not count
- * the one it was not told of yet. */
-EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
+/* A listener that removes a row from the batch telling of two that came: the
+ * removal is told once that batch is over, at the index the row has then. */
+EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_batch)
 {
    Sorted_Reenter heard = { { { 0 }, { 0 }, 0 }, NULL, NULL, 0, 0 };
    Sorted_Rows rows;
@@ -3577,7 +3555,7 @@ EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
 
    base = _sorted_reenter_setup(&heard, kids, &sorted);
 
-   /* 15 is told first and 35 after it, and the 50 leaves from the first. */
+   /* 15 and 35 are told together, and the 50 leaves from there. */
    _sorted_add_k(base, 35, 5);
    _sorted_add_k(base, 15, 6);
    heard.victim = kids[0];
@@ -3586,10 +3564,10 @@ EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
    ck_assert_uint_eq(heard.told.len, 3);
    ck_assert(heard.told.what[0] == 'a');
    ck_assert_uint_eq(heard.told.index[0], 1);
-   ck_assert(heard.told.what[1] == 'r');
-   ck_assert_uint_eq(heard.told.index[1], 5);
-   ck_assert(heard.told.what[2] == 'a');
-   ck_assert_uint_eq(heard.told.index[2], 4);
+   ck_assert(heard.told.what[1] == 'a');
+   ck_assert_uint_eq(heard.told.index[1], 4);
+   ck_assert(heard.told.what[2] == 'r');
+   ck_assert_uint_eq(heard.told.index[2], 6);
 
    _sorted_rows_get(sorted, 6, "pos", &rows);
    ck_assert(!rows.failed);
@@ -3889,7 +3867,7 @@ EFL_START_TEST(efl_test_sorted_model_keys_cleared_with_a_row_waiting)
    efl_model_children_count_get(filter);
    _sorted_turns();
    ck_assert_uint_eq(efl_model_children_count_get(filter), 3);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
    efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
                           _count_changed_heard, &counts);
 
@@ -3919,90 +3897,6 @@ EFL_START_TEST(efl_test_sorted_model_keys_cleared_with_a_row_waiting)
    efl_unref(filter);
    efl_unref(sorted);
    efl_unref(base);
-}
-EFL_END_TEST
-
-static void
-_one_added_del_cb(void *data, const Efl_Event *event)
-{
-   Eo **base = data;
-   const Efl_Model_Children_Event *ev = event->info;
-   Eo *row = ev->child;
-
-   if (!*base) return;
-   // Down to the row of the model everything else is over
-   while (efl_isa(row, EFL_COMPOSITE_MODEL_CLASS))
-     {
-        row = efl_ui_view_model_get(row);
-     }
-   efl_model_child_del(*base, row);
-   *base = NULL;
-}
-
-static void
-_errors_count(const Eina_Log_Domain *d, Eina_Log_Level level,
-              const char *file, const char *fnc, int line, const char *fmt,
-              void *data, va_list args)
-{
-   unsigned int *errors = data;
-
-   if (level <= EINA_LOG_LEVEL_ERR) (*errors)++;
-   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, NULL, args);
-}
-
-/* Rows come to a sorted model under a composite, and a listener removes one of
- * them as it is told of it: what is left of the batch is less than the child
- * events told of, or nothing, and the composite keeps the rows it had. */
-static void
-_added_row_removed_under_a_composite(unsigned int added)
-{
-   static const int keys[] = { 10, 30 };
-   Pending_Slice before;
-   Eo *base, *sorted, *top, *victim;
-   unsigned int i, errors = 0;
-
-   sorted = _sorted_shown(keys, 2, &base);
-   top = efl_add_ref(EFL_BOOLEAN_MODEL_CLASS, efl_main_loop_get(),
-                     efl_ui_view_model_set(efl_added, sorted),
-                     efl_boolean_model_boolean_add(efl_added, "marked", EINA_FALSE));
-   efl_model_children_count_get(top);
-   _pending_slice_get(top, 0, 2, &before);
-   _pending_slice_wait(&before);
-   victim = base;
-   efl_event_callback_add(top, EFL_MODEL_EVENT_CHILD_ADDED, _one_added_del_cb, &victim);
-   eina_log_print_cb_set(_errors_count, &errors);
-
-   for (i = 0; i < added; i++)
-     {
-        _sorted_add_k(base, 40 + (int) i, 2 + i);
-     }
-   _sorted_turns();
-   ck_assert_ptr_null(victim);
-   // Another one, told of by a batch that says no more than its child event
-   _sorted_add_k(base, 20, 2 + added);
-   _sorted_turns();
-
-   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
-   ck_assert_uint_eq(errors, 0);
-   ck_assert_uint_eq(efl_model_children_count_get(top), 2 + added);
-   ck_assert_uint_eq(efl_composite_model_index_get(before.kids[0]), 0);
-   ck_assert_uint_eq(efl_composite_model_index_get(before.kids[1]), 2);
-
-   _pending_slice_unref(&before);
-   efl_unref(top);
-   efl_unref(sorted);
-   efl_unref(base);
-}
-
-EFL_START_TEST(efl_test_sorted_model_added_row_removed_under_a_composite)
-{
-   _added_row_removed_under_a_composite(1);
-}
-EFL_END_TEST
-
-EFL_START_TEST(efl_test_sorted_model_burst_row_removed_under_a_composite)
-{
-   _added_row_removed_under_a_composite(2);
 }
 EFL_END_TEST
 
@@ -4201,8 +4095,8 @@ EFL_START_TEST(efl_test_sorted_model_comes_before_the_first_listener)
    _sorted_rows_get(sorted, 5, "pos", &rows);
    ck_assert(!rows.failed);
 
-   efl_event_callback_priority_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED,
-                                   EFL_CALLBACK_PRIORITY_BEFORE, _sorted_told_added, &told);
+   efl_event_callback_priority_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED,
+                                   EFL_CALLBACK_PRIORITY_BEFORE, _sorted_told_changed, &told);
 
    /* The last of the source's, and the first of the shown ones. */
    _sorted_add_k(base, 1, 5);
@@ -4859,10 +4753,11 @@ static void
 _sorted_announced_cb(void *data, const Efl_Event *ev)
 {
    Sorted_Announced *announced = data;
-   Efl_Model_Children_Event *ce = ev->info;
+   const Eina_Slice *steps = ev->info;
+   const Efl_Model_Children_Step *step = steps->mem;
 
    announced->heard++;
-   announced->index = ce->index;
+   announced->index = step->index;
 }
 
 /* A row that comes with a value that is not known yet is told of when the
@@ -4881,7 +4776,7 @@ EFL_START_TEST(efl_test_sorted_model_added_row_waits_for_its_key)
    _sorted_add_k(base, 20, 2);
    sorted = _sorted_ascending_k(base);
    efl_sortable_model_sort_update(sorted);
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_announced_cb, &announced);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_announced_cb, &announced);
 
    _sorted_rows_get(sorted, 3, "pos", &rows);
    ck_assert_uint_eq(rows.len, 3);
@@ -5201,19 +5096,10 @@ EFL_START_TEST(efl_test_sorted_model_waiting_request_cancelled)
 }
 EFL_END_TEST
 
-static void
-_sorted_event_child_drop(void *data EINA_UNUSED, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-
-   ev->child = NULL;
-}
-
-/* The child of child,added is optional, and Efl.Io.Model leaves it out: the
- * row is still put where its key says, announced there, and the source is
- * asked for that one child, once for each row added that did not name it:
- * what a row that named its child costs is what the others cost less one. */
-EFL_START_TEST(efl_test_sorted_model_child_added_without_child)
+/* A batch does not say which child came: the row is still put where its key
+ * says, announced there, and the source is asked for that one child, once for
+ * each row added: the others are not asked for. */
+EFL_START_TEST(efl_test_sorted_model_added_row_asked_for_alone)
 {
    Sorted_Events heard = { 0 };
    Sorted_Rows rows;
@@ -5236,30 +5122,27 @@ EFL_START_TEST(efl_test_sorted_model_child_added_without_child)
    _counted_slices = 0;
    _counted_singles = 0;
 
-   /* A row that names its child: the request that drives the placement
-      asks for a row of its own, and that is all there is. */
-   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILD_ADDED, _sorted_event_added, &heard);
+   /* The request that drives the placement asks for a row of its own, and
+      one for the child that came. */
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
    _sorted_add_k(base, 45, 4);
    _sorted_turns();
    ck_assert_uint_eq(heard.added_heard, 1);
    ck_assert_uint_eq(heard.added_index, 3);
    named = _counted_singles;
-   ck_assert_uint_eq(named, 1);
+   ck_assert_uint_eq(named, 2);
 
-   efl_event_callback_priority_add(base, EFL_MODEL_EVENT_CHILD_ADDED,
-                                   EFL_CALLBACK_PRIORITY_BEFORE,
-                                   _sorted_event_child_drop, NULL);
    _sorted_add_k(base, 0, 5);
    _sorted_turns();
    ck_assert_uint_eq(heard.added_heard, 2);
    ck_assert_uint_eq(heard.added_index, 0);
-   ck_assert_uint_eq(_counted_singles, (2 * named) + 1);
+   ck_assert_uint_eq(_counted_singles, 2 * named);
 
    _sorted_add_k(base, 35, 6);
    _sorted_turns();
    ck_assert_uint_eq(heard.added_heard, 3);
    ck_assert_uint_eq(heard.added_index, 3);
-   ck_assert_uint_eq(_counted_singles, (3 * named) + 2);
+   ck_assert_uint_eq(_counted_singles, 3 * named);
    ck_assert_uint_eq(_counted_slices, 0);
 
    _sorted_rows_get(sorted, 7, "k", &rows);
@@ -5282,15 +5165,18 @@ static Eo *_victim_base;
 static Eo *_victim_row;
 
 static void
-_victim_remove(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+_victim_remove(void *data EINA_UNUSED, const Efl_Event *event)
 {
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
    Eo *row = _victim_row;
 
+   if (!step->added) return;
    _victim_row = NULL;
    if (row) efl_model_child_del(_victim_base, row);
 }
 
-/* A model above one that orders its rows hears child,added of the inner
+/* A model above one that orders its rows hears the batch of the inner
  * model while the new row is not placed yet, and the source indices then
  * reach past the number of rows it has. A row that leaves in that moment is
  * still announced where it is shown. */
@@ -5313,10 +5199,10 @@ EFL_START_TEST(efl_test_sorted_model_row_removed_before_new_one_is_placed)
    ck_assert_int_eq(rows.values[0], 3);
    ck_assert_int_eq(rows.values[3], 0);
 
-   efl_event_callback_add(outer, EFL_MODEL_EVENT_CHILD_REMOVED, _sorted_event_removed, &heard);
+   efl_event_callback_add(outer, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_event_changed, &heard);
    _victim_base = base;
    _victim_row = kids[0];
-   efl_event_callback_priority_add(inner, EFL_MODEL_EVENT_CHILD_ADDED,
+   efl_event_callback_priority_add(inner, EFL_MODEL_EVENT_CHILDREN_CHANGED,
                                    EFL_CALLBACK_PRIORITY_AFTER, _victim_remove, NULL);
    _sorted_add_k(base, 10, 4);
    _sorted_turns();
@@ -5329,104 +5215,6 @@ EFL_START_TEST(efl_test_sorted_model_row_removed_before_new_one_is_placed)
    efl_unref(base);
 }
 EFL_END_TEST
-
-/* A source that inserts and removes rows anywhere, which Efl.Generic_Model,
- * only appending, cannot. */
-static Eina_List *list_rows;
-
-static Eina_Future *
-_list_model_slice_get(Eo *obj, void *pd EINA_UNUSED, unsigned int start, unsigned int count)
-{
-   Eina_Value v = EINA_VALUE_EMPTY;
-   unsigned int i;
-
-   eina_value_array_setup(&v, EINA_VALUE_TYPE_OBJECT, 4);
-   for (i = start; i < start + count; i++)
-     {
-        eina_value_array_append(&v, eina_list_nth(list_rows, i));
-     }
-   return efl_loop_future_resolved(obj, v);
-}
-
-static unsigned int
-_list_model_count_get(const Eo *obj EINA_UNUSED, void *pd EINA_UNUSED)
-{
-   return eina_list_count(list_rows);
-}
-
-static Eina_Bool
-_list_model_initializer(Efl_Class *klass)
-{
-   EFL_OPS_DEFINE(ops,
-                  EFL_OBJECT_OP_FUNC(efl_model_children_slice_get, _list_model_slice_get),
-                  EFL_OBJECT_OP_FUNC(efl_model_children_count_get, _list_model_count_get));
-
-   return efl_class_functions_set(klass, &ops, NULL);
-}
-
-static const Efl_Class_Description list_model_desc = {
-   EO_VERSION, "Test_List_Model", EFL_CLASS_TYPE_REGULAR, 0, _list_model_initializer, NULL, NULL
-};
-
-static void
-_list_row_insert(Eo *base, unsigned int at, int value, Eina_Bool named)
-{
-   Efl_Model_Children_Event ev = { 0 };
-   Eina_Value v = eina_value_int_init(value);
-   Eo *row;
-
-   row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
-   efl_model_property_set(row, "value", &v);
-   eina_value_flush(&v);
-
-   if (at < eina_list_count(list_rows))
-     list_rows = eina_list_prepend_relative_list(list_rows, row,
-                                                 eina_list_nth_list(list_rows, at));
-   else
-     list_rows = eina_list_append(list_rows, row);
-
-   ev.index = at;
-   ev.child = named ? row : NULL;
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-}
-
-static void
-_list_row_remove(Eo *base, unsigned int at)
-{
-   Efl_Model_Children_Event ev = { 0 };
-
-   list_rows = eina_list_remove_list(list_rows, eina_list_nth_list(list_rows, at));
-   ev.index = at;
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_REMOVED, &ev);
-   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-}
-
-static Eo *
-_list_base_new(const int *values, unsigned int count)
-{
-   Eo *base;
-   unsigned int i;
-
-   eina_list_free(list_rows);
-   list_rows = NULL;
-   base = efl_add_ref(efl_class_new(&list_model_desc, EFL_GENERIC_MODEL_CLASS, NULL),
-                      efl_main_loop_get());
-   ck_assert_ptr_ne(base, NULL);
-   for (i = 0; i < count; i++)
-     {
-        _list_row_insert(base, i, values[i], EINA_TRUE);
-     }
-   return base;
-}
-
-static void
-_list_base_del(Eo *base)
-{
-   eina_list_free(list_rows);
-   list_rows = NULL;
-   efl_unref(base);
-}
 
 static int
 _value_get(Eo *row)
@@ -5502,36 +5290,32 @@ _filter_expect(Eo *filter, const int *values, unsigned int count)
 
 #define FILTER_EVENTS_MAX 8
 
+// The index of each row a batch brought, or of each it took
 typedef struct _Filter_Events Filter_Events;
 struct _Filter_Events
 {
-   Eo *child[FILTER_EVENTS_MAX];
    unsigned int index[FILTER_EVENTS_MAX];
    unsigned int count;
+   Eina_Bool removals;
 };
 
 static void
 _filter_event_cb(void *data, const Efl_Event *event)
 {
-   Efl_Model_Children_Event *ev = event->info;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
    Filter_Events *seen = data;
+   unsigned int i, rows;
 
-   ck_assert_uint_lt(seen->count, FILTER_EVENTS_MAX);
-   seen->index[seen->count] = ev->index;
-   seen->child[seen->count] = efl_ref(ev->child);
-   seen->count++;
-}
-
-static void
-_filter_events_clear(Filter_Events *seen)
-{
-   unsigned int i;
-
-   for (i = 0; i < seen->count; i++)
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
      {
-        efl_unref(seen->child[i]);
+        rows = seen->removals ? step[i].removed : step[i].added;
+        if (!rows) continue;
+        ck_assert_uint_eq(rows, 1);
+        ck_assert_uint_lt(seen->count, FILTER_EVENTS_MAX);
+        seen->index[seen->count] = step[i].index;
+        seen->count++;
      }
-   seen->count = 0;
 }
 
 EFL_START_TEST(efl_test_filter_model_remove_row)
@@ -5539,13 +5323,13 @@ EFL_START_TEST(efl_test_filter_model_remove_row)
    const int values[] = { 10, 11, 12, 13, 14, 15 };
    const int without_13[] = { 11, 15 };
    const int without_11[] = { 15 };
-   Filter_Events removed = { 0 };
+   Filter_Events removed = { .removals = EINA_TRUE };
    Eo *base, *filter;
 
    base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
    filter = _filter_new(base, _odd_filter_cb);
    _settle();
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_REMOVED, _filter_event_cb, &removed);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_event_cb, &removed);
 
    // 13 is the second of those kept: told at its index in the filter
    _list_row_remove(base, 3);
@@ -5563,7 +5347,6 @@ EFL_START_TEST(efl_test_filter_model_remove_row)
    ck_assert_uint_eq(removed.index[1], 0);
    _filter_expect(filter, without_11, EINA_C_ARRAY_LENGTH(without_11));
 
-   _filter_events_clear(&removed);
    efl_unref(filter);
    _list_base_del(base);
 }
@@ -5580,10 +5363,10 @@ EFL_START_TEST(efl_test_filter_model_insert_row)
    _settle();
 
    // Rows come in front of those kept, one not kept and one that is
-   _list_row_insert(base, 0, 12, EINA_TRUE);
+   _list_row_insert(base, 0, 12);
    _settle();
    _filter_expect(filter, values, EINA_C_ARRAY_LENGTH(values));
-   _list_row_insert(base, 0, 9, EINA_TRUE);
+   _list_row_insert(base, 0, 9);
    _settle();
    _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
 
@@ -5611,13 +5394,13 @@ EFL_START_TEST(efl_test_filter_model_children_changed)
    _children_seen_check(&seen, 0, 0, 0, 3);
 
    // A row not kept comes and goes: nothing is told
-   _list_row_insert(base, 1, 14, EINA_TRUE);
+   _list_row_insert(base, 1, 14);
    _settle();
    _list_row_remove(base, 1);
    ck_assert_uint_eq(seen.events, 1);
 
    // 9 is kept in front of them, then 13 goes, at its index in the filter
-   _list_row_insert(base, 0, 9, EINA_TRUE);
+   _list_row_insert(base, 0, 9);
    _settle();
    _list_row_remove(base, 3);
    ck_assert_uint_eq(seen.events, 3);
@@ -5673,15 +5456,44 @@ _events_count_cb(void *data, const Efl_Event *event EINA_UNUSED)
    (*count)++;
 }
 
+// A source that only says that it has another number of rows, not which
+EFL_START_TEST(efl_test_filter_model_source_count_alone)
+{
+   const int values[] = { 11, 12 };
+   const int after[] = { 9, 11, 13 };
+   Eo *base, *filter, *row;
+   int i;
+
+   base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
+   filter = _filter_new(base, _odd_filter_cb);
+   _settle();
+
+   for (i = 9; i <= 13; i += 4)
+     {
+        Eina_Value v = eina_value_int_init(i);
+
+        row = efl_add(EFL_GENERIC_MODEL_CLASS, base);
+        efl_model_property_set(row, "value", &v);
+        list_rows = (i == 9) ? eina_list_prepend(list_rows, row) : eina_list_append(list_rows, row);
+     }
+   efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
+   _settle();
+   _filter_expect(filter, after, EINA_C_ARRAY_LENGTH(after));
+
+   efl_unref(filter);
+   _list_base_del(base);
+}
+EFL_END_TEST
+
 // Another listener of the source, which the filter must not cut off
 EFL_START_TEST(efl_test_filter_model_source_listeners)
 {
    unsigned int batches = 0, counts = 0;
    Eo *base, *filter, *row;
 
-   base = _list_base_new(NULL, 0);
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
    row = efl_model_child_add(base);
-   filter = _filter_new(base, _odd_filter_cb);
+   filter = _filter_new(base, _all_filter_cb);
    _settle();
 
    efl_event_callback_add(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, _events_count_cb, &batches);
@@ -5893,22 +5705,21 @@ _nested_slice_then(void *data, const Eina_Value v, const Eina_Future *dead EINA_
 }
 
 static void
-_nested_removed_cb(void *data, const Efl_Event *event EINA_UNUSED)
-{
-   Nested_Slice *seen = data;
-
-   // Heard with the batch it goes with, not in the middle of the one before
-   ck_assert_uint_eq(seen->events, 1);
-   seen->removed_heard++;
-}
-
-static void
 _nested_slice_cb(void *data, const Efl_Event *event)
 {
    Nested_Slice *seen = data;
    unsigned int count = efl_model_children_count_get(event->object);
 
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+
    seen->events++;
+   // The removal is heard with its own batch, not in the middle of the one before
+   if (step->removed)
+     {
+        ck_assert_uint_eq(seen->events, 2);
+        seen->removed_heard++;
+     }
    seen->asked += count;
    eina_future_then(efl_model_children_slice_get(event->object, 0, count),
                     _nested_slice_then, seen);
@@ -5926,7 +5737,6 @@ _nested_slice_check(Eo *base, Eo *model, Eo *row)
                                    EFL_CALLBACK_PRIORITY_BEFORE,
                                    _row_remove_once_cb, &removal);
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _nested_slice_cb, &seen);
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_REMOVED, _nested_removed_cb, &seen);
 
    efl_model_child_add(base);
    _settle();
@@ -6065,93 +5875,67 @@ EFL_START_TEST(efl_test_sorted_model_source_listeners)
 }
 EFL_END_TEST
 
-static void
-_filter_kept_row(void *data, const Efl_Event *event)
-{
-   Efl_Model_Children_Event *ev = event->info;
-   Eo **rows = data;
-
-   rows[ev->index] = efl_ref(ev->child);
-}
-
 /* Removing a row the filter does not show leaves the rows it shows alone. */
 EFL_START_TEST(efl_test_filter_model_remove_hidden_row)
 {
    const int values[] = { 10, 11, 13, 15 };
-   Eo *base, *filter, *rows[3] = { NULL };
+   Pending_Slice ps;
+   Eo *base, *filter;
    unsigned int i;
 
    base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
    filter = _filter_new(base, _odd_filter_cb);
-   // Hold the rows the filter made as it went through its source
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_kept_row, rows);
    _settle();
-   efl_event_callback_del(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_kept_row, rows);
+   _pending_slice_get(filter, 0, 3, &ps);
+   _pending_slice_wait(&ps);
+   ck_assert_uint_eq(ps.len, 3);
 
    _list_row_remove(base, 0);
    for (i = 0; i < 3; i++)
      {
-        ck_assert_ptr_ne(rows[i], NULL);
-        ck_assert_int_eq(_value_get(rows[i]), values[i + 1]);
-        ck_assert_uint_eq(efl_composite_model_index_get(rows[i]), i);
-        efl_unref(rows[i]);
+        ck_assert_int_eq(_value_get(ps.kids[i]), values[i + 1]);
+        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i);
      }
+   _pending_slice_unref(&ps);
 
    efl_unref(filter);
    _list_base_del(base);
 }
 EFL_END_TEST
 
-static void
-_filter_child_added_check(Eina_Bool named)
+EFL_START_TEST(efl_test_filter_model_row_added_index)
 {
    const int values[] = { 11 };
-   Filter_Events added = { 0 }, removed = { 0 };
+   Filter_Events added = { 0 }, removed = { .removals = EINA_TRUE };
    Pending_Slice ps;
    Eo *base, *filter;
 
    base = _list_base_new(values, EINA_C_ARRAY_LENGTH(values));
    filter = _filter_new(base, _odd_filter_cb);
    _settle();
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_REMOVED, _filter_event_cb, &removed);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_event_cb, &added);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_event_cb, &removed);
 
    // The source says 2 for the kept one, the filter shows it at 1
-   _list_row_insert(base, 0, 12, named);
+   _list_row_insert(base, 0, 12);
    _settle();
-   _list_row_insert(base, 2, 13, named);
+   _list_row_insert(base, 2, 13);
    _settle();
    ck_assert_uint_eq(added.count, 1);
    ck_assert_uint_eq(added.index[0], 1);
-   ck_assert_ptr_ne(added.child[0], NULL);
-   ck_assert_int_eq(_value_get(added.child[0]), 13);
 
    // The row it told of is the one it gives out, and the one that leaves
    _pending_slice_get(filter, 1, 1, &ps);
    _pending_slice_wait(&ps);
-   ck_assert_ptr_eq(ps.kids[0], added.child[0]);
+   ck_assert_int_eq(_value_get(ps.kids[0]), 13);
    _list_row_remove(base, 2);
    ck_assert_uint_eq(removed.count, 1);
    ck_assert_uint_eq(removed.index[0], 1);
-   ck_assert_ptr_eq(removed.child[0], added.child[0]);
-   ck_assert_uint_eq(efl_composite_model_index_get(added.child[0]), 0xFFFFFFFF);
+   ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[0]), 0xFFFFFFFF);
 
    _pending_slice_unref(&ps);
-   _filter_events_clear(&added);
-   _filter_events_clear(&removed);
    efl_unref(filter);
    _list_base_del(base);
-}
-
-EFL_START_TEST(efl_test_filter_model_child_added_index)
-{
-   _filter_child_added_check(EINA_TRUE);
-}
-EFL_END_TEST
-
-EFL_START_TEST(efl_test_filter_model_child_added_unnamed)
-{
-   _filter_child_added_check(EINA_FALSE);
 }
 EFL_END_TEST
 
@@ -6194,7 +5978,7 @@ EFL_START_TEST(efl_test_filter_model_source_changes_while_deciding)
    _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
 
    // A row that leaves before it is decided on is not shown
-   _list_row_insert(base, 3, 15, EINA_TRUE);
+   _list_row_insert(base, 3, 15);
    _list_row_remove(base, 3);
    _settle();
    _filter_expect(filter, kept, EINA_C_ARRAY_LENGTH(kept));
@@ -6278,13 +6062,12 @@ EFL_START_TEST(efl_test_filter_model_insert_in_order)
         efl_event_callback_add(ps.kids[i], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
                                _index_told_cb, &told[i]);
      }
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_event_cb, &added);
 
-   _list_row_insert(base, 0, 9, EINA_TRUE);
+   _list_row_insert(base, 0, 9);
    _settle();
    ck_assert_uint_eq(added.count, 1);
    ck_assert_uint_eq(added.index[0], 0);
-   ck_assert_int_eq(_value_get(added.child[0]), 9);
    for (i = 0; i < 3; i++)
      {
         ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), i + 1);
@@ -6294,7 +6077,7 @@ EFL_START_TEST(efl_test_filter_model_insert_in_order)
    _filter_expect(filter, in_front, EINA_C_ARRAY_LENGTH(in_front));
 
    // Source: 9 11 12 13 15 19, the row dropped is just before the new one
-   _list_row_insert(base, 3, 13, EINA_TRUE);
+   _list_row_insert(base, 3, 13);
    _settle();
    ck_assert_uint_eq(added.count, 2);
    ck_assert_uint_eq(added.index[1], 2);
@@ -6307,14 +6090,13 @@ EFL_START_TEST(efl_test_filter_model_insert_in_order)
    _list_row_remove(base, 4);
    _list_row_remove(base, 1);
    _settle();
-   _list_row_insert(base, 3, 17, EINA_TRUE);
-   _list_row_insert(base, 0, 7, EINA_TRUE);
+   _list_row_insert(base, 3, 17);
+   _list_row_insert(base, 0, 7);
    _settle();
    ck_assert_uint_eq(added.count, 4);
    _filter_expect(filter, after_removal, EINA_C_ARRAY_LENGTH(after_removal));
 
    _pending_slice_unref(&ps);
-   _filter_events_clear(&added);
    efl_unref(filter);
    _list_base_del(base);
 }
@@ -6585,10 +6367,12 @@ struct _Filter_Reentry
 static void
 _reentry_order_cb(void *data, const Efl_Event *event)
 {
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
    Filter_Reentry *seen = data;
 
    if (strlen(seen->order) < (sizeof (seen->order) - 1))
-     strcat(seen->order, (event->desc == EFL_MODEL_EVENT_CHILDREN_CHANGED) ? "b" : "a");
+     strcat(seen->order, step->removed ? "-" : "+");
 }
 
 static void
@@ -6602,9 +6386,9 @@ _reentry_remove_cb(void *data, const Efl_Event *event EINA_UNUSED)
    efl_model_child_del(seen->base, victim);
 }
 
-/* A listener that removes a row from the child,added of another does not get
- * the batch told of before all have had that event. */
-EFL_START_TEST(efl_test_filter_model_row_removed_from_child_added)
+/* A listener that removes a row from a batch does not get the batch of the removal
+ * told before all have had the one being raised. */
+EFL_START_TEST(efl_test_filter_model_row_removed_from_batch)
 {
    const int left[] = { 20 };
    Filter_Reentry seen = { 0 };
@@ -6617,13 +6401,12 @@ EFL_START_TEST(efl_test_filter_model_row_removed_from_child_added)
    filter = _filter_new(base, _all_filter_cb);
    seen.base = base;
    seen.victim = victim;
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _reentry_order_cb, &seen);
    efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reentry_order_cb, &seen);
    // Added last, so that it is heard first
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _reentry_remove_cb, &seen);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reentry_remove_cb, &seen);
    _settle();
 
-   ck_assert_str_eq(seen.order, "ab");
+   ck_assert_str_eq(seen.order, "+-");
    _filter_expect(filter, left, 1);
 
    efl_unref(filter);
@@ -6651,7 +6434,7 @@ EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
    _settle();
 
    // A row added at the end is decided before the rows there at the start
-   _list_row_insert(base, 2, 9, EINA_TRUE);
+   _list_row_insert(base, 2, 9);
    _settle();
    _held_decide(9, EINA_TRUE);
    _filter_expect(filter, appended, EINA_C_ARRAY_LENGTH(appended));
@@ -6659,7 +6442,7 @@ EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
    _pending_slice_wait(&ps);
    efl_event_callback_add(ps.kids[0], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
                           _index_told_cb, &told);
-   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILD_ADDED, _filter_event_cb, &added);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_event_cb, &added);
    _held_decide(2, EINA_FALSE);
    _held_decide(1, EINA_TRUE);
    ck_assert_uint_eq(told, 1);
@@ -6668,10 +6451,10 @@ EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
    _filter_expect(filter, initial, EINA_C_ARRAY_LENGTH(initial));
 
    // Source: 3 1 2 4 5 7 9, decided from the middle out
-   _list_row_insert(base, 0, 3, EINA_TRUE);
-   _list_row_insert(base, 3, 4, EINA_TRUE);
-   _list_row_insert(base, 4, 5, EINA_TRUE);
-   _list_row_insert(base, 5, 7, EINA_TRUE);
+   _list_row_insert(base, 0, 3);
+   _list_row_insert(base, 3, 4);
+   _list_row_insert(base, 4, 5);
+   _list_row_insert(base, 5, 7);
    _settle();
    _held_decide(5, EINA_TRUE);
    ck_assert_uint_eq(added.index[1], 1);
@@ -6691,7 +6474,6 @@ EFL_START_TEST(efl_test_filter_model_decided_out_of_order)
    _filter_expect(filter, after_removal, EINA_C_ARRAY_LENGTH(after_removal));
 
    _pending_slice_unref(&ps);
-   _filter_events_clear(&added);
    efl_unref(filter);
    _list_base_del(base);
 }
@@ -6994,87 +6776,6 @@ EFL_START_TEST(efl_test_composite_model_deleted_proxy)
 }
 EFL_END_TEST
 
-/* A child event and then a batch that do not tell of the same rows: none of the
- * rows can be told where it is. */
-static void
-_divergent_batch_check(Efl_Model_Children_Event *ev, const Efl_Event_Description *event,
-                       const Efl_Model_Children_Step *steps, unsigned int count)
-{
-   Pending_Slice ps;
-   Eo *base, *model, *rows[4];
-   unsigned int i;
-
-   model = _pending_setup(&base, rows, 4);
-   _pending_slice_get(model, 0, 4, &ps);
-   _pending_slice_wait(&ps);
-
-   efl_event_callback_call(base, event, ev);
-   _batch_raise(base, steps, count);
-   for (i = 0; i < 4; i++)
-     {
-        ck_assert_uint_eq(efl_composite_model_index_get(ps.kids[i]), EFL_MODEL_INDEX_GONE);
-     }
-
-   _pending_slice_unref(&ps);
-   efl_unref(model);
-   efl_unref(base);
-}
-
-// As a model that gives an index of no use with its event, then replaces all
-EFL_START_TEST(efl_test_composite_model_batch_replaces_past_events)
-{
-   const Efl_Model_Children_Step step = { .removed = 4, .added = 5 };
-   Efl_Model_Children_Event ev = { 0 };
-
-   _divergent_batch_check(&ev, EFL_MODEL_EVENT_CHILD_ADDED, &step, 1);
-}
-EFL_END_TEST
-
-// No child event can have been about rows as they are after a reorder
-EFL_START_TEST(efl_test_composite_model_batch_splices_after_reorder)
-{
-   unsigned int moved[2] = { 1, 0 };
-   const Efl_Model_Children_Step steps[2] =
-     {
-        { .removed = 2, .added = 2, .moved = { .len = sizeof (moved), .mem = moved } },
-        { .index = 3, .removed = 1 }
-     };
-   Efl_Model_Children_Event ev = { .index = 3 };
-
-   _divergent_batch_check(&ev, EFL_MODEL_EVENT_CHILD_REMOVED, steps, 2);
-}
-EFL_END_TEST
-
-/* A removed row's source may go on changing: the proxy of the row hears none of it. */
-EFL_START_TEST(efl_test_composite_model_removed_proxy_source)
-{
-   Pending_Slice ps;
-   Eo *base, *model, *rows[2], *proxy;
-   unsigned int events = 0;
-
-   model = _pending_setup(&base, rows, 2);
-   _pending_slice_get(model, 0, 2, &ps);
-   _pending_slice_wait(&ps);
-   efl_ref(rows[0]);
-   proxy = efl_ref(ps.kids[0]);
-   efl_model_child_del(base, rows[0]);
-   _pending_slice_unref(&ps);
-   efl_loop_iterate(efl_main_loop_get());
-
-   efl_event_callback_add(proxy, EFL_MODEL_EVENT_CHILD_ADDED, _events_count_cb, &events);
-   efl_event_callback_add(proxy, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
-                          _events_count_cb, &events);
-   efl_model_child_add(rows[0]);
-   efl_event_callback_call(rows[0], EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, NULL);
-   ck_assert_uint_eq(events, 0);
-
-   efl_unref(proxy);
-   efl_unref(rows[0]);
-   efl_unref(model);
-   efl_unref(base);
-}
-EFL_END_TEST
-
 #define BITS_ROWS 6000
 #define BITS_ROOM (BITS_ROWS * 2)
 
@@ -7315,23 +7016,17 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_composite_model_bare_count_after_reorder);
    tcase_add_test(tc, efl_test_composite_model_bare_count_after_replace);
    tcase_add_test(tc, efl_test_composite_model_deleted_proxy);
-   tcase_add_test(tc, efl_test_composite_model_batch_replaces_past_events);
-   tcase_add_test(tc, efl_test_composite_model_batch_splices_after_reorder);
-   tcase_add_test(tc, efl_test_composite_model_removed_proxy_source);
    tcase_add_test(tc, efl_test_boolean_model_batches_false_default);
    tcase_add_test(tc, efl_test_boolean_model_batches_true_default);
    tcase_add_test(tc, efl_test_boolean_model_bare_count);
    tcase_add_test(tc, efl_test_boolean_model_bare_count_after_reorder);
-   tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_added);
-   tcase_add_test(tc, efl_test_composite_model_stacked_asks_its_source_removed);
    tcase_add_test(tc, efl_test_composite_model_slice_count_wraps);
    tcase_add_test(tc, efl_test_filter_model_removed_row_gone);
    tcase_add_test(tc, efl_test_filter_model_count_after_replace);
    tcase_add_test(tc, efl_test_filter_model_remove_row);
    tcase_add_test(tc, efl_test_filter_model_insert_row);
    tcase_add_test(tc, efl_test_filter_model_remove_hidden_row);
-   tcase_add_test(tc, efl_test_filter_model_child_added_index);
-   tcase_add_test(tc, efl_test_filter_model_child_added_unnamed);
+   tcase_add_test(tc, efl_test_filter_model_row_added_index);
    tcase_add_test(tc, efl_test_filter_model_source_changes_while_deciding);
    tcase_add_test(tc, efl_test_filter_model_remove_pending_slice);
    tcase_add_test(tc, efl_test_filter_model_insert_in_order);
@@ -7339,6 +7034,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_children_changed);
    tcase_add_test(tc, efl_test_filter_model_source_batch);
    tcase_add_test(tc, efl_test_filter_model_source_listeners);
+   tcase_add_test(tc, efl_test_filter_model_source_count_alone);
    tcase_add_test(tc, efl_test_filter_model_nested_batch);
    tcase_add_test(tc, efl_test_filter_model_count_known);
    tcase_add_test(tc, efl_test_filter_model_nested_slice);
@@ -7346,7 +7042,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_follows_source_reorder);
    tcase_add_test(tc, efl_test_filter_model_index_told_after_reorder);
    tcase_add_test(tc, efl_test_filter_model_reorder_while_answering);
-   tcase_add_test(tc, efl_test_filter_model_row_removed_from_child_added);
+   tcase_add_test(tc, efl_test_filter_model_row_removed_from_batch);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);
    tcase_add_test(tc, efl_test_filter_model_frees_filter_data);
@@ -7362,7 +7058,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_keys_apply_at_update);
    tcase_add_test(tc, efl_test_sorted_model_row_added_while_fetching);
    tcase_add_test(tc, efl_test_sorted_model_string_and_stringshare);
-   tcase_add_test(tc, efl_test_sorted_model_child_added_shown_index);
+   tcase_add_test(tc, efl_test_sorted_model_row_added_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_events_in_a_burst);
    tcase_add_test(tc, efl_test_sorted_model_burst_merges);
    tcase_add_test(tc, efl_test_sorted_model_follows_source_reorder);
@@ -7371,8 +7067,6 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting);
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting_resorted);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_with_a_row_waiting);
-   tcase_add_test(tc, efl_test_sorted_model_added_row_removed_under_a_composite);
-   tcase_add_test(tc, efl_test_sorted_model_burst_row_removed_under_a_composite);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_from_a_batch);
    tcase_add_test(tc, efl_test_sorted_model_events_without_keys);
    tcase_add_test(tc, efl_test_sorted_model_children_changed);
@@ -7382,17 +7076,15 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_nested_slice);
    tcase_add_test(tc, efl_test_sorted_model_update_before_source);
    tcase_add_test(tc, efl_test_sorted_model_source_count_alone);
-   tcase_add_test(tc, efl_test_sorted_model_child_removed_shown_index);
+   tcase_add_test(tc, efl_test_sorted_model_row_removed_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_count_after_replace);
-   tcase_add_test(tc, efl_test_sorted_model_slice_from_child_added);
+   tcase_add_test(tc, efl_test_sorted_model_slice_from_a_batch);
    tcase_add_test(tc, efl_test_sorted_model_held_child_follows_resort);
    tcase_add_test(tc, efl_test_sorted_model_held_child_told_of_every_move);
    tcase_add_test(tc, efl_test_sorted_model_stacked_rows_follow_the_order);
    tcase_add_test(tc, efl_test_sorted_model_source_answers_nothing);
-   tcase_add_test(tc, efl_test_sorted_model_row_added_from_child_added);
-   tcase_add_test(tc, efl_test_sorted_model_batch_after_reentrant_child_added);
-   tcase_add_test(tc, efl_test_sorted_model_unannounced_row_removed_from_child_added);
-   tcase_add_test(tc, efl_test_sorted_model_known_row_removed_from_child_added);
+   tcase_add_test(tc, efl_test_sorted_model_row_added_from_batch);
+   tcase_add_test(tc, efl_test_sorted_model_known_row_removed_from_batch);
    tcase_add_test(tc, efl_test_sorted_model_changed_key_waits_for_update);
    tcase_add_test(tc, efl_test_sorted_model_row_added_then_updated);
    tcase_add_test(tc, efl_test_sorted_model_comes_before_the_first_listener);
@@ -7410,6 +7102,6 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_waiting_keys_replaced);
    tcase_add_test(tc, efl_test_sorted_model_wrapper_released_while_waiting);
    tcase_add_test(tc, efl_test_sorted_model_waiting_request_cancelled);
-   tcase_add_test(tc, efl_test_sorted_model_child_added_without_child);
+   tcase_add_test(tc, efl_test_sorted_model_added_row_asked_for_alone);
    tcase_add_test(tc, efl_test_sorted_model_row_removed_before_new_one_is_placed);
 }

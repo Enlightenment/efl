@@ -15,11 +15,8 @@ class Efl.Composite_Model extends Efl.Loop_Model implements Efl.Ui.View
            It can only be retrieved after the object has been finalized.
 
            When the Model it composes provides an index already, this is the
-           one it says whenever it is asked, and not one kept here from the
-           index of @[Efl.Model.child,added] and @[Efl.Model.child,removed]:
-           that index is only a hint, and a model that orders its children
-           gives $0 for everything from there on. An index set here is then
-           not the one that is answered.
+           one it says whenever it is asked, and not one kept here. An index
+           set here is then not the one that is answered.
 
            A child whose row left the composed Model answers
            EFL_MODEL_INDEX_GONE.
