@@ -199,6 +199,95 @@ EFL_START_TEST(elm_fileselector_same_model_does_not_relist)
 }
 EFL_END_TEST
 
+static Evas_Object *
+_files_view_find(Eo *obj)
+{
+   Eina_Iterator *it;
+   Eo *child, *found = NULL;
+
+   if (eina_streq(evas_object_type_get(obj), "elm_genlist")) return obj;
+
+   it = efl_children_iterator_new(obj);
+   EINA_ITERATOR_FOREACH(it, child)
+     {
+        found = _files_view_find(child);
+        if (found) break;
+     }
+   eina_iterator_free(it);
+
+   return found;
+}
+
+static Eina_Bool
+_files_count_wait(Evas_Object *list, unsigned int count)
+{
+   double end = ecore_time_get() + 10.0;
+
+   while (elm_genlist_items_count(list) != count)
+     {
+        if (ecore_time_get() > end) return EINA_FALSE;
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+   return EINA_TRUE;
+}
+
+/* A file that is deleted leaves the list, whether it was there when the
+ * directory was listed or appeared afterwards. */
+EFL_START_TEST(elm_fileselector_deleted_files_leave)
+{
+   Evas_Object *win, *fileselector, *list;
+   Efl_Io_Model *model;
+   char dir[1024];
+   char path[PATH_MAX];
+   const char *names[] = { "listed", "kept", "appeared" };
+   unsigned int i;
+   FILE *f;
+
+   snprintf(dir, sizeof(dir), "%s/elm_test-XXXXXX", eina_environment_tmp_get());
+   ck_assert_ptr_ne(mkdtemp(dir), NULL);
+   for (i = 0; i < 2; i++)
+     {
+        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+        f = fopen(path, "w");
+        ck_assert_ptr_ne(f, NULL);
+        fclose(f);
+     }
+
+   win = win_add(NULL, "fileselector", ELM_WIN_BASIC);
+   fileselector = elm_fileselector_add(win);
+   elm_fileselector_mode_set(fileselector, ELM_FILESELECTOR_LIST);
+   list = _files_view_find(fileselector);
+   ck_assert_ptr_ne(list, NULL);
+   model = efl_add(EFL_IO_MODEL_CLASS, win,
+                   efl_io_model_path_set(efl_added, dir));
+   efl_ui_view_model_set(fileselector, model);
+   ck_assert(_files_count_wait(list, 2));
+
+   snprintf(path, sizeof(path), "%s/%s", dir, names[2]);
+   f = fopen(path, "w");
+   ck_assert_ptr_ne(f, NULL);
+   fclose(f);
+   ck_assert(_files_count_wait(list, 3));
+
+   snprintf(path, sizeof(path), "%s/%s", dir, names[0]);
+   ck_assert_int_eq(unlink(path), 0);
+   ck_assert(_files_count_wait(list, 2));
+
+   snprintf(path, sizeof(path), "%s/%s", dir, names[2]);
+   ck_assert_int_eq(unlink(path), 0);
+   ck_assert(_files_count_wait(list, 1));
+
+   elm_genlist_item_selected_set(elm_genlist_first_item_get(list), EINA_TRUE);
+   ck_assert_str_eq(strrchr(elm_fileselector_selected_get(fileselector), '/') + 1, names[1]);
+
+   evas_object_del(win);
+   snprintf(path, sizeof(path), "%s/%s", dir, names[1]);
+   unlink(path);
+   rmdir(dir);
+}
+EFL_END_TEST
+
 void elm_test_fileselector(TCase *tc)
 {
    tcase_add_test(tc, elm_fileselector_legacy_type_check);
@@ -206,5 +295,6 @@ void elm_test_fileselector(TCase *tc)
    //FIXME this should be reenabled when issues on travis are fixed with this.
    //tcase_add_test(tc, elm_fileselector_selected);
    tcase_add_test(tc, elm_fileselector_same_model_does_not_relist);
+   tcase_add_test(tc, elm_fileselector_deleted_files_leave);
 }
 

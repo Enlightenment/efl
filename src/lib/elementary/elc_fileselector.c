@@ -87,14 +87,9 @@ static void _on_dir_up(void *data, Evas_Object *obj EINA_UNUSED, void *event_inf
 static void _populate(Evas_Object *obj, Efl_Model *model, Elm_Object_Item *parent_it, Efl_Model *selected);
 static Elm_Fileselector_Item_Data *_selected_item_data_get(Elm_Fileselector_Data *sd);
 
-static void _resource_created(void *, const Efl_Event *);
-static void _resource_deleted(void *, const Efl_Event *);
+static void _resources_changed(void *, const Efl_Event *);
 static void _listing_request_cleanup(Listing_Request *);
 static void _properties_ready(void *data, const Efl_Event *ev);
-
-EFL_CALLBACKS_ARRAY_DEFINE(monitoring_callbacks,
-                          { EFL_MODEL_EVENT_CHILD_ADDED, _resource_created },
-                          { EFL_MODEL_EVENT_CHILD_REMOVED, _resource_deleted });
 
 static void
 _focus_chain_update(Eo *obj, Elm_Fileselector_Data *pd)
@@ -138,7 +133,7 @@ _monitoring_start(Elm_Fileselector *fs, Elm_Fileselector_Data *sd, Efl_Model *mo
 {
    if (sd->monitoring) return ;
    sd->monitoring = EINA_TRUE;
-   efl_event_callback_array_add(model, monitoring_callbacks(), fs);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _resources_changed, fs);
 }
 
 static void
@@ -146,7 +141,7 @@ _monitoring_stop(Elm_Fileselector *fs, Elm_Fileselector_Data *sd, Efl_Model *mod
 {
    if (!sd->monitoring) return ;
    sd->monitoring = EINA_FALSE;
-   efl_event_callback_array_del(model, monitoring_callbacks(), fs);
+   efl_event_callback_del(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _resources_changed, fs);
 }
 
 static void _noref_death(void *data EINA_UNUSED, const Efl_Event *event);
@@ -899,6 +894,9 @@ _process_model(Elm_Fileselector_Data *sd, Efl_Model *child, Elm_Object_Item *fal
    // In case we are shutting down, there might be an error being gnerated
    if (!parent) return ;
 
+   // Its file may be gone by now
+   if (efl_composite_model_index_get(child) == EFL_MODEL_INDEX_GONE) return ;
+
    // We should be good now and already filtered
    if (!_fetch_string_value(parent, "path", &parent_path) ||
        !_fetch_string_value(child, "path", &path) ||
@@ -1645,56 +1643,105 @@ _files_grid_add(Evas_Object *obj)
 }
 
 static Eina_Value
+_resource_ready(Eo *child, void *data, const Eina_Value v)
+{
+   Evas_Object *fs = data;
+
+   ELM_FILESELECTOR_DATA_GET(fs, sd);
+
+   // The fileselector may show another directory by now
+   if (efl_parent_get(child) == sd->model)
+     _process_model(sd, child, NULL); //this function will always just work for the root model of the fileselector
+
+   return v;
+}
+
+static Eina_Value
 _resource_created_then(Eo *model EINA_UNUSED, void *data, const Eina_Value v)
 {
    Evas_Object *fs = data;
    Efl_Model *child = NULL;
    unsigned int len, i;
 
-   ELM_FILESELECTOR_DATA_GET(fs, sd);
-
+   // A row built just now may not have looked at its file yet
    EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
-     _process_model(sd, child, NULL); //this function will always just work for the root model of the fileselector
+     {
+        Eina_Future *request[5];
+        Eina_Future *f;
+
+        request[0] = efl_model_property_ready_get(child, "mime_type");
+        request[1] = efl_model_property_ready_get(child, "mtime");
+        request[2] = efl_model_property_ready_get(child, "size");
+        request[3] = efl_model_property_ready_get(child, "is_dir");
+        request[4] = EINA_FUTURE_SENTINEL;
+
+        f = efl_future_then(fs, eina_future_all_array(request));
+        efl_future_then(efl_ref(child), f,
+                        .success = _resource_ready,
+                        .free = _filter_free,
+                        .data = fs);
+     }
 
    return v;
 }
 
-static void
-_resource_created(void *data, const Efl_Event *event)
+// Where the row the batch added at index is once the whole batch applied
+static unsigned int
+_added_index_follow(const Eina_Slice *steps, unsigned int step, unsigned int index)
 {
-   Elm_Fileselector *fs = data;
-   Efl_Model_Children_Event* evt = event->info;
-   Eina_Future *f;
+   const Efl_Model_Children_Step *first = steps->mem;
+   Eina_Slice rest;
 
-   ELM_FILESELECTOR_DATA_GET(fs, sd);
+   rest.mem = first + step + 1;
+   rest.len = steps->len - ((step + 1) * sizeof (Efl_Model_Children_Step));
 
-   if (!sd || !sd->monitoring || sd->model != event->object)
-     return;
-
-   f = efl_model_children_slice_get(sd->model, evt->index, 1);
-   f = efl_future_then(fs, f);
-   f = efl_future_then(sd->model, f,
-                       .success = _resource_created_then,
-                       .data = fs);
+   return efl_model_children_steps_index_follow(&rest, index);
 }
 
 static void
-_resource_deleted(void *data, const Efl_Event *event)
+_rows_get(Elm_Fileselector *fs, Elm_Fileselector_Data *sd, unsigned int start,
+          unsigned int count)
 {
-   Evas_Object *obj = data;
-   Efl_Model_Children_Event* evt = event->info;
-   Elm_Object_Item *it = NULL;
-   Eina_Bool selected = EINA_FALSE;
+   Eina_Future *f;
 
-   ELM_FILESELECTOR_DATA_GET(obj, sd);
+   if (!count) return;
 
-   if (!sd || !sd->monitoring || sd->model != event->object)
-     return;
+   f = efl_model_children_slice_get(sd->model, start, count);
+   f = efl_future_then(fs, f);
+   efl_future_then(sd->model, f,
+                   .success = _resource_created_then,
+                   .data = fs);
+}
 
-   if (!evt->child) return ;
+// The rows the batch added with a step, in one slice for those that stay together
+static void
+_added_rows_get(Elm_Fileselector *fs, Elm_Fileselector_Data *sd, const Eina_Slice *steps,
+                unsigned int step)
+{
+   const Efl_Model_Children_Step *added = (const Efl_Model_Children_Step *) steps->mem + step;
+   unsigned int start = 0, count = 0, k;
 
-   it = efl_key_data_get(evt->child, ".item.data");
-   if (!it) return ;
+   for (k = 0; k < added->added; k++)
+     {
+        unsigned int index = _added_index_follow(steps, step, added->index + k);
+
+        if (index == EFL_MODEL_INDEX_GONE) continue;
+        if (count && (index == (start + count)))
+          {
+             count++;
+             continue;
+          }
+        _rows_get(fs, sd, start, count);
+        start = index;
+        count = 1;
+     }
+   _rows_get(fs, sd, start, count);
+}
+
+static void
+_resource_item_delete(Elm_Fileselector_Data *sd, Elm_Object_Item *it)
+{
+   Eina_Bool selected;
 
    selected = elm_genlist_item_selected_get(it);
 
@@ -1734,9 +1781,65 @@ _resource_deleted(void *data, const Efl_Event *event)
           elm_object_text_set(sd->name_entry, "");
      }
 
-   if (it) efl_del(it);
+   efl_del(it);
+}
 
-   return;
+/* The batch says which indices left, not which files: the items of those are
+ * the ones whose model has no index any more. */
+static void
+_resources_deleted(Elm_Fileselector_Data *sd)
+{
+   Eina_List *gone = NULL;
+   Elm_Object_Item *it;
+
+   if (sd->mode == ELM_FILESELECTOR_LIST)
+     it = elm_genlist_first_item_get(sd->files_view);
+   else
+     it = elm_gengrid_first_item_get(sd->files_view);
+
+   while (it)
+     {
+        Elm_Fileselector_Item_Data *it_data = elm_object_item_data_get(it);
+
+        if (efl_composite_model_index_get(it_data->model) == EFL_MODEL_INDEX_GONE)
+          gone = eina_list_append(gone, it);
+
+        if (sd->mode == ELM_FILESELECTOR_LIST)
+          it = elm_genlist_item_next_get(it);
+        else
+          it = elm_gengrid_item_next_get(it);
+     }
+
+   EINA_LIST_FREE(gone, it)
+     _resource_item_delete(sd, it);
+}
+
+static void
+_resources_changed(void *data, const Efl_Event *event)
+{
+   Elm_Fileselector *fs = data;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, count = EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step);
+   Eina_Bool removed = EINA_FALSE;
+
+   ELM_FILESELECTOR_DATA_GET(fs, sd);
+
+   if (!sd || !sd->monitoring || sd->model != event->object)
+     return;
+
+   for (i = 0; i < count; i++)
+     {
+        if (!step[i].moved.len && step[i].removed) removed = EINA_TRUE;
+     }
+   if (removed) _resources_deleted(sd);
+
+   for (i = 0; i < count; i++)
+     {
+        if (step[i].moved.len) continue;
+
+        _added_rows_get(fs, sd, steps, i);
+     }
 }
 
 static void
