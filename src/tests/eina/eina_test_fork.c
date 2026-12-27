@@ -1303,6 +1303,85 @@ EFL_START_TEST(eina_test_fork_value_busy)
 EFL_END_TEST
 
 static void
+_file_op(void *data, EINA_UNUSED unsigned int i)
+{
+   Eina_File *file = eina_file_open(data, EINA_FALSE);
+   void *map;
+
+   if (!file) return;
+   map = eina_file_map_all(file, EINA_FILE_RANDOM);
+   eina_file_map_free(file, map);
+   map = eina_file_map_new(file, EINA_FILE_RANDOM, 0, 1024);
+   eina_file_map_free(file, map);
+   eina_file_statgen_next();
+   eina_file_close(file);
+}
+
+/* Threads open, map and close one file: the cache lock, the lock of the file
+ * and the statgen lock are all in use. */
+EFL_START_TEST(eina_test_fork_file_busy)
+{
+   Eina_Tmpstr *path = NULL;
+   char content[4096] = { 0 };
+   int fd = eina_file_mkstemp("eina_fork_test_XXXXXX", &path);
+   unsigned int good;
+
+   ck_assert_int_ge(fd, 0);
+   ck_assert_int_eq(write(fd, content, sizeof(content)), sizeof(content));
+   close(fd);
+
+   good = _busy_fork_run_shaped(_file_op, (void *)path, FORK_BUSY_THREADS,
+                                FORK_BRIEF_FORKS, FORK_BRIEF_CHILD_OPS);
+   unlink(path);
+   eina_tmpstr_del(path);
+   ck_assert_uint_eq(good, FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
+
+static void
+_file_map_op(void *data, EINA_UNUSED unsigned int i)
+{
+   Eina_File *file = data;
+   void *map;
+
+   map = eina_file_map_all(file, EINA_FILE_RANDOM);
+   eina_file_map_free(file, map);
+   map = eina_file_map_new(file, EINA_FILE_RANDOM, 0, 1024);
+   eina_file_map_free(file, map);
+}
+
+/* A file that changed on disk while it was in use leaves the cache and
+ * stays in use: threads keep mapping it while the main thread forks. */
+EFL_START_TEST(eina_test_fork_file_replaced_busy)
+{
+   Eina_Tmpstr *path = NULL;
+   char content[4096] = { 0 };
+   Eina_File *old, *current;
+   int fd = eina_file_mkstemp("eina_fork_test_XXXXXX", &path);
+   unsigned int good;
+
+   ck_assert_int_ge(fd, 0);
+   ck_assert_int_eq(write(fd, content, sizeof(content)), sizeof(content));
+   old = eina_file_open(path, EINA_FALSE);
+   ck_assert_ptr_nonnull(old);
+   ck_assert_int_eq(write(fd, content, sizeof(content)), sizeof(content));
+   close(fd);
+   eina_file_statgen_next();
+   current = eina_file_open(path, EINA_FALSE);
+   ck_assert_ptr_nonnull(current);
+   ck_assert_ptr_ne(current, old);
+
+   good = _busy_fork_run_shaped(_file_map_op, old, FORK_BUSY_THREADS,
+                                FORK_BRIEF_FORKS, FORK_BRIEF_CHILD_OPS);
+   eina_file_close(current);
+   eina_file_close(old);
+   unlink(path);
+   eina_tmpstr_del(path);
+   ck_assert_uint_eq(good, FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
+
+static void
 _thread_queue_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
 {
    Eina_Thread_Queue *queue = eina_thread_queue_new();
@@ -1353,6 +1432,8 @@ eina_test_fork(TCase *tc)
    tcase_add_test(tc, eina_test_fork_one_big_mempool_busy);
    tcase_add_test(tc, eina_test_fork_small_locks_busy);
    tcase_add_test(tc, eina_test_fork_value_busy);
+   tcase_add_test(tc, eina_test_fork_file_busy);
+   tcase_add_test(tc, eina_test_fork_file_replaced_busy);
    tcase_add_test(tc, eina_test_fork_thread_queue_busy);
    tcase_add_test(tc, eina_test_fork_freeq_held);
    tcase_add_test(tc, eina_test_fork_pending_futures_held);

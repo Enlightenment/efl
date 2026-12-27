@@ -946,6 +946,8 @@ eina_file_open(const char *path, Eina_Bool shared)
         if (!file)
           {
              eina_hash_direct_add(_eina_file_cache, n->filename, n);
+             _eina_file_live = eina_inlist_append(_eina_file_live,
+                                                  EINA_INLIST_GET(n));
              eina_lock_release(&_eina_file_lock_cache);
              eina_stringshare_del(filename);
              return n;

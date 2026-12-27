@@ -51,6 +51,7 @@
 #define MAP_FAILED ((void *)-1)
 
 Eina_Hash *_eina_file_cache = NULL;
+Eina_Inlist *_eina_file_live = NULL;
 Eina_Lock _eina_file_lock_cache;
 
 #if defined(EINA_SAFETY_CHECKS) && defined(EINA_MAGIC_DEBUG)
@@ -520,6 +521,9 @@ eina_file_dup(const Eina_File *f)
 void
 eina_file_clean_close(Eina_File *file)
 {
+   if (!file->virtual)
+     _eina_file_live = eina_inlist_remove(_eina_file_live, EINA_INLIST_GET(file));
+
    // Generic destruction of the file
    eina_hash_free(file->rmap); file->rmap = NULL;
    eina_hash_free(file->map); file->map = NULL;
@@ -986,6 +990,79 @@ eina_file_copy(const char *src, const char *dst, Eina_File_Copy_Flags flags, Ein
  *                                 Global                                     *
  *============================================================================*/
 
+static Eina_Fork_Participant *_eina_file_fork_participant = NULL;
+static Eina_Fork_Participant *_eina_statgen_fork_participant = NULL;
+static Eina_File **_eina_file_fork_files = NULL;
+static unsigned int _eina_file_fork_count = 0;
+
+/* Lock: _eina_file_lock_cache, then the lock of every live file, in that
+ * order as eina_file_close() takes them. A live file is one opened and not
+ * yet destroyed, which includes the ones that left the cache because they
+ * changed on disk while someone still used them. Bounded: the cache lock is
+ * held around hash and stringshare calls, and a file lock around the update
+ * of its maps, mmap() and munmap(). A mmap() of a file on a slow storage is
+ * the only thing that makes a fork wait, as it makes the other threads wait.
+ *
+ * The virtual files belong to whoever made them, and their lock is not
+ * reachable from here. If the memory for the list of locks taken is not
+ * there, the locks of the files are left alone and the cache lock only is
+ * taken, as the child cannot tell which ones were.
+ *
+ * Lock: _eina_statgen_lock. Bounded: held around one counter. */
+static void
+_eina_file_fork_prepare(EINA_UNUSED void *data)
+{
+   Eina_File *file;
+   unsigned int count = 0;
+
+   eina_lock_take(&_eina_file_lock_cache);
+   EINA_INLIST_FOREACH(_eina_file_live, file)
+     count++;
+   if (!count) return;
+
+   _eina_file_fork_files = malloc(count * sizeof(Eina_File *));
+   if (!_eina_file_fork_files)
+     {
+        ERR("No memory to take the locks of the %u open files for a fork.", count);
+        return;
+     }
+   EINA_INLIST_FOREACH(_eina_file_live, file)
+     {
+        eina_lock_take(&file->lock);
+        _eina_file_fork_files[_eina_file_fork_count++] = file;
+     }
+}
+
+static void
+_eina_file_fork_parent(EINA_UNUSED void *data)
+{
+   unsigned int i;
+
+   for (i = 0; i < _eina_file_fork_count; i++)
+     {
+        eina_lock_release(&_eina_file_fork_files[i]->lock);
+     }
+   free(_eina_file_fork_files);
+   _eina_file_fork_files = NULL;
+   _eina_file_fork_count = 0;
+   eina_lock_release(&_eina_file_lock_cache);
+}
+
+static void
+_eina_file_fork_child(EINA_UNUSED void *data)
+{
+   unsigned int i;
+
+   for (i = 0; i < _eina_file_fork_count; i++)
+     {
+        eina_lock_fork_reinit(&_eina_file_fork_files[i]->lock, EINA_FALSE);
+     }
+   free(_eina_file_fork_files);
+   _eina_file_fork_files = NULL;
+   _eina_file_fork_count = 0;
+   eina_lock_fork_reinit(&_eina_file_lock_cache, EINA_TRUE);
+}
+
 Eina_Bool
 eina_file_init(void)
 {
@@ -1013,12 +1090,47 @@ eina_file_init(void)
    eina_lock_recursive_new(&_eina_file_lock_cache);
    eina_magic_string_set(EINA_FILE_MAGIC, "Eina_File");
 
+   _eina_file_fork_participant =
+      eina_fork_participant_add(_eina_fork_group_file,
+                                _eina_file_fork_prepare,
+                                _eina_file_fork_parent,
+                                _eina_file_fork_child, NULL);
+   _eina_statgen_fork_participant =
+      eina_fork_participant_add(_eina_fork_group_file,
+                                eina_fork_spinlock_prepare,
+                                eina_fork_spinlock_parent,
+                                eina_fork_spinlock_child,
+                                (void *)&_eina_statgen_lock);
+   if (!_eina_file_fork_participant || !_eina_statgen_fork_participant)
+     {
+        ERR("Could not register the fork participants of the file cache.");
+        if (_eina_file_fork_participant)
+          eina_fork_participant_del(_eina_file_fork_participant);
+        _eina_file_fork_participant = NULL;
+        if (_eina_statgen_fork_participant)
+          eina_fork_participant_del(_eina_statgen_fork_participant);
+        _eina_statgen_fork_participant = NULL;
+        eina_lock_free(&_eina_file_lock_cache);
+        eina_spinlock_free(&_eina_statgen_lock);
+        eina_hash_free(_eina_file_cache);
+        _eina_file_cache = NULL;
+        eina_log_domain_unregister(_eina_file_log_dom);
+        _eina_file_log_dom = -1;
+        return EINA_FALSE;
+     }
+
    return EINA_TRUE;
 }
 
 Eina_Bool
 eina_file_shutdown(void)
 {
+   if (_eina_file_fork_participant)
+     eina_fork_participant_del(_eina_file_fork_participant);
+   _eina_file_fork_participant = NULL;
+   if (_eina_statgen_fork_participant)
+     eina_fork_participant_del(_eina_statgen_fork_participant);
+   _eina_statgen_fork_participant = NULL;
    if (eina_hash_population(_eina_file_cache) > 0)
      {
         Eina_Iterator *it;
@@ -1035,6 +1147,7 @@ eina_file_shutdown(void)
 
    eina_hash_free(_eina_file_cache);
    _eina_file_cache = NULL;
+   _eina_file_live = NULL;
 
    eina_lock_free(&_eina_file_lock_cache);
 

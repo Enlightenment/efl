@@ -23,6 +23,7 @@
 #include "eina_tmpstr.h"
 #include "eina_lock.h"
 #include "eina_list.h"
+#include "eina_inlist.h"
 #include "eina_util.h"
 
 #define EINA_FILE_MAGIC 0xFEEDBEEF
@@ -68,6 +69,7 @@ typedef struct _Eina_Lines_Iterator Eina_Lines_Iterator;
  */
 struct _Eina_File
 {
+   EINA_INLIST;           /**< Links the file in #_eina_file_live, under the cache lock, from its opening to its destruction. Virtual files are not linked. */
    EINA_MAGIC;            /**< Indicates whether Eina Magic should be used. */
    const char *filename;  /**< The absolute path of the file. Note that the path given when calling @ref eina_file_open will be run through @ref eina_file_path_sanitize before it is stored here. */
    Eina_Hash *map;        /**< Tracks portions of a file that have been mapped with mmap(2).  The key is a tuple offset/length and the data is a pointer to the mapped region. */
@@ -251,6 +253,7 @@ void eina_file_common_map_free(Eina_File *file, void *map,
 
 /** A pointer to the global Eina file cache. */
 extern Eina_Hash *_eina_file_cache;
+extern Eina_Inlist *_eina_file_live;
 
 /** The global file lock cache */
 extern Eina_Lock _eina_file_lock_cache;

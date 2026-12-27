@@ -170,6 +170,7 @@ extern Eina_Fork_Group *_eina_fork_group_log;
 extern Eina_Fork_Group *_eina_fork_group_mempool;
 extern Eina_Fork_Group *_eina_fork_group_share;
 extern Eina_Fork_Group *_eina_fork_group_misc;
+extern Eina_Fork_Group *_eina_fork_group_file;
 
 Eina_Bool eina_fork_groups_init(void);
 Eina_Bool eina_fork_groups_shutdown(void);

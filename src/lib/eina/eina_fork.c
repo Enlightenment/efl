@@ -203,12 +203,21 @@ eina_fork_spinlock_participant_add(Eina_Fork_Group *group, Eina_Spinlock *spinlo
  * make, and the logger. None of them calls into another one or into a share
  * lock, so they do not nest with each other and come after the share group,
  * which is not nested with them either: only their own use of the mempool
- * and log groups matters.
+ * and log groups matters. The lock of the table of eina_value pools is one
+ * of them.
+ *
+ * file: the lock of the cache of open files, then the lock of each cached
+ * file in it, then the hash, mempool and stringshare calls of both and the
+ * logger. A file lock is held around mmap() and munmap(), which may read
+ * the file (MAP_POPULATE) and so is bounded by the storage only. The
+ * statgen lock is a leaf. It comes last since a file call may take any lock
+ * of the groups before it.
  */
 Eina_Fork_Group *_eina_fork_group_log = NULL;
 Eina_Fork_Group *_eina_fork_group_mempool = NULL;
 Eina_Fork_Group *_eina_fork_group_share = NULL;
 Eina_Fork_Group *_eina_fork_group_misc = NULL;
+Eina_Fork_Group *_eina_fork_group_file = NULL;
 
 Eina_Bool
 eina_fork_groups_init(void)
@@ -217,8 +226,10 @@ eina_fork_groups_init(void)
    _eina_fork_group_mempool = eina_fork_group_add("eina.mempool");
    _eina_fork_group_share = eina_fork_group_add("eina.share");
    _eina_fork_group_misc = eina_fork_group_add("eina.misc");
+   _eina_fork_group_file = eina_fork_group_add("eina.file");
    if (!_eina_fork_group_log || !_eina_fork_group_mempool ||
-       !_eina_fork_group_share || !_eina_fork_group_misc)
+       !_eina_fork_group_share || !_eina_fork_group_misc ||
+       !_eina_fork_group_file)
      goto fail;
    if (!eina_log_fork_init())
      goto fail;
@@ -236,10 +247,12 @@ eina_fork_groups_shutdown(void)
 {
    if (_eina_fork_group_log) eina_log_fork_shutdown();
    if (_eina_fork_group_misc) eina_freeq_fork_shutdown();
+   if (_eina_fork_group_file) eina_fork_group_del(_eina_fork_group_file);
    if (_eina_fork_group_misc) eina_fork_group_del(_eina_fork_group_misc);
    if (_eina_fork_group_share) eina_fork_group_del(_eina_fork_group_share);
    if (_eina_fork_group_mempool) eina_fork_group_del(_eina_fork_group_mempool);
    if (_eina_fork_group_log) eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_file = NULL;
    _eina_fork_group_misc = NULL;
    _eina_fork_group_share = NULL;
    _eina_fork_group_mempool = NULL;

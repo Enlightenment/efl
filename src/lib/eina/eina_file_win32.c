@@ -888,6 +888,8 @@ eina_file_open(const char *path, Eina_Bool shared)
         n->shared = shared;
         eina_lock_new(&n->lock);
         eina_hash_direct_add(_eina_file_cache, n->filename, n);
+        _eina_file_live = eina_inlist_append(_eina_file_live,
+                                             EINA_INLIST_GET(n));
 
         EINA_MAGIC_SET(n, EINA_FILE_MAGIC);
      }
