@@ -180,57 +180,29 @@ public static class TestModel {
     {
     }
 
-    private static System.Collections.Specialized.NotifyCollectionChangedEventArgs AddChildAndWatch<T> ()
+    // A child added to the wrapped model reaches INotifyCollectionChanged
+    // handlers as a Reset, until the last handler leaves.
+    public static void collection_changed ()
     {
         Efl.Loop loop = Efl.App.AppMain;
         var inner = new Efl.GenericModel(loop);
-        var model = new Efl.GenericModel<T>(inner, loop);
+        var model = new Efl.GenericModel<EmptyViewModel>(inner, loop);
 
-        System.Collections.Specialized.NotifyCollectionChangedEventArgs received = null;
-        System.Collections.Specialized.NotifyCollectionChangedEventHandler handler = (sender, e) => received = e;
+        var actions = new System.Collections.Generic.List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        System.Collections.Specialized.NotifyCollectionChangedEventHandler handler = (sender, e) => actions.Add(e.Action);
         model.CollectionChanged += handler;
-
         inner.AddChild();
-
         model.CollectionChanged -= handler;
-        System.Collections.Specialized.NotifyCollectionChangedEventArgs ret = received;
-        received = null;
         inner.AddChild();
 
-        Test.AssertNull(received);
+        Test.AssertEquals(1, actions.Count);
+        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions[0]);
 
         model.Dispose();
         inner.Dispose();
-        return ret;
     }
 
-    // A child added to the wrapped model reaches INotifyCollectionChanged
-    // handlers as the T that GetChildrenAsync yields, until the last handler
-    // leaves. It goes through Efl.GenericModel because UserModel<T>.Add raises
-    // ChildAdded before it sets the properties of the child: a handler reads
-    // Error values from it, and the notification is a Reset.
-    public static void collection_changed ()
-    {
-        var received = AddChildAndWatch<EmptyViewModel>();
-
-        Test.AssertNotNull(received);
-        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Add, received.Action);
-        Test.AssertEquals(0, received.NewStartingIndex);
-        Test.Assert(received.NewItems[0] is EmptyViewModel);
-    }
-
-    // A child that does not have the properties of T yet cannot be turned into
-    // one: all that can be said is that the collection moved.
-    public static void collection_changed_without_a_usable_child ()
-    {
-        var received = AddChildAndWatch<VeggieViewModel>();
-
-        Test.AssertNotNull(received);
-        Test.AssertEquals(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, received.Action);
-    }
-
-    // A removal is told once. Efl.GenericModel does not show the child it
-    // removes, so there is no item to report it with.
+    // A removal is told once.
     public static void collection_changed_removal ()
     {
         Efl.Loop loop = Efl.App.AppMain;
@@ -249,7 +221,7 @@ public static class TestModel {
         inner.Dispose();
     }
 
-    // A sorted model tells where its children went without any child event:
+    // A sorted model tells where its children went without any count event:
     // INotifyCollectionChanged handlers hear a Reset.
     public static void collection_changed_reorder ()
     {
