@@ -10,13 +10,14 @@
 #include "ecore_drm2_outputs.c"
 
 #define FAKE_CONN_ID 140
+#define FAKE_OTHER_CONN_ID 150
 #define FAKE_ENC_ID 50
 #define FAKE_OTHER_ENC_ID 60
 #define FAKE_CONN_CRTC_PROP_ID 7
 
 static uint32_t _fake_crtcs[] = { 85, 91, 97 };
 static uint32_t _fake_encoders[] = { FAKE_ENC_ID, FAKE_OTHER_ENC_ID };
-static uint32_t _fake_connectors[] = { FAKE_CONN_ID };
+static uint32_t _fake_connectors[] = { FAKE_CONN_ID, FAKE_OTHER_CONN_ID };
 static uint32_t _fake_conn_encoders[] = { FAKE_ENC_ID };
 static drmModeModeInfo _fake_mode = {
    .clock = 148500, .vrefresh = 60,
@@ -26,6 +27,7 @@ static drmModeModeInfo _fake_mode = {
 
 static drmModeRes _fake_res;
 static drmModeConnector _fake_conn;
+static drmModeConnector _fake_other_conn;
 static drmModeEncoder _fake_enc;
 static drmModeEncoder _fake_other_enc;
 
@@ -47,8 +49,9 @@ _fake_get_resources(int fd EINA_UNUSED)
 static drmModeConnectorPtr
 _fake_get_connector(int fd EINA_UNUSED, uint32_t id)
 {
-   if (id != FAKE_CONN_ID) return NULL;
-   return &_fake_conn;
+   if (id == FAKE_CONN_ID) return &_fake_conn;
+   if (id == FAKE_OTHER_CONN_ID) return &_fake_other_conn;
+   return NULL;
 }
 
 static drmModeEncoderPtr
@@ -135,7 +138,8 @@ int (*sym_drmModeConnectorSetProperty)(int fd, uint32_t connector_id, uint32_t p
 int (*sym_drmModeCrtcSetGamma)(int fd, uint32_t crtc_id, uint32_t size, uint16_t *red, uint16_t *green, uint16_t *blue) = NULL;
 
 /* One connected connector whose encoder can drive the first two CRTCs,
- * and another encoder that can drive all three. Nothing is lit. */
+ * and another encoder that can drive all three. Nothing is lit, and
+ * nothing is plugged in the other connector. */
 static void
 _fake_kms_reset(void)
 {
@@ -154,6 +158,10 @@ _fake_kms_reset(void)
    _fake_conn.encoders = _fake_conn_encoders;
    _fake_conn.count_modes = 1;
    _fake_conn.modes = &_fake_mode;
+
+   memset(&_fake_other_conn, 0, sizeof(_fake_other_conn));
+   _fake_other_conn.connector_id = FAKE_OTHER_CONN_ID;
+   _fake_other_conn.connection = DRM_MODE_DISCONNECTED;
 
    memset(&_fake_enc, 0, sizeof(_fake_enc));
    _fake_enc.encoder_id = FAKE_ENC_ID;
@@ -355,6 +363,38 @@ EFL_START_TEST(ecore_test_drm2_outputs_update_follows_connector)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ecore_test_drm2_outputs_update_lights_primary_only)
+{
+   Ecore_Drm2_Device dev;
+   Ecore_Drm2_Output primary, other;
+   Ecore_Drm2_Output_Mode mode;
+
+   memset(&dev, 0, sizeof(dev));
+   memset(&primary, 0, sizeof(primary));
+   memset(&other, 0, sizeof(other));
+   memset(&mode, 0, sizeof(mode));
+   primary.conn_id = FAKE_CONN_ID;
+   primary.current_mode = &mode;
+   primary.primary = EINA_TRUE;
+   primary.connected = EINA_TRUE;
+   primary.enabled = EINA_TRUE;
+   other.conn_id = FAKE_OTHER_CONN_ID;
+   other.current_mode = &mode;
+   dev.outputs = eina_list_append(NULL, &primary);
+   dev.outputs = eina_list_append(dev.outputs, &other);
+
+   _fake_kms_reset();
+   _fake_other_conn.connection = DRM_MODE_CONNECTED;
+   _outputs_update(&dev);
+   ck_assert(primary.connected);
+   ck_assert(primary.enabled);
+   ck_assert(!other.connected);
+   ck_assert(!other.enabled);
+
+   eina_list_free(dev.outputs);
+}
+EFL_END_TEST
+
 void
 ecore_test_ecore_drm2_outputs(TCase *tc)
 {
@@ -366,4 +406,5 @@ ecore_test_ecore_drm2_outputs(TCase *tc)
    tcase_add_test(tc, ecore_test_drm2_output_crtc_find_skips_taken_crtcs);
    tcase_add_test(tc, ecore_test_drm2_output_modes_without_crtc);
    tcase_add_test(tc, ecore_test_drm2_outputs_update_follows_connector);
+   tcase_add_test(tc, ecore_test_drm2_outputs_update_lights_primary_only);
 }

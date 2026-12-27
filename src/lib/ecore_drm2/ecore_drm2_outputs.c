@@ -956,7 +956,8 @@ next:
                break;
             }
 
-        if (disconnected)
+        /* outputs which are not primary stay disabled, as in _output_create() */
+        if ((disconnected) || (!output->primary))
           {
              output->connected = EINA_FALSE;
              output->enabled = EINA_FALSE;
