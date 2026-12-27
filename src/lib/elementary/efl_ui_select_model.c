@@ -133,7 +133,7 @@ _pick_set(Efl_Ui_Select_Model_Data *pd, unsigned int index, unsigned int seq)
    Eina_Bool found;
    unsigned int at;
 
-   if (index == 0xFFFFFFFF) return;
+   if (index == EFL_MODEL_INDEX_GONE) return;
    // No clear waiting for it: nothing is going to ask whether this row was picked
    if (!pd->pending_clears) return;
    if (!pd->picks)
@@ -538,7 +538,7 @@ _untangle_rollback(Untangle *u, Eina_Error err)
      {
         Eo *keep = NULL;
 
-        if (u->prev && (efl_composite_model_index_get(u->prev) != 0xFFFFFFFF))
+        if (u->prev && (efl_composite_model_index_get(u->prev) != EFL_MODEL_INDEX_GONE))
           {
              Eina_Value *selected;
              Eina_Bool flag = EINA_FALSE;
@@ -584,7 +584,7 @@ _untangle_array(void *data, const Eina_Value v)
      eina_value_error_get(&unselect, &err);
    eina_value_flush(&unselect);
    if (!err) return va;
-   if (efl_composite_model_index_get(u->prev) == 0xFFFFFFFF) return va;
+   if (efl_composite_model_index_get(u->prev) == EFL_MODEL_INDEX_GONE) return va;
 
    eina_value_flush(&va);
    return _untangle_rollback(u, err);
@@ -664,7 +664,7 @@ _efl_ui_select_model_efl_model_property_set(Eo *obj,
         Untangle *untangle = NULL;
 
         // A row with no index left while a slice held it: it is not a row to select
-        if (efl_composite_model_index_get(obj) == 0xFFFFFFFF)
+        if (efl_composite_model_index_get(obj) == EFL_MODEL_INDEX_GONE)
           return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
 
         prev = efl_model_property_get(efl_super(obj, EFL_UI_SELECT_MODEL_CLASS), "selected");
@@ -893,7 +893,7 @@ _select_keep_one(Eo *obj, Efl_Ui_Select_Model_Data *pd)
      {
         keep = efl_composite_model_index_get(pd->last_model);
         // (no index: it is not a row any more)
-        have = (keep != 0xFFFFFFFF);
+        have = (keep != EFL_MODEL_INDEX_GONE);
      }
    it = efl_ui_multi_selectable_selected_ndx_iterator_new(obj);
    EINA_ITERATOR_FOREACH(it, index)

@@ -707,7 +707,7 @@ _efl_ui_exact_model_efl_model_property_set(Eo *obj, Efl_Ui_Exact_Model_Data *pd,
 
             index = efl_composite_model_index_get(obj);
             // (no index: the row left while a slice held it, and has no slot)
-            if (index == 0xFFFFFFFF)
+            if (index == EFL_MODEL_INDEX_GONE)
               return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
             found = _efl_ui_exact_model_slot_find(pd->parent, index, EINA_TRUE, EINA_FALSE);
             if (!eina_value_uint_convert(value, &size) || (size & EFL_UI_EXACT_MODEL_MEASURED))
@@ -752,7 +752,7 @@ _efl_ui_exact_model_efl_model_property_set(Eo *obj, Efl_Ui_Exact_Model_Data *pd,
             unsigned int *cell;
 
             index = efl_composite_model_index_get(obj);
-            if (index == 0xFFFFFFFF)
+            if (index == EFL_MODEL_INDEX_GONE)
               return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
             found = _efl_ui_exact_model_slot_find(pd->parent, index, EINA_FALSE, EINA_TRUE);
             cell = &pd->parent->slot[found].height[index % EFL_UI_EXACT_MODEL_CONTENT];
@@ -805,7 +805,7 @@ _efl_ui_exact_model_efl_model_property_get(const Eo *obj, Efl_Ui_Exact_Model_Dat
 
              index = efl_composite_model_index_get(obj);
              // (no index: the row left while a slice held it, and has no size)
-             if (index == 0xFFFFFFFF) return eina_value_error_new(EAGAIN);
+             if (index == EFL_MODEL_INDEX_GONE) return eina_value_error_new(EAGAIN);
              found = _efl_ui_exact_model_slot_find(pd->parent, index, EINA_TRUE, EINA_FALSE);
              size = pd->parent->slot[found].width[index % EFL_UI_EXACT_MODEL_CONTENT];
              // Not measured yet: not ready, as for a Homogeneous_Model, and not a size of 0.
@@ -818,7 +818,7 @@ _efl_ui_exact_model_efl_model_property_get(const Eo *obj, Efl_Ui_Exact_Model_Dat
              unsigned char found;
 
              index = efl_composite_model_index_get(obj);
-             if (index == 0xFFFFFFFF) return eina_value_error_new(EAGAIN);
+             if (index == EFL_MODEL_INDEX_GONE) return eina_value_error_new(EAGAIN);
              found = _efl_ui_exact_model_slot_find(pd->parent, index, EINA_FALSE, EINA_TRUE);
              size = pd->parent->slot[found].height[index % EFL_UI_EXACT_MODEL_CONTENT];
              if (!(size & EFL_UI_EXACT_MODEL_MEASURED)) return eina_value_error_new(EAGAIN);

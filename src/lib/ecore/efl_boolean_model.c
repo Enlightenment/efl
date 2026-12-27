@@ -205,7 +205,7 @@ _efl_boolean_model_efl_model_property_set(Eo *obj,
 
    // A row with no index (it left while a slice held it) has no bit to set, and the
    // storage is not sparse: allocating up to there would take all the memory
-   sr = _storage_lookup(pd, property, index, index != 0xFFFFFFFF, flag, &found, &default_value);
+   sr = _storage_lookup(pd, property, index, index != EFL_MODEL_INDEX_GONE, flag, &found, &default_value);
    if (!found)
      return efl_model_property_set(efl_super(obj, EFL_BOOLEAN_MODEL_CLASS),
                                    property, value);
@@ -214,7 +214,7 @@ _efl_boolean_model_efl_model_property_set(Eo *obj,
    if (convert_fail)
      return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_UNKNOWN);
 
-   if (index == 0xFFFFFFFF)
+   if (index == EFL_MODEL_INDEX_GONE)
      return efl_loop_future_rejected(obj, EFL_MODEL_ERROR_INCORRECT_VALUE);
 
    if (!sr)

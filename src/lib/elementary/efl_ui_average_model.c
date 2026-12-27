@@ -156,7 +156,7 @@ _efl_ui_average_model_prepare(Eo *obj, Efl_Ui_Average_Model_Data *root,
 
    // What the Exact_Model refuses is not one that will be averaged
    if (!eina_value_uint_convert(value, &now) || (now & EFL_UI_EXACT_MODEL_MEASURED) ||
-       (efl_composite_model_index_get(obj) == 0xFFFFFFFF))
+       (efl_composite_model_index_get(obj) == EFL_MODEL_INDEX_GONE))
      {
         return efl_model_property_set(efl_super(obj, EFL_UI_AVERAGE_MODEL_CLASS),
                                       property, value);

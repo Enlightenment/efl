@@ -12,9 +12,6 @@
 #include "ecore_internal.h"
 #include "Efl_Internal.h"
 
-/* What Efl.Composite_Model answers for a row that left. */
-#define SORTED_NO_INDEX 0xFFFFFFFF
-
 /* A permutation of another model's children.
  *
  * Each child has a row, in the order they are shown: the index the source
@@ -241,7 +238,7 @@ _rows_positions_make(Efl_Sorted_Model_Data *pd)
 
    for (i = 0; i < span; i++)
      {
-        positions[i] = SORTED_NO_INDEX;
+        positions[i] = EFL_MODEL_INDEX_GONE;
      }
    for (i = 0; i < count; i++)
      {
@@ -266,7 +263,7 @@ _rows_find(Efl_Sorted_Model_Data *pd, unsigned int source, unsigned int *positio
         if (source >= pd->positions_count) return NULL;
 
         *position = pd->positions[source];
-        if (*position == SORTED_NO_INDEX) return NULL;
+        if (*position == EFL_MODEL_INDEX_GONE) return NULL;
         return eina_inarray_nth(pd->rows, *position);
      }
 
@@ -794,7 +791,7 @@ _sorted_unsort(Eo *obj, Efl_Sorted_Model_Data *pd)
      {
         unsigned int source = efl_composite_model_index_get(efl_super(cpd->self, EFL_SORTED_MODEL_CLASS));
 
-        cpd->moved = (source != SORTED_NO_INDEX) && (source != cpd->mapped);
+        cpd->moved = (source != EFL_MODEL_INDEX_GONE) && (source != cpd->mapped);
         cpd->is_child = EINA_FALSE;
      }
    _sorted_handed_announce(pd);
@@ -948,7 +945,7 @@ _sorted_stamp_child(Eo *child, unsigned int mapped)
      shown = cpd->mapped;
    else
      shown = efl_composite_model_index_get(efl_super(child, EFL_SORTED_MODEL_CLASS));
-   if ((shown != SORTED_NO_INDEX) && (shown != mapped)) cpd->moved = EINA_TRUE;
+   if ((shown != EFL_MODEL_INDEX_GONE) && (shown != mapped)) cpd->moved = EINA_TRUE;
    cpd->is_child = EINA_TRUE;
    cpd->mapped = mapped;
 }
@@ -977,7 +974,7 @@ _sorted_handed_restamp(Efl_Sorted_Model_Data *pd)
    EINA_INLIST_FOREACH(pd->handed, cpd)
      {
         source = efl_composite_model_index_get(efl_super(cpd->self, EFL_SORTED_MODEL_CLASS));
-        if (source == SORTED_NO_INDEX) continue;
+        if (source == EFL_MODEL_INDEX_GONE) continue;
 
         row = _rows_find(pd, source, &position);
         if (!row || !row->announced) continue;
@@ -1033,7 +1030,7 @@ _sorted_stamp_index(Eo *o, void *data, const Eina_Value v)
         Efl_Sorted_Row *row;
 
         source = efl_composite_model_index_get(efl_super(target, EFL_SORTED_MODEL_CLASS));
-        if (source != SORTED_NO_INDEX)
+        if (source != EFL_MODEL_INDEX_GONE)
           {
              row = _rows_find(pd, source, &position);
              if (row && row->announced) mapped = _rows_told_before(pd, position);
@@ -1064,7 +1061,7 @@ _sorted_unstamp(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
 
         cpd->is_child = EINA_FALSE;
         source = efl_composite_model_index_get(efl_super(child, EFL_SORTED_MODEL_CLASS));
-        if ((source != SORTED_NO_INDEX) && (source != cpd->mapped))
+        if ((source != EFL_MODEL_INDEX_GONE) && (source != cpd->mapped))
           efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
      }
 
@@ -1165,8 +1162,8 @@ _added_position_cmp(const void *a, const void *b)
    unsigned int pa, pb;
 
    // The ones without a place keep theirs, behind the ones that have one
-   pa = aa->placed ? _sorting_positions[aa->source] : SORTED_NO_INDEX;
-   pb = ab->placed ? _sorting_positions[ab->source] : SORTED_NO_INDEX;
+   pa = aa->placed ? _sorting_positions[aa->source] : EFL_MODEL_INDEX_GONE;
+   pb = ab->placed ? _sorting_positions[ab->source] : EFL_MODEL_INDEX_GONE;
 
    return (pa > pb) - (pa < pb);
 }
@@ -2320,7 +2317,7 @@ _sorted_child_index(const Eo *obj, Efl_Sorted_Model_Data *pd, unsigned int sourc
    unsigned int position;
    Eo *parent;
 
-   if (!pd->is_child || (source == SORTED_NO_INDEX)) return source;
+   if (!pd->is_child || (source == EFL_MODEL_INDEX_GONE)) return source;
 
    parent = efl_parent_get(obj);
    if (!efl_isa(parent, EFL_SORTED_MODEL_CLASS)) return source;
