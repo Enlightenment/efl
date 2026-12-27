@@ -149,7 +149,7 @@ _property_changed(void *data EINA_UNUSED, const Efl_Event *event)
 }
 
 static void
-_child_added(void *data EINA_UNUSED, const Efl_Event *event)
+_children_changed(void *data EINA_UNUSED, const Efl_Event *event)
 {
    // Wait for a child being added to setup a job to list the directory
    Efl_Model *filemodel = event->object;
@@ -160,7 +160,7 @@ _child_added(void *data EINA_UNUSED, const Efl_Event *event)
 
 EFL_CALLBACKS_ARRAY_DEFINE(model,
                            { EFL_MODEL_EVENT_PROPERTIES_CHANGED, _property_changed },
-                           { EFL_MODEL_EVENT_CHILD_ADDED, _child_added })
+                           { EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_changed })
 
 EFL_START_TEST(efl_io_model_test_test_file)
 {

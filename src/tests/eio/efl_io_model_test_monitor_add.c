@@ -34,87 +34,36 @@ Eina_Tmpstr* temp_filename = NULL;
 Eina_Bool children_deleted = EINA_FALSE;
 static Ecore_Timer *give_up = NULL;
 
-// This will ensure that the child have the time to be automatically destroyed
-static Eina_Value
-_delayed_quit(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
-{
-   ecore_main_loop_quit();
-
-   return v;
-}
+// A file that stays, so that there is a slice to ask for once the other left
+static char keeper_filename[PATH_MAX];
+static Eina_Bool watched_file_left = EINA_FALSE;
 
 static Eina_Value
-_children_got(Eo *o, void *data EINA_UNUSED, const Eina_Value v)
+_left_slice_check(void *data EINA_UNUSED,
+                  const Eina_Value v,
+                  const Eina_Future *dead_future EINA_UNUSED)
 {
    Eo *child = NULL;
    unsigned int i, len;
-   Eina_Value r = (Eina_Value) v;
 
+   ck_assert_ptr_eq(eina_value_type_get(&v), EINA_VALUE_TYPE_ARRAY);
+   ck_assert_uint_eq(eina_value_array_count(&v), 1);
    EINA_VALUE_ARRAY_FOREACH(&v, len, i, child)
      {
         Eina_Value *path;
         char *str;
 
         path = efl_model_property_get(child, "path");
-        fail_if(path == NULL);
         str = eina_value_to_string(path);
-        fail_if(str == NULL);
-
-        if (temp_filename && strcmp(str, temp_filename) == 0)
-          r = eina_future_as_value(efl_future_then(efl_loop_get(o),
-                                                   efl_loop_job(efl_loop_get(o)),
-                                                   .success = _delayed_quit));
-
-
+        ck_assert_str_ne(str, temp_filename);
+        ck_assert_str_eq(str, keeper_filename);
         free(str);
         eina_value_free(path);
      }
+   watched_file_left = EINA_TRUE;
+   ecore_main_loop_quit();
 
-   return r;
-}
-
-static Eina_Value
-_children_failed(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Error err)
-{
-   if (err != ECANCELED)
-     ck_abort_msg( "Failed to get the child with '%s'.\n", eina_error_msg_get(err));
-   return eina_value_error_init(err);
-}
-
-static void
-_children_removed_cb(void *data EINA_UNUSED, const Efl_Event* event)
-{
-   Efl_Model_Children_Event* evt = event->info;
-   Eina_Value *path;
-   char *str;
-
-   if (!evt->child)
-     {
-        Eina_Future *f;
-
-        // Last time we can fetch the object
-        f = efl_future_then(event->object,
-                            efl_model_children_slice_get(event->object, evt->index, 1),
-                            .success = _children_got,
-                            .error = _children_failed,
-                            .success_type = EINA_VALUE_TYPE_ARRAY);
-        fail_if(f == NULL);
-        return;
-     }
-
-   fail_if(evt->child == NULL);
-   path = efl_model_property_get(evt->child, "path");
-   fail_if(path == NULL);
-   str = eina_value_to_string(path);
-   fail_if(str == NULL);
-
-   if (temp_filename && strcmp(str, temp_filename) == 0)
-     efl_future_then(efl_loop_get(evt->child),
-                     efl_loop_job(efl_loop_get(evt->child)),
-                     .success = _delayed_quit);
-
-   free(str);
-   eina_value_free(path);
+   return v;
 }
 
 static Eina_Bool started_up = EINA_FALSE;
@@ -137,6 +86,14 @@ _children_changed_cb(void *data EINA_UNUSED, const Efl_Event *event)
         ck_assert_uint_le(step[i].index + step[i].removed, changes_count);
         changes_count += step[i].added - step[i].removed;
         changes_removed += step[i].removed;
+        // The only one to leave is the watched file
+        if (step[i].removed)
+          {
+             Eina_Future *f;
+
+             f = efl_model_children_slice_get(event->object, 0, changes_count);
+             eina_future_then(f, _left_slice_check, NULL, NULL);
+          }
      }
 
    ck_assert_uint_eq(efl_model_children_count_get(event->object), changes_count);
@@ -218,16 +175,23 @@ _children_get(void *data,
 static void
 _children_added_cb(void *d EINA_UNUSED, const Efl_Event* event)
 {
-   Efl_Model_Children_Event* evt = event->info;
+   const Eina_Slice *slice = event->info;
+   const Efl_Model_Children_Step *step = slice->mem;
    Eina_Future *future;
+   unsigned int i;
 
-   future = efl_model_children_slice_get(event->object, evt->index, 1);
-   eina_future_then(future, _children_get, event->object, NULL);
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        if (!step[i].added) continue;
+        future = efl_model_children_slice_get(event->object, step[i].index, step[i].added);
+        eina_future_then(future, _children_get, event->object, NULL);
+     }
 }
 
 EFL_START_TEST(efl_io_model_test_test_monitor_add)
 {
    Eo *filemodel = NULL;
+   FILE *f;
 
    test_dirname = get_eio_test_file_tmp_dir();
    fail_if(test_dirname == NULL);
@@ -235,6 +199,12 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
    started_up = EINA_FALSE;
    children_deleted = EINA_FALSE;
    temp_filename = NULL;
+   watched_file_left = EINA_FALSE;
+   snprintf(keeper_filename, sizeof(keeper_filename), "%s/keeper",
+            (const char *) test_dirname);
+   f = fopen(keeper_filename, "w");
+   fail_if(!f);
+   fclose(f);
 
    filemodel = efl_add(EFL_IO_MODEL_CLASS,
                        efl_main_loop_get(),
@@ -244,8 +214,7 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
    fail_if(!filemodel, "ERROR: Cannot init model!\n");
 #pragma GCC diagnostic pop
 
-   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_ADDED, &_children_added_cb, filemodel);
-   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_REMOVED, &_children_removed_cb, NULL);
+   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, &_children_added_cb, NULL);
    changes_count = 0;
    changes_removed = 0;
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, &_children_changed_cb, NULL);
@@ -270,6 +239,7 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
 
    ck_assert_msg(started_up, "the file the monitor should have seen was never made");
    ck_assert_msg(children_deleted, "the monitor never reported the file being added");
+   ck_assert_msg(watched_file_left, "no slice was seen without the file");
 
    if (temp_filename) unlink(temp_filename);
    ecore_file_recursive_rm(test_dirname);
@@ -534,6 +504,7 @@ _heard_batch(void *data, const Efl_Event *event)
         fail_if(heard->step_count >= EINA_C_ARRAY_LENGTH(heard->steps));
         heard->steps[heard->step_count++] = step[i];
         if (step[i].moved.len) heard->reorders++;
+        else heard->added += step[i].added;
      }
    heard->batches++;
    _heard_quiet_again();
@@ -544,12 +515,6 @@ _heard_count(void *data, const Efl_Event *event EINA_UNUSED)
 {
    ((Heard *) data)->counts++;
    _heard_quiet_again();
-}
-
-static void
-_heard_added(void *data, const Efl_Event *event EINA_UNUSED)
-{
-   ((Heard *) data)->added++;
 }
 
 static void
@@ -600,7 +565,6 @@ _heard_model_new(Heard *heard)
 
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, _heard_batch, heard);
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED, _heard_count, heard);
-   efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILD_ADDED, _heard_added, heard);
 
    efl_model_children_count_get(filemodel);
    _heard_wait();

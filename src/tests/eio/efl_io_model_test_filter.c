@@ -351,9 +351,18 @@ EFL_END_TEST
 static int monitor_added = 0;
 
 static void
-_child_added_cb(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
+_children_added_cb(void *data EINA_UNUSED, const Efl_Event *ev)
 {
-   monitor_added++;
+   const Eina_Slice *slice = ev->info;
+   const Efl_Model_Children_Step *step = slice->mem;
+   unsigned int i, added = 0;
+
+   for (i = 0; i < EINA_SLICE_COUNT(*slice, Efl_Model_Children_Step); i++)
+     {
+        added += step[i].added;
+     }
+   if (!added) return;
+   monitor_added += added;
    ecore_main_loop_quit();
 }
 
@@ -378,7 +387,7 @@ EFL_START_TEST(efl_io_model_test_filter_monitor)
 
    ck_assert_int_eq(_kept(model), 4);
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_added_cb, NULL);
 
    /* A dot file, which the model was told not to list. */
    refused = get_full_path(test_dirname, ".appeared.txt");
@@ -763,7 +772,7 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
    fail_if(!model);
    ck_assert_int_eq(_kept(model), 2);
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_added_cb, NULL);
    fail_if(!_mkdir_and_wait("created"));
    ck_assert_int_eq(monitor_added, 1);
    ck_assert_int_eq(efl_model_children_count_get(model), 3);
@@ -782,7 +791,7 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
    fail_if(!model);
    ck_assert_int_eq(_kept(model), 5);
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_added_cb, NULL);
    fail_if(!_mkdir_and_wait("created"));
    ck_assert_int_eq(monitor_added, 1);
    efl_del(model);
@@ -802,7 +811,7 @@ EFL_START_TEST(efl_io_model_test_filter_monitor_directory)
    fail_if(!model);
    ck_assert_int_eq(_kept(model), 4);
 
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _child_added_cb, NULL);
+   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_added_cb, NULL);
    fail_if(!_mkdir_and_wait("created"));
    ck_assert_int_eq(monitor_added, 0);
    ck_assert_int_eq(efl_model_children_count_get(model), 4);
