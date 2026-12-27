@@ -1971,6 +1971,36 @@ EFL_START_TEST(test_efl_ui_collection_view_reorder_viewport)
 }
 EFL_END_TEST
 
+/* A reorder that takes the focused row out of the view leaves its item with
+ * the focus, and keys move from where the row is now. */
+EFL_START_TEST(test_efl_ui_collection_view_focus_reordered_off_screen)
+{
+   Rows_View view;
+   Eo *win, *focused;
+
+   _rows_view_setup(&view, NUM_ITEMS, EINA_FALSE);
+   win = efl_provider_find(view.lv, EFL_UI_WIN_CLASS);
+   focused = _rows_view_item(&view, "Row 2");
+   ck_assert_ptr_nonnull(focused);
+   efl_ui_focus_util_focus(focused);
+   _rows_view_loop();
+
+   _rows_reverse(view.model);
+   _rows_view_loop();
+   _rows_view_shown_check(&view);
+   ck_assert(efl_ui_focus_object_focus_get(focused));
+   ck_assert_ptr_eq(efl_ui_focus_manager_focus_get(view.lv), focused);
+   ck_assert_int_eq(_item_row(focused), NUM_ITEMS - 3);
+
+   // Row 1 comes after it now, and one Tab goes there
+   efl_ui_focus_manager_move(win, EFL_UI_FOCUS_DIRECTION_NEXT);
+   _rows_view_loop();
+   ck_assert_str_eq(efl_text_get(efl_ui_focus_manager_focus_get(view.lv)), "Row 1");
+
+   _rows_view_shutdown(&view);
+}
+EFL_END_TEST
+
 /* Rows asked for and not answered yet move before they are: they are shown
    where they are once they come. */
 EFL_START_TEST(test_efl_ui_collection_view_pending_across_splice)
@@ -4444,6 +4474,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, test_efl_ui_collection_view_focus_follows_batches);
    tcase_add_test(tc, test_efl_ui_collection_view_focused_row_removed);
    tcase_add_test(tc, test_efl_ui_collection_view_reorder_viewport);
+   tcase_add_test(tc, test_efl_ui_collection_view_focus_reordered_off_screen);
    tcase_add_test(tc, test_efl_ui_collection_view_pending_across_splice);
    tcase_add_test(tc, test_efl_ui_collection_view_pending_across_reorder);
    tcase_add_test(tc, test_efl_ui_collection_view_model_changed_in_batch);
