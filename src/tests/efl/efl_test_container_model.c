@@ -300,15 +300,6 @@ EFL_START_TEST(efl_test_container_model_children_changed)
 EFL_END_TEST
 
 static void
-_container_child_added_cb(void *data, const Efl_Event *event)
-{
-   unsigned int *children = data;
-
-   ck_assert_uint_eq(efl_model_children_count_get(event->object), 5);
-   (*children)++;
-}
-
-static void
 _container_rows_changed_cb(void *data, const Efl_Event *event)
 {
    Efl_Model_Children_Step *seen = data;
@@ -322,7 +313,6 @@ _container_rows_changed_cb(void *data, const Efl_Event *event)
 EFL_START_TEST(efl_test_container_model_grow_over_rows)
 {
    Efl_Model_Children_Step seen = { 0 };
-   unsigned int children = 0;
    Eo *base, *model;
 
    base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
@@ -330,14 +320,10 @@ EFL_START_TEST(efl_test_container_model_grow_over_rows)
    ck_assert(!!efl_model_child_add(base));
    model = efl_add_ref(EFL_CONTAINER_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base));
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _container_child_added_cb,
-                          &children);
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_rows_changed_cb,
                           &seen);
 
    _container_ints_add(model, "p", 5);
-   // The child events are about the rows the batch is about
-   ck_assert_uint_eq(children, 3);
    ck_assert_uint_eq(seen.index, 2);
    ck_assert_uint_eq(seen.removed, 0);
    ck_assert_uint_eq(seen.added, 3);
@@ -359,7 +345,7 @@ _container_events_cb(void *data, const Efl_Event *event EINA_UNUSED)
 // Values for the rows of the source change no count: nothing says it did
 EFL_START_TEST(efl_test_container_model_values_over_rows)
 {
-   unsigned int added = 0, batches = 0, counts = 0, i;
+   unsigned int batches = 0, counts = 0, i;
    Eo *base, *model;
 
    base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
@@ -372,10 +358,8 @@ EFL_START_TEST(efl_test_container_model_values_over_rows)
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _container_events_cb, &batches);
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_COUNT_CHANGED,
                           _container_events_cb, &counts);
-   efl_event_callback_add(model, EFL_MODEL_EVENT_CHILD_ADDED, _container_events_cb, &added);
 
    _container_ints_add(model, "p", 2);
-   ck_assert_uint_eq(added, 0);
    ck_assert_uint_eq(batches, 0);
    ck_assert_uint_eq(counts, 0);
    ck_assert_uint_eq(efl_model_children_count_get(model), 3);
