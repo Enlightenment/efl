@@ -3867,6 +3867,57 @@ EFL_START_TEST(efl_test_sorted_model_keys_cleared_with_a_row_waiting)
 }
 EFL_END_TEST
 
+/* The order is applied again while rows that came are being placed: until the
+ * new one is told of, a slice answers in the order the listeners have. */
+EFL_START_TEST(efl_test_sorted_model_update_while_rows_are_placed)
+{
+   static const int keys[] = { 30, 10, 20 };
+   static const int told[] = { 10, 20, 30 };
+   static const int after[] = { 30, 25, 20, 10, 5 };
+   Sorted_Rows rows;
+   Eo *base, *sorted;
+   Eina_Bool placing, reached = EINA_FALSE;
+   unsigned int turns, i, t;
+
+   for (turns = 0; turns < 4; turns++)
+     {
+        sorted = _sorted_shown(keys, 3, &base);
+        _sorted_add_k(base, 5, 3);
+        _sorted_add_k(base, 25, 4);
+        for (t = 0; t < turns; t++)
+          {
+             ecore_main_loop_iterate();
+          }
+        placing = (efl_model_children_count_get(sorted) == 3);
+        efl_sortable_model_sort_keys_clear(sorted);
+        efl_sortable_model_sort_key_append(sorted, "k", EINA_TRUE, EINA_FALSE);
+        efl_sortable_model_sort_update(sorted);
+        if (placing)
+          {
+             reached = EINA_TRUE;
+             _sorted_rows_get(sorted, 3, "k", &rows);
+             ck_assert(!rows.failed);
+             for (i = 0; i < 3; i++)
+               {
+                  ck_assert_int_eq(rows.values[i], told[i]);
+               }
+          }
+        _sorted_turns();
+        ck_assert_uint_eq(efl_model_children_count_get(sorted), 5);
+        _sorted_rows_get(sorted, 5, "k", &rows);
+        ck_assert(!rows.failed);
+        for (i = 0; i < 5; i++)
+          {
+             ck_assert_int_eq(rows.values[i], after[i]);
+          }
+
+        efl_unref(sorted);
+        efl_unref(base);
+     }
+   ck_assert(reached);
+}
+EFL_END_TEST
+
 static void
 _clear_on_batch(void *data EINA_UNUSED, const Efl_Event *event)
 {
@@ -7033,6 +7084,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting_resorted);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_with_a_row_waiting);
    tcase_add_test(tc, efl_test_sorted_model_keys_cleared_from_a_batch);
+   tcase_add_test(tc, efl_test_sorted_model_update_while_rows_are_placed);
    tcase_add_test(tc, efl_test_sorted_model_events_without_keys);
    tcase_add_test(tc, efl_test_sorted_model_children_changed);
    tcase_add_test(tc, efl_test_sorted_model_children_changed_unordered);
