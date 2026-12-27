@@ -91,6 +91,7 @@ function_checks = [
   ['listxattr', ['sys/types.h', 'sys/xattr.h']],
   ['malloc_info', ['malloc.h']],
   ['malloc_usable_size', ['malloc.h']],
+  ['mallopt', ['malloc.h']],
   ['mkdirat', ['sys/stat.h']],
   ['mmap', ['sys/mman.h']],
   ['mtrace', ['mcheck.h']],

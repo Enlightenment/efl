@@ -72,6 +72,7 @@
 #include "eina_debug_private.h"
 #include "eina_vpath.h"
 #include "eina_internal.h"
+#include "eina_private.h"
 
 #ifdef EINA_HAVE_PTHREAD_SETNAME
 # ifndef __linux__
@@ -112,6 +113,8 @@ extern Eina_Spinlock _eina_debug_thread_lock;
 static Eina_List *sessions;
 
 static Eina_Bool _debug_disabled = EINA_FALSE;
+static Eina_Bool _eina_debug_running = EINA_FALSE;
+static Eina_Fork_Participant *_eina_debug_fork_participant = NULL;
 
 /* Local session */
 /* __thread here to allow debuggers to be master and slave by using two different threads */
@@ -273,8 +276,15 @@ eina_debug_session_terminate(Eina_Debug_Session *session)
 {
    /* Close fd here so the thread terminates its own session by itself */
    if (!session) return;
-   close(session->fd);
    eina_lock_take(&session->lock);
+   /* A session stays in the list after it is terminated: forgetting the fd
+    * keeps the next terminate (or the reset of a forked child) from closing
+    * a number that was given to something else since. */
+   if (session->fd >= 0)
+     {
+        close(session->fd);
+        session->fd = -1;
+     }
    if (session->deleted)
      {
         eina_lock_release(&session->lock);
@@ -706,6 +716,7 @@ eina_debug_init(void)
 {
    pthread_t self;
 
+   _eina_debug_running = EINA_TRUE;
    eina_threads_init();
    // For Windows support GetModuleFileName can be used
    // set up thread things
@@ -739,8 +750,10 @@ eina_debug_shutdown(void)
    Eina_Debug_Session *session;
    pthread_t self = pthread_self();
 
+   _eina_debug_running = EINA_FALSE;
    EINA_LIST_FREE(sessions, session)
      eina_debug_session_terminate(session);
+   _last_local_session = NULL;
 
    _eina_debug_timer_shutdown();
    _eina_debug_bt_shutdown();
@@ -752,19 +765,65 @@ eina_debug_shutdown(void)
    return EINA_TRUE;
 }
 
-EINA_API void
-eina_debug_fork_reset(void)
+/* None of the locks of the debug module is taken before a fork, as each is
+ * held across something that waits for another thread or for a peer:
+ * _eina_debug_lock across write() to the socket of the debug daemon,
+ * _eina_debug_thread_lock across the wait for every thread to answer a
+ * backtrace signal, _sysmon_lock around taking that one, the lock of the
+ * timers across the timer callbacks, and the lock of a session while its
+ * monitor thread closes it. The child makes them usable again and marks lost
+ * what they protect: the sessions are closed (their monitor threads are not
+ * there to do it), the list of threads is emptied, and the timer thread and
+ * the timers are dropped. Then the module is shut down and started again. */
+static void
+_eina_debug_fork_reset(void)
 {
    extern Eina_Bool fork_resetting;
+   Eina_Debug_Session *session;
+   Eina_List *l;
 
    fork_resetting = EINA_TRUE;
-   /* The parent's other threads do not exist in the child: one of them
-    * may have held these locks at fork time, and none of them will ever
-    * leave the thread list. */
-   eina_spinlock_new(&_eina_debug_lock);
-   eina_spinlock_new(&_eina_debug_thread_lock);
+   eina_spinlock_fork_reinit(&_eina_debug_lock);
+   eina_spinlock_fork_reinit(&_eina_debug_thread_lock);
+   _eina_debug_cpu_fork_reinit();
+   _eina_debug_timer_fork_reinit();
+   EINA_LIST_FOREACH(sessions, l, session)
+     {
+        eina_lock_fork_reinit(&session->lock, EINA_FALSE);
+        session->deleted = 1;
+     }
    _eina_debug_thread_active_num = 0;
    eina_debug_shutdown();
    eina_debug_init();
    fork_resetting = EINA_FALSE;
+}
+
+static void
+_eina_debug_fork_child(EINA_UNUSED void *data)
+{
+   if (!_eina_debug_running) return;
+   _eina_debug_fork_reset();
+}
+
+Eina_Bool
+eina_debug_fork_init(void)
+{
+   _eina_debug_fork_participant =
+      eina_fork_participant_add(_eina_fork_group_debug, NULL, NULL,
+                                _eina_debug_fork_child, NULL);
+   return !!_eina_debug_fork_participant;
+}
+
+void
+eina_debug_fork_shutdown(void)
+{
+   if (!_eina_debug_fork_participant) return;
+   eina_fork_participant_del(_eina_debug_fork_participant);
+   _eina_debug_fork_participant = NULL;
+}
+
+EINA_API void
+eina_debug_fork_reset(void)
+{
+   _eina_debug_fork_reset();
 }

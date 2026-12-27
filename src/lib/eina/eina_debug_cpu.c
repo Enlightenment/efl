@@ -24,6 +24,7 @@
 #include "eina_util.h"
 #include "eina_evlog.h"
 #include "eina_debug_private.h"
+#include "eina_internal.h"
 
 #ifndef _WIN32
 volatile int           _eina_debug_sysmon_reset = 0;
@@ -319,6 +320,14 @@ _eina_debug_cpu_init(void)
    eina_debug_opcodes_register(NULL, _OPS(), NULL, NULL);
 #endif
    return EINA_TRUE;
+}
+
+void
+_eina_debug_cpu_fork_reinit(void)
+{
+#ifndef _WIN32
+   eina_lock_fork_reinit(&_sysmon_lock, EINA_FALSE);
+#endif
 }
 
 Eina_Bool

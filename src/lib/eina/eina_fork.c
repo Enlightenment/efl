@@ -210,14 +210,21 @@ eina_fork_spinlock_participant_add(Eina_Fork_Group *group, Eina_Spinlock *spinlo
  * file in it, then the hash, mempool and stringshare calls of both and the
  * logger. A file lock is held around mmap() and munmap(), which may read
  * the file (MAP_POPULATE) and so is bounded by the storage only. The
- * statgen lock is a leaf. It comes last since a file call may take any lock
- * of the groups before it.
+ * statgen lock is a leaf. It comes after the groups before it since a file
+ * call may take any lock of them.
+ *
+ * debug: no lock of it is taken, see _eina_debug_fork_reset(). Its child
+ * callback shuts the debug module down and starts it again, which allocates,
+ * logs, lists, stringshares and creates threads, so every other group has
+ * made its locks usable by then: the group comes last, and the children run
+ * the oldest group first.
  */
 Eina_Fork_Group *_eina_fork_group_log = NULL;
 Eina_Fork_Group *_eina_fork_group_mempool = NULL;
 Eina_Fork_Group *_eina_fork_group_share = NULL;
 Eina_Fork_Group *_eina_fork_group_misc = NULL;
 Eina_Fork_Group *_eina_fork_group_file = NULL;
+Eina_Fork_Group *_eina_fork_group_debug = NULL;
 
 Eina_Bool
 eina_fork_groups_init(void)
@@ -227,13 +234,16 @@ eina_fork_groups_init(void)
    _eina_fork_group_share = eina_fork_group_add("eina.share");
    _eina_fork_group_misc = eina_fork_group_add("eina.misc");
    _eina_fork_group_file = eina_fork_group_add("eina.file");
+   _eina_fork_group_debug = eina_fork_group_add("eina.debug");
    if (!_eina_fork_group_log || !_eina_fork_group_mempool ||
        !_eina_fork_group_share || !_eina_fork_group_misc ||
-       !_eina_fork_group_file)
+       !_eina_fork_group_file || !_eina_fork_group_debug)
      goto fail;
    if (!eina_log_fork_init())
      goto fail;
    if (!eina_freeq_fork_init())
+     goto fail;
+   if (!eina_debug_fork_init())
      goto fail;
    return EINA_TRUE;
 
@@ -247,11 +257,14 @@ eina_fork_groups_shutdown(void)
 {
    if (_eina_fork_group_log) eina_log_fork_shutdown();
    if (_eina_fork_group_misc) eina_freeq_fork_shutdown();
+   if (_eina_fork_group_debug) eina_debug_fork_shutdown();
+   if (_eina_fork_group_debug) eina_fork_group_del(_eina_fork_group_debug);
    if (_eina_fork_group_file) eina_fork_group_del(_eina_fork_group_file);
    if (_eina_fork_group_misc) eina_fork_group_del(_eina_fork_group_misc);
    if (_eina_fork_group_share) eina_fork_group_del(_eina_fork_group_share);
    if (_eina_fork_group_mempool) eina_fork_group_del(_eina_fork_group_mempool);
    if (_eina_fork_group_log) eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_debug = NULL;
    _eina_fork_group_file = NULL;
    _eina_fork_group_misc = NULL;
    _eina_fork_group_share = NULL;

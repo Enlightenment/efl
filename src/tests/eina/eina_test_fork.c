@@ -8,7 +8,13 @@
 # include <pthread.h>
 # include <errno.h>
 # include <fcntl.h>
+# ifdef HAVE_MALLOPT
+#  include <malloc.h>
+# endif
 # include <signal.h>
+# include <sys/socket.h>
+# include <sys/stat.h>
+# include <sys/un.h>
 # include <sys/types.h>
 # include <sys/wait.h>
 # include <time.h>
@@ -19,6 +25,7 @@
 
 #include "eina_suite.h"
 #include "../../lib/eina/eina_internal.h"
+#include "../../lib/eina/eina_debug_private.h"
 
 #define FORK_MAX_CALLS 8
 
@@ -1338,6 +1345,191 @@ EFL_START_TEST(eina_test_fork_file_busy)
 }
 EFL_END_TEST
 
+static int _debug_timer_stop;
+
+static Eina_Bool
+_debug_timer_busy_cb(EINA_UNUSED void *data)
+{
+   struct timespec pause = { 0, 300 * 1000 };
+
+   nanosleep(&pause, NULL);
+   return !__atomic_load_n(&_debug_timer_stop, __ATOMIC_RELAXED);
+}
+
+static Eina_Bool
+_debug_timer_once_cb(EINA_UNUSED void *data)
+{
+   return EINA_FALSE;
+}
+
+static void *
+_debug_thread_noop(EINA_UNUSED void *data, EINA_UNUSED Eina_Thread t)
+{
+   return NULL;
+}
+
+static void
+_debug_listener_close(int fd, char *path)
+{
+   char *slash;
+   int i;
+
+   close(fd);
+   unlink(path);
+   for (i = 0; i < 2; i++)
+     {
+        slash = strrchr(path, '/');
+        *slash = '\0';
+        rmdir(path);
+     }
+}
+
+static const Eina_Debug_Opcode _debug_test_ops[] =
+{
+   { NULL, NULL, NULL }
+};
+
+/* The child runs with every free memory filled with garbage: a pointer to a
+ * session freed by the reset makes it crash instead of looking fine. */
+static Eina_Bool
+_debug_child_step(unsigned int i)
+{
+   Eina_Debug_Timer *timer;
+
+   if (!i) eina_debug_opcodes_register(NULL, _debug_test_ops, NULL, NULL);
+   timer = eina_debug_timer_add(1, _debug_timer_once_cb, NULL);
+   if (!timer) return EINA_FALSE;
+   eina_debug_timer_del(timer);
+   return EINA_TRUE;
+}
+
+/* Starting and ending a thread takes the debug thread lock, and adding a
+ * timer takes the lock of the timers, which the timer thread holds around
+ * every timer callback. Only the child adds timers: in the parent each one
+ * wakes the timer thread, which then has no time to run the callback. */
+static pid_t _debug_test_pid;
+
+static void
+_debug_op(EINA_UNUSED void *data, unsigned int i)
+{
+   Eina_Thread thread;
+
+   if (eina_thread_create(&thread, EINA_THREAD_NORMAL, -1,
+                          _debug_thread_noop, NULL))
+     eina_thread_join(thread);
+   if (getpid() == _debug_test_pid) return;
+   _debug_child_step(i);
+}
+
+/* Fills the memory that is freed with garbage where the C library can. */
+static void
+_debug_test_perturb(int value)
+{
+#if defined(HAVE_MALLOPT) && defined(M_PERTURB)
+   mallopt(M_PERTURB, value);
+#else
+   (void)value;
+#endif
+}
+
+/* A debug session needs no efl_debugd, only something listening where the
+ * local session connects: connecting makes the session the one that
+ * eina_debug_opcodes_register(NULL, ...) uses. */
+static int
+_debug_listener_open(char *path, size_t size)
+{
+   struct sockaddr_un addr;
+   char *slash;
+   int fd;
+
+   eina_vpath_resolve_snprintf(path, size, "(:usr.run:)/%s/%s/%i",
+                               LOCAL_SERVER_PATH, LOCAL_SERVER_NAME,
+                               LOCAL_SERVER_PORT);
+   /* Never the runtime directory of the user: the suite points it to a
+    * directory of its own. */
+   ck_assert_ptr_nonnull(getenv("EINA_SUITE_RUN_DIR"));
+   ck_assert_int_eq(strncmp(path, getenv("EINA_SUITE_RUN_DIR"),
+                            strlen(getenv("EINA_SUITE_RUN_DIR"))), 0);
+   for (slash = strchr(path + 1, '/'); slash; slash = strchr(slash + 1, '/'))
+     {
+        *slash = '\0';
+        mkdir(path, 0700);
+        *slash = '/';
+     }
+   fd = socket(AF_UNIX, SOCK_STREAM, 0);
+   ck_assert_int_ge(fd, 0);
+   memset(&addr, 0, sizeof(addr));
+   addr.sun_family = AF_UNIX;
+   snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
+   ck_assert_int_eq(bind(fd, (struct sockaddr *)&addr, sizeof(addr)), 0);
+   /* Nobody accepts: every child that connects waits in the backlog. */
+   ck_assert_int_eq(listen(fd, 256), 0);
+   return fd;
+}
+
+EFL_START_TEST(eina_test_fork_debug_busy)
+{
+   Eina_Debug_Timer *timer;
+   char path[108];
+   int listener;
+   unsigned int good;
+
+   listener = _debug_listener_open(path, sizeof(path));
+   ck_assert_ptr_nonnull(eina_debug_local_connect(EINA_FALSE));
+   _debug_test_perturb(0x5a);
+   _debug_test_pid = getpid();
+   __atomic_store_n(&_debug_timer_stop, 0, __ATOMIC_RELAXED);
+   timer = eina_debug_timer_add(1, _debug_timer_busy_cb, NULL);
+   ck_assert_ptr_nonnull(timer);
+   good = _busy_fork_run_shaped(_debug_op, NULL, FORK_BUSY_THREADS,
+                                FORK_BRIEF_FORKS, FORK_BRIEF_CHILD_OPS);
+   __atomic_store_n(&_debug_timer_stop, 1, __ATOMIC_RELAXED);
+   _debug_test_perturb(0);
+   _debug_listener_close(listener, path);
+   ck_assert_uint_eq(good, FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
+
+/* A plain fork() followed by eina_debug_fork_reset(), as ecore_fork_reset()
+ * does, with a debug session up. */
+EFL_START_TEST(eina_test_fork_debug_plain_fork)
+{
+   char path[108];
+   int listener;
+   unsigned int i, good = 0;
+
+   listener = _debug_listener_open(path, sizeof(path));
+   ck_assert_ptr_nonnull(eina_debug_local_connect(EINA_FALSE));
+   _debug_test_perturb(0x5a);
+   for (i = 0; i < FORK_BRIEF_FORKS; i++)
+     {
+        int fds[2];
+        pid_t pid;
+
+        ck_assert_int_eq(pipe(fds), 0);
+        fcntl(fds[0], F_SETFL, O_NONBLOCK);
+        pid = fork();
+        if (pid == 0)
+          {
+             close(fds[0]);
+             eina_debug_fork_reset();
+             if (write(fds[1], _debug_child_step(0) ? "K" : "N", 1) != 1)
+               _exit(1);
+             _exit(0);
+          }
+        ck_assert_int_ne(pid, -1);
+        close(fds[1]);
+        if (_busy_verdict_read(fds[0])) good++;
+        else kill(pid, SIGKILL);
+        close(fds[0]);
+        waitpid(pid, NULL, 0);
+     }
+   _debug_test_perturb(0);
+   _debug_listener_close(listener, path);
+   ck_assert_uint_eq(good, FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
+
 static void
 _file_map_op(void *data, EINA_UNUSED unsigned int i)
 {
@@ -1378,6 +1570,68 @@ EFL_START_TEST(eina_test_fork_file_replaced_busy)
    unlink(path);
    eina_tmpstr_del(path);
    ck_assert_uint_eq(good, FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
+
+/* A session whose daemon went away is closed by its monitor thread and stays
+ * in the list. The number of its fd is free then, and the parent may give it
+ * to something else (the pipes of a process it is about to start, for
+ * instance): a child must not close it while it resets the debug module. */
+EFL_START_TEST(eina_test_fork_debug_fd_reuse)
+{
+   struct stat reused, seen;
+   char path[108];
+   int listener, peer, fd, verdict[2], probe, i;
+   Eina_Bool ok;
+   pid_t pid;
+
+   listener = _debug_listener_open(path, sizeof(path));
+   probe = dup(0);
+   ck_assert_int_ge(probe, 0);
+   close(probe);
+   ck_assert_ptr_nonnull(eina_debug_local_connect(EINA_FALSE));
+   ck_assert_int_ge(fcntl(probe, F_GETFD), 0);
+   peer = accept(listener, NULL, NULL);
+   ck_assert_int_ge(peer, 0);
+   close(peer);
+   for (i = 0; (i < FORK_CHILD_TIMEOUT_MS) && (fcntl(probe, F_GETFD) >= 0); i++)
+     {
+        struct timespec pause = { 0, 1000 * 1000 };
+
+        nanosleep(&pause, NULL);
+     }
+   ck_assert_int_lt(fcntl(probe, F_GETFD), 0);
+
+   fd = open("/dev/null", O_RDONLY);
+   ck_assert_int_ge(fd, 0);
+   ck_assert_int_eq(fstat(fd, &reused), 0);
+   if (fd != probe)
+     {
+        ck_assert_int_eq(dup2(fd, probe), probe);
+        close(fd);
+     }
+
+   ck_assert_int_eq(pipe(verdict), 0);
+   fcntl(verdict[0], F_SETFL, O_NONBLOCK);
+   pid = efl_test_fork_eina();
+   if (pid == 0)
+     {
+        close(verdict[0]);
+        if ((fstat(probe, &seen) != 0) || (seen.st_rdev != reused.st_rdev) ||
+            !S_ISCHR(seen.st_mode))
+          _exit(0);
+        if (write(verdict[1], "K", 1) != 1) _exit(1);
+        _exit(0);
+     }
+   ck_assert_int_ne(pid, -1);
+   close(verdict[1]);
+   ok = _busy_verdict_read(verdict[0]);
+   if (!ok) kill(pid, SIGKILL);
+   close(verdict[0]);
+   waitpid(pid, NULL, 0);
+   close(probe);
+   _debug_listener_close(listener, path);
+   ck_assert(ok);
 }
 EFL_END_TEST
 
@@ -1434,6 +1688,9 @@ eina_test_fork(TCase *tc)
    tcase_add_test(tc, eina_test_fork_value_busy);
    tcase_add_test(tc, eina_test_fork_file_busy);
    tcase_add_test(tc, eina_test_fork_file_replaced_busy);
+   tcase_add_test(tc, eina_test_fork_debug_busy);
+   tcase_add_test(tc, eina_test_fork_debug_plain_fork);
+   tcase_add_test(tc, eina_test_fork_debug_fd_reuse);
    tcase_add_test(tc, eina_test_fork_thread_queue_busy);
    tcase_add_test(tc, eina_test_fork_freeq_held);
    tcase_add_test(tc, eina_test_fork_pending_futures_held);

@@ -42,6 +42,7 @@
 
 #include "eina_debug.h"
 #include "eina_debug_private.h"
+#include "eina_internal.h"
 
 static Eina_Spinlock _lock;
 
@@ -228,6 +229,15 @@ _eina_debug_timer_init(void)
      return  EINA_FALSE;
 #endif
    return EINA_TRUE;
+}
+
+void
+_eina_debug_timer_fork_reinit(void)
+{
+   eina_spinlock_fork_reinit(&_lock);
+   /* The timer thread is not in the child: shutdown must not cancel it, and
+    * the next timer starts another one. */
+   _thread_runs = EINA_FALSE;
 }
 
 Eina_Bool

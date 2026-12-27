@@ -171,12 +171,15 @@ extern Eina_Fork_Group *_eina_fork_group_mempool;
 extern Eina_Fork_Group *_eina_fork_group_share;
 extern Eina_Fork_Group *_eina_fork_group_misc;
 extern Eina_Fork_Group *_eina_fork_group_file;
+extern Eina_Fork_Group *_eina_fork_group_debug;
 
 Eina_Bool eina_fork_groups_init(void);
 Eina_Bool eina_fork_groups_shutdown(void);
 Eina_Bool eina_log_fork_init(void);
 void eina_log_fork_shutdown(void);
 Eina_Bool eina_freeq_fork_init(void);
+Eina_Bool eina_debug_fork_init(void);
+void eina_debug_fork_shutdown(void);
 void eina_freeq_fork_shutdown(void);
 
 /* Participant callbacks for a spinlock given as data: take it before the
