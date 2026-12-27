@@ -38,6 +38,8 @@ struct _Eio_Monitor_Stat
 
 struct _Eio_Monitor_Backend
 {
+   EINA_INLIST;
+
    Eio_Monitor *parent;
    Eina_Stringshare *path;
 
@@ -59,6 +61,8 @@ struct _Eio_Monitor_Backend
 
 static double fallback_interval = 60.0;
 static Eina_Hash *timer_hash;
+static Eina_Inlist *backends;
+static Eina_Bool fork_reset_registered;
 
 static Eina_Bool _eio_monitor_fallback_timer_cb(void *data);
 
@@ -259,6 +263,7 @@ _eio_monitor_fallback_end_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
    backend->work = NULL;
    if (backend->delete_me)
      {
+        backends = eina_inlist_remove(backends, EINA_INLIST_GET(backend));
         eina_hash_free(backend->children);
         eina_hash_free(backend->context);
         free(backend);
@@ -278,6 +283,7 @@ _eio_monitor_fallback_cancel_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
    backend->work = NULL;
    if (backend->delete_me)
      {
+        backends = eina_inlist_remove(backends, EINA_INLIST_GET(backend));
         eina_hash_free(backend->children);
         eina_hash_free(backend->context);
         free(backend);
@@ -343,15 +349,44 @@ Eina_Bool eio_monitor_context_check(const Eio_Monitor *monitor, const char *path
 
 #endif
 
+/* The worker of a scan running at the fork is not in the child, and
+ * Ecore_Thread ends its job there only if it was still queued and a worker
+ * of the child takes it. Its backend is left to it as deleted: the monitor
+ * gets a new one, which scans the directory as eio_monitor_add() does. */
+static void
+_eio_monitor_fallback_fork_reset(void *data EINA_UNUSED)
+{
+   Eio_Monitor_Backend *backend;
+   Eina_List *rescanned = NULL;
+   Eio_Monitor *monitor;
+
+   EINA_INLIST_FOREACH(backends, backend)
+     {
+        if ((!backend->work) || (!backend->parent)) continue;
+        rescanned = eina_list_append(rescanned, backend->parent);
+        backend->delete_me = EINA_TRUE;
+        backend->parent = NULL;
+     }
+   EINA_LIST_FREE(rescanned, monitor)
+     eio_monitor_fallback_add(monitor);
+}
+
 void
 eio_monitor_fallback_init(void)
 {
    timer_hash = eina_hash_pointer_new(NULL);
+   if (!fork_reset_registered)
+     fork_reset_registered = ecore_fork_reset_callback_add(_eio_monitor_fallback_fork_reset, NULL);
 }
 
 void
 eio_monitor_fallback_shutdown(void)
 {
+   if (fork_reset_registered)
+     {
+        ecore_fork_reset_callback_del(_eio_monitor_fallback_fork_reset, NULL);
+        fork_reset_registered = EINA_FALSE;
+     }
    eina_hash_free(timer_hash);
    timer_hash = NULL;
 }
@@ -378,6 +413,7 @@ eio_monitor_fallback_add(Eio_Monitor *monitor)
    backend->children = eina_hash_string_superfast_new(free);
    backend->parent = monitor;
    backend->path = eina_stringshare_ref(monitor->path);
+   backends = eina_inlist_append(backends, EINA_INLIST_GET(backend));
    monitor->backend = backend;
    monitor->fallback = EINA_TRUE;
 
@@ -413,6 +449,7 @@ eio_monitor_fallback_del(Eio_Monitor *monitor)
         return;
      }
 
+   backends = eina_inlist_remove(backends, EINA_INLIST_GET(backend));
    eina_stringshare_del(backend->path);
    eina_hash_free(backend->children);
    eina_hash_free(backend->context);

@@ -17,11 +17,18 @@ eio_suite_src = [
   'eio_suite.h'
 ]
 
+# eio_test_monitor.c overrides eina_file_statat(), which only works with a
+# shared libeina: a static one would define it twice
+eio_suite_statat_hold = []
+if get_option('default_library') != 'static'
+  eio_suite_statat_hold = ['-DEIO_TEST_STATAT_HOLD']
+endif
+
 eio_suite = executable('eio_suite',
   eio_suite_src,
   include_directories : [config_dir],
-  dependencies: [eo, ecore, eina, ecore_file, eio, check, efreet],
-  c_args : [
+  dependencies: [eo, ecore, eina, ecore_file, eio, check, efreet, dl],
+  c_args : eio_suite_statat_hold + [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
 )

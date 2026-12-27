@@ -13,6 +13,11 @@
 # include <sys/stat.h>
 # include <sys/wait.h>
 #endif
+/* ELF: an executable can override a symbol of a shared library */
+#if defined(EIO_TEST_STATAT_HOLD) && defined(__ELF__)
+# define EIO_TEST_SCAN_HOLD 1
+# include <dlfcn.h>
+#endif
 
 #include <Ecore.h>
 #include <Ecore_File.h>
@@ -1361,6 +1366,161 @@ EFL_START_TEST(eio_test_monitor_fork_reset_keeps_shared_watch)
 }
 EFL_END_TEST
 
+#ifdef EIO_TEST_SCAN_HOLD
+/* The worker of a scan is held inside it, between two stats, for the test
+ * of a fork during a scan. No API tells where a worker is, and eio has no
+ * test hook, so this file overrides eina_file_statat(), which libeio calls
+ * in its scans: an ELF executable's definition comes before the one of a
+ * shared libeina. The real one is found with dlsym(). */
+static int (*_scan_hold_statat)(void *container, Eina_File_Direct_Info *info, Eina_Stat *st) = NULL;
+static const char *_scan_hold_name = NULL;
+static int _scan_hold_armed = 0;
+static int _scan_hold_calls = 0;
+static int _scan_held = 0;
+static int _scan_released = 0;
+
+int
+eina_file_statat(void *container, Eina_File_Direct_Info *info, Eina_Stat *st)
+{
+   int (*statat)(void *container, Eina_File_Direct_Info *info, Eina_Stat *st);
+
+   statat = __atomic_load_n(&_scan_hold_statat, __ATOMIC_ACQUIRE);
+   if (!statat)
+     {
+        statat = (int (*)(void *, Eina_File_Direct_Info *, Eina_Stat *))
+          dlsym(RTLD_NEXT, "eina_file_statat");
+        if (!statat)
+          {
+             fprintf(stderr, "eina_file_statat: no libeina definition: %s\n", dlerror());
+             abort();
+          }
+        __atomic_store_n(&_scan_hold_statat, statat, __ATOMIC_RELEASE);
+     }
+   if (__atomic_load_n(&_scan_hold_armed, __ATOMIC_ACQUIRE))
+     {
+        __atomic_add_fetch(&_scan_hold_calls, 1, __ATOMIC_ACQ_REL);
+        if ((!eina_main_loop_is()) &&
+            (!strcmp(info->path + info->name_start, _scan_hold_name)))
+          {
+             __atomic_store_n(&_scan_held, 1, __ATOMIC_RELEASE);
+             while (!__atomic_load_n(&_scan_released, __ATOMIC_ACQUIRE))
+               usleep(1000);
+          }
+     }
+   return statat(container, info, st);
+}
+
+static void
+_scan_hold_arm(const char *name)
+{
+   _scan_hold_name = name;
+   __atomic_store_n(&_scan_hold_calls, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_scan_held, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_scan_released, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_scan_hold_armed, 1, __ATOMIC_RELEASE);
+}
+
+/* Lets a held worker go on: the number of stats seen while armed */
+static int
+_scan_hold_release(void)
+{
+   __atomic_store_n(&_scan_hold_armed, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_scan_released, 1, __ATOMIC_RELEASE);
+   return __atomic_load_n(&_scan_hold_calls, __ATOMIC_ACQUIRE);
+}
+
+static Eina_Bool
+_scan_held_check(void *data)
+{
+   Ecore_Timer **check = data;
+
+   if (!__atomic_load_n(&_scan_held, __ATOMIC_ACQUIRE)) return ECORE_CALLBACK_RENEW;
+   *check = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Runs the loop until a worker is held in a scan, or five seconds */
+static Eina_Bool
+_scan_held_wait(void)
+{
+   Ecore_Timer *check, *over;
+
+   check = ecore_timer_add(0.001, _scan_held_check, &check);
+   over = ecore_timer_add(5.0, _fork_wait_over, &over);
+   ecore_main_loop_begin();
+   if (over) ecore_timer_del(over);
+   if (!check) return EINA_TRUE;
+   ecore_timer_del(check);
+   return EINA_FALSE;
+}
+
+/* A poll monitor forked while its scan runs: the worker of that scan is not
+ * in the child, which polls all the same. The worker is held inside the
+ * scan, between two stats, when the fork comes: a fork while an
+ * Ecore_Thread worker takes a job leaves the child a torn job list, and
+ * one while it ends a job leaves locks taken, which no monitor can help
+ * (fork safety of Ecore_Thread). Nothing that can fail runs while a worker
+ * is held, so that a failure does not leave it held. */
+EFL_START_TEST(eio_test_monitor_poll_fork_during_scan)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   char path[PATH_MAX];
+   Eio_Monitor *monitor;
+   Fork_Watch watch;
+   int result_pipe[2];
+   pid_t child = -1;
+   Eina_Bool held;
+   int i, fd, calls;
+
+   _cancel_timeout();
+   for (i = 0; i < 10; i++)
+     {
+        snprintf(path, sizeof(path), "%s/file%02d", dirname, i);
+        fd = open(path, O_CREAT | O_WRONLY, 0600);
+        ck_assert_int_ge(fd, 0);
+        close(fd);
+     }
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   _scan_hold_arm("file05");
+   monitor = eio_monitor_add(dirname);
+   held = _scan_held_wait();
+   if (held) child = fork();
+   if (child == 0)
+     {
+        __atomic_store_n(&_scan_hold_armed, 0, __ATOMIC_RELEASE);
+        ecore_fork_reset();
+        snprintf(path, sizeof(path), "%s/child", dirname);
+        _fork_child_exit(result_pipe[1], _fork_file_create_wait(&watch, path));
+     }
+   calls = _scan_hold_release();
+   close(result_pipe[1]);
+   if ((!held) && (!calls))
+     {
+        printf("skipping %s: cannot override eina_file_statat on this build\n",
+               "eio_test_monitor_poll_fork_during_scan");
+        close(result_pipe[0]);
+        eio_monitor_del(monitor);
+        unsetenv("EIO_MONITOR_POLL");
+        _common_shutdown(dirname);
+        return;
+     }
+   ck_assert_msg(held, "%d stats in 5 s, none of file05 on a worker", calls);
+   ck_assert_int_gt(child, 0);
+   ck_assert(_fork_child_ok(child, result_pipe[0]));
+   close(result_pipe[0]);
+
+   snprintf(path, sizeof(path), "%s/parent", dirname);
+   ck_assert(_fork_file_create_wait(&watch, path));
+
+   eio_monitor_del(monitor);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+#endif
+
 /* eio starts again with no inotify instance to have, the descriptors being
  * all taken: a child that resets, then shuts down, has nothing of the
  * previous start to undo. */
@@ -1446,6 +1606,9 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_shared_watch);
+# ifdef EIO_TEST_SCAN_HOLD
+   tcase_add_test(tc, eio_test_monitor_poll_fork_during_scan);
+# endif
    tcase_add_test(tc, eio_test_monitor_second_survives_first_del);
    tcase_add_test(tc, eio_test_monitor_both_hear);
    tcase_add_test(tc, eio_test_monitor_first_survives_second_del);
