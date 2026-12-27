@@ -54,7 +54,10 @@ struct _Eio_Monitor_Backend
 
    int version;
 
-   Eina_Bool delete_me : 1;
+   /* Set by the loop while a scan sets the bits below on its worker: a bit
+    * of theirs could be written back as it was before. */
+   Eina_Bool delete_me;
+
    Eina_Bool initialised : 1;
    Eina_Bool destroyed : 1;
 };

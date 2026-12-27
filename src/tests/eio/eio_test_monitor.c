@@ -9,6 +9,7 @@
 #include <string.h>
 #ifndef _WIN32
 # include <fcntl.h>
+# include <sched.h>
 # include <sys/resource.h>
 # include <sys/stat.h>
 # include <sys/wait.h>
@@ -1206,6 +1207,100 @@ EFL_START_TEST(eio_test_monitor_poll_has_context)
 }
 EFL_END_TEST
 
+static int _poll_flip_stop = 0;
+
+/* Moves the directory away and back, as fast as it can. It yields, as
+ * valgrind runs one thread at a time and seldom hands over to another one:
+ * the loop would hardly run. */
+static void *
+_poll_dir_flip(void *data, Eina_Thread t EINA_UNUSED)
+{
+   const char **paths = data;
+
+   while (!__atomic_load_n(&_poll_flip_stop, __ATOMIC_ACQUIRE))
+     {
+        if (!rename(paths[0], paths[1]))
+          rename(paths[1], paths[0]);
+        sched_yield();
+     }
+   return NULL;
+}
+
+static void
+_poll_log_silent(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level EINA_UNUSED,
+                 const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                 int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+                 void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+}
+
+/* Makes a poll monitor of dir while it is moved to away and back, until
+ * the stat of eio_monitor_add() finds it: the first scan, right after, may
+ * not. Nothing else can make a directory go in between. */
+static Eio_Monitor *
+_poll_monitor_add_flipping(const char *dir, const char *away)
+{
+   const char *paths[2] = { dir, away };
+   Eio_Monitor *monitor;
+   Eina_Thread flipper;
+
+   __atomic_store_n(&_poll_flip_stop, 0, __ATOMIC_RELEASE);
+   /* eio_monitor_add() logs the directory it finds missing */
+   eina_log_print_cb_set(_poll_log_silent, NULL);
+   ck_assert(eina_thread_create(&flipper, EINA_THREAD_NORMAL, -1, _poll_dir_flip, paths));
+   do
+     monitor = eio_monitor_add(dir);
+   while (!monitor);
+   __atomic_store_n(&_poll_flip_stop, 1, __ATOMIC_RELEASE);
+   eina_thread_join(flipper);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(access(dir, F_OK), 0);
+   return monitor;
+}
+
+/* The directory changes under the scans, which have a file to look at, and
+ * the monitor goes while one runs: it is gone for the scan as well,
+ * whatever that scan was writing about the directory meanwhile.
+ *
+ * The race is one write of a byte against another, so the test is
+ * statistical: without the fix, its default 300 rounds caught it in 2 to 5
+ * runs of 100, and 3000 rounds, asked for with EIO_TEST_POLL_DEL_ROUNDS, in
+ * 6 of 10. ThreadSanitizer reports it on every run. */
+EFL_START_TEST(eio_test_monitor_poll_del_while_scanning)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   const char *rounds_env = getenv("EIO_TEST_POLL_DEL_ROUNDS");
+   char dir[PATH_MAX];
+   char away[PATH_MAX];
+   char kept[PATH_MAX + 8];
+   int i, fd, rounds;
+
+   snprintf(dir, sizeof(dir), "%s/flipped", dirname);
+   snprintf(away, sizeof(away), "%s/away", dirname);
+   snprintf(kept, sizeof(kept), "%s/kept", dir);
+   ck_assert_int_eq(mkdir(dir, 0700), 0);
+   fd = open(kept, O_CREAT | O_WRONLY, 0600);
+   ck_assert_int_ge(fd, 0);
+   close(fd);
+
+   rounds = rounds_env ? atoi(rounds_env) : 300;
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   eio_monitoring_interval_set(0.001);
+   for (i = 0; i < rounds; i++)
+     {
+        Eio_Monitor *monitor = _poll_monitor_add_flipping(dir, away);
+
+        _poll_loop_run(0.005);
+        eio_monitor_del(monitor);
+     }
+
+   /* the interval eio_suite.c sets for the run */
+   eio_monitoring_interval_set(0.05);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /////// fork
 
 typedef struct
@@ -1625,6 +1720,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_poll_env_after_shutdown);
    tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
    tcase_add_test(tc, eio_test_monitor_poll_has_context);
+   tcase_add_test(tc, eio_test_monitor_poll_del_while_scanning);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_shared_watch);
