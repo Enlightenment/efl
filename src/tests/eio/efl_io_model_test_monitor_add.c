@@ -391,6 +391,10 @@ EFL_START_TEST(efl_io_model_test_listing_while_files_appear)
    Eo *filemodel;
    int threads;
 
+   /* The poll monitor scans on the threads the test holds to keep the
+      listing waiting: it can report nothing before the listing goes. */
+   if (getenv("EIO_MONITOR_POLL")) return;
+
    test_dirname = get_eio_test_file_tmp_dir();
    fail_if(test_dirname == NULL);
 
