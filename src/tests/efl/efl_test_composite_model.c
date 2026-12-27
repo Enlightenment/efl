@@ -3963,6 +3963,59 @@ EFL_START_TEST(efl_test_sorted_model_keys_cleared_from_a_batch)
 }
 EFL_END_TEST
 
+/* The source of this sorted model is another, whose order changes: it keeps
+ * its own, and each row it gave out is still the one the source has. */
+EFL_START_TEST(efl_test_sorted_model_follows_source_reorder)
+{
+   Sorted_Rows rows;
+   Eo *base, *inner, *outer;
+   unsigned int i, heard = 0;
+
+   base = _sorted_ints_base(5);
+   inner = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(inner);
+   outer = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, inner),
+                       efl_sortable_model_sort_key_append(efl_added, "k",
+                                                          EINA_TRUE, EINA_FALSE));
+   efl_sortable_model_sort_update(outer);
+   _sorted_rows_get(inner, 5, "pos", &rows);
+   _sorted_rows_get(outer, 5, "k", &rows);
+   efl_event_callback_add(outer, EFL_MODEL_EVENT_CHILDREN_CHANGED, _reorder_heard, &heard);
+
+   // The source turns around: nothing moves here
+   efl_sortable_model_sort_keys_clear(inner);
+   efl_sortable_model_sort_key_append(inner, "k", EINA_TRUE, EINA_FALSE);
+   _sorted_update_wait(inner);
+   ck_assert_uint_eq(heard, 0);
+   _sorted_rows_get(outer, 5, "k", &rows);
+   ck_assert(!rows.failed);
+   for (i = 0; i < 5; i++)
+     {
+        ck_assert_int_eq(rows.values[i], 50 - (10 * (int) i));
+     }
+
+   // And the rows that come and go are still placed from the right ones
+   _sorted_add_k(base, 35, 5);
+   _sorted_turns();
+   _sorted_rows_get(outer, 6, "k", &rows);
+   ck_assert(!rows.failed);
+   ck_assert_int_eq(rows.values[2], 35);
+   ck_assert_int_eq(rows.values[3], 30);
+   efl_model_child_del(base, efl_model_child_add(base));
+   _sorted_turns();
+   _sorted_rows_get(outer, 6, "k", &rows);
+   for (i = 1; i < 6; i++)
+     {
+        ck_assert_int_lt(rows.values[i], rows.values[i - 1]);
+     }
+
+   efl_unref(outer);
+   efl_unref(inner);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 static void
 _sorted_set_k(Eo *row, int k)
 {
@@ -6940,6 +6993,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_child_added_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_events_in_a_burst);
    tcase_add_test(tc, efl_test_sorted_model_burst_merges);
+   tcase_add_test(tc, efl_test_sorted_model_follows_source_reorder);
    tcase_add_test(tc, efl_test_sorted_model_resort_is_one_reorder);
    tcase_add_test(tc, efl_test_sorted_model_resort_with_a_row_waiting);
    tcase_add_test(tc, efl_test_sorted_model_slice_with_a_row_waiting);

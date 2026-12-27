@@ -609,6 +609,33 @@ _sorted_changes_raise(Efl_Sorted_Model_Data *pd, Eo *obj)
    return _efl_model_children_changes_raise(&pd->changes, obj);
 }
 
+// The children the source had at these indices are elsewhere in it now
+static void
+_sources_reorder(Efl_Sorted_Model_Data *pd, const Efl_Model_Children_Step *step)
+{
+   const unsigned int *moved = step->moved.mem;
+   Efl_Sorted_Row *row;
+   Efl_Sorted_Added *added;
+   unsigned int i;
+
+   for (i = 0; i < _rows_count(pd); i++)
+     {
+        row = eina_inarray_nth(pd->rows, i);
+        if ((row->source >= step->index) && ((row->source - step->index) < step->removed))
+          row->source = moved[row->source - step->index];
+     }
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if ((added->source >= step->index) && ((added->source - step->index) < step->removed))
+          added->source = moved[added->source - step->index];
+     }
+   pd->positions_valid = EINA_FALSE;
+
+   // What is being worked out was read from the children where they were
+   pd->generation++;
+   _sorted_awaiting_kick(pd);
+}
+
 /* With an order, the batch of the source is in its indices and not passed on:
  * the one in this model's indices is raised in its place. Without one, this
  * model shows the children where the source has them, and the batch is its
@@ -620,11 +647,23 @@ _efl_sorted_model_source_children_changed(void *data, const Efl_Event *event)
    Efl_Sorted_Model_Data *pd = efl_data_scope_get(obj, EFL_SORTED_MODEL_CLASS);
 
    const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i;
 
    pd->source_batched = _efl_model_children_steps_count_changed(steps);
 
    if (!_keys_count(pd))
-     _efl_model_children_changes_append(&pd->changes, steps);
+     {
+        _efl_model_children_changes_append(&pd->changes, steps);
+     }
+   else
+     {
+        // The splices were followed one by one already, the reorders are only here
+        for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+          {
+             if (step[i].moved.len) _sources_reorder(pd, step + i);
+          }
+     }
    _sorted_changes_raise(pd, obj);
 }
 
