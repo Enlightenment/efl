@@ -408,10 +408,9 @@ _efl_model_children_changes_reorder(Efl_Model_Children_Changes *changes,
                                     unsigned int count)
 {
    Efl_Model_Children_Step step = { 0 };
-   Eina_Bool identity = EINA_TRUE, permutation;
+   Eina_Bool permutation;
    unsigned char *seen;
    unsigned int *copy;
-   unsigned int i;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(changes, EINA_FALSE);
    if (!count) return EINA_TRUE;
@@ -427,11 +426,18 @@ _efl_model_children_changes_reorder(Efl_Model_Children_Changes *changes,
                      count, index);
         return EINA_FALSE;
      }
-   for (i = 0; identity && (i < count); i++)
+   // The step starts and ends with a child that moved
+   while (count && (moved[0] == index))
      {
-        identity = (moved[i] == (index + i));
+        moved++;
+        index++;
+        count--;
      }
-   if (identity) return EINA_TRUE;
+   while (count && (moved[count - 1] == (index + count - 1)))
+     {
+        count--;
+     }
+   if (!count) return EINA_TRUE;
 
    if (!_changes_steps_make(changes)) return EINA_FALSE;
    copy = malloc(count * sizeof (unsigned int));

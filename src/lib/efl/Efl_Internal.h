@@ -84,7 +84,8 @@ EAPI Eina_Bool _efl_model_children_changes_splice(Efl_Model_Children_Changes *ch
                                                   unsigned int added);
 /* The `count` children from `index` on changed order: the one that was at
  * index + i is now at moved[i]. EINA_FALSE if `moved` is not a permutation of
- * those indices. */
+ * those indices. The step appended leaves out those that stay at either end,
+ * and there is none if they all do. */
 EAPI Eina_Bool _efl_model_children_changes_reorder(Efl_Model_Children_Changes *changes,
                                                    unsigned int index,
                                                    const unsigned int *moved,

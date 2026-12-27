@@ -290,6 +290,18 @@ EFL_START_TEST(efl_test_model_children_changes_reorder)
    _efl_model_children_changes_raise(&record.changes, model);
    ck_assert_uint_eq(record.events, 0);
 
+   // The children that stay at either end are left out of the step
+   const unsigned int ends[] = { 2, 4, 3, 5 };
+   ck_assert(_efl_model_children_changes_reorder(&record.changes, 2, ends, 4));
+   _efl_model_children_changes_raise(&record.changes, model);
+   ck_assert_uint_eq(record.events, 1);
+   ck_assert_uint_eq(record.count, 1);
+   _step_check(record.steps, 3, 2, 2);
+   ck_assert_uint_eq(record.steps[0].moved.len, 2 * sizeof (unsigned int));
+   ck_assert_uint_eq(record.moved[0], 4);
+   ck_assert_uint_eq(record.moved[1], 3);
+   record.events = 0;
+
    // A reorder ends a run: the splices around it are not merged
    ck_assert(_efl_model_children_changes_splice(&record.changes, 0, 0, 1));
    ck_assert(_efl_model_children_changes_reorder(&record.changes, 2, swap, 2));
