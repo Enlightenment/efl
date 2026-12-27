@@ -204,6 +204,28 @@ Without `accel` the window follows the configuration, as before. `ELM_ACCEL` and
 `elm_win_accel_preference_get()` still answers the string. A C# program that passed
 `accelPreference:` passes `accel:`, `glDepth:`, `glStencil:` and `glMsaa:` instead.
 
+**A model tells of its children in batches.** This matters if you implement `Efl.Model` or
+listen to one. `children,changed` says which indices came, left or moved, in one event for
+one logical change; `efl_model_children_steps_index_follow()` and
+`efl_model_children_steps_apply()` move what you keep by index through it. The beta events
+`child,added` and `child,removed` are gone. The batch carries no child objects: ask for
+them with `children_slice_get`. A sort is a reorder step, so a `children,count,changed`
+with the same count no longer means that only the order changed.
+
+A model you implement raises `children,changed`, its getters already answering the new
+state, and then `children,count,changed` if the count changed. One that raises
+`children,count,changed` alone still works: listeners take it that the children changed in
+an unknown way and start over, so raise it for every change, a change that keeps the count
+included. One that only raised the per-child events has to be changed: `Efl.Filter_Model`
+and `Efl.Sorted_Model` over it never show the children it adds.
+
+In C#, `Efl.IModel` gains `ChildrenChanged`, and a class that implements the interface
+itself no longer compiles until it declares the event. `Efl.GenericModel<T>` reports every
+change to `INotifyCollectionChanged` as a `Reset`, as the batch names no item.
+
+The `item_added` and `item_removed` methods of `Efl.Ui.Position_Manager.Entity`, beta in
+1.29, are now `items_changed`, which takes the steps of a batch.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;
