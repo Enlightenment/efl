@@ -6352,6 +6352,145 @@ EFL_START_TEST(efl_test_filter_model_one_batch_per_source_batch)
 }
 EFL_END_TEST
 
+/* The source changes the order of its rows: the filter shows the ones it keeps
+ * in the new order, as one reorder, and goes on from where they are. */
+EFL_START_TEST(efl_test_filter_model_follows_source_reorder)
+{
+   const int up[] = { 1, 3, 5 };
+   const int down[] = { 5, 3, 1 };
+   Filter_Batches seen = { 0 };
+   Eo *base, *sorted, *filter, *gone;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _value_add(base, 3);
+   gone = efl_model_child_add(base);
+   efl_model_property_set(gone, "value", eina_value_int_new(2));
+   _value_add(base, 5);
+   _value_add(base, 1);
+   sorted = _value_sorted_new(base);
+   filter = _filter_new(sorted, _odd_filter_cb);
+   _settle();
+   _filter_expect(filter, up, 3);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_batches_cb, &seen);
+
+   efl_sortable_model_sort_keys_clear(sorted);
+   efl_sortable_model_sort_key_append(sorted, "value", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_update(sorted);
+   _settle();
+   ck_assert_uint_eq(seen.batches, 1);
+   ck_assert_uint_eq(seen.reorders, 1);
+   _filter_expect(filter, down, 3);
+
+   // The one the source has where a kept one was
+   efl_model_child_del(base, gone);
+   _settle();
+   _filter_expect(filter, down, 3);
+   _value_add(base, 4);
+   _settle();
+   _filter_expect(filter, down, 3);
+   gone = efl_model_child_add(base);
+   efl_model_property_set(gone, "value", eina_value_int_new(7));
+   _settle();
+   efl_model_child_del(base, gone);
+   _settle();
+   _filter_expect(filter, down, 3);
+
+   efl_unref(filter);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+typedef struct _Filter_Index_Heard Filter_Index_Heard;
+struct _Filter_Index_Heard
+{
+   Filter_Batches seen;
+   unsigned int told_early, told;
+};
+
+static void
+_filter_index_cb(void *data, const Efl_Event *event)
+{
+   const Efl_Model_Property_Event *ev = event->info;
+   Filter_Index_Heard *heard = data;
+   Eina_Array_Iterator iterator;
+   const char *property;
+   unsigned int i;
+
+   EINA_ARRAY_ITER_NEXT(ev->changed_properties, i, property, iterator)
+     {
+        if (!eina_streq(property, "child.index")) continue;
+        if (!heard->seen.batches) heard->told_early++;
+        heard->told++;
+     }
+}
+
+// A child hears of its new index once the filter has told of the reorder
+EFL_START_TEST(efl_test_filter_model_index_told_after_reorder)
+{
+   Filter_Index_Heard heard = { 0 };
+   Pending_Slice first;
+   Eo *base, *sorted, *filter;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _value_add(base, 3);
+   _value_add(base, 5);
+   _value_add(base, 1);
+   sorted = _value_sorted_new(base);
+   filter = _filter_new(sorted, _odd_filter_cb);
+   _settle();
+   _pending_slice_get(filter, 0, 1, &first);
+   _pending_slice_wait(&first);
+   efl_event_callback_add(filter, EFL_MODEL_EVENT_CHILDREN_CHANGED, _filter_batches_cb, &heard.seen);
+   efl_event_callback_add(first.kids[0], EFL_MODEL_EVENT_PROPERTIES_CHANGED,
+                          _filter_index_cb, &heard);
+
+   efl_sortable_model_sort_keys_clear(sorted);
+   efl_sortable_model_sort_key_append(sorted, "value", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_update(sorted);
+   _settle();
+
+   ck_assert_uint_ge(heard.told, 1);
+   ck_assert_uint_eq(heard.told_early, 0);
+
+   _pending_slice_unref(&first);
+   efl_unref(filter);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+// Rows the filter has not answered for follow the source as well
+EFL_START_TEST(efl_test_filter_model_reorder_while_answering)
+{
+   const int down[] = { 3, 2 };
+   Eo *base, *sorted, *filter;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   _value_add(base, 2);
+   sorted = _value_sorted_new(base);
+   filter = _filter_new(sorted, _held_filter_cb);
+   _settle();
+   _value_add(base, 1);
+   _value_add(base, 3);
+   _settle();
+
+   efl_sortable_model_sort_keys_clear(sorted);
+   efl_sortable_model_sort_key_append(sorted, "value", EINA_TRUE, EINA_FALSE);
+   efl_sortable_model_sort_update(sorted);
+   _settle();
+   _held_decide(3, EINA_TRUE);
+   _held_decide(2, EINA_TRUE);
+   _held_decide(1, EINA_FALSE);
+   _settle();
+   _filter_expect(filter, down, 2);
+
+   efl_unref(filter);
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
 typedef struct _Filter_Reentry Filter_Reentry;
 struct _Filter_Reentry
 {
@@ -7120,6 +7259,9 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_filter_model_count_known);
    tcase_add_test(tc, efl_test_filter_model_nested_slice);
    tcase_add_test(tc, efl_test_filter_model_one_batch_per_source_batch);
+   tcase_add_test(tc, efl_test_filter_model_follows_source_reorder);
+   tcase_add_test(tc, efl_test_filter_model_index_told_after_reorder);
+   tcase_add_test(tc, efl_test_filter_model_reorder_while_answering);
    tcase_add_test(tc, efl_test_filter_model_row_removed_from_child_added);
    tcase_add_test(tc, efl_test_sorted_model_removed_row_gone);
    tcase_add_test(tc, efl_test_sorted_model_remove_while_slice_pending);

@@ -63,6 +63,8 @@ struct _Efl_Filter_Model_Data
    // Efl_Filter_Removed, removals made while a batch was raised
    Eina_List *removed;
    const Efl_Model_Children_Event *replaying; // the one of those being raised
+   // Children given out that moved, to be told so after their batch
+   Eina_List *reindexed;
 
    unsigned int counted;
    unsigned int initial_count;
@@ -74,6 +76,9 @@ struct _Efl_Filter_Model_Data
    Eina_Bool announcing : 1;     // rows are being told of one by one, ahead of their batch
    Eina_Bool processed : 1;
 };
+
+static Eina_Bool
+_filter_changes_raise(Eo *obj, Efl_Filter_Model_Data *pd);
 
 static Eina_Rbtree_Direction
 _filter_mapping_cmp_cb(const Eina_Rbtree *left, const Eina_Rbtree *right, void *data EINA_UNUSED)
@@ -154,19 +159,13 @@ _filter_mapping_add(Efl_Filter_Model_Data *pd, unsigned int original)
    return mapping;
 }
 
-// The rows shown past index moved one further: tell those who hold them
+// The rows shown past index moved one further: those who hold them are told
 static void
-_filter_children_moved(Eo *obj, unsigned int index)
+_filter_children_moved(Eo *obj, Efl_Filter_Model_Data *pd, unsigned int index)
 {
-   Eina_Array moved;
-   Eina_Array_Iterator iterator;
    Eina_Iterator *it;
    Eo *child;
-   unsigned int i;
 
-   eina_array_step_set(&moved, sizeof (Eina_Array), 8);
-
-   // Collected first, as a listener may add or delete children
    it = efl_children_iterator_new(obj);
    EINA_ITERATOR_FOREACH(it, child)
      {
@@ -179,16 +178,36 @@ _filter_children_moved(Eo *obj, unsigned int index)
         at = efl_composite_model_index_get(child);
         if ((at == FILTER_NO_INDEX) || (at <= index)) continue;
 
-        eina_array_push(&moved, efl_ref(child));
+        pd->reindexed = eina_list_append(pd->reindexed, efl_ref(child));
      }
    eina_iterator_free(it);
 
-   EINA_ARRAY_ITER_NEXT(&moved, i, child, iterator)
+}
+
+/* Raises what is pending, then tells the children that moved where they are:
+ * whoever hears it can then ask the filter. */
+static Eina_Bool
+_filter_changes_raise(Eo *obj, Efl_Filter_Model_Data *pd)
+{
+   Eina_Bool told;
+   Eo *child;
+
+   efl_ref(obj);
+   told = _efl_model_children_changes_raise(&pd->changes, obj);
+   // A call further down the stack is raising, and tells once it is done
+   if (!pd->changes.raising)
      {
-        efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
-        efl_unref(child);
+        while (pd->reindexed)
+          {
+             child = eina_list_data_get(pd->reindexed);
+             pd->reindexed = eina_list_remove_list(pd->reindexed, pd->reindexed);
+             efl_model_properties_changed(child, EFL_COMPOSITE_MODEL_CHILD_INDEX);
+             efl_unref(child);
+          }
      }
-   eina_array_flush(&moved);
+   efl_unref(obj);
+
+   return told;
 }
 
 static void
@@ -359,8 +378,8 @@ _filter_batch_apply(Eo *obj, Efl_Filter_Model_Data *pd, Efl_Filter_Batch *batch)
 
    // Once for the whole batch, so that filling it stays linear
    if (moved_after != FILTER_NO_INDEX)
-     _filter_children_moved(obj, moved_after);
-   _efl_model_children_changes_raise(&pd->changes, obj);
+     _filter_children_moved(obj, pd, moved_after);
+   _filter_changes_raise(obj, pd);
    _filter_count_settle(obj, pd);
 }
 
@@ -633,6 +652,120 @@ EFL_CALLBACKS_ARRAY_DEFINE(filters_callbacks,
                            { EFL_MODEL_EVENT_CHILD_ADDED, _efl_filter_model_child_added },
                            { EFL_MODEL_EVENT_CHILD_REMOVED, _efl_filter_model_child_removed });
 
+static int
+_filter_mapping_original_cmp(const void *a, const void *b)
+{
+   const Efl_Filter_Model_Mapping *ma = *(const Efl_Filter_Model_Mapping * const *) a;
+   const Efl_Filter_Model_Mapping *mb = *(const Efl_Filter_Model_Mapping * const *) b;
+
+   return (ma->original > mb->original) - (ma->original < mb->original);
+}
+
+// The children given out that moved are told where they are
+static void
+_filter_children_reordered(Eo *obj, Efl_Filter_Model_Data *pd,
+                           const unsigned int *moved, unsigned int count)
+{
+   Eina_Bool *changed;
+   Eina_Iterator *it;
+   Eo *child;
+   unsigned int i;
+
+   changed = calloc(count, sizeof (Eina_Bool));
+   if (!changed) return;
+   for (i = 0; i < count; i++)
+     {
+        if (moved[i] != i) changed[moved[i]] = EINA_TRUE;
+     }
+
+   it = efl_children_iterator_new(obj);
+   EINA_ITERATOR_FOREACH(it, child)
+     {
+        Efl_Filter_Model_Data *cpd;
+        unsigned int at;
+
+        if (!efl_isa(child, EFL_FILTER_MODEL_CLASS)) continue;
+        cpd = efl_data_scope_get(child, EFL_FILTER_MODEL_CLASS);
+        if (!cpd->self) continue;
+        at = efl_composite_model_index_get(child);
+        if ((at >= count) || !changed[at]) continue;
+
+        pd->reindexed = eina_list_append(pd->reindexed, efl_ref(child));
+     }
+   eina_iterator_free(it);
+   free(changed);
+}
+
+// Where the source now has the row it had at `index`
+static unsigned int
+_filter_source_index_follow(const Efl_Model_Children_Step *step, unsigned int index)
+{
+   const unsigned int *moved = step->moved.mem;
+
+   if ((index == FILTER_NO_INDEX) || (index < step->index) ||
+       ((index - step->index) >= step->removed))
+     return index;
+
+   return moved[index - step->index];
+}
+
+/* The source changed the order of its rows: the rows waiting, and the ones
+ * shown, follow, and the latter are shown in the new order of the source. */
+static void
+_filter_source_reorder(Eo *obj, Efl_Filter_Model_Data *pd,
+                       const Efl_Model_Children_Step *step)
+{
+   Efl_Filter_Model_Mapping *mapping, **all;
+   Efl_Filter_Request *r;
+   Eina_Iterator *it;
+   unsigned int *moved;
+   unsigned int i, n = 0, count = pd->filter.count;
+
+   if (step->index < pd->source_known)
+     {
+        if (pd->source_known < (step->index + step->removed))
+          pd->source_known = step->index + step->removed;
+     }
+   EINA_INLIST_FOREACH(pd->requests, r)
+     {
+        r->index = _filter_source_index_follow(step, r->index);
+     }
+   for (i = 0; i < pd->initial_count; i++)
+     {
+        pd->initial[i] = _filter_source_index_follow(step, pd->initial[i]);
+     }
+
+   if (!count) return;
+   all = malloc(count * sizeof (Efl_Filter_Model_Mapping *));
+   moved = malloc(count * sizeof (unsigned int));
+   if (!all || !moved) goto end;
+
+   it = eina_rbtree_iterator_prefix(pd->mapping);
+   EINA_ITERATOR_FOREACH(it, mapping)
+     {
+        mapping->original = _filter_source_index_follow(step, mapping->original);
+        all[n++] = mapping;
+     }
+   eina_iterator_free(it);
+
+   qsort(all, n, sizeof (Efl_Filter_Model_Mapping *), _filter_mapping_original_cmp);
+   pd->mapping = NULL;
+   for (i = 0; i < n; i++)
+     {
+        moved[all[i]->mapped] = i;
+        all[i]->mapped = i;
+        pd->mapping = eina_rbtree_inline_insert(pd->mapping, EINA_RBTREE_GET(all[i]),
+                                                _filter_mapping_cmp_cb, NULL);
+     }
+
+   _efl_model_children_changes_reorder(&pd->changes, 0, moved, n);
+   _filter_children_reordered(obj, pd, moved, n);
+
+ end:
+   free(all);
+   free(moved);
+}
+
 /* The batch of the source is in its indices: the one in the filter's is raised
  * in its place, with the rows it added once the filter has answered for them. */
 static void
@@ -641,18 +774,29 @@ _efl_filter_model_source_children_changed(void *data, const Efl_Event *event)
    Eo *obj = data;
    Efl_Filter_Model_Data *pd = efl_data_scope_get(obj, EFL_FILTER_MODEL_CLASS);
    const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
    Efl_Filter_Batch *batch = pd->open;
+   unsigned int i;
 
    pd->source_batched = _efl_model_children_steps_count_changed(steps);
    pd->open = NULL;
    if (batch) batch->closed = EINA_TRUE;
 
+   if (pd->counting_started)
+     {
+        for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+          {
+             if (!step[i].moved.len) continue;
+             _filter_source_reorder(obj, pd, step + i);
+          }
+     }
+
    // Told of by whoever is telling of rows one by one
    if (pd->announcing) return;
 
-   /* The rows that left are told of now; the rows that came are once the
-      filter has answered for them */
-   _efl_model_children_changes_raise(&pd->changes, obj);
+   /* The rows that left, and the new order of the ones there are, are told of
+      now; the rows that came are once the filter has answered for them */
+   _filter_changes_raise(obj, pd);
    if (batch && !batch->undecided)
      _filter_batch_apply(obj, pd, batch);
 }
@@ -672,7 +816,7 @@ _efl_filter_model_source_count_changed(void *data, const Efl_Event *event EINA_U
    // Told of by whoever is telling of rows one by one
    if (pd->announcing) return;
    // A source without batches: what is pending is raised here, count and all
-   if (_efl_model_children_changes_raise(&pd->changes, obj)) return;
+   if (_filter_changes_raise(obj, pd)) return;
 
    if (pd->counting_started)
      {
@@ -746,6 +890,11 @@ _efl_filter_model_efl_object_destructor(Eo *obj, Efl_Filter_Model_Data *pd)
      efl_event_callback_array_del(source, source_callbacks(), obj);
 
    eina_rbtree_delete(pd->mapping, _rbtree_free_cb, NULL);
+   while (pd->reindexed)
+     {
+        efl_unref(eina_list_data_get(pd->reindexed));
+        pd->reindexed = eina_list_remove_list(pd->reindexed, pd->reindexed);
+     }
    while (pd->removed)
      {
         Efl_Filter_Removed *later = eina_list_data_get(pd->removed);
@@ -932,9 +1081,9 @@ _efl_filter_model_array_result_request(Eo *o EINA_UNUSED, void *data, const Eina
 
    // Once for the whole listing, so that filling it stays linear
    if (moved_after != FILTER_NO_INDEX)
-     _filter_children_moved(o, moved_after);
+     _filter_children_moved(o, pd, moved_after);
 
-   _efl_model_children_changes_raise(&pd->changes, o);
+   _filter_changes_raise(o, pd);
    pd->listing = EINA_FALSE;
    _filter_count_settle(o, pd);
 
