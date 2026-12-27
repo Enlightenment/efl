@@ -258,8 +258,7 @@ _bench_index(void)
 }
 
 /* Efl.Boolean_Model: `m` rows inserted all over a model of `n` with a row marked
- * at the end, told of one by one or in one batch, as an emitter does: a
- * child,added for each, and children,changed. */
+ * at the end, told of one by one or in one batch of children,changed. */
 static void
 _bench_boolean_inserts(unsigned int n, unsigned int m, Eina_Bool one_batch)
 {
@@ -287,10 +286,8 @@ _bench_boolean_inserts(unsigned int n, unsigned int m, Eina_Bool one_batch)
    t0 = ecore_time_get();
    for (i = 0; i < m; i++)
      {
-        Efl_Model_Children_Event ev = { .index = steps[i].index };
         Eina_Slice slice = { sizeof (Efl_Model_Children_Step), { steps + i } };
 
-        efl_event_callback_call(base, EFL_MODEL_EVENT_CHILD_ADDED, &ev);
         if (!one_batch)
           efl_event_callback_call(base, EFL_MODEL_EVENT_CHILDREN_CHANGED, &slice);
      }
