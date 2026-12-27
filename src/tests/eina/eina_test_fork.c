@@ -743,6 +743,27 @@ _busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
 }
 
 static void
+_stringshare_op(EINA_UNUSED void *data, unsigned int i)
+{
+   char buf[16];
+   Eina_Stringshare *a, *b;
+
+   /* Lengths 1 to 8 reach the single, small and big paths. */
+   snprintf(buf, sizeof(buf), "%08x", i);
+   buf[1 + (i % 8)] = '\0';
+   a = eina_stringshare_add(buf);
+   b = eina_stringshare_add(buf);
+   eina_stringshare_del(a);
+   eina_stringshare_del(b);
+}
+
+EFL_START_TEST(eina_test_fork_stringshare_busy)
+{
+   ck_assert_uint_eq(_busy_fork_run(_stringshare_op, NULL), FORK_BUSY_FORKS);
+}
+EFL_END_TEST
+
+static void
 _log_print_cb_none(EINA_UNUSED const Eina_Log_Domain *d,
                    EINA_UNUSED Eina_Log_Level level,
                    EINA_UNUSED const char *file,
@@ -883,6 +904,7 @@ eina_test_fork(TCase *tc)
 # endif
    tcase_add_test(tc, eina_test_fork_child_with_busy_lock_tracking);
    tcase_add_test(tc, eina_test_fork_nested);
+   tcase_add_test(tc, eina_test_fork_stringshare_busy);
    tcase_add_test(tc, eina_test_fork_log_busy);
    tcase_add_test(tc, eina_test_fork_log_print_cb);
    tcase_add_test(tc, eina_test_fork_mempool_busy);

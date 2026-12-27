@@ -191,16 +191,23 @@ eina_fork_spinlock_participant_add(Eina_Fork_Group *group, Eina_Spinlock *spinlo
  * logger only. No other eina lock is taken under it, and eina_list users
  * allocate from mempools under any other lock, so the mempool group comes
  * right after the log one.
+ *
+ * share: the stringshare big and small locks are never held together, and
+ * neither is held while calling a mempool; only the logger is called under
+ * them. Nothing else nests with them, so the share group comes last.
  */
 Eina_Fork_Group *_eina_fork_group_log = NULL;
 Eina_Fork_Group *_eina_fork_group_mempool = NULL;
+Eina_Fork_Group *_eina_fork_group_share = NULL;
 
 Eina_Bool
 eina_fork_groups_init(void)
 {
    _eina_fork_group_log = eina_fork_group_add("eina.log");
    _eina_fork_group_mempool = eina_fork_group_add("eina.mempool");
-   if (!_eina_fork_group_log || !_eina_fork_group_mempool)
+   _eina_fork_group_share = eina_fork_group_add("eina.share");
+   if (!_eina_fork_group_log || !_eina_fork_group_mempool ||
+       !_eina_fork_group_share)
      goto fail;
    if (!eina_log_fork_init())
      goto fail;
@@ -215,8 +222,10 @@ Eina_Bool
 eina_fork_groups_shutdown(void)
 {
    if (_eina_fork_group_log) eina_log_fork_shutdown();
+   if (_eina_fork_group_share) eina_fork_group_del(_eina_fork_group_share);
    if (_eina_fork_group_mempool) eina_fork_group_del(_eina_fork_group_mempool);
    if (_eina_fork_group_log) eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_share = NULL;
    _eina_fork_group_mempool = NULL;
    _eina_fork_group_log = NULL;
    return EINA_TRUE;

@@ -178,6 +178,7 @@ struct _Eina_Share_Common_Head
 Eina_Bool _share_common_threads_activated = EINA_FALSE;
 
 static Eina_Spinlock _mutex_big;
+static Eina_Fork_Participant *_share_fork_participant = NULL;
 
 #ifdef EINA_STRINGSHARE_USAGE
 
@@ -628,6 +629,19 @@ eina_share_common_init(Eina_Share **_share,
      return EINA_TRUE;
 
    eina_spinlock_new(&_mutex_big);
+   /* Lock: _mutex_big. Bounded: held around the string table and malloc,
+    * and the logger, bounded by its print callback contract. */
+   _share_fork_participant =
+      eina_fork_participant_add(_eina_fork_group_share,
+                                eina_fork_spinlock_prepare,
+                                eina_fork_spinlock_parent,
+                                eina_fork_spinlock_child,
+                                (void *)&_mutex_big);
+   if (!_share_fork_participant)
+     {
+        eina_spinlock_free(&_mutex_big);
+        goto on_error;
+     }
    return EINA_TRUE;
 
  on_error:
@@ -678,6 +692,8 @@ eina_share_common_shutdown(Eina_Share **_share)
    if (--_eina_share_common_count != 0)
      return EINA_TRUE;
 
+   eina_fork_participant_del(_share_fork_participant);
+   _share_fork_participant = NULL;
    eina_spinlock_free(&_mutex_big);
 
    return EINA_TRUE;

@@ -168,6 +168,7 @@ void eina_cpu_count_internal(void);
  * participants to the group of its lock nesting level. */
 extern Eina_Fork_Group *_eina_fork_group_log;
 extern Eina_Fork_Group *_eina_fork_group_mempool;
+extern Eina_Fork_Group *_eina_fork_group_share;
 
 Eina_Bool eina_fork_groups_init(void);
 Eina_Bool eina_fork_groups_shutdown(void);

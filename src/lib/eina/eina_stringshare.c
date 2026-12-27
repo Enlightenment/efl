@@ -65,6 +65,7 @@ static const char EINA_MAGIC_STRINGSHARE_NODE_STR[] = "Eina Stringshare Node";
 
 extern Eina_Bool _share_common_threads_activated;
 static Eina_Spinlock _mutex_small;
+static Eina_Fork_Participant *_small_fork_participant = NULL;
 
 /* Stringshare optimizations */
 static const unsigned char _eina_stringshare_single[512] = {
@@ -365,11 +366,22 @@ error:
    CRI("EEEK trying to del non-shared stringshare \"%s\"", str);
 }
 
-static void
+static Eina_Bool
 _eina_stringshare_small_init(void)
 {
    eina_spinlock_new(&_mutex_small);
    memset(&_eina_small_share, 0, sizeof(_eina_small_share));
+   /* Lock: _mutex_small. Bounded: held around the small string buckets and
+    * malloc, and the logger, bounded by its print callback contract. */
+   _small_fork_participant =
+      eina_fork_participant_add(_eina_fork_group_share,
+                                eina_fork_spinlock_prepare,
+                                eina_fork_spinlock_parent,
+                                eina_fork_spinlock_child,
+                                (void *)&_mutex_small);
+   if (_small_fork_participant) return EINA_TRUE;
+   eina_spinlock_free(&_mutex_small);
+   return EINA_FALSE;
 }
 
 static void
@@ -400,6 +412,8 @@ _eina_stringshare_small_shutdown(void)
         *p_bucket = NULL;
      }
 
+   eina_fork_participant_del(_small_fork_participant);
+   _small_fork_participant = NULL;
    eina_spinlock_free(&_mutex_small);
 }
 
@@ -488,8 +502,12 @@ eina_stringshare_init(void)
                                 EINA_MAGIC_STRINGSHARE_NODE,
                                 EINA_MAGIC_STRINGSHARE_NODE_STR);
    if (ret)
-     _eina_stringshare_small_init();
-   else
+     {
+        ret = _eina_stringshare_small_init();
+        if (!ret)
+          eina_share_common_shutdown(&stringshare_share);
+     }
+   if (!ret)
      {
         eina_log_domain_unregister(_eina_share_stringshare_log_dom);
         _eina_share_stringshare_log_dom = -1;
