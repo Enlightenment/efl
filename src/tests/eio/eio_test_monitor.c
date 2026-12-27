@@ -1301,6 +1301,74 @@ EFL_START_TEST(eio_test_monitor_poll_del_while_scanning)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Eio_Monitor *monitor;
+   const char *path;
+   double limit;
+} Poll_Context_Wait;
+
+static Eina_Bool
+_poll_context_check(void *data)
+{
+   Poll_Context_Wait *wait = data;
+
+   if ((!eio_monitor_has_context(wait->monitor, wait->path)) &&
+       (ecore_time_get() < wait->limit))
+     return ECORE_CALLBACK_RENEW;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Runs the loop until the monitor has the context of path, for 200 ms at
+ * most, and tells whether it has it */
+static Eina_Bool
+_poll_context_wait(Eio_Monitor *monitor, const char *path)
+{
+   Poll_Context_Wait wait = { monitor, path, ecore_time_get() + 0.2 };
+
+   ecore_timer_add(0.001, _poll_context_check, &wait);
+   ecore_main_loop_begin();
+   return eio_monitor_has_context(monitor, path);
+}
+
+/* A directory gone when the first scan of its poll monitor runs, back for
+ * the next one: that one is where the context of its files comes from. */
+EFL_START_TEST(eio_test_monitor_poll_context_late_directory)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   char dir[PATH_MAX];
+   char away[PATH_MAX];
+   char kept[PATH_MAX + 8];
+   int tries, missed = 0;
+   int fd;
+
+   snprintf(dir, sizeof(dir), "%s/late", dirname);
+   snprintf(away, sizeof(away), "%s/away", dirname);
+   snprintf(kept, sizeof(kept), "%s/kept", dir);
+   ck_assert_int_eq(mkdir(dir, 0700), 0);
+   fd = open(kept, O_CREAT | O_WRONLY, 0600);
+   ck_assert_int_ge(fd, 0);
+   close(fd);
+
+   setenv("EIO_MONITOR_POLL", "1", 1);
+   eio_monitoring_interval_set(0.001);
+   for (tries = 0; (tries < 500) && (!missed); tries++)
+     {
+        Eio_Monitor *monitor = _poll_monitor_add_flipping(dir, away);
+
+        if (!_poll_context_wait(monitor, kept)) missed++;
+        eio_monitor_del(monitor);
+     }
+   ck_assert_msg(!missed, "no context of %s after %d monitors", kept, tries);
+
+   /* the interval eio_suite.c sets for the run */
+   eio_monitoring_interval_set(0.05);
+   unsetenv("EIO_MONITOR_POLL");
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+
 /////// fork
 
 typedef struct
@@ -1721,6 +1789,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
    tcase_add_test(tc, eio_test_monitor_poll_has_context);
    tcase_add_test(tc, eio_test_monitor_poll_del_while_scanning);
+   tcase_add_test(tc, eio_test_monitor_poll_context_late_directory);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_watches);
    tcase_add_test(tc, eio_test_monitor_fork_reset_after_failed_init);
    tcase_add_test(tc, eio_test_monitor_fork_reset_keeps_shared_watch);

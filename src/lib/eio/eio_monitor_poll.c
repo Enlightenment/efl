@@ -244,13 +244,15 @@ _eio_monitor_fallback_heavy_cb(void *data, Ecore_Thread *thread)
    backend->initialised = EINA_TRUE;
 }
 
-/* On the loop, once the first scan made the children. */
+/* On the loop, once the first scan that found the path made the children:
+ * the one of eio_monitor_add() does not when the path is gone by then. */
 static void
 _eio_monitor_fallback_context_fill(Eio_Monitor_Backend *backend)
 {
    Eina_Iterator *it;
    const char *path;
 
+   if ((backend->context) || (!backend->initialised)) return;
    backend->context = eina_hash_string_superfast_new(NULL);
    it = eina_hash_iterator_key_new(backend->children);
    EINA_ITERATOR_FOREACH(it, path)
@@ -274,6 +276,7 @@ _eio_monitor_fallback_end_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
      }
    /* indicates eio shutdown is in progress */
    if (!timer_hash) return;
+   _eio_monitor_fallback_context_fill(backend);
    backend->timer = ecore_timer_add(fallback_interval, _eio_monitor_fallback_timer_cb, backend);
    eina_hash_set(timer_hash, &backend, backend->timer);
 }
@@ -294,6 +297,7 @@ _eio_monitor_fallback_cancel_cb(void *data, Ecore_Thread *thread EINA_UNUSED)
      }
    /* indicates eio shutdown is in progress */
    if (!timer_hash) return;
+   _eio_monitor_fallback_context_fill(backend);
    backend->timer = ecore_timer_add(fallback_interval, _eio_monitor_fallback_timer_cb, backend);
    eina_hash_set(timer_hash, &backend, backend->timer);
 }
@@ -400,7 +404,7 @@ eio_monitor_fallback_context_check(const Eio_Monitor *monitor, const char *path)
    Eio_Monitor_Backend *backend;
    EINA_SAFETY_ON_FALSE_RETURN_VAL(monitor->fallback, EINA_TRUE);
    backend = monitor->backend;
-   return !!eina_hash_find(backend->context, path);
+   return (backend->context) && (eina_hash_find(backend->context, path));
 }
 
 void
