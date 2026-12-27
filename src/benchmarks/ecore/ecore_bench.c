@@ -4,7 +4,8 @@
  * Three numbers are printed for each size: the first order, which has to
  * read every row; what a row that comes costs, from the moment the source
  * adds it to the moment the sorted model tells of it; and what a row that
- * goes costs, up to the answer to the next request for the children.
+ * goes costs, up to the answer to the next request for the children. Then
+ * what a burst of rows costs, up to the batch that tells of them all.
  *
  * efl_model_children_steps_apply: what moving an array with one element per
  * child through a batch of rows added or removed all over, or a reorder,
@@ -119,6 +120,47 @@ _bench(unsigned int n)
    efl_unref(sorted);
    efl_unref(base);
    free(rows);
+}
+
+/* What a burst of `m` rows into `n` costs: the source adds them all before
+ * the sorted model can order any. */
+static void
+_bench_burst(unsigned int n, unsigned int m)
+{
+   Eo *base, *sorted;
+   double t0, t1;
+   unsigned int i;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < n; i++)
+     {
+        _row_add(base, (int) ((i * 7919) % n));
+     }
+
+   sorted = efl_add_ref(EFL_SORTED_MODEL_CLASS, efl_main_loop_get(),
+                        efl_ui_view_model_set(efl_added, base));
+   efl_sortable_model_sort_key_append(sorted, "k", EINA_FALSE, EINA_FALSE);
+   efl_sortable_model_sort_update(sorted);
+   _children_ask(sorted);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _children_changed_cb, NULL);
+
+   t0 = ecore_time_get();
+   for (i = 0; i < m; i++)
+     {
+        _row_add(base, (int) ((i * 104729) % n));
+     }
+   _wait_heard();
+   t1 = ecore_time_get();
+
+   if (efl_model_children_count_get(sorted) != (n + m))
+     {
+        printf("sorted model burst: the rows are not all told of\n");
+        exit(1);
+     }
+   printf("sorted model, burst of %u rows into %u: %.2f ms\n", m, n, (t1 - t0) * 1000.0);
+
+   efl_unref(sorted);
+   efl_unref(base);
 }
 
 static Eina_Value
@@ -492,6 +534,10 @@ main(void)
 
    _bench(1000);
    _bench(10000);
+   _bench_burst(10000, 100);
+   _bench_burst(10000, 1000);
+   _bench_burst(10000, 10000);
+   _bench_burst(100000, 1000);
    _bench_index();
    _bench_steps_apply(1000, 10);
    _bench_steps_apply(10000, 10);

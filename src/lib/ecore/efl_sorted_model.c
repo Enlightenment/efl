@@ -94,6 +94,8 @@ struct _Efl_Sorted_Model_Data
    unsigned int  row_width;   /* how many values a row has: the keys it was made with */
    unsigned int  unannounced; /* how many rows the listeners were not told of */
    unsigned int  positions_count; /* how many source indices `positions` has room for */
+   unsigned int  source_span; /* no row or added child is at or past this source index */
+   unsigned int  told_prefix; /* the rows before this one are all announced */
 
    /* The index this child is presented at, when this object is one of the
       children rather than the model doing the sorting. */
@@ -175,6 +177,7 @@ _rows_free(Efl_Sorted_Model_Data *pd)
    pd->rows = NULL;
    pd->positions_valid = EINA_FALSE;
    pd->unannounced = 0;
+   pd->told_prefix = 0;
 }
 
 static unsigned int
@@ -303,7 +306,16 @@ _rows_told_before(Efl_Sorted_Model_Data *pd, unsigned int position)
 
    if (!pd->unannounced) return position;
 
-   for (i = 0; i < position; i++)
+   // Rows are announced from the front, so the prefix only moves forward
+   while (pd->told_prefix < position)
+     {
+        row = eina_inarray_nth(pd->rows, pd->told_prefix);
+        if (!row->announced) break;
+        pd->told_prefix++;
+     }
+
+   told = (pd->told_prefix < position) ? pd->told_prefix : position;
+   for (i = told; i < position; i++)
      {
         row = eina_inarray_nth(pd->rows, i);
         if (row->announced) told++;
@@ -320,6 +332,14 @@ _sources_shift(Efl_Sorted_Model_Data *pd, unsigned int source, int by, Eina_Bool
    Efl_Sorted_Row *row;
    Efl_Sorted_Added *added;
    unsigned int i;
+
+   // Nothing is at or behind it: a source filled row by row is followed in linear time
+   if (source >= pd->source_span)
+     {
+        if (by > 0) pd->source_span = source + 1;
+        return;
+     }
+   pd->source_span += by;
 
    pd->positions_valid = EINA_FALSE;
    for (i = 0; i < _rows_count(pd); i++)
@@ -488,6 +508,7 @@ _efl_sorted_model_child_removed(void *data, const Efl_Event *event)
         _values_free(row->values, pd->row_width);
         eina_inarray_remove_at(pd->rows, position);
         pd->positions_valid = EINA_FALSE;
+        if (position < pd->told_prefix) pd->told_prefix--;
      }
 
    _sources_shift(pd, source, -1, EINA_FALSE);
@@ -1043,6 +1064,41 @@ _added_next_placed(Efl_Sorted_Model_Data *pd)
    return NULL;
 }
 
+static const unsigned int *_sorting_positions;
+
+static int
+_added_position_cmp(const void *a, const void *b)
+{
+   const Efl_Sorted_Added *aa = EINA_INLIST_CONTAINER_GET(a, Efl_Sorted_Added);
+   const Efl_Sorted_Added *ab = EINA_INLIST_CONTAINER_GET(b, Efl_Sorted_Added);
+   unsigned int pa, pb;
+
+   // The ones without a place keep theirs, behind the ones that have one
+   pa = aa->placed ? _sorting_positions[aa->source] : SORTED_NO_INDEX;
+   pb = ab->placed ? _sorting_positions[ab->source] : SORTED_NO_INDEX;
+
+   return (pa > pb) - (pa < pb);
+}
+
+/* The children that wait are told of in the order they are shown, so that
+ * each splice of the batch goes behind the ones before it. */
+static void
+_added_sort(Efl_Sorted_Model_Data *pd)
+{
+   Efl_Sorted_Added *added;
+
+   if (!pd->added || !_rows_positions_make(pd)) return;
+
+   EINA_INLIST_FOREACH(pd->added, added)
+     {
+        if (added->placed && (added->source >= pd->positions_count)) return;
+     }
+
+   _sorting_positions = pd->positions;
+   pd->added = eina_inlist_sort(pd->added, _added_position_cmp);
+   _sorting_positions = NULL;
+}
+
 /* Raises child,added for every child that waits for it, one after the other:
  * each at the index it has among the children that were told of before it,
  * which is looked at as its turn comes, as a listener that adds or removes
@@ -1056,6 +1112,7 @@ _added_announce(Eo *obj, Efl_Sorted_Model_Data *pd)
    Efl_Sorted_Row *row;
    unsigned int position;
 
+   _added_sort(pd);
    while ((added = _added_next_placed(pd)))
      {
         Efl_Model_Children_Event ev;
@@ -1391,6 +1448,7 @@ _rows_replace(Efl_Sorted_Model_Data *pd, Efl_Sorted_Request *req, unsigned int t
    _rows_free(pd);
    pd->rows = rows;
    pd->row_width = req->width;
+   pd->source_span = total;
    for (i = 0; i < total; i++)
      {
         if (!req->work[i].announced) pd->unannounced++;
@@ -1408,28 +1466,71 @@ _rows_replace(Efl_Sorted_Model_Data *pd, Efl_Sorted_Request *req, unsigned int t
    return EINA_TRUE;
 }
 
-/* The rows that waited are put where the values the order was made with say,
- * one after the other. */
+/* Merges `count` sorted rows into the ones there are, from the back so that
+ * each row moves once. */
+static Eina_Bool
+_rows_merge(Efl_Sorted_Model_Data *pd, const Efl_Sorted_Row *work, unsigned int count)
+{
+   Efl_Sorted_Row *rows;
+   unsigned int old = _rows_count(pd);
+
+   if (!eina_inarray_resize(pd->rows, old + count)) return EINA_FALSE;
+   rows = eina_inarray_nth(pd->rows, 0);
+
+   while (count)
+     {
+        unsigned int low = 0, high = old;
+
+        while (low < high)
+          {
+             unsigned int middle = low + ((high - low) / 2);
+
+             if (_sort_rows_cb(rows + middle, work + count - 1) > 0)
+               high = middle;
+             else
+               low = middle + 1;
+          }
+
+        memmove(rows + low + count, rows + low, (old - low) * sizeof (Efl_Sorted_Row));
+        rows[low + count - 1] = work[count - 1];
+        old = low;
+        count--;
+     }
+
+   return EINA_TRUE;
+}
+
+/* The rows that waited are put where the values the order was made with say. */
 static void
 _rows_insert(Efl_Sorted_Model_Data *pd, Efl_Sorted_Request *req)
 {
    Efl_Sorted_Added *added;
-   unsigned int n = 0;
+   unsigned int i, n = 0;
 
-   _sorting_keys = pd->keys;
    EINA_INLIST_FOREACH(pd->added, added)
      {
         if (added->placed) continue;
-        req->work[n].announced = EINA_FALSE;
-        if (eina_inarray_insert_sorted(pd->rows, req->work + n, _sort_rows_cb) >= 0)
-          pd->unannounced++;
-        else
-          _values_free(req->work[n].values, req->width);
+        req->work[n++].announced = EINA_FALSE;
         added->placed = EINA_TRUE;
-        n++;
      }
-   _sorting_keys = NULL;
+
+   if (n)
+     {
+        _sorting_keys = pd->keys;
+        qsort(req->work, n, sizeof (Efl_Sorted_Row), _sort_rows_cb);
+        if (_rows_merge(pd, req->work, n))
+          pd->unannounced += n;
+        else
+          {
+             for (i = 0; i < n; i++)
+               {
+                  _values_free(req->work[i].values, req->width);
+               }
+          }
+        _sorting_keys = NULL;
+     }
    pd->positions_valid = EINA_FALSE;
+   pd->told_prefix = 0;
 
    _request_work_child_free(req);
    free(req->work);

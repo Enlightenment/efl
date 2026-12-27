@@ -2858,17 +2858,18 @@ EFL_START_TEST(efl_test_sorted_model_events_in_a_burst)
    _sorted_turns();
 
    /* The 30 and the 20 are told at once, where they were shown, and the
-      rows that came are told when the order is known, after them: the 45
-      goes between the 40 and the 50, then the 25 in front of all of them. */
+      rows that came are told when the order is known, after them and in the
+      order they are shown: the 25 in front of all of them, then the 45
+      between the 40 and the 50. */
    ck_assert_uint_eq(told.len, 4);
    ck_assert(told.what[0] == 'r');
    ck_assert_uint_eq(told.index[0], 1);
    ck_assert(told.what[1] == 'r');
    ck_assert_uint_eq(told.index[1], 0);
    ck_assert(told.what[2] == 'a');
-   ck_assert_uint_eq(told.index[2], 1);
+   ck_assert_uint_eq(told.index[2], 0);
    ck_assert(told.what[3] == 'a');
-   ck_assert_uint_eq(told.index[3], 0);
+   ck_assert_uint_eq(told.index[3], 2);
 
    _sorted_rows_get(sorted, 4, "pos", &rows);
    ck_assert(!rows.failed);
@@ -3517,22 +3518,22 @@ EFL_START_TEST(efl_test_sorted_model_unannounced_row_removed_from_child_added)
 
    base = _sorted_reenter_setup(&heard, kids, &sorted);
 
-   _sorted_add_k(base, 35, 5);
+   _sorted_add_k(base, 25, 5);
    eina_value_setup(&v, EINA_VALUE_TYPE_INT);
-   eina_value_set(&v, 25);
+   eina_value_set(&v, 35);
    heard.victim = _sorted_row_add(base, "k", &v, 6);
    eina_value_flush(&v);
    _sorted_turns();
 
    ck_assert_uint_eq(heard.told.len, 1);
    ck_assert(heard.told.what[0] == 'a');
-   ck_assert_uint_eq(heard.told.index[0], 3);
+   ck_assert_uint_eq(heard.told.index[0], 2);
 
    _sorted_rows_get(sorted, 6, "pos", &rows);
    ck_assert(!rows.failed);
    ck_assert_uint_eq(rows.len, 6);
-   ck_assert_int_eq(rows.values[2], 2);
-   ck_assert_int_eq(rows.values[3], 5);
+   ck_assert_int_eq(rows.values[2], 5);
+   ck_assert_int_eq(rows.values[3], 2);
 
    efl_unref(sorted);
    efl_unref(base);
@@ -3550,7 +3551,7 @@ EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
 
    base = _sorted_reenter_setup(&heard, kids, &sorted);
 
-   /* 35 is told first and 15 after it, and the 50 leaves from the first. */
+   /* 15 is told first and 35 after it, and the 50 leaves from the first. */
    _sorted_add_k(base, 35, 5);
    _sorted_add_k(base, 15, 6);
    heard.victim = kids[0];
@@ -3558,11 +3559,11 @@ EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
 
    ck_assert_uint_eq(heard.told.len, 3);
    ck_assert(heard.told.what[0] == 'a');
-   ck_assert_uint_eq(heard.told.index[0], 3);
+   ck_assert_uint_eq(heard.told.index[0], 1);
    ck_assert(heard.told.what[1] == 'r');
    ck_assert_uint_eq(heard.told.index[1], 5);
    ck_assert(heard.told.what[2] == 'a');
-   ck_assert_uint_eq(heard.told.index[2], 1);
+   ck_assert_uint_eq(heard.told.index[2], 4);
 
    _sorted_rows_get(sorted, 6, "pos", &rows);
    ck_assert(!rows.failed);
@@ -3570,6 +3571,67 @@ EFL_START_TEST(efl_test_sorted_model_known_row_removed_from_child_added)
    ck_assert_int_eq(rows.values[1], 6);
    ck_assert_int_eq(rows.values[4], 5);
    ck_assert_int_eq(rows.values[5], 1);
+
+   efl_unref(sorted);
+   efl_unref(base);
+}
+EFL_END_TEST
+
+static void
+_sorted_burst_heard(void *data, const Efl_Event *event)
+{
+   unsigned int *added = data;
+   const Eina_Slice *steps = event->info;
+   const Efl_Model_Children_Step *step = steps->mem;
+   unsigned int i, end = 0;
+
+   // One batch, its splices ascending and not overlapping
+   ck_assert_uint_eq(*added, 0);
+   for (i = 0; i < EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step); i++)
+     {
+        ck_assert_uint_eq(step[i].removed, 0);
+        ck_assert_uint_eq(step[i].moved.len, 0);
+        ck_assert_uint_ge(step[i].index, end);
+        end = step[i].index + step[i].added;
+        *added += step[i].added;
+     }
+}
+
+// Rows added all at once are one batch, and each goes where its key says
+EFL_START_TEST(efl_test_sorted_model_burst_merges)
+{
+   Sorted_Rows rows;
+   Eo *base, *sorted;
+   unsigned int i, added = 0;
+
+   base = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 20; i++)
+     {
+        _sorted_add_k(base, (int) (i * 6), i);
+     }
+   sorted = _sorted_ascending_k(base);
+   efl_sortable_model_sort_update(sorted);
+   _sorted_rows_get(sorted, 20, "pos", &rows);
+   efl_event_callback_add(sorted, EFL_MODEL_EVENT_CHILDREN_CHANGED, _sorted_burst_heard, &added);
+
+   // Keys falling between, before and after the ones there are
+   for (i = 0; i < 44; i++)
+     {
+        int k = (int) ((i * 29) % 131) - 7;
+
+        if (!(k % 6) && (k >= 0) && (k < 120)) k += 131;
+        _sorted_add_k(base, k, 100 + i);
+     }
+   _sorted_turns();
+
+   ck_assert_uint_eq(added, 44);
+   _sorted_rows_get(sorted, 64, "k", &rows);
+   ck_assert(!rows.failed);
+   ck_assert_uint_eq(rows.len, 64);
+   for (i = 1; i < rows.len; i++)
+     {
+        ck_assert_int_lt(rows.values[i - 1], rows.values[i]);
+     }
 
    efl_unref(sorted);
    efl_unref(base);
@@ -6552,6 +6614,7 @@ efl_test_case_boolean_model(TCase *tc)
    tcase_add_test(tc, efl_test_sorted_model_string_and_stringshare);
    tcase_add_test(tc, efl_test_sorted_model_child_added_shown_index);
    tcase_add_test(tc, efl_test_sorted_model_events_in_a_burst);
+   tcase_add_test(tc, efl_test_sorted_model_burst_merges);
    tcase_add_test(tc, efl_test_sorted_model_events_without_keys);
    tcase_add_test(tc, efl_test_sorted_model_children_changed);
    tcase_add_test(tc, efl_test_sorted_model_children_changed_unordered);
