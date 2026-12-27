@@ -194,11 +194,21 @@ eina_fork_spinlock_participant_add(Eina_Fork_Group *group, Eina_Spinlock *spinlo
  *
  * share: the stringshare big and small locks are never held together, and
  * neither is held while calling a mempool; only the logger is called under
- * them. Nothing else nests with them, so the share group comes last.
+ * them. Nothing else nests with them.
+ *
+ * misc: the locks of the small modules (errno messages, tmpstr, rectangle
+ * trash, safepointer table, module builtins, rbtree iterator trash, evlog
+ * buffers, promise tracks, thread queue block pool). Each is held around a
+ * few pointer updates, malloc(), mmap() or the mempool and hash calls those
+ * make, and the logger. None of them calls into another one or into a share
+ * lock, so they do not nest with each other and come after the share group,
+ * which is not nested with them either: only their own use of the mempool
+ * and log groups matters.
  */
 Eina_Fork_Group *_eina_fork_group_log = NULL;
 Eina_Fork_Group *_eina_fork_group_mempool = NULL;
 Eina_Fork_Group *_eina_fork_group_share = NULL;
+Eina_Fork_Group *_eina_fork_group_misc = NULL;
 
 Eina_Bool
 eina_fork_groups_init(void)
@@ -206,10 +216,13 @@ eina_fork_groups_init(void)
    _eina_fork_group_log = eina_fork_group_add("eina.log");
    _eina_fork_group_mempool = eina_fork_group_add("eina.mempool");
    _eina_fork_group_share = eina_fork_group_add("eina.share");
+   _eina_fork_group_misc = eina_fork_group_add("eina.misc");
    if (!_eina_fork_group_log || !_eina_fork_group_mempool ||
-       !_eina_fork_group_share)
+       !_eina_fork_group_share || !_eina_fork_group_misc)
      goto fail;
    if (!eina_log_fork_init())
+     goto fail;
+   if (!eina_freeq_fork_init())
      goto fail;
    return EINA_TRUE;
 
@@ -222,9 +235,12 @@ Eina_Bool
 eina_fork_groups_shutdown(void)
 {
    if (_eina_fork_group_log) eina_log_fork_shutdown();
+   if (_eina_fork_group_misc) eina_freeq_fork_shutdown();
+   if (_eina_fork_group_misc) eina_fork_group_del(_eina_fork_group_misc);
    if (_eina_fork_group_share) eina_fork_group_del(_eina_fork_group_share);
    if (_eina_fork_group_mempool) eina_fork_group_del(_eina_fork_group_mempool);
    if (_eina_fork_group_log) eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_misc = NULL;
    _eina_fork_group_share = NULL;
    _eina_fork_group_mempool = NULL;
    _eina_fork_group_log = NULL;

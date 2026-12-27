@@ -654,6 +654,16 @@ EFL_START_TEST(eina_test_fork_nested)
 EFL_END_TEST
 
 #define FORK_BUSY_THREADS 4
+/* The slower tests fork less, and their children do less: every child of a
+ * busy run waits for the others to be scheduled, and the suite is killed
+ * after 180 s. */
+#define FORK_BRIEF_FORKS 50
+#define FORK_BRIEF_CHILD_OPS 250
+/* More threads than cores: one of them is often preempted inside a short
+ * critical section, which a fork then catches. Twice the cores is enough for
+ * that, and keeps the cost of a child, which waits to be scheduled among
+ * them, bounded when other runs share the machine. */
+#define FORK_BUSY_MANY_THREADS 64
 #define FORK_BUSY_FORKS 200
 #define FORK_BUSY_CHILD_OPS 1000
 
@@ -700,17 +710,21 @@ _busy_verdict_read(int fd)
  * @p op itself and reports 'K' through a pipe. Returns how many children
  * reported. */
 static unsigned int
-_busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
+_busy_fork_run_shaped(void (*op)(void *data, unsigned int i), void *data,
+                      unsigned int thread_count, unsigned int fork_count,
+                      unsigned int child_ops)
 {
    Fork_Busy busy = { op, data, 0 };
-   pthread_t threads[FORK_BUSY_THREADS];
+   pthread_t threads[FORK_BUSY_MANY_THREADS];
    unsigned int good = 0;
    int i;
 
-   for (i = 0; i < FORK_BUSY_THREADS; i++)
-     ck_assert_int_eq(pthread_create(&threads[i], NULL, _busy_run, &busy), 0);
+   for (i = 0; i < (int)thread_count; i++)
+     {
+        ck_assert_int_eq(pthread_create(&threads[i], NULL, _busy_run, &busy), 0);
+     }
 
-   for (i = 0; i < FORK_BUSY_FORKS; i++)
+   for (i = 0; i < (int)fork_count; i++)
      {
         int fds[2];
         pid_t pid;
@@ -723,8 +737,10 @@ _busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
              unsigned int j;
 
              close(fds[0]);
-             for (j = 0; j < FORK_BUSY_CHILD_OPS; j++)
-               op(data, j);
+             for (j = 0; j < child_ops; j++)
+               {
+                  op(data, j);
+               }
              if (write(fds[1], "K", 1) != 1) _exit(1);
              _exit(0);
           }
@@ -737,9 +753,18 @@ _busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
      }
 
    __atomic_store_n(&busy.stop, 1, __ATOMIC_RELAXED);
-   for (i = 0; i < FORK_BUSY_THREADS; i++)
-     pthread_join(threads[i], NULL);
+   for (i = 0; i < (int)thread_count; i++)
+     {
+        pthread_join(threads[i], NULL);
+     }
    return good;
+}
+
+static unsigned int
+_busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
+{
+   return _busy_fork_run_shaped(op, data, FORK_BUSY_THREADS, FORK_BUSY_FORKS,
+                                FORK_BUSY_CHILD_OPS);
 }
 
 static void
@@ -886,6 +911,397 @@ EFL_START_TEST(eina_test_fork_one_big_mempool_busy)
    _mempool_busy_run("one_big");
 }
 EFL_END_TEST
+
+static void
+_small_locks_cancel_cb(EINA_UNUSED void *data, EINA_UNUSED const Eina_Promise *p)
+{
+}
+
+static Eina_Future_Scheduler _small_locks_scheduler;
+
+static Eina_Future_Schedule_Entry _small_locks_entry =
+{
+   &_small_locks_scheduler
+};
+
+static Eina_Future_Schedule_Entry *
+_small_locks_schedule(EINA_UNUSED Eina_Future_Scheduler *scheduler,
+                      EINA_UNUSED Eina_Future_Scheduler_Cb cb,
+                      EINA_UNUSED Eina_Future *future,
+                      EINA_UNUSED Eina_Value value)
+{
+   return &_small_locks_entry;
+}
+
+static void
+_small_locks_recall(EINA_UNUSED Eina_Future_Schedule_Entry *entry)
+{
+}
+
+static Eina_Future_Scheduler _small_locks_scheduler =
+{
+   _small_locks_schedule,
+   _small_locks_recall
+};
+
+static Eina_Rbtree _small_locks_node;
+static Eina_Rbtree *_small_locks_root;
+
+static Eina_Rbtree_Direction
+_small_locks_rbtree_cmp(EINA_UNUSED const Eina_Rbtree *left,
+                        EINA_UNUSED const Eina_Rbtree *right,
+                        EINA_UNUSED void *data)
+{
+   return EINA_RBTREE_LEFT;
+}
+
+#define SMALL_LOCKS_REPEAT 4
+
+static void
+_error_op(EINA_UNUSED void *data, unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        (void)eina_error_msg_get(1 + ((i + j) % 30));
+     }
+}
+
+static void
+_tmpstr_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_tmpstr_del(eina_tmpstr_add("fork test"));
+     }
+}
+
+static void
+_rectangle_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_rectangle_free(eina_rectangle_new(0, 0, 1, 1));
+     }
+}
+
+static void
+_safepointer_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+   int dummy;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_safepointer_unregister(eina_safepointer_register(&dummy));
+     }
+}
+
+static void
+_module_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_array_free(eina_module_builtin_list_get(NULL, "fork_test"));
+     }
+}
+
+static void
+_rbtree_op(void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_iterator_free(eina_rbtree_iterator_prefix(data));
+     }
+}
+
+static void
+_evlog_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_evlog("fork_test", NULL, 0.0, NULL);
+     }
+}
+
+static void
+_promise_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        Eina_Promise *promise = eina_promise_new(&_small_locks_scheduler,
+                                                 _small_locks_cancel_cb,
+                                                 NULL);
+
+        if (promise) eina_promise_resolve(promise, eina_value_int_init(1));
+     }
+}
+
+static void
+_freeq_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   unsigned int j;
+
+   for (j = 0; j < SMALL_LOCKS_REPEAT; j++)
+     {
+        eina_freeq_ptr_add(eina_freeq_main_get(), malloc(16), NULL, 16);
+     }
+}
+
+typedef struct
+{
+   const char *name;
+   void (*op)(void *data, unsigned int i);
+} Small_Lock;
+
+/* One lock each, so that a thread is inside its critical section as often
+ * as it can be: these locks are held for a few instructions. */
+EFL_START_TEST(eina_test_fork_small_locks_busy)
+{
+   static const Small_Lock locks[] = {
+      { "error", _error_op },
+      { "tmpstr", _tmpstr_op },
+      { "rectangle", _rectangle_op },
+      { "safepointer", _safepointer_op },
+      { "module", _module_op },
+      { "rbtree", _rbtree_op },
+      { "evlog", _evlog_op },
+      { "promise", _promise_op },
+      { "freeq", _freeq_op },
+   };
+   unsigned int i;
+
+   _small_locks_root = eina_rbtree_inline_insert(NULL, &_small_locks_node,
+                                                 _small_locks_rbtree_cmp,
+                                                 NULL);
+   eina_evlog_start();
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(locks); i++)
+     {
+        unsigned int good = _busy_fork_run_shaped(locks[i].op,
+                                                  _small_locks_root,
+                                                  FORK_BUSY_THREADS,
+                                                  FORK_BRIEF_FORKS,
+                                                  FORK_BRIEF_CHILD_OPS);
+
+        ck_assert_msg(good == FORK_BRIEF_FORKS,
+                      "%s: %u of %u children finished", locks[i].name, good,
+                      FORK_BRIEF_FORKS);
+     }
+   eina_evlog_stop();
+}
+EFL_END_TEST
+
+/* A lock that an application callback runs under cannot be taken before a
+ * fork. A thread stays inside such a callback while the main thread forks,
+ * and the child must find the lock usable. */
+typedef struct
+{
+   void (*enter)(void);
+   int ready[2];
+   int release[2];
+} Fork_Held;
+
+static Fork_Held *_held_current;
+
+static void
+_held_block(void)
+{
+   char c = 'R';
+
+   if (write(_held_current->ready[1], &c, 1) != 1) return;
+   if (read(_held_current->release[0], &c, 1) != 1) return;
+}
+
+static void *
+_held_run(EINA_UNUSED void *data)
+{
+   _held_current->enter();
+   return NULL;
+}
+
+static Eina_Bool
+_held_fork_run(void (*enter)(void), void (*child_op)(void))
+{
+   Fork_Held held = { enter, { -1, -1 }, { -1, -1 } };
+   pthread_t thread;
+   int fds[2];
+   char c;
+   pid_t pid;
+   Eina_Bool ok;
+
+   ck_assert_int_eq(pipe(held.ready), 0);
+   ck_assert_int_eq(pipe(held.release), 0);
+   _held_current = &held;
+   ck_assert_int_eq(pthread_create(&thread, NULL, _held_run, NULL), 0);
+   ck_assert_int_eq(read(held.ready[0], &c, 1), 1);
+
+   ck_assert_int_eq(pipe(fds), 0);
+   fcntl(fds[0], F_SETFL, O_NONBLOCK);
+   pid = efl_test_fork_eina();
+   if (pid == 0)
+     {
+        close(fds[0]);
+        child_op();
+        if (write(fds[1], "K", 1) != 1) _exit(1);
+        _exit(0);
+     }
+   ck_assert_int_ne(pid, -1);
+   close(fds[1]);
+   ok = _busy_verdict_read(fds[0]);
+   if (!ok) kill(pid, SIGKILL);
+   close(fds[0]);
+   waitpid(pid, NULL, 0);
+
+   /* One byte per blocked callback, and there are never more than 8. */
+   ck_assert_int_eq(write(held.release[1], "GGGGGGGG", 8), 8);
+   pthread_join(thread, NULL);
+   close(held.ready[0]);
+   close(held.ready[1]);
+   close(held.release[0]);
+   close(held.release[1]);
+   return ok;
+}
+
+static void
+_held_freeq_blocking_free(void *ptr)
+{
+   _held_block();
+   free(ptr);
+}
+
+static void
+_held_freeq_enter(void)
+{
+   Eina_FreeQ *fq = eina_freeq_main_get();
+
+   eina_freeq_ptr_add(fq, malloc(16), _held_freeq_blocking_free, 16);
+   eina_freeq_ptr_add(fq, malloc(16), NULL, 16);
+}
+
+static void
+_held_freeq_child(void)
+{
+   Eina_FreeQ *fq = eina_freeq_main_get();
+   unsigned int i;
+
+   for (i = 0; i < 4; i++)
+     {
+        eina_freeq_ptr_add(fq, malloc(16), NULL, 16);
+     }
+}
+
+/* The free function of a queued item runs under the lock of the queue. */
+EFL_START_TEST(eina_test_fork_freeq_held)
+{
+   Eina_FreeQ *fq = eina_freeq_main_get();
+   int count_max = eina_freeq_count_max_get(fq);
+   size_t mem_max = eina_freeq_mem_max_get(fq);
+   Eina_Bool ok;
+
+   eina_freeq_clear(fq);
+   eina_freeq_count_max_set(fq, 1);
+   eina_freeq_mem_max_set(fq, 1024 * 1024);
+   ok = _held_fork_run(_held_freeq_enter, _held_freeq_child);
+   eina_freeq_count_max_set(fq, count_max);
+   eina_freeq_mem_max_set(fq, mem_max);
+   ck_assert(ok);
+}
+EFL_END_TEST
+
+static Eina_Value
+_held_future_cb(EINA_UNUSED void *data, const Eina_Value value,
+                EINA_UNUSED const Eina_Future *dead_future)
+{
+   _held_block();
+   return value;
+}
+
+static void
+_held_future_enter(void)
+{
+   /* The head future of a chain, the one a promise delivers to, has no data. */
+   __eina_promise_cancel_data(NULL);
+}
+
+static void
+_held_future_child(void)
+{
+   unsigned int i;
+
+   /* The second future the thread was going to cancel is not pending here:
+    * cancelling it would run its callback and block. */
+   __eina_promise_cancel_all();
+   for (i = 0; i < 4; i++)
+     {
+        Eina_Promise *promise = eina_promise_new(&_small_locks_scheduler,
+                                                 _small_locks_cancel_cb,
+                                                 NULL);
+        Eina_Future *future = eina_future_new(promise);
+
+        eina_future_then(future, _held_future_cb, NULL, NULL);
+        eina_promise_resolve(promise, eina_value_int_init(1));
+     }
+}
+
+/* The callback of a future cancelled by __eina_promise_cancel_data() runs
+ * under the lock of the pending futures, while the other futures it is about
+ * to cancel are still in the list. */
+EFL_START_TEST(eina_test_fork_pending_futures_held)
+{
+   unsigned int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        Eina_Promise *promise = eina_promise_new(&_small_locks_scheduler,
+                                                 _small_locks_cancel_cb, NULL);
+        Eina_Future *future = eina_future_new(promise);
+
+        eina_future_then(future, _held_future_cb, NULL, NULL);
+        eina_promise_resolve(promise, eina_value_int_init(1));
+     }
+   ck_assert(_held_fork_run(_held_future_enter, _held_future_child));
+}
+EFL_END_TEST
+
+static void
+_thread_queue_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   Eina_Thread_Queue *queue = eina_thread_queue_new();
+   Eina_Thread_Queue_Msg *msg;
+   void *ref;
+
+   msg = eina_thread_queue_send(queue, sizeof(*msg) + sizeof(int), &ref);
+   eina_thread_queue_send_done(queue, ref);
+   msg = eina_thread_queue_wait(queue, &ref);
+   eina_thread_queue_wait_done(queue, ref);
+   eina_thread_queue_free(queue);
+}
+
+EFL_START_TEST(eina_test_fork_thread_queue_busy)
+{
+   unsigned int threads = 2 * eina_cpu_count();
+
+   if (threads > FORK_BUSY_MANY_THREADS) threads = FORK_BUSY_MANY_THREADS;
+   if (threads <= FORK_BUSY_THREADS) threads = FORK_BUSY_THREADS + 1;
+   ck_assert_uint_eq(_busy_fork_run_shaped(_thread_queue_op, NULL, threads,
+                                           FORK_BRIEF_FORKS,
+                                           FORK_BRIEF_CHILD_OPS),
+                     FORK_BRIEF_FORKS);
+}
+EFL_END_TEST
 #endif
 
 void
@@ -909,5 +1325,9 @@ eina_test_fork(TCase *tc)
    tcase_add_test(tc, eina_test_fork_log_print_cb);
    tcase_add_test(tc, eina_test_fork_mempool_busy);
    tcase_add_test(tc, eina_test_fork_one_big_mempool_busy);
+   tcase_add_test(tc, eina_test_fork_small_locks_busy);
+   tcase_add_test(tc, eina_test_fork_thread_queue_busy);
+   tcase_add_test(tc, eina_test_fork_freeq_held);
+   tcase_add_test(tc, eina_test_fork_pending_futures_held);
 #endif
 }

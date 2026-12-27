@@ -69,6 +69,7 @@ static Eina_Memory_Table *empty_table = NULL;
 // We are using a Spinlock even with the amount of syscall we do as it shouldn't
 // take that long anyway.
 static Eina_Spinlock sl;
+static Eina_Fork_Participant *sl_fork_participant = NULL;
 
 #define MEM_PAGE_SIZE eina_cpu_page_size()
 #define SAFEPOINTER_MAGIC 0x7DEADC03
@@ -388,6 +389,20 @@ eina_safepointer_init(void)
      }
 
    eina_spinlock_new(&sl);
+   /* Lock: sl. Bounded: held around the table updates, with mmap(),
+    * mprotect(), munmap() and the logger. */
+   sl_fork_participant = eina_fork_participant_add(_eina_fork_group_misc,
+                                                   eina_fork_spinlock_prepare,
+                                                   eina_fork_spinlock_parent,
+                                                   eina_fork_spinlock_child,
+                                                   (void *)&sl);
+   if (!sl_fork_participant)
+     {
+        eina_spinlock_free(&sl);
+        eina_log_domain_unregister(_eina_sp_log_dom);
+        _eina_sp_log_dom = -1;
+        return EINA_FALSE;
+     }
 
    DBG("entry[Size, Align] = { %zu, %u }",
        sizeof (Eina_Memory_Entry), eina_mempool_alignof(sizeof (Eina_Memory_Entry)));
@@ -400,6 +415,8 @@ eina_safepointer_init(void)
 Eina_Bool
 eina_safepointer_shutdown(void)
 {
+   eina_fork_participant_del(sl_fork_participant);
+   sl_fork_participant = NULL;
    eina_spinlock_free(&sl);
 
    return EINA_TRUE;

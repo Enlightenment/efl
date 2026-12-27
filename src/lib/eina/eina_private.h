@@ -169,11 +169,14 @@ void eina_cpu_count_internal(void);
 extern Eina_Fork_Group *_eina_fork_group_log;
 extern Eina_Fork_Group *_eina_fork_group_mempool;
 extern Eina_Fork_Group *_eina_fork_group_share;
+extern Eina_Fork_Group *_eina_fork_group_misc;
 
 Eina_Bool eina_fork_groups_init(void);
 Eina_Bool eina_fork_groups_shutdown(void);
 Eina_Bool eina_log_fork_init(void);
 void eina_log_fork_shutdown(void);
+Eina_Bool eina_freeq_fork_init(void);
+void eina_freeq_fork_shutdown(void);
 
 /* Participant callbacks for a spinlock given as data: take it before the
  * fork, release it in the parent, re-create it in the child. */

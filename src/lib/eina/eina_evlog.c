@@ -28,6 +28,7 @@
 #include "Eina.h"
 #include "eina_evlog.h"
 #include "eina_debug.h"
+#include "eina_private.h"
 
 #if defined(__APPLE__) && defined(__MACH__)
 # include <mach/mach_time.h>
@@ -57,6 +58,7 @@
 # define EVLOG_BUF_SIZE (4 * (1024 * 1024))
 
 static Eina_Spinlock   _evlog_lock;
+static Eina_Fork_Participant *_evlog_fork_participant = NULL;
 static int             _evlog_go = 0;
 
 static Eina_Evlog_Buf *buf; // current event log we are writing events to
@@ -301,6 +303,18 @@ Eina_Bool
 eina_evlog_init(void)
 {
    eina_spinlock_new(&_evlog_lock);
+   /* Lock: _evlog_lock. Bounded: held around copying one event into the
+    * buffer, and allocating or freeing the two buffers (malloc, mmap). */
+   _evlog_fork_participant = eina_fork_participant_add(_eina_fork_group_misc,
+                                                       eina_fork_spinlock_prepare,
+                                                       eina_fork_spinlock_parent,
+                                                       eina_fork_spinlock_child,
+                                                       (void *)&_evlog_lock);
+   if (!_evlog_fork_participant)
+     {
+        eina_spinlock_free(&_evlog_lock);
+        return EINA_FALSE;
+     }
    buf = &(buffers[0]);
 #if defined (HAVE_CLOCK_GETTIME)
      {
@@ -321,6 +335,8 @@ Eina_Bool
 eina_evlog_shutdown(void)
 {
    // yes - we don't free tyhe evlog buffers. they may be in used by debug th
+   eina_fork_participant_del(_evlog_fork_participant);
+   _evlog_fork_participant = NULL;
    eina_spinlock_free(&_evlog_lock);
    return EINA_TRUE;
 }

@@ -127,6 +127,7 @@ static Eina_Mempool *_promise_mp = NULL;
 static Eina_Mempool *_future_mp = NULL;
 static Eina_Lock _pending_futures_lock;
 static Eina_List *_pending_futures = NULL;
+static Eina_Fork_Participant *_promise_fork_participant = NULL;
 static int _promise_log_dom = -1;
 
 static void _eina_promise_cancel(Eina_Promise *p);
@@ -159,6 +160,40 @@ static Eina_Spinlock _promise_track_lock;
 static Eina_Hash *_promise_tracks = NULL;
 static Eina_Future_Scheduler *_promise_track_last_scheduler = NULL;
 static Promise_Track *_promise_track_last = NULL;
+
+/* Lock: _promise_track_lock. Bounded: held for a few pointers, and the hash
+ * and inlist calls that make (mempool, malloc and the logger).
+ *
+ * Lock: _pending_futures_lock. Not taken because the callbacks of a future
+ * cancelled by __eina_promise_cancel_all() and __eina_promise_cancel_data()
+ * run under it, and they are the application's. In the child a lock that is
+ * still held by a thread that is gone marks _pending_futures lost: the thread
+ * may have been in the middle of changing the list, or of cancelling one of
+ * its futures. An idle lock leaves the list alone. */
+static void
+_promise_fork_prepare(EINA_UNUSED void *data)
+{
+   if (_promise_tracks) eina_spinlock_take(&_promise_track_lock);
+}
+
+static void
+_promise_fork_parent(EINA_UNUSED void *data)
+{
+   if (_promise_tracks) eina_spinlock_release(&_promise_track_lock);
+}
+
+static void
+_promise_fork_child(EINA_UNUSED void *data)
+{
+   if (_promise_tracks) eina_spinlock_fork_reinit(&_promise_track_lock);
+   if (eina_lock_take_try(&_pending_futures_lock) == EINA_LOCK_SUCCEED)
+     {
+        eina_lock_release(&_pending_futures_lock);
+        return;
+     }
+   eina_lock_fork_reinit(&_pending_futures_lock, EINA_TRUE);
+   _pending_futures = NULL;
+}
 
 // What the promises of a scheduler that went are given: it takes nothing, and
 // the future that would have been scheduled is canceled.
@@ -713,8 +748,25 @@ eina_promise_init(void)
         if (!_promise_tracks) eina_spinlock_free(&_promise_track_lock);
      }
 
+   _promise_fork_participant = eina_fork_participant_add(_eina_fork_group_misc,
+                                                         _promise_fork_prepare,
+                                                         _promise_fork_parent,
+                                                         _promise_fork_child,
+                                                         NULL);
+   EINA_SAFETY_ON_NULL_GOTO(_promise_fork_participant, err_participant);
+
    return EINA_TRUE;
 
+ err_participant:
+   if (_promise_tracks)
+     {
+        eina_hash_free(_promise_tracks);
+        _promise_tracks = NULL;
+        eina_spinlock_free(&_promise_track_lock);
+     }
+   eina_lock_free(&_pending_futures_lock);
+   eina_mempool_del(_future_mp);
+   _future_mp = NULL;
  err_future:
    eina_mempool_del(_promise_mp);
    _promise_mp = NULL;
@@ -828,6 +880,8 @@ __eina_promise_cancel_data(void *data)
 Eina_Bool
 eina_promise_shutdown(void)
 {
+   eina_fork_participant_del(_promise_fork_participant);
+   _promise_fork_participant = NULL;
    __eina_promise_cancel_all();
    if (_promise_tracks)
      {
