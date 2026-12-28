@@ -57,6 +57,15 @@ _hide_object_cb(void *data, const Efl_Event *ev)
      }
 }
 
+/* Stops what a switch animates on content and stops listening to it. */
+static void
+_content_release(Eo *obj, Efl_Gfx_Entity *content)
+{
+   efl_event_callback_del(content, EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
+   efl_event_callback_del(content, EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
+   efl_canvas_object_animation_stop(content);
+}
+
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_bind(Eo *obj, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Efl_Ui_Spotlight_Container *spotlight)
 {
@@ -113,6 +122,10 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_content_add(Eo *obj
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_content_del(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index)
 {
+   _content_release(obj, subobj);
+   // nothing hides a page that was being left once its animation is not listened to
+   if (subobj == pd->content[0])
+     efl_gfx_entity_visible_set(subobj, EINA_FALSE);
    efl_key_data_set(subobj, "_elm_leaveme", NULL);
    efl_canvas_object_clipper_set(subobj, NULL);
    efl_canvas_group_member_remove(pd->container, subobj);
@@ -166,6 +179,9 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
           }
         if (pd->animation)
           {
+             // once each, however often this content has been the one left
+             efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
+             efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
              efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
              efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
              efl_gfx_stack_above(pd->content[1], pd->content[0]); //Stack the "to content" above the "from content"
@@ -203,6 +219,7 @@ _efl_ui_spotlight_animation_manager_efl_object_invalidate(Eo *obj, Efl_Ui_Spotli
    for (int i = 0; i < efl_content_count(pd->container); ++i)
      {
         Efl_Gfx_Stack *elem = efl_pack_content_get(pd->container, i);
+        _content_release(obj, elem);
         for (int d = 0; d < 4; d++)
           {
              efl_gfx_mapping_color_set(elem, d, 255, 255, 255, 255);

@@ -963,6 +963,61 @@ EFL_START_TEST (efl_ui_spotlight_manager_set_not_animated)
 }
 EFL_END_TEST
 
+static void
+_replace_animating_manager(const Efl_Class *klass)
+{
+   Eo *p[2];
+   int i;
+
+   efl_ui_spotlight_manager_set(container, efl_new(klass));
+   for (i = 0; i < 2; i++)
+     {
+        p[i] = efl_add(WIDGET_CLASS, win);
+        efl_ui_spotlight_push(container, p[i]);
+     }
+   // the transition is running: it was only just asked for
+   efl_ui_spotlight_manager_set(container, NULL);
+   suite_main_loop_begin_for(0.8);
+
+   ck_assert(efl_gfx_entity_visible_get(p[1]));
+   ck_assert(!efl_gfx_entity_visible_get(p[0]));
+}
+
+// A manager replaced during a transition leaves nothing of its own running.
+EFL_START_TEST (efl_ui_spotlight_scroll_manager_replaced)
+{
+   _replace_animating_manager(EFL_UI_SPOTLIGHT_SCROLL_MANAGER_CLASS);
+}
+EFL_END_TEST
+
+EFL_START_TEST (efl_ui_spotlight_fade_manager_replaced)
+{
+   _replace_animating_manager(EFL_UI_SPOTLIGHT_FADE_MANAGER_CLASS);
+}
+EFL_END_TEST
+
+// The page popped off a Stack is not left on screen.
+EFL_START_TEST (efl_ui_spotlight_popped_page_hidden)
+{
+   Eo *stack = efl_add(EFL_UI_STACK_CLASS, win);
+   Eo *p[2];
+   int i;
+
+   efl_content_set(win, stack);
+   for (i = 0; i < 2; i++)
+     {
+        p[i] = efl_add(WIDGET_CLASS, win);
+        efl_ui_spotlight_push(stack, p[i]);
+        suite_main_loop_begin_for(0.8);
+     }
+   efl_ui_spotlight_pop(stack, EINA_FALSE);
+   suite_main_loop_begin_for(1.0);
+
+   ck_assert_int_eq(efl_content_count(stack), 1);
+   ck_assert(!efl_gfx_entity_visible_get(p[1]));
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -992,4 +1047,7 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_position_after_manager_replaced);
    tcase_add_test(tc, efl_ui_spotlight_manager_set_not_animated);
    tcase_add_test(tc, efl_ui_spotlight_set_shown_again);
+   tcase_add_test(tc, efl_ui_spotlight_scroll_manager_replaced);
+   tcase_add_test(tc, efl_ui_spotlight_fade_manager_replaced);
+   tcase_add_test(tc, efl_ui_spotlight_popped_page_hidden);
 }

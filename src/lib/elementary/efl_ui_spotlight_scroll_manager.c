@@ -330,6 +330,7 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_animated_transition_ge
 EOLIAN static void
 _efl_ui_spotlight_scroll_manager_efl_object_invalidate(Eo *obj, Efl_Ui_Spotlight_Scroll_Manager_Data *pd EINA_UNUSED)
 {
+   efl_event_callback_del(pd->container, EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK, _page_set_animation, obj);
    efl_del(pd->event);
    efl_del(pd->backclip);
    efl_del(pd->foreclip);
