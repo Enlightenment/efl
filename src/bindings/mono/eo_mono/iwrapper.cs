@@ -1006,6 +1006,35 @@ internal static class Globals
         return ret;
     }
 
+    // An iterator<uint> argument has no agreed marshalling: the one method
+    // taking one, Efl.Model.children_index_get, is read by C as the values
+    // themselves, where IEnumerableToIterator passes pointers to them.
+    // Either direction refuses the first element rather than pass it wrong.
+    private const string UIntArgumentUnsupported = "An iterator of unsigned ints cannot be passed as an argument.";
+
+    internal static IntPtr UIntArgumentToIterator(IEnumerable<uint> enumerable, bool isMoved)
+    {
+        if (enumerable != null)
+        {
+            foreach (var _ in enumerable)
+            {
+                throw new NotSupportedException(UIntArgumentUnsupported);
+            }
+        }
+
+        return IEnumerableToIterator(enumerable, isMoved);
+    }
+
+    internal static IEnumerable<uint> UIntArgumentFromIterator(IntPtr iterator)
+    {
+        if (iterator != IntPtr.Zero && Eina.IteratorNativeFunctions.eina_iterator_next(iterator, out _))
+        {
+            throw new NotSupportedException(UIntArgumentUnsupported);
+        }
+
+        yield break;
+    }
+
     // IntPtr.Zero is an absent collection, which reads back as an empty one.
     internal static IList<T> NativeListToIList<T>(IntPtr nativeList)
     {

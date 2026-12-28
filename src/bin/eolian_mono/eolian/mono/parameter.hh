@@ -619,6 +619,12 @@ struct argument_invocation_generator
 
 argument_invocation_generator const argument_invocation_no_conversion {false};
 
+inline bool is_uint_iterator(attributes::complex_type_def const& complex)
+{
+   return !complex.subtypes.empty() &&
+          (complex.subtypes.front().c_type == "unsigned int" || complex.subtypes.front().c_type == "uint32_t");
+}
+
 struct native_convert_in_variable_generator
 {
    template <typename OutputIterator, typename Context>
@@ -685,6 +691,11 @@ struct native_convert_in_variable_generator
           attributes::complex_type_def const* complex = efl::eina::get<attributes::complex_type_def>(&param.type.original_type);
           if (!complex)
             return false;
+          if (is_uint_iterator(*complex))
+            return as_generator(
+                 "var " << string << " = Efl.Eo.Globals.UIntArgumentFromIterator(" << escape_keyword(param.param_name)
+                 << ");\n"
+              ).generate(sink, in_variable_name(param.param_name), context);
           return as_generator(
                "var " << string << " = Efl.Eo.Globals.IteratorTo" << type << "(" << escape_keyword(param.param_name)
                << ");\n"
@@ -815,8 +826,9 @@ struct convert_in_variable_generator
            if (!complex)
              return false;
            auto var_name = in_variable_name(param.param_name);
+           std::string converter = is_uint_iterator(*complex) ? "UIntArgumentToIterator" : "IEnumerableToIterator";
            if (!as_generator(
-                 "var " << string << " = Efl.Eo.Globals.IEnumerableToIterator(" << escape_keyword(param.param_name) << ", " << (param.type.has_own ? "true" : "false")<< ");\n"
+                 "var " << string << " = Efl.Eo.Globals." << converter << "(" << escape_keyword(param.param_name) << ", " << (param.type.has_own ? "true" : "false")<< ");\n"
               ).generate(sink, var_name, context))
              return false;
         }

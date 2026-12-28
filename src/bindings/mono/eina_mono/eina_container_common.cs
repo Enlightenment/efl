@@ -814,6 +814,31 @@ internal class IntElementTraits : Primitive32ElementTraits<int>, IBaseElementTra
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
+internal class UIntElementTraits : Primitive32ElementTraits<uint>, IBaseElementTraits<uint>
+{
+    override public void ManagedToNativeCopyTo(uint man, IntPtr mem)
+    {
+        var arr = new int[1];
+        arr[0] = unchecked((int)man);
+        Marshal.Copy(arr, 0, mem, 1);
+    }
+
+    override public uint NativeToManagedInlistNode(IntPtr nat)
+    {
+        if (nat == IntPtr.Zero)
+        {
+            Eina.Log.Error("Null pointer for Inlist node.");
+            return default(uint);
+        }
+
+        IntPtr loc = nat + Marshal.SizeOf<InlistMem>();
+        var v = new int[1];
+        Marshal.Copy(loc, v, 0, 1);
+        return unchecked((uint)v[0]);
+    }
+}
+
+[EditorBrowsable(EditorBrowsableState.Never)]
 internal class CharElementTraits : Primitive32ElementTraits<char>, IBaseElementTraits<char>
 {
     override public void ManagedToNativeCopyTo(char man, IntPtr mem)
@@ -1025,6 +1050,10 @@ internal static class TraitFunctions
             if (type == typeof(int))
             {
                 traits = new IntElementTraits();
+            }
+            else if (type == typeof(uint))
+            {
+                traits = new UIntElementTraits();
             }
             else if (type == typeof(char))
             {

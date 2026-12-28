@@ -316,6 +316,60 @@ public static class TestModel {
         model.Dispose();
     }
 
+    private class IndexedModel : Efl.GenericModel
+    {
+        public bool Refused;
+
+        public IndexedModel(Efl.Loop parent) : base(parent) { }
+
+        public override Eina.Future GetChildrenIndex(System.Collections.Generic.IEnumerable<uint> indices)
+        {
+            try
+            {
+                foreach (var index in indices) { }
+            }
+            catch (NotSupportedException)
+            {
+                Refused = true;
+            }
+
+            return base.GetChildrenIndex(new uint[0]);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("eina")]
+    private static extern IntPtr eina_carray_length_iterator_new(IntPtr array, uint step, uint length);
+
+    [System.Runtime.InteropServices.DllImport("efl")]
+    private static extern IntPtr efl_model_children_index_get(IntPtr model, IntPtr indices);
+
+    // C reads the indices of this method as the values themselves, which
+    // the binding cannot pass: it says so rather than pass addresses.
+    public static void children_index_from_csharp_is_refused ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var model = new Efl.GenericModel(loop);
+        model.AddChild();
+
+        Test.AssertRaises<NotSupportedException>(() => model.GetChildrenIndex(new uint[] { 0 }));
+        model.Dispose();
+    }
+
+    // Given by C, the values are not read as addresses.
+    public static void children_index_from_c_is_refused ()
+    {
+        var model = new IndexedModel(Efl.App.AppMain);
+        var values = new IntPtr[] { new IntPtr(2), new IntPtr(1) };
+        var pinned = System.Runtime.InteropServices.GCHandle.Alloc(values, System.Runtime.InteropServices.GCHandleType.Pinned);
+
+        efl_model_children_index_get(model.NativeHandle,
+                                     eina_carray_length_iterator_new(pinned.AddrOfPinnedObject(), (uint)IntPtr.Size, 2));
+        pinned.Free();
+
+        Test.Assert(model.Refused);
+        model.Dispose();
+    }
+
     public static void factory_test ()
     {
         string propertyBound = null;

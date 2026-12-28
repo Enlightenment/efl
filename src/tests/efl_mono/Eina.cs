@@ -1547,6 +1547,15 @@ class TestEinaList
         Dummy.TestObject.DestroyCmpArrayObjects();
     }
 
+    public static void elements_uint()
+    {
+        var lst = new Eina.List<uint>();
+        lst.Append(1u);
+        lst.Append(uint.MaxValue);
+        Test.Assert(lst.ToArray().SequenceEqual(new uint[] { 1u, uint.MaxValue }));
+        lst.Dispose();
+    }
+
     public static void data_set_int()
     {
         var lst = new Eina.List<int>();
