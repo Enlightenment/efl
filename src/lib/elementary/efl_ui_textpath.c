@@ -913,11 +913,16 @@ _efl_ui_textpath_circular_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double radius, 
 
    efl_gfx_path_reset(obj);
 
+   /* append_arc() sweeps counter-clockwise for a positive angle */
    if (direction == EFL_UI_TEXTPATH_DIRECTION_CW ||
        direction == EFL_UI_TEXTPATH_DIRECTION_CW_CENTER)
-     sweep_length = 360;
-   else
      sweep_length = -360;
+   else
+     sweep_length = 360;
+
+   /* elm_textpath_circular_set() has always had them the other way round */
+   if (elm_widget_is_legacy(obj))
+     sweep_length = -sweep_length;
 
    efl_gfx_path_append_arc(obj,
                            pd->circle.x - pd->circle.radius,

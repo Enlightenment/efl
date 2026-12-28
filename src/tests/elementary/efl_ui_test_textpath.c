@@ -120,10 +120,30 @@ EFL_START_TEST(textpath_redraws_new_path)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_circle_direction)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+
+   /* angles grow counter-clockwise from 3 o'clock */
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+   ck_assert_int_gt(last.y, first.y + 20);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CCW);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+   ck_assert_int_lt(last.y, first.y - 20);
+}
+EFL_END_TEST
+
 void efl_ui_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
+   tcase_add_test(tc, textpath_circle_direction);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }
