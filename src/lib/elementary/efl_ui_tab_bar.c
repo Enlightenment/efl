@@ -133,6 +133,20 @@ _register_item(Eo *obj, Efl_Ui_Tab_Bar_Data *pd EINA_UNUSED, Eo *subitem)
    return EINA_TRUE;
 }
 
+/* The result of packing subitem. One packed as selected takes the selection over
+ * from the tab that has it, as if selected now. */
+static Eina_Bool
+_item_packed(Efl_Ui_Tab_Bar_Data *pd, Eo *subitem, Eina_Bool packed)
+{
+   if (packed && (pd->selected != subitem) && efl_ui_selectable_selected_get(subitem))
+     {
+        efl_ui_selectable_selected_set(subitem, EINA_FALSE);
+        efl_ui_selectable_selected_set(subitem, EINA_TRUE);
+     }
+   if (pd->selected) evas_object_raise(pd->selected);
+   return packed;
+}
+
 EOLIAN static void
 _efl_ui_tab_bar_efl_object_destructor(Eo *obj, Efl_Ui_Tab_Bar_Data *sd)
 {
@@ -208,8 +222,7 @@ _efl_ui_tab_bar_efl_pack_linear_pack_begin(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Efl
 
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack_begin(pd->bx, subobj);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 EOLIAN static Eina_Bool
@@ -219,8 +232,7 @@ _efl_ui_tab_bar_efl_pack_linear_pack_end(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Efl_G
 
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack_end(pd->bx, subobj);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 EOLIAN static Eina_Bool
@@ -232,8 +244,7 @@ _efl_ui_tab_bar_efl_pack_linear_pack_before(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Ef
      EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_pack_index_get(pd->bx, existing) >= 0, EINA_FALSE);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack_before(pd->bx, subobj, existing);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 EOLIAN static Eina_Bool
@@ -245,8 +256,7 @@ _efl_ui_tab_bar_efl_pack_linear_pack_after(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Efl
      EINA_SAFETY_ON_FALSE_RETURN_VAL(efl_pack_index_get(pd->bx, existing) >= 0, EINA_FALSE);
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack_after(pd->bx, subobj, existing);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 EOLIAN static Eina_Bool
@@ -256,8 +266,7 @@ _efl_ui_tab_bar_efl_pack_linear_pack_at(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Efl_Gf
 
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack_at(pd->bx, subobj, index);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 EOLIAN static int
@@ -286,8 +295,7 @@ _efl_ui_tab_bar_efl_pack_pack(Eo *obj, Efl_Ui_Tab_Bar_Data *pd, Efl_Gfx_Entity *
 
    EINA_SAFETY_ON_FALSE_RETURN_VAL(_register_item(obj, pd, subobj), EINA_FALSE);
    val = efl_pack(pd->bx, subobj);
-   if (pd->selected) evas_object_raise(pd->selected);
-   return val;
+   return _item_packed(pd, subobj, val);
 }
 
 #include "efl_ui_tab_bar.eo.c"

@@ -196,6 +196,22 @@ EFL_START_TEST(efl_ui_tab_pager_emptied)
 }
 EFL_END_TEST
 
+// A page packed as selected is the one selected, and shown.
+EFL_START_TEST(efl_ui_tab_pager_pack_selected)
+{
+   Eo *p = _page_add(), *q = _page_add();
+
+   efl_pack_end(pager, p);
+   efl_ui_selectable_selected_set(q, EINA_TRUE);
+   efl_pack_end(pager, q);
+
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), q);
+   ck_assert(!_tab_selected(p));
+   ck_assert(efl_gfx_entity_visible_get(q));
+   ck_assert(!efl_gfx_entity_visible_get(p));
+}
+EFL_END_TEST
+
 void efl_ui_test_tab_pager(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -208,4 +224,5 @@ void efl_ui_test_tab_pager(TCase *tc)
    tcase_add_test(tc, efl_ui_tab_pager_deselected_in_transition);
    tcase_add_test(tc, efl_ui_tab_pager_fallback_on_removal);
    tcase_add_test(tc, efl_ui_tab_pager_emptied);
+   tcase_add_test(tc, efl_ui_tab_pager_pack_selected);
 }

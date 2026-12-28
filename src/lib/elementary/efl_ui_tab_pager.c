@@ -94,7 +94,13 @@ _page_added(Eo *obj, Efl_Ui_Tab_Pager_Data *pd, Eo *page, Eina_Bool packed)
    // after the spotlight has let go of it
    efl_event_callback_priority_add(page, EFL_EVENT_INVALIDATE, EFL_CALLBACK_PRIORITY_AFTER,
                                    _page_invalidate_cb, obj);
-   _selection_sync(pd);
+   if (efl_ui_selectable_last_selected_get(pd->tab_bar) == ITEM(page))
+     {
+        pd->shown = page;
+        efl_ui_spotlight_active_element_set(pd->spotlight, page);
+     }
+   else
+     _selection_sync(pd);
 
    return EINA_TRUE;
 }
@@ -131,6 +137,8 @@ _tab_select_cb(void *data, const Efl_Event *event)
    EINA_SAFETY_ON_NULL_RETURN(pd);
    selected = efl_ui_selectable_last_selected_get(event->object);
    page = efl_parent_get(selected);
+   // a tab packed as selected: its page is shown once it is in the spotlight
+   if (efl_pack_index_get(pd->spotlight, page) < 0) return;
    pd->shown = page;
    if (efl_ui_spotlight_active_element_get(pd->spotlight) &&
        efl_ui_spotlight_active_element_get(pd->spotlight) != page)
