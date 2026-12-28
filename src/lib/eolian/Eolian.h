@@ -1682,7 +1682,7 @@ EOLIAN_API Eina_Bool eolian_function_is_static(const Eolian_Function *function_i
  *
  * A deprecated function stays in the C API, declared with EINA_DEPRECATED,
  * for the programs that already call it. A binding generator leaves it out:
- * its documentation names what replaces it.
+ * its documentation names what replaces it. The C++ and C# generators do.
  *
  * @param[in] function_id Id of the function
  * @return EINA_TRUE if it is deprecated

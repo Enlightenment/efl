@@ -80,5 +80,17 @@ class Property_Holder extends Efl.Object {
             }
          }
       }
+
+      old_method @deprecated {
+         return: int;
+      }
+
+      @property old_prop @deprecated {
+         get {}
+         set {}
+         values {
+            data: int;
+         }
+      }
    }
 }

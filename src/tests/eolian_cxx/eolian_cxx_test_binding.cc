@@ -440,6 +440,25 @@ EFL_START_TEST(eolian_cxx_test_properties)
 }
 EFL_END_TEST
 
+/* A deprecated member stays in C only; a binding offers its replacement. */
+EFL_START_TEST(eolian_cxx_test_deprecated_left_out)
+{
+  efl::eolian::eolian_init eolian_init;
+  efl::eolian::eolian_state eolian_state;
+
+  klass_def cls = init_test_data("property_holder.eo", "Property_Holder", eolian_state);
+
+  auto is_old = [](std::string const &name) { return name.compare(0, 4, "old_") == 0; };
+
+  ck_assert(std::none_of(cls.functions.cbegin(), cls.functions.cend(),
+                         [&](function_def const &f) { return is_old(f.name); }));
+  ck_assert(std::none_of(cls.properties.cbegin(), cls.properties.cend(),
+                         [&](property_def const &p) { return is_old(p.name); }));
+  ck_assert(std::any_of(cls.functions.cbegin(), cls.functions.cend(),
+                        [](function_def const &f) { return f.name == "some_method"; }));
+}
+EFL_END_TEST
+
 EFL_START_TEST(eolian_cxx_test_property_accessor_info)
 {
   efl::eolian::eolian_init eolian_init;
@@ -1290,6 +1309,7 @@ eolian_cxx_test_binding(TCase* tc)
    tcase_add_test(tc, eolian_cxx_test_type_callback);
    tcase_add_test(tc, eolian_cxx_test_properties);
    tcase_add_test(tc, eolian_cxx_test_property_accessor_info);
+   tcase_add_test(tc, eolian_cxx_test_deprecated_left_out);
    tcase_add_test(tc, eolian_cxx_test_parent_extensions);
    tcase_add_test(tc, eolian_cxx_test_cls_get);
    tcase_add_test(tc, eolian_cxx_test_constructors);

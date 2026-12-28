@@ -1451,6 +1451,9 @@ struct klass_def
        , functions_last; eolian_functions != functions_last; ++eolian_functions)
        {
          Eolian_Function const* function = &*eolian_functions;
+         // Kept for C callers; bindings offer only what replaces it.
+         if(::eolian_function_is_deprecated(function))
+           continue;
          Eolian_Function_Type func_type = ::eolian_function_type_get(function);
          if(func_type == EOLIAN_PROPERTY)
            {
@@ -1497,6 +1500,8 @@ struct klass_def
        {
          try {
              Eolian_Function const* function = &*eolian_functions;
+             if(::eolian_function_is_deprecated(function))
+               continue;
              Eolian_Function_Type func_type = eolian_function_type_get(function);
              if(::eolian_function_scope_get(function, func_type) != EOLIAN_SCOPE_PRIVATE)
                functions.push_back({function, EOLIAN_METHOD, NULL, unit});
