@@ -29,7 +29,9 @@ class @beta Efl.Ui.Tab_Pager extends Efl.Ui.Layout_Base
 
          }
          values {
-            manager : Efl.Ui.Spotlight.Manager @move; [[The @Efl.Ui.Spotlight.Manager to pass to the internal @Efl.Ui.Spotlight.Container]]
+            manager : Efl.Ui.Spotlight.Manager @move @nullable; [[The @Efl.Ui.Spotlight.Manager to pass to the
+                                                                 internal @Efl.Ui.Spotlight.Container, or
+                                                                 $null to switch pages at once.]]
          }
       }
    }

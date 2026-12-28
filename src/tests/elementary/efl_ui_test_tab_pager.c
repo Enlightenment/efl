@@ -212,6 +212,13 @@ EFL_START_TEST(efl_ui_tab_pager_pack_selected)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_tab_pager_no_manager)
+{
+   efl_ui_tab_pager_spotlight_manager_set(pager, efl_new(EFL_UI_SPOTLIGHT_FADE_MANAGER_CLASS));
+   efl_ui_tab_pager_spotlight_manager_set(pager, NULL);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_tab_bar_default_item_icon)
 {
    Eo *item = efl_add(EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS, win);
@@ -236,5 +243,6 @@ void efl_ui_test_tab_pager(TCase *tc)
    tcase_add_test(tc, efl_ui_tab_pager_fallback_on_removal);
    tcase_add_test(tc, efl_ui_tab_pager_emptied);
    tcase_add_test(tc, efl_ui_tab_pager_pack_selected);
+   tcase_add_test(tc, efl_ui_tab_pager_no_manager);
    tcase_add_test(tc, efl_ui_tab_bar_default_item_icon);
 }

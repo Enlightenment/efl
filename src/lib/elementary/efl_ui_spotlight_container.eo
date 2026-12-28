@@ -81,9 +81,9 @@ class Efl.Ui.Spotlight.Container extends Efl.Ui.Widget implements Efl.Pack_Linea
          }
       }
       @property animated_transition {
-         [[When this flag is $true the transitions caused by @.push, @.pop or @.active_element are animated (if the @.spotlight_manager supports that). $false means immidiate displaying at the final position.]]
+         [[When this flag is $true the transitions caused by @.push, @.pop or @.active_element are animated (if the @.spotlight_manager supports that). $false means immediate displaying at the final position.]]
          values {
-            enable : bool; [[$true to enable animated transitions. If $false, then any transition is displayed at the final position immidiatly]]
+            enable : bool; [[$true to enable animated transitions. If $false, then any transition is displayed at the final position immediately]]
          }
       }
       push @beta {

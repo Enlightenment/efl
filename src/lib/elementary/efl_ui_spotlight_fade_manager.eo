@@ -1,5 +1,8 @@
 class @beta Efl.Ui.Spotlight.Fade_Manager extends Efl.Ui.Spotlight.Animation_Manager
 {
+   [[An @Efl.Ui.Spotlight.Animation_Manager that cross-fades: its jump animation makes the new sub-widget appear
+     while the old one disappears.
+   ]]
    c_prefix: efl_ui_spotlight_manager_fade;
    implements {
       Efl.Object.constructor;
