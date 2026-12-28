@@ -90,6 +90,18 @@ EFL_CALLBACKS_ARRAY_DEFINE(spotlight_resized,
   {EFL_GFX_ENTITY_EVENT_POSITION_CHANGED, _position_cb},
 )
 
+static void
+_unbind(Efl_Ui_Spotlight_Icon_Indicator_Data *pd)
+{
+   if (!pd->container) return;
+
+   efl_event_callback_array_del(pd->container, spotlight_resized(), pd->layout);
+   // both are children of the container, that may have deleted them already
+   efl_del(pd->indicator);
+   efl_del(pd->layout);
+   pd->container = NULL;
+}
+
 EOLIAN static void
 _efl_ui_spotlight_icon_indicator_efl_ui_spotlight_indicator_bind(Eo *obj, Efl_Ui_Spotlight_Icon_Indicator_Data *pd, Efl_Ui_Spotlight_Container *spotlight)
 {
@@ -97,6 +109,7 @@ _efl_ui_spotlight_icon_indicator_efl_ui_spotlight_indicator_bind(Eo *obj, Efl_Ui
      {
         pd->container = spotlight;
         pd->layout = efl_add(EFL_CANVAS_LAYOUT_CLASS, pd->container);
+        efl_wref_add(pd->layout, &pd->layout);
         efl_event_callback_array_add(pd->container, spotlight_resized(), pd->layout);
 
         if (elm_widget_theme_object_set(pd->container, pd->layout,
@@ -108,6 +121,7 @@ _efl_ui_spotlight_icon_indicator_efl_ui_spotlight_indicator_bind(Eo *obj, Efl_Ui
         efl_gfx_entity_geometry_set(pd->layout, efl_gfx_entity_geometry_get(pd->container));
 
         pd->indicator = efl_add(EFL_UI_BOX_CLASS, pd->container);
+        efl_wref_add(pd->indicator, &pd->indicator);
         efl_ui_widget_internal_set(pd->indicator, EINA_TRUE);
         efl_ui_layout_orientation_set(pd->indicator, EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL);
         efl_content_set(efl_part(pd->layout, "efl.indicator"), pd->indicator);
@@ -119,6 +133,8 @@ _efl_ui_spotlight_icon_indicator_efl_ui_spotlight_indicator_bind(Eo *obj, Efl_Ui
              efl_gfx_stack_above(pd->layout, subobj);
           }
      }
+   else
+     _unbind(pd);
 }
 
 EOLIAN static void
@@ -144,14 +160,11 @@ _efl_ui_spotlight_icon_indicator_efl_ui_spotlight_indicator_position_update(Eo *
 }
 
 EOLIAN static void
-_efl_ui_spotlight_icon_indicator_efl_object_destructor(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Icon_Indicator_Data *pd)
+_efl_ui_spotlight_icon_indicator_efl_object_invalidate(Eo *obj, Efl_Ui_Spotlight_Icon_Indicator_Data *pd)
 {
-   if (pd->layout)
-     efl_del(pd->layout);
-   if (pd->indicator)
-     efl_del(pd->indicator);
+   _unbind(pd);
 
-   efl_destructor(efl_super(obj, EFL_UI_SPOTLIGHT_ICON_INDICATOR_CLASS));
+   efl_invalidate(efl_super(obj, EFL_UI_SPOTLIGHT_ICON_INDICATOR_CLASS));
 }
 
 

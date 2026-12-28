@@ -22,9 +22,13 @@ abstract @beta Efl.Ui.Spotlight.Manager extends Efl.Object {
         @Efl.Ui.Spotlight.Container, binding them together.
         The manager can read the current content of the container, subscribe to events, or do any initialization it
         requires.
+
+        It is called again with $null when the container replaces the manager, before the manager is deleted, so
+        that the manager lets go of what it set up on the container.
       ]]
       params {
-        spotlight : Efl.Ui.Spotlight.Container; [[The container to bind the manager to.]]
+        spotlight : Efl.Ui.Spotlight.Container @nullable; [[The container to bind the manager to, or $null when
+                                                           the container lets go of it.]]
       }
     }
     content_add @pure_virtual  {

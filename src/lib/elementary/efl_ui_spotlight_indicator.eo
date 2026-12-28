@@ -13,9 +13,13 @@ abstract @beta Efl.Ui.Spotlight.Indicator extends Efl.Object {
 
         The Active View of the container (if there is any) will be informed to the indicator by a later call to
         @.position_update.
+
+        It is called again with $null when the container replaces the indicator, before the indicator is deleted,
+        so that the indicator takes away what it added to the container.
       ]]
       params {
-        spotlight : Efl.Ui.Spotlight.Container; [[The container to bind this indicator to.]]
+        spotlight : Efl.Ui.Spotlight.Container @nullable; [[The container to bind this indicator to, or $null
+                                                           when the container lets go of it.]]
       }
     }
     content_add @pure_virtual  {

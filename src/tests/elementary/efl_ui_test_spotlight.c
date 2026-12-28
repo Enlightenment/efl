@@ -2205,6 +2205,46 @@ EFL_START_TEST (efl_ui_spotlight_animation_manager_without_animation)
 }
 EFL_END_TEST
 
+// Both are told, with no container, that the container lets go of them.
+EFL_START_TEST (efl_ui_spotlight_unbind)
+{
+   efl_ui_spotlight_manager_set(container, _create_transition());
+   efl_ui_spotlight_indicator_set(container, _create_indicator());
+   transition_calls.spotlight.called = 0;
+   indicator_calls.spotlight.called = 0;
+
+   efl_ui_spotlight_manager_set(container, NULL);
+   ck_assert_int_eq(transition_calls.spotlight.called, 1);
+   ck_assert_ptr_eq(transition_calls.spotlight.spotlight, NULL);
+
+   efl_ui_spotlight_indicator_set(container, NULL);
+   ck_assert_int_eq(indicator_calls.spotlight.called, 1);
+   ck_assert_ptr_eq(indicator_calls.spotlight.spotlight, NULL);
+}
+EFL_END_TEST
+
+EFL_START_TEST (efl_ui_spotlight_icon_indicator_container_deleted)
+{
+   Eo *c = efl_add(EFL_UI_SPOTLIGHT_CONTAINER_CLASS, win);
+
+   efl_ui_spotlight_indicator_set(c, efl_new(EFL_UI_SPOTLIGHT_ICON_INDICATOR_CLASS));
+   efl_pack_end(c, efl_add(WIDGET_CLASS, win));
+   efl_del(c);
+}
+EFL_END_TEST
+
+EFL_START_TEST (efl_ui_spotlight_icon_indicator_replaced)
+{
+   int before = efl_event_callback_count(container, EFL_GFX_ENTITY_EVENT_SIZE_CHANGED);
+
+   efl_ui_spotlight_indicator_set(container, efl_new(EFL_UI_SPOTLIGHT_ICON_INDICATOR_CLASS));
+   efl_pack_end(container, efl_add(WIDGET_CLASS, win));
+   efl_ui_spotlight_indicator_set(container, NULL);
+   // it no longer listens to the container it has left
+   ck_assert_int_eq(efl_event_callback_count(container, EFL_GFX_ENTITY_EVENT_SIZE_CHANGED), before);
+}
+EFL_END_TEST
+
 static void
 _destructed(void *data, const Efl_Event *ev EINA_UNUSED)
 {
@@ -2280,6 +2320,9 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_stack_not_animated);
    tcase_add_test(tc, efl_ui_spotlight_animation_turned_off);
    tcase_add_test(tc, efl_ui_spotlight_animation_manager_without_animation);
+   tcase_add_test(tc, efl_ui_spotlight_unbind);
+   tcase_add_test(tc, efl_ui_spotlight_icon_indicator_container_deleted);
+   tcase_add_test(tc, efl_ui_spotlight_icon_indicator_replaced);
    tcase_add_test(tc, efl_ui_spotlight_animation_manager_releases);
 }
 
