@@ -821,19 +821,33 @@ _efl_ui_select_model_efl_model_property_get(const Eo *obj, Efl_Ui_Select_Model_D
 }
 
 static Eina_Iterator *
-_efl_ui_select_model_efl_ui_multi_selectable_index_range_selected_ndx_iterator_new(Eo *obj,
-                                                                         Efl_Ui_Select_Model_Data *pd)
+_efl_ui_select_model_efl_ui_multi_selectable_index_range_selected_indexes_iterator_new(Eo *obj,
+                                                                                       Efl_Ui_Select_Model_Data *pd)
 {
    if (pd->parent && pd->parent->selection == EFL_UI_SELECT_MODE_NONE)
      return eina_list_iterator_new(NULL); // Quick hack to get a valid empty iterator
-   return efl_boolean_model_boolean_iterator_get(obj, "selected", EINA_TRUE);
+   return efl_boolean_model_indexes_iterator_new(obj, "selected", EINA_TRUE);
+}
+
+static Eina_Iterator *
+_efl_ui_select_model_efl_ui_multi_selectable_index_range_unselected_indexes_iterator_new(Eo *obj,
+                                                                                         Efl_Ui_Select_Model_Data *pd EINA_UNUSED)
+{
+   return efl_boolean_model_indexes_iterator_new(obj, "selected", EINA_FALSE);
+}
+
+static Eina_Iterator *
+_efl_ui_select_model_efl_ui_multi_selectable_index_range_selected_ndx_iterator_new(Eo *obj,
+                                                                                   Efl_Ui_Select_Model_Data *pd EINA_UNUSED)
+{
+   return efl_ui_multi_selectable_selected_indexes_iterator_new(obj);
 }
 
 static Eina_Iterator *
 _efl_ui_select_model_efl_ui_multi_selectable_index_range_unselected_ndx_iterator_new(Eo *obj,
-                                                                           Efl_Ui_Select_Model_Data *pd EINA_UNUSED)
+                                                                                     Efl_Ui_Select_Model_Data *pd EINA_UNUSED)
 {
-   return efl_boolean_model_boolean_iterator_get(obj, "selected", EINA_FALSE);
+   return efl_ui_multi_selectable_unselected_indexes_iterator_new(obj);
 }
 
 static Efl_Ui_Selectable *
@@ -895,7 +909,7 @@ _select_keep_one(Eo *obj, Efl_Ui_Select_Model_Data *pd)
         // (no index: it is not a row any more)
         have = (keep != EFL_MODEL_INDEX_GONE);
      }
-   it = efl_ui_multi_selectable_selected_ndx_iterator_new(obj);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(obj);
    EINA_ITERATOR_FOREACH(it, index)
      {
         any = EINA_TRUE;

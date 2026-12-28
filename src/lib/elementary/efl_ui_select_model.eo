@@ -26,6 +26,8 @@ class Efl.Ui.Select_Model extends Efl.Boolean_Model
       Efl.Ui.Multi_Selectable.select_mode {get; set;}
       Efl.Ui.Multi_Selectable.all_select;
       Efl.Ui.Multi_Selectable.all_unselect;
+      Efl.Ui.Multi_Selectable_Index_Range.selected_indexes_iterator_new;
+      Efl.Ui.Multi_Selectable_Index_Range.unselected_indexes_iterator_new;
       Efl.Ui.Multi_Selectable_Index_Range.selected_ndx_iterator_new;
       Efl.Ui.Multi_Selectable_Index_Range.unselected_ndx_iterator_new;
       Efl.Ui.Multi_Selectable_Index_Range.ndx_range_select;

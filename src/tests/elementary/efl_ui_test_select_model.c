@@ -118,12 +118,12 @@ EFL_START_TEST(efl_test_select_model)
 
    ecore_main_loop_begin();
 
-   it = efl_ui_multi_selectable_selected_ndx_iterator_new(model);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(model);
    EINA_ITERATOR_FOREACH(it, index)
      fail_if(*index != 2);
    eina_iterator_free(it);
 
-   it = efl_ui_multi_selectable_unselected_ndx_iterator_new(model);
+   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(model);
    EINA_ITERATOR_FOREACH(it, index)
      fail_if(*index == 2);
    eina_iterator_free(it);
@@ -177,7 +177,7 @@ EFL_START_TEST(efl_test_select_model_selects_the_first)
    /* One future per child, so more than one turn of the loop. */
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
 
-   it = efl_ui_multi_selectable_selected_ndx_iterator_new(model);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(model);
    ck_assert_ptr_ne(it, NULL);
    EINA_ITERATOR_FOREACH(it, index)
      {
@@ -191,7 +191,7 @@ EFL_START_TEST(efl_test_select_model_selects_the_first)
    for (i = 0; i < 3; i++) ck_assert_int_eq(got[i], EINA_TRUE);
 
    /* And the other way round: with everything selected, nothing is not. */
-   it = efl_ui_multi_selectable_unselected_ndx_iterator_new(model);
+   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(model);
    ck_assert_ptr_ne(it, NULL);
    seen = 0;
    EINA_ITERATOR_FOREACH(it, index) seen++;
@@ -199,6 +199,55 @@ EFL_START_TEST(efl_test_select_model_selects_the_first)
    ck_assert_int_eq(seen, 0);
 
    eina_value_flush(&v);
+   efl_unref(model);
+   efl_unref(base_model);
+}
+EFL_END_TEST
+
+/* The indices an iterator gives, one bit each. */
+static unsigned int
+_index_mask(Eina_Iterator *it)
+{
+   unsigned int *index, mask = 0;
+
+   ck_assert_ptr_ne(it, NULL);
+   EINA_ITERATOR_FOREACH(it, index)
+     {
+        ck_assert_int_lt(*index, 32);
+        mask |= 1 << *index;
+     }
+   eina_iterator_free(it);
+   return mask;
+}
+
+/* The names used before 1.30 answer as the ones that replace them. */
+EFL_START_TEST(efl_test_select_model_deprecated_names)
+{
+   Efl_Model *base_model, *model;
+   unsigned int i;
+
+   base_model = efl_add_ref(EFL_GENERIC_MODEL_CLASS, efl_main_loop_get());
+   for (i = 0; i < 5; ++i)
+     ck_assert(!!efl_model_child_add(base_model));
+
+   model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
+                       efl_ui_view_model_set(efl_added, base_model));
+   efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
+   efl_ui_multi_selectable_ndx_range_select(model, 1, 2);
+   for (i = 0; i < 8; i++) ecore_main_loop_iterate();
+
+   ck_assert_int_eq(_index_mask(efl_ui_multi_selectable_selected_indexes_iterator_new(model)),
+                    0x06);
+   ck_assert_int_eq(_index_mask(efl_ui_multi_selectable_unselected_indexes_iterator_new(model)),
+                    0x19);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   ck_assert_int_eq(_index_mask(efl_ui_multi_selectable_selected_ndx_iterator_new(model)),
+                    0x06);
+   ck_assert_int_eq(_index_mask(efl_ui_multi_selectable_unselected_ndx_iterator_new(model)),
+                    0x19);
+#pragma GCC diagnostic pop
+
    efl_unref(model);
    efl_unref(base_model);
 }
@@ -223,7 +272,7 @@ EFL_START_TEST(efl_test_select_model_reversed_range)
    efl_ui_multi_selectable_ndx_range_select(model, 2, 0);
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
 
-   it = efl_ui_multi_selectable_selected_ndx_iterator_new(model);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(model);
    EINA_ITERATOR_FOREACH(it, index) seen++;
    eina_iterator_free(it);
    ck_assert_int_eq(seen, 3);
@@ -337,7 +386,7 @@ _state_ignore(void *data EINA_UNUSED, const Eina_Value v,
 static unsigned int
 _selected_count(Efl_Ui_Select_Model *model, unsigned int *first)
 {
-   Eina_Iterator *it = efl_ui_multi_selectable_selected_ndx_iterator_new(model);
+   Eina_Iterator *it = efl_ui_multi_selectable_selected_indexes_iterator_new(model);
    unsigned int *index, n = 0;
 
    if (first) *first = (unsigned int) -1;
@@ -2701,6 +2750,7 @@ efl_ui_test_select_model(TCase *tc)
    tcase_add_test(tc, efl_test_select_model);
    tcase_add_test(tc, efl_test_select_model_selects_the_first);
    tcase_add_test(tc, efl_test_select_model_reversed_range);
+   tcase_add_test(tc, efl_test_select_model_deprecated_names);
    tcase_add_test(tc, efl_test_select_model_manual_deselection);
    tcase_add_test(tc, efl_test_select_model_multi_to_single_keeps_last);
    tcase_add_test(tc, efl_test_select_model_single_index_select_replaces);

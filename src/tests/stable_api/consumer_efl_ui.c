@@ -104,6 +104,19 @@ open_a_gl_window(void)
                   efl_ui_win_gl_msaa_set(efl_added, EFL_UI_WIN_GL_MSAA_LOW));
 }
 
+/* The selection of a list, read by index. */
+static void
+read_the_selection(Eo *list)
+{
+   Eina_Iterator *it;
+
+   efl_ui_multi_selectable_select_mode_set(list, EFL_UI_SELECT_MODE_MULTI);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(list);
+   eina_iterator_free(it);
+   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(list);
+   eina_iterator_free(it);
+}
+
 /* A window turned on its side by the application, kept out of the focus
  * chain, and told when the window manager takes it away. */
 static void
@@ -218,6 +231,7 @@ main(void)
       (const void *) hold_the_scrollers,
       (const void *) serve_screen_readers,
       (const void *) say_it_is_busy,
+      (const void *) read_the_selection,
    };
 
    (void) syms;

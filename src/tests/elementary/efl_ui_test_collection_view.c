@@ -280,6 +280,77 @@ EFL_START_TEST(test_efl_ui_collection_view_select)
 }
 EFL_END_TEST
 
+/* A view answers for the selection of its model, by index. */
+EFL_START_TEST(test_efl_ui_collection_view_selected_indexes)
+{
+   Efl_Ui_Win *win;
+   Efl_Model *model;
+   Efl_Ui_List_View *lv;
+   Efl_Ui_Factory *fl;
+   Eina_Iterator *it;
+   unsigned int *index, selected = 0, unselected = 0, rows;
+   int i;
+
+   win = win_add(NULL, "win", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(100, 100));
+
+   model = _make_model(win);
+   model = efl_add(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(), efl_ui_view_model_set(efl_added, model));
+   fl = efl_add(EFL_UI_LAYOUT_FACTORY_CLASS, win,
+                efl_ui_widget_factory_item_class_set(efl_added, EFL_UI_LIST_DEFAULT_ITEM_CLASS));
+   lv = efl_add(EFL_UI_LIST_VIEW_CLASS, win,
+                efl_ui_multi_selectable_select_mode_set(efl_added, EFL_UI_SELECT_MODE_MULTI),
+                efl_ui_collection_view_factory_set(efl_added, fl),
+                efl_ui_view_model_set(efl_added, model));
+   efl_content_set(win, lv);
+   get_me_to_those_events(lv);
+
+   efl_ui_multi_selectable_ndx_range_select(lv, 1, 2);
+   for (i = 0; i < 8; i++) ecore_main_loop_iterate();
+   rows = efl_model_children_count_get(model);
+
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(lv);
+   EINA_ITERATOR_FOREACH(it, index)
+     {
+        ck_assert((*index == 1) || (*index == 2));
+        selected++;
+     }
+   eina_iterator_free(it);
+
+   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(lv);
+   EINA_ITERATOR_FOREACH(it, index) unselected++;
+   eina_iterator_free(it);
+
+   ck_assert_int_eq(selected, 2);
+   ck_assert_int_eq(unselected, rows - 2);
+
+   /* and by the names used before 1.30 */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   selected = 0;
+   it = efl_ui_multi_selectable_selected_ndx_iterator_new(lv);
+   EINA_ITERATOR_FOREACH(it, index)
+     {
+        ck_assert((*index == 1) || (*index == 2));
+        selected++;
+     }
+   eina_iterator_free(it);
+
+   unselected = 0;
+   it = efl_ui_multi_selectable_unselected_ndx_iterator_new(lv);
+   EINA_ITERATOR_FOREACH(it, index)
+     {
+        ck_assert((*index != 1) && (*index != 2));
+        unselected++;
+     }
+   eina_iterator_free(it);
+#pragma GCC diagnostic pop
+
+   ck_assert_int_eq(selected, 2);
+   ck_assert_int_eq(unselected, rows - 2);
+}
+EFL_END_TEST
+
 static void
 _count_size_disagreements(const Eina_Log_Domain *d, Eina_Log_Level level,
                           const char *file, const char *fnc, int line,
@@ -4450,6 +4521,7 @@ void efl_ui_test_collection_view(TCase *tc)
    tcase_add_test(tc, efl_ui_collection_view_manager_parented);
    tcase_add_test(tc, efl_ui_collection_view_scroll_past_max);
    tcase_add_test(tc, test_efl_ui_collection_view_select);
+   tcase_add_test(tc, test_efl_ui_collection_view_selected_indexes);
    tcase_add_test(tc, test_efl_ui_collection_view_last_selected_is_an_item);
    tcase_add_test(tc, test_efl_ui_collection_view_same_model_keeps_selection);
    tcase_add_test(tc, test_efl_ui_collection_view_provider_same_model_keeps_selection);

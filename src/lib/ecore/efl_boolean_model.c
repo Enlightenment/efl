@@ -641,7 +641,7 @@ efl_boolean_model_iterator_free(Eina_Iterator_Boolean *it)
 }
 
 static Eina_Iterator *
-_efl_boolean_model_boolean_iterator_get(Eo *obj, Efl_Boolean_Model_Data *pd, const char *name, Eina_Bool request)
+_efl_boolean_model_indexes_iterator_new(Eo *obj, Efl_Boolean_Model_Data *pd, const char *name, Eina_Bool request)
 {
    Eina_Iterator_Boolean *itb;
    Efl_Boolean_Model_Value *v;

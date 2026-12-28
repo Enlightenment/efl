@@ -370,6 +370,27 @@ public static class TestModel {
         model.Dispose();
     }
 
+    // The indices are unsigned ints in C: read as anything wider, the
+    // values are not the ones stored.
+    public static void boolean_model_indexes ()
+    {
+        Efl.Loop loop = Efl.App.AppMain;
+        var inner = new Efl.GenericModel(loop);
+        for (int i = 0; i < 3; i++)
+            inner.AddChild();
+        var model = new Efl.BooleanModel(loop, inner);
+        model.AddBoolean("marked", true);
+
+        var indexes = new System.Collections.Generic.List<string>();
+        foreach (var index in model.NewIndexesIterator("marked", true))
+            indexes.Add(index.ToString());
+
+        Test.AssertEquals("0,1,2", String.Join(",", indexes));
+
+        model.Dispose();
+        inner.Dispose();
+    }
+
     public static void factory_test ()
     {
         string propertyBound = null;

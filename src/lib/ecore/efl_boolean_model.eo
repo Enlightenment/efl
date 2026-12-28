@@ -23,13 +23,13 @@ class Efl.Boolean_Model extends Efl.Composite_Model
             @in name: string; [[Name of the property to be deleted.]]
          }
       }
-      boolean_iterator_get {
-         [[Gets an iterator that will quickly find all the indices with the requested value for a specific property.]]
+      indexes_iterator_new {
+         [[Gets a new iterator over the indices with the requested value for a specific property.]]
          params {
             @in name: string; [[The name of the property to examine.]]
             @in request: bool; [[The value to look for.]]
          }
-         return: iterator<uint64> @move @nullable; [[The iterator that is valid until any change is made on the model. Can be $null.]]
+         return: iterator<uint> @move @nullable; [[The iterator that is valid until any change is made on the model. Can be $null.]]
       }
    }
    implements {

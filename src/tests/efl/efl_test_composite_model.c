@@ -1670,7 +1670,7 @@ _pending_setup(Eo **base, Eo **rows, unsigned int n)
 static unsigned int
 _marked_indexes(Eo *model, unsigned int *out, unsigned int max)
 {
-   Eina_Iterator *it = efl_boolean_model_boolean_iterator_get(model, "marked", EINA_TRUE);
+   Eina_Iterator *it = efl_boolean_model_indexes_iterator_new(model, "marked", EINA_TRUE);
    unsigned int *index, n = 0;
 
    EINA_ITERATOR_FOREACH(it, index)
@@ -6844,7 +6844,7 @@ _bits_check(Eo *model, const char *name, const Eina_Bool *bits, Eina_Bool fill)
         if (bits[i] != fill) expected++;
      }
 
-   it = efl_boolean_model_boolean_iterator_get(model, name, !fill);
+   it = efl_boolean_model_indexes_iterator_new(model, name, !fill);
    EINA_ITERATOR_FOREACH(it, index)
      {
         ck_assert(bits[*index] != fill);

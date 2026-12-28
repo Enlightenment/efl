@@ -240,6 +240,15 @@ The beta event `part,invalid` of `Efl.Canvas.Layout` is gone; an unknown part na
 logs a warning. Asking `Efl.Ui.Layout` for the `geometry` of a part its theme does not have
 logs an Eo missing-method error instead, and returns a zero rectangle.
 
+**Iterators over indexes are named for what they return.**
+`efl_ui_multi_selectable_selected_ndx_iterator_new()` and
+`unselected_ndx_iterator_new()` are now `selected_indexes_iterator_new()` and
+`unselected_indexes_iterator_new()`. The old C functions still work and are marked
+deprecated. A class that implements `Efl.Ui.Multi_Selectable_Index_Range` itself has to
+implement the new names. The C++ and C# bindings have the new names only.
+`efl_boolean_model_boolean_iterator_get()`, which was beta in 1.29, is now
+`efl_boolean_model_indexes_iterator_new()`; the old name is gone.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;

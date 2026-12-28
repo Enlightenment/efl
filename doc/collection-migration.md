@@ -60,7 +60,7 @@ follows.
 |---|---|
 | `Elm_Genlist_Item_Class` with `text_get`/`content_get` | An `Efl.Ui.Factory` - usually `Efl.Ui.Layout_Factory` - plus `Efl.Ui.Property_Bind` to map model properties onto item parts |
 | `elm_genlist_item_append` / `prepend` / `insert_before` / `insert_after` | Imperative: `efl_pack_end` / `efl_pack_begin` / `efl_pack_before` / `efl_pack_after` on `Efl.Ui.List`. Model-driven: insert into the `Efl.Model`; the view follows |
-| `elm_genlist_item_selected_set`, `elm_genlist_selected_item_get` | `Efl.Ui.Selectable.selected` on the item; the container's `Efl.Ui.Multi_Selectable.select_mode` sets the policy, and `Efl.Ui.Multi_Selectable_Object_Range.selected_iterator_new` (or `..._Index_Range.selected_ndx_iterator_new` for views) reads the selection |
+| `elm_genlist_item_selected_set`, `elm_genlist_selected_item_get` | `Efl.Ui.Selectable.selected` on the item; the container's `Efl.Ui.Multi_Selectable.select_mode` sets the policy, and `Efl.Ui.Multi_Selectable_Object_Range.selected_iterator_new` (or `..._Index_Range.selected_indexes_iterator_new` for views) reads the selection |
 | `"selected"` / `"unselected"` smart callbacks | `Efl.Ui.Selectable.selected,changed` per item, or the container's coalesced `Efl.Ui.Single_Selectable.selection_changed` |
 | `"realized"` / `"unrealized"` callbacks, `elm_genlist_realized_items_update` | `Efl.Ui.Collection_View` events `item,realized` and `item,unrealized`, and for the factory's lifecycle `Efl.Ui.Factory.item,constructing`, `item,building`, `item,created`, `item,releasing`. To restyle, change model properties rather than reaching for the item |
 | `elm_genlist_homogeneous_set` | Item size estimation is the view's business; see the caveat below |

@@ -11,17 +11,47 @@ interface Efl.Ui.Multi_Selectable_Index_Range extends Efl.Ui.Multi_Selectable
    c_prefix: efl_ui_multi_selectable;
    methods
    {
-      selected_ndx_iterator_new {
+      selected_indexes_iterator_new {
          [[Gets an iterator over the indices of all the selected children.
+
+           @since 1.30
          ]]
-         return: iterator<uint> @move @no_unused; [[The iterator gives the indices of the selected children.
-                                                      It is valid until any change is made to the selection state.]]
+         return: iterator<uint> @move @no_unused @nullable; [[The iterator gives the indices of the selected children.
+                                                      It is valid until the selection state or the
+                                                      children change. Calling this before a model is
+                                                      set is an error: it logs and returns $null.]]
       }
-      unselected_ndx_iterator_new {
+      unselected_indexes_iterator_new {
          [[Gets an iterator over the indices of all the unselected children.
+
+           @since 1.30
          ]]
-         return: iterator<uint> @move @no_unused; [[The iterator gives the indices of the unselected children.
-                                                      It is valid until any change is made to the selection state.]]
+         return: iterator<uint> @move @no_unused @nullable; [[The iterator gives the indices of the unselected children.
+                                                      It is valid until the selection state or the
+                                                      children change. Calling this before a model is
+                                                      set is an error: it logs and returns $null.]]
+      }
+      selected_ndx_iterator_new @deprecated {
+         [[Gets an iterator over the indices of all the selected children.
+
+           Use @.selected_indexes_iterator_new, which is the same under the
+           name the rest of this interface uses.
+         ]]
+         return: iterator<uint> @move @no_unused @nullable; [[The iterator gives the indices of the selected children.
+                                                      It is valid until the selection state or the
+                                                      children change. Calling this before a model is
+                                                      set is an error: it logs and returns $null.]]
+      }
+      unselected_ndx_iterator_new @deprecated {
+         [[Gets an iterator over the indices of all the unselected children.
+
+           Use @.unselected_indexes_iterator_new, which is the same under the
+           name the rest of this interface uses.
+         ]]
+         return: iterator<uint> @move @no_unused @nullable; [[The iterator gives the indices of the unselected children.
+                                                      It is valid until the selection state or the
+                                                      children change. Calling this before a model is
+                                                      set is an error: it logs and returns $null.]]
       }
       ndx_range_select @beta {
          [[Select a range of @Efl.Ui.Selectable objects using their indices inside the container.
