@@ -19,6 +19,7 @@
 #define EFL_UI_TEXT_PART_NAME "efl.text"
 
 #define SLICE_DEFAULT_NO 99
+#define SLICE_MAX_NO 10000 /* every slice is a quad of the map */
 typedef struct _Efl_Ui_Textpath_Point Efl_Ui_Textpath_Point;
 typedef struct _Efl_Ui_Textpath_Line Efl_Ui_Textpath_Line;
 typedef struct _Efl_Ui_Textpath_Segment Efl_Ui_Textpath_Segment;
@@ -1199,10 +1200,10 @@ _efl_ui_textpath_slice_number_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Dat
 EOLIAN static void
 _efl_ui_textpath_slice_number_set(Eo *obj, Efl_Ui_Textpath_Data *pd, int slice_no)
 {
-   /* no slice leaves no text */
-   if (slice_no < 1)
+   /* no slice leaves no text, as does a map too large to allocate */
+   if ((slice_no < 1) || (slice_no > SLICE_MAX_NO))
      {
-        ERR("A textpath is drawn in at least one slice, not %d", slice_no);
+        ERR("A textpath is drawn in 1 to %d slices, not %d", SLICE_MAX_NO, slice_no);
         return;
      }
    if (pd->slice_no == slice_no) return;

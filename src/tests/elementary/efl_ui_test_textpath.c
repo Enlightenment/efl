@@ -520,6 +520,26 @@ EFL_START_TEST(textpath_circle_radius_above_zero)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_slice_number_maximum)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_ui_textpath_slice_number_set(textpath, 10000);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+
+   EXPECT_ERROR_START;
+   efl_ui_textpath_slice_number_set(textpath, 10001);
+   efl_ui_textpath_slice_number_set(textpath, 30000000);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_ui_textpath_slice_number_get(textpath), 10000);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+}
+EFL_END_TEST
+
 /* The same for the circle of elm_textpath_circle_set() and its centered
  * directions, which a new text starts elsewhere. */
 EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
@@ -675,6 +695,7 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_lines_under_a_pixel);
    tcase_add_test(tc, textpath_short_lines_without_gaps);
    tcase_add_test(tc, textpath_circle_radius_above_zero);
+   tcase_add_test(tc, textpath_slice_number_maximum);
    tcase_add_test(tc, textpath_part_names);
    tcase_add_test(tc, textpath_part_translatable_text);
    tcase_add_test(tc, textpath_part_markup);
