@@ -1,8 +1,12 @@
 class @beta Efl.Ui.Textpath_Part extends Efl.Ui.Layout_Part_Text
 {
-   [[Efl UI Textpath internal part class]]
+   [[The text part of an @Efl.Ui.Textpath.
+
+     @Efl.Text sets it literally, @Efl.Text_Markup with tags.
+   ]]
    data: null;
    implements {
       Efl.Text.text { set; get; }
+      Efl.Text_Markup.markup { set; get; }
    }
 }

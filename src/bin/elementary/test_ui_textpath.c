@@ -8,7 +8,7 @@
 
 #define CR 100
 
-#define TEST_UI_TEXTPATH_LONG_TEXT "This text follows the path which you defined. This is a &lt;long&gt; text designed to make it ellipsis."
+#define TEST_UI_TEXTPATH_LONG_TEXT "This text follows the path which you defined. This is a <long> text designed to make it ellipsis."
 #define TEST_UI_TEXTPATH_SHORT_TEXT "This text is short."
 
 static Evas_Object *angle_sld, *slice_sld, *dir_chk;

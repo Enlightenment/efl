@@ -934,14 +934,55 @@ _efl_ui_textpath_efl_object_destructor(Eo *obj, Efl_Ui_Textpath_Data *pd)
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 
+/* Efl.Text is literal, but elm_textpath has always read its text as markup. */
+static Eina_Bool
+_textpath_literal_text_set(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part, const char *text)
+{
+   Eina_Bool ret;
+   char *markup;
+
+   if (!text || elm_widget_is_legacy(obj))
+     return _textpath_text_set_internal(obj, pd, part, text);
+
+   markup = efl_text_markup_util_text_to_markup(text);
+   ret = _textpath_text_set_internal(obj, pd, part, markup);
+   free(markup);
+
+   return ret;
+}
+
+static const char *
+_textpath_literal_text_get(const Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part)
+{
+   const char *markup = edje_object_part_text_get(pd->text_obj, part);
+
+   if (!markup || elm_widget_is_legacy(obj)) return markup;
+
+   free(pd->text);
+   pd->text = efl_text_markup_util_markup_to_text(markup);
+   return pd->text;
+}
+
 EOLIAN static Eina_Bool
 _efl_ui_textpath_text_set(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part, const char *text)
 {
-   return _textpath_text_set_internal(obj, pd, part, text);
+   return _textpath_literal_text_set(obj, pd, part, text);
 }
 
 EOLIAN static const char *
-_efl_ui_textpath_text_get(Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *pd, const char *part)
+_efl_ui_textpath_text_get(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part)
+{
+   return _textpath_literal_text_get(obj, pd, part);
+}
+
+static void
+_efl_ui_textpath_text_markup_set(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part, const char *markup)
+{
+   _textpath_text_set_internal(obj, pd, part, markup);
+}
+
+static const char *
+_efl_ui_textpath_text_markup_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *pd, const char *part)
 {
    return edje_object_part_text_get(pd->text_obj, part);
 }
@@ -949,13 +990,13 @@ _efl_ui_textpath_text_get(Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *pd, const c
 EOLIAN static void
 _efl_ui_textpath_efl_text_text_set(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *text)
 {
-   _textpath_text_set_internal(obj, pd, "efl.text", text);
+   _textpath_literal_text_set(obj, pd, "efl.text", text);
 }
 
 EOLIAN static const char *
-_efl_ui_textpath_efl_text_text_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *pd)
+_efl_ui_textpath_efl_text_text_get(const Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
-   return edje_object_part_text_get(pd->text_obj, "efl.text");
+   return _textpath_literal_text_get(obj, pd, "efl.text");
 }
 
 EOLIAN static Eina_Error
@@ -1145,6 +1186,8 @@ _efl_ui_textpath_efl_part_part_get(const Eo *obj, Efl_Ui_Textpath_Data *pd EINA_
 
 ELM_PART_OVERRIDE_TEXT_SET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
 ELM_PART_OVERRIDE_TEXT_GET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
+ELM_PART_OVERRIDE_MARKUP_SET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
+ELM_PART_OVERRIDE_MARKUP_GET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
 #include "efl_ui_textpath_part.eo.c"
 /* Efl.Part end */
 

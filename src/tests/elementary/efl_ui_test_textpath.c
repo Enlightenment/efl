@@ -346,6 +346,36 @@ EFL_START_TEST(textpath_part_names)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_part_markup)
+{
+   const char *markup;
+
+   efl_text_markup_set(efl_part(textpath, "text"), "one <b>two</b>");
+   ck_assert_str_eq(efl_text_get(textpath), "one two");
+   markup = efl_text_markup_get(efl_part(textpath, "text"));
+   ck_assert_str_eq(markup, "one <b>two</b>");
+
+   efl_text_set(textpath, "a <b> & c\n\td");
+   ck_assert_str_eq(efl_text_get(textpath), "a <b> & c\n\td");
+   ck_assert_str_eq(efl_text_get(efl_part(textpath, "text")), "a <b> & c\n\td");
+   markup = efl_text_markup_get(efl_part(textpath, "text"));
+   ck_assert_str_eq(markup, "a &lt;b&gt; &amp; c<br/><tab/>d");
+
+   efl_text_set(textpath, "");
+   ck_assert_str_eq(efl_text_get(textpath), "");
+   efl_text_set(textpath, NULL);
+   ck_assert_str_eq(efl_text_get(textpath), "");
+}
+EFL_END_TEST
+
+EFL_START_TEST(textpath_part_markup_is_laid_out)
+{
+   efl_ui_textpath_circular_set(textpath, RADIUS, 90, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   efl_text_markup_set(efl_part(textpath, "text"), "around <b>the</b> bend");
+   _assert_centered(150, 150, EINA_TRUE);
+}
+EFL_END_TEST
+
 /* circular_set() needs no commit, and one does no harm */
 EFL_START_TEST(textpath_commit_keeps_circle)
 {
@@ -448,6 +478,8 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_slice_number_range);
    tcase_add_test(tc, textpath_part_names);
    tcase_add_test(tc, textpath_part_translatable_text);
+   tcase_add_test(tc, textpath_part_markup);
+   tcase_add_test(tc, textpath_part_markup_is_laid_out);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }
