@@ -2,6 +2,7 @@
 # include "elementary_config.h"
 #endif
 
+#include <math.h>
 #include <Elementary.h>
 #include "elm_suite.h"
 
@@ -108,6 +109,25 @@ EFL_START_TEST(elm_textpath_part_text_is_markup)
 }
 EFL_END_TEST
 
+/* A path given to an elm_textpath moves by half of what its size changes. */
+EFL_START_TEST(elm_textpath_resize_shifts_path)
+{
+   const Evas_Map *map;
+   int x, y, z;
+
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_line_to(textpath, 290, 50);
+   efl_gfx_path_commit(textpath);
+   evas_object_resize(textpath, 400, 400);
+   force_render(win);
+
+   map = evas_object_map_get(_text_object_get());
+   ck_assert_ptr_ne(map, NULL);
+   evas_map_point_coord_get(map, 0, &x, &y, &z);
+   ck_assert_int_eq(x, 60);
+}
+EFL_END_TEST
+
 /* Nothing else on the canvas changes between these renders. */
 EFL_START_TEST(elm_textpath_redraws_new_circle)
 {
@@ -150,11 +170,53 @@ EFL_START_TEST(elm_textpath_ellipsis_before_path)
 }
 EFL_END_TEST
 
+/* The inset of a circle is no part of the path elm_textpath reads back ... */
+EFL_START_TEST(elm_textpath_circle_path_without_inset)
+{
+   Eina_Slice commands = { 0 }, points = { 0 };
+   const double *p;
+   int h;
+
+   elm_textpath_circular_set(textpath, 80, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   evas_object_geometry_get(_text_object_get(), NULL, NULL, NULL, &h);
+   efl_gfx_path_get(textpath, &commands, &points);
+   p = points.mem;
+   ck_assert_ptr_ne(p, NULL);
+   ck_assert(fabs(p[0] - (((300 - h) * 0.5) + 80)) <= 0.5);
+   ck_assert(fabs(p[1] - ((300 - h) * 0.5)) <= 0.5);
+}
+EFL_END_TEST
+
+/* ... it is added to whatever path is read after circular_set(). */
+EFL_START_TEST(elm_textpath_path_after_circle_is_inset)
+{
+   const Evas_Map *map;
+   int h, x0, y0, x3, y3, z;
+
+   elm_textpath_circular_set(textpath, 80, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_cubic_to(textpath, 290, 50, 100, 50, 200, 50);
+   efl_gfx_path_commit(textpath);
+   force_render(win);
+   evas_object_geometry_get(_text_object_get(), NULL, NULL, NULL, &h);
+   map = evas_object_map_get(_text_object_get());
+   ck_assert_ptr_ne(map, NULL);
+   evas_map_point_coord_get(map, 0, &x0, &y0, &z);
+   evas_map_point_coord_get(map, 3, &x3, &y3, &z);
+   ck_assert_int_le(abs(((x0 + x3) / 2) - (10 + (h / 2))), 2);
+   ck_assert_int_le(abs(((y0 + y3) / 2) - (50 + (h / 2))), 2);
+}
+EFL_END_TEST
+
 void elm_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
    tcase_add_test(tc, elm_textpath_redraws_new_circle);
    tcase_add_test(tc, elm_textpath_ellipsis_before_path);
+   tcase_add_test(tc, elm_textpath_circle_path_without_inset);
+   tcase_add_test(tc, elm_textpath_path_after_circle_is_inset);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
+   tcase_add_test(tc, elm_textpath_resize_shifts_path);
 }

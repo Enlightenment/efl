@@ -287,6 +287,31 @@ EFL_START_TEST(textpath_path_replaces_circle)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_path_in_widget_coordinates)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_cubic_to(textpath, 100, 50, 200, 50, 290, 50);
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+
+   efl_gfx_entity_size_set(textpath, EINA_SIZE2D(400, 400));
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+
+   efl_gfx_entity_position_set(textpath, EINA_POSITION2D(50, 60));
+   _text_ends_get(&first, &last);
+   _assert_near(first, 60, 110);
+
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 60, 110);
+}
+EFL_END_TEST
+
 /* circular_set() needs no commit, and one does no harm */
 EFL_START_TEST(textpath_commit_keeps_circle)
 {
@@ -316,6 +341,23 @@ EFL_START_TEST(textpath_resize_keeps_uncommitted_path)
    efl_gfx_path_commit(textpath);
    _text_ends_get(&first, &last);
    _assert_near(first, 10, 50);
+}
+EFL_END_TEST
+
+/* The path reads back in the coordinates it is drawn in. */
+EFL_START_TEST(textpath_circle_points_in_widget_coordinates)
+{
+   Eina_Slice commands = { 0 }, points = { 0 };
+   const double *p;
+
+   efl_gfx_entity_position_set(textpath, EINA_POSITION2D(20, 30));
+   efl_text_set(textpath, TEXT);
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_gfx_path_get(textpath, &commands, &points);
+   p = points.mem;
+   ck_assert_ptr_ne(p, NULL);
+   ck_assert(fabs(p[0] - (150 + RADIUS)) <= 1);
+   ck_assert(fabs(p[1] - 150) <= 1);
 }
 EFL_END_TEST
 
@@ -355,6 +397,8 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_commit_keeps_circle);
    tcase_add_test(tc, textpath_resize_keeps_uncommitted_path);
    tcase_add_test(tc, textpath_placed_circle_keeps_uncommitted_path);
+   tcase_add_test(tc, textpath_path_in_widget_coordinates);
+   tcase_add_test(tc, textpath_circle_points_in_widget_coordinates);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }

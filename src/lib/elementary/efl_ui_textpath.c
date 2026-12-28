@@ -420,9 +420,9 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
 
    obj_pos = efl_gfx_entity_position_get(obj);
 
-   /* textpath calculates boundary with the middle of text height.
-      this has better precise boundary than circle_set() behavior. */
-   if (pd->circular)
+   /* elm_textpath has always moved whatever path it reads after
+    * circular_set() by half the text's height, to keep the text inside */
+   if (pd->circular && elm_widget_is_legacy(obj))
      {
         Eina_Size2D text_size = efl_gfx_entity_size_get(pd->text_obj);
         obj_pos.x += (text_size.h / 2);
@@ -686,6 +686,25 @@ _circle_follows_widget(const Eo *obj, const Efl_Ui_Textpath_Data *pd)
    return pd->circular && (pd->circle.radius > 0) && !elm_widget_is_legacy(obj);
 }
 
+/* An arc of the current circle. That of circular_set() is moved in by half the
+ * height of the text, for the text to stay within the widget. */
+static void
+_circle_arc_append(Eo *obj, Efl_Ui_Textpath_Data *pd, double start_angle, double sweep)
+{
+   double radius = pd->circle.radius;
+   int inset = 0;
+
+   /* elm_textpath adds it in _path_data_get() */
+   if (pd->circular && !elm_widget_is_legacy(obj))
+     inset = efl_gfx_entity_size_get(pd->text_obj).h / 2;
+
+   efl_gfx_path_append_arc(obj,
+                           pd->circle.x + inset - radius,
+                           pd->circle.y + inset - radius,
+                           radius * 2,
+                           radius * 2, start_angle, sweep);
+}
+
 /* The circle of circular_set(), about the center of the widget as it is now
  * and inset by half the height of its text. */
 static void
@@ -713,11 +732,7 @@ _circle_path_build(Eo *obj, Efl_Ui_Textpath_Data *pd)
      sweep_length = -sweep_length;
 
    efl_gfx_path_reset(obj);
-   efl_gfx_path_append_arc(obj,
-                           pd->circle.x - radius,
-                           pd->circle.y - radius,
-                           radius * 2,
-                           radius * 2, pd->circle.start_angle, sweep_length);
+   _circle_arc_append(obj, pd, pd->circle.start_angle, sweep_length);
    _circle_path_data_get(obj, pd);
 
    efl_gfx_hint_size_restricted_min_set(obj, EINA_SIZE2D((radius * 2) + text_size.h,
@@ -732,25 +747,9 @@ _path_centered_arc_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double offset_angle)
    efl_gfx_path_reset(obj);
 
    if (pd->direction == EFL_UI_TEXTPATH_DIRECTION_CW_CENTER)
-     {
-        efl_gfx_path_append_arc(obj,
-                                pd->circle.x - pd->circle.radius,
-                                pd->circle.y - pd->circle.radius,
-                                pd->circle.radius * 2,
-                                pd->circle.radius * 2,
-                                pd->circle.start_angle + offset_angle,
-                                -360);
-     }
+     _circle_arc_append(obj, pd, pd->circle.start_angle + offset_angle, -360);
    else
-     {
-        efl_gfx_path_append_arc(obj,
-                                pd->circle.x - pd->circle.radius,
-                                pd->circle.y - pd->circle.radius,
-                                pd->circle.radius * 2,
-                                pd->circle.radius * 2,
-                                pd->circle.start_angle - offset_angle,
-                                360);
-     }
+     _circle_arc_append(obj, pd, pd->circle.start_angle - offset_angle, 360);
    _circle_path_data_get(obj, pd);
 }
 
@@ -1025,9 +1024,12 @@ _efl_ui_textpath_efl_gfx_entity_size_set(Eo *obj, Efl_Ui_Textpath_Data *pd, Eina
 
    if (psize.w == size.w && psize.h == size.h) return;
 
-   if (_circle_follows_widget(obj, pd))
+   if (!elm_widget_is_legacy(obj))
      {
-        _textpath_layout(obj, pd);
+        /* A path is given in the widget's coordinates, which a new size does
+         * not move; only a circle of circular_set() is laid anew. */
+        if (_circle_follows_widget(obj, pd))
+          _textpath_layout(obj, pd);
         return;
      }
 

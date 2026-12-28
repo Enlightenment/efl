@@ -8,7 +8,13 @@ enum @beta Efl.Ui.Textpath_Direction {
 
 class @beta Efl.Ui.Textpath extends Efl.Ui.Layout_Base implements Efl.Text, Efl.Gfx.Path
 {
-   [[Efl Ui Textpath class]]
+   [[Text laid along a path: one given through @Efl.Gfx.Path, or a circle
+     with @.circular_set.
+
+     The points of a path are relative to the top left corner of the widget,
+     which carries the path along when it moves. Committing a path of one's
+     own replaces a circle.
+   ]]
    methods {
       circular_set {
          [[Set a circle with given radius and start angle.
