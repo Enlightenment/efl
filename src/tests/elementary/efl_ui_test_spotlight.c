@@ -350,7 +350,7 @@ EFL_START_TEST (efl_ui_smart_transition_calls)
    Efl_Ui_Spotlight_Manager*t = _create_transition();
    efl_ui_spotlight_manager_set(container, t);
 
-   _verify_transition_calls(2, EINA_TRUE);
+   _verify_transition_calls(1, EINA_TRUE);
 }
 EFL_END_TEST
 
@@ -360,7 +360,7 @@ EFL_START_TEST (efl_ui_smart_transition_calls_no_animation)
    efl_ui_spotlight_manager_set(container, t);
    efl_ui_spotlight_animated_transition_set(container, EINA_FALSE);
 
-   _verify_transition_calls(3, EINA_FALSE);
+   _verify_transition_calls(2, EINA_FALSE);
 }
 EFL_END_TEST
 
@@ -910,6 +910,19 @@ EFL_START_TEST (efl_ui_spotlight_position_after_manager_replaced)
 }
 EFL_END_TEST
 
+// A manager set after animated_transition was turned off is not animated.
+EFL_START_TEST (efl_ui_spotlight_manager_set_not_animated)
+{
+   Eo *manager = efl_new(EFL_UI_SPOTLIGHT_SCROLL_MANAGER_CLASS);
+
+   efl_ui_spotlight_animated_transition_set(container, EINA_FALSE);
+   efl_ui_spotlight_manager_set(container, manager);
+
+   ck_assert(!efl_ui_spotlight_animated_transition_get(container));
+   ck_assert(!efl_ui_spotlight_manager_animated_transition_get(manager));
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -936,4 +949,5 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_util_is_abstract);
    tcase_add_test(tc, efl_ui_spotlight_content_indexes);
    tcase_add_test(tc, efl_ui_spotlight_position_after_manager_replaced);
+   tcase_add_test(tc, efl_ui_spotlight_manager_set_not_animated);
 }
