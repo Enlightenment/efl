@@ -437,6 +437,21 @@ EFL_START_TEST(textpath_part_translatable_text)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_path_of_lines)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_line_to(textpath, 60, 50);
+   efl_gfx_path_append_line_to(textpath, 60, 250);
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   ck_assert_int_le(abs(last.x - 60), 2);
+   ck_assert_int_gt(last.y, 60);
+}
+EFL_END_TEST
+
 /* The same for the circle of elm_textpath_circle_set() and its centered
  * directions, which a new text starts elsewhere. */
 EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
@@ -476,6 +491,7 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_path_in_widget_coordinates);
    tcase_add_test(tc, textpath_circle_points_in_widget_coordinates);
    tcase_add_test(tc, textpath_slice_number_range);
+   tcase_add_test(tc, textpath_path_of_lines);
    tcase_add_test(tc, textpath_part_names);
    tcase_add_test(tc, textpath_part_translatable_text);
    tcase_add_test(tc, textpath_part_markup);

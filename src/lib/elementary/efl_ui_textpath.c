@@ -522,6 +522,9 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
 
                   lrect = EINA_RECT(px0, py0, px1 - px0, py1 - py0);
                   eina_rectangle_union(&rect.rect, &lrect.rect);
+
+                  px0 = px1;
+                  py0 = py1;
                }
              cmd++;
           }
