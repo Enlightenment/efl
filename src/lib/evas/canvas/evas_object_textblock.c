@@ -17449,22 +17449,9 @@ static void
 _efl_canvas_textblock_efl_text_format_replacement_char_set(Eo *obj EINA_UNUSED, Efl_Canvas_Textblock_Data *o EINA_UNUSED, const char *repch EINA_UNUSED)
 {
    ASYNC_BLOCK;
-   Eina_Stringshare *nrepch;
-   if (o->repch != repch)
-     {
-        nrepch = eina_stringshare_add(repch);
-        if (nrepch == _FMT_INFO(font_fallbacks))
-          {
-             /* Already stringshared here, unref */
-             eina_stringshare_del(nrepch);
-          }
-        else
-          {
-             // Set immediately, load repch later
-             o->repch = nrepch;
-             _canvas_text_format_changed(obj, o);
-          }
-     }
+
+   if (eina_stringshare_replace(&o->repch, repch))
+     _canvas_text_format_changed(obj, o);
 }
 
 static const char *

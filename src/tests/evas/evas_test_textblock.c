@@ -5241,6 +5241,25 @@ EFL_START_TEST(efl_text_default_format)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_text_replacement_char)
+{
+   Evas *evas = EVAS_TEST_INIT_EVAS();
+   Evas_Object *tb = evas_object_textblock_add(evas);
+
+   efl_text_replacement_char_set(tb, "x");
+   ck_assert_str_eq(efl_text_replacement_char_get(tb), "x");
+   efl_text_replacement_char_set(tb, NULL);
+   ck_assert_ptr_eq(efl_text_replacement_char_get(tb), NULL);
+
+   efl_text_font_fallbacks_set(tb, "*");
+   efl_text_replacement_char_set(tb, "*");
+   ck_assert_str_eq(efl_text_replacement_char_get(tb), "*");
+
+   evas_object_del(tb);
+   evas_free(evas);
+}
+EFL_END_TEST
+
 void evas_test_textblock(TCase *tc)
 {
    tcase_add_test(tc, evas_textblock_simple);
@@ -5285,5 +5304,6 @@ void evas_test_textblock(TCase *tc)
    tcase_add_test(tc, efl_text_markup);
    tcase_add_test(tc, efl_text_font_source);
    tcase_add_test(tc, efl_text_default_format);
+   tcase_add_test(tc, efl_text_replacement_char);
 }
 
