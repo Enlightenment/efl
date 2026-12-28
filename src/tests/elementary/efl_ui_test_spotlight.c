@@ -2178,6 +2178,33 @@ EFL_START_TEST (efl_ui_spotlight_animation_turned_off)
 }
 EFL_END_TEST
 
+// An Animation_Manager with no animation set switches at once.
+EFL_START_TEST (efl_ui_spotlight_animation_manager_without_animation)
+{
+   Pop_Result res = { 0 };
+   Eo *p[2];
+   int i;
+   Eo *manager = efl_new(EFL_UI_SPOTLIGHT_ANIMATION_MANAGER_CLASS);
+
+   ck_assert_ptr_ne(manager, NULL);
+   efl_ui_spotlight_manager_animation_jump_setup_set(manager, NULL, NULL);
+   efl_ui_spotlight_manager_animation_push_setup_set(manager, NULL, NULL);
+   efl_ui_spotlight_manager_animation_pop_setup_set(manager, NULL, NULL);
+   efl_ui_spotlight_manager_set(container, manager);
+   for (i = 0; i < 2; i++)
+     {
+        p[i] = efl_add(WIDGET_CLASS, win);
+        efl_ui_spotlight_push(container, p[i]);
+     }
+   ck_assert(!efl_gfx_entity_visible_get(p[0]));
+   ck_assert(efl_gfx_entity_visible_get(p[1]));
+   _pop(container, EINA_FALSE, &res);
+   suite_main_loop_begin_for(0.2);
+   ck_assert(res.done);
+   ck_assert_ptr_eq(res.page, p[1]);
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -2228,6 +2255,7 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_pop_cleared);
    tcase_add_test(tc, efl_ui_spotlight_stack_not_animated);
    tcase_add_test(tc, efl_ui_spotlight_animation_turned_off);
+   tcase_add_test(tc, efl_ui_spotlight_animation_manager_without_animation);
 }
 
 void efl_ui_test_spotlight_moves(TCase *tc)

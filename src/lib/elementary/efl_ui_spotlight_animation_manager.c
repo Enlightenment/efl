@@ -146,11 +146,30 @@ is_valid(Eo *obj, int index)
    return EINA_TRUE;
 }
 
+static Efl_Canvas_Animation *
+_switch_animation(Efl_Ui_Spotlight_Animation_Manager_Data *pd,
+                  Efl_Ui_Spotlight_Manager_Switch_Reason reason, int i)
+{
+   Efl_Canvas_Animation *animation = NULL;
+
+   //when pushing, animate the *pushed in* content with the push animation
+   if (reason == EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_PUSH)
+     animation = pd->push_anim[i];
+   //when popping, animate the *popped in* content with the pop animation
+   else if (reason == EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_POP)
+     animation = pd->pop_anim[i];
+   if (!animation)
+     animation = pd->jump_anim[i];
+
+   return animation;
+}
+
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, Efl_Ui_Spotlight_Animation_Manager_Data *pd,
                                                                        int from, int to,
-                                                                       Efl_Ui_Spotlight_Manager_Switch_Reason reason EINA_UNUSED)
+                                                                       Efl_Ui_Spotlight_Manager_Switch_Reason reason)
 {
+   Efl_Canvas_Animation *animation[2] = { NULL, NULL };
 
    if (efl_pack_content_get(pd->container, to) == pd->content[1])
      {
@@ -169,22 +188,19 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
 
    if (pd->animation && is_valid(pd->container, to) && is_valid(pd->container, from))
      {
+        for (int i = 0; i < 2; ++i)
+          animation[i] = _switch_animation(pd, reason, i);
+     }
+
+   if (animation[0] && animation[1])
+     {
         int tmp[2] = {from, to};
 
         for (int i = 0; i < 2; ++i)
           {
-             Efl_Canvas_Animation *animation = NULL;
              pd->ids[i] = tmp[i];
              pd->content[i] = efl_pack_content_get(pd->container, pd->ids[i]);
-             //when pushing, animate the *pushed in* content with the push animation
-             if (reason == EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_PUSH)
-               animation = pd->push_anim[i];
-             //when popping, animate the *popped in* content with the pop animation
-             else if (reason == EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_POP)
-               animation = pd->pop_anim[i];
-             if (!animation)
-               animation = pd->jump_anim[i];
-             efl_canvas_object_animation_start(pd->content[i], animation, -1.0+2.0*i, 0.0);
+             efl_canvas_object_animation_start(pd->content[i], animation[i], -1.0+2.0*i, 0.0);
              efl_gfx_entity_visible_set(pd->content[i], EINA_TRUE);
           }
         // once each, however often this content has been the one left
@@ -268,9 +284,6 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_animated_transition
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_push_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Efl_Canvas_Animation *in, Efl_Canvas_Animation *out)
 {
-   EINA_SAFETY_ON_NULL_RETURN(out);
-   EINA_SAFETY_ON_NULL_RETURN(in);
-
    efl_replace(&pd->push_anim[0], out);
    efl_replace(&pd->push_anim[1], in);
 }
@@ -278,9 +291,6 @@ _efl_ui_spotlight_animation_manager_push_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_S
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_pop_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Efl_Canvas_Animation *in, Efl_Canvas_Animation *out)
 {
-   EINA_SAFETY_ON_NULL_RETURN(out);
-   EINA_SAFETY_ON_NULL_RETURN(in);
-
    efl_replace(&pd->pop_anim[0], out);
    efl_replace(&pd->pop_anim[1], in);
 }
@@ -288,20 +298,8 @@ _efl_ui_spotlight_animation_manager_pop_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_Sp
 EOLIAN static void
 _efl_ui_spotlight_animation_manager_jump_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Efl_Canvas_Animation *in, Efl_Canvas_Animation *out)
 {
-   EINA_SAFETY_ON_NULL_RETURN(out);
-   EINA_SAFETY_ON_NULL_RETURN(in);
-
    efl_replace(&pd->jump_anim[0], out);
    efl_replace(&pd->jump_anim[1], in);
-}
-
-EOLIAN static Efl_Object*
-_efl_ui_spotlight_animation_manager_efl_object_finalize(Eo *obj, Efl_Ui_Spotlight_Animation_Manager_Data *pd)
-{
-   EINA_SAFETY_ON_NULL_RETURN_VAL(pd->jump_anim[0], NULL);
-   EINA_SAFETY_ON_NULL_RETURN_VAL(pd->jump_anim[1], NULL);
-
-   return efl_finalize(efl_super(obj, MY_CLASS));
 }
 
 #include "efl_ui_spotlight_animation_manager.eo.c"

@@ -3,60 +3,57 @@ class @beta Efl.Ui.Spotlight.Animation_Manager extends Efl.Ui.Spotlight.Manager
    [[A spotlight manager that uses animation objects to react to different @Efl.Ui.Spotlight.Manager.switch_to
      situations.
 
-     Animations are played forward when they are on the $to argument and they are played backward when they are on the
-     $from argument.
+     Each switch plays two animations: the $in one is played forward on the $to sub-widget, and the $out one is
+     played backwards on the $from sub-widget. That is the same for jumps, pushes and pops, and it lets one
+     animation serve both directions: an alpha animation going from transparent to opaque fades the new sub-widget
+     in and the old one out.
 
-     Pop animations are always played backwards, Push animations are always played forward.
-     The reason for this is reusability: you can use the same animation in all situations and this covers the
-     inverted effect that "moving in" and "moving out" has.
-     For example, when you have an alpha channel animation, the Pop animation can be the same as the Jump-In and Out
-     animation, and both will look like fading out.
+     A switch with no animation to play, because none is set or @Efl.Ui.Spotlight.Manager.animated_transition
+     is $false, shows the $to sub-widget at once.
    ]]
    c_prefix: efl_ui_spotlight_manager_animation;
    methods {
       @property push_setup {
-         [[Animation that is used to animate the $to argument of a @Efl.Ui.Spotlight.Manager.switch_to request when
-           the passed $reason is @Efl.Ui.Spotlight.Manager_Switch_Reason.push.
+         [[The animations of a switch whose reason is @Efl.Ui.Spotlight.Manager_Switch_Reason.push.
 
-           If these animations are $null, then the $in and $out animation of @.jump_setup will be used instead.
+           Each one which is $null is taken from @.jump_setup instead.
          ]]
          values {
-            in : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference]]
-            out : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference.
-                                          Can be the same as $in.]]
+            in : Efl.Canvas.Animation @nullable; [[Played forward on $to, the implementation will take an additional
+                                           reference. May be $null.]]
+            out : Efl.Canvas.Animation @nullable; [[Played backwards on $from, the implementation will take an
+                                                    additional reference. Can be the same as $in.
+                                                    May be $null.]]
          }
          set {}
       }
 
       @property pop_setup {
-         [[Animation that is used to animate the $from argument of a @Efl.Ui.Spotlight.Manager.switch_to request when
-           the passed $reason is @Efl.Ui.Spotlight.Manager_Switch_Reason.pop.
+         [[The animations of a switch whose reason is @Efl.Ui.Spotlight.Manager_Switch_Reason.pop.
 
-           Note: These animations are always played backwards, see the class documentation for the reasoning.
-
-           If these animations are $null, then the $in and $out animation of @.jump_setup will be used instead.
+           Each one which is $null is taken from @.jump_setup instead.
          ]]
          values {
-            in : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference]]
-            out : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference.
-                                          Can be the same as $in.]]
+            in : Efl.Canvas.Animation @nullable; [[Played forward on $to, the implementation will take an additional
+                                           reference. May be $null.]]
+            out : Efl.Canvas.Animation @nullable; [[Played backwards on $from, the implementation will take an
+                                                    additional reference. Can be the same as $in.
+                                                    May be $null.]]
          }
          set {}
       }
 
       @property jump_setup {
-         [[Sets the animation objects you want to play on a jump in or jump out.
+         [[The animations of a jump, and those used where @.push_setup or @.pop_setup set none.
 
-           When a @Efl.Ui.Spotlight.Manager.switch_to request is issued, two arguments are getting animated.
-           The $from object, and the $to object. The $from object will play the $out animation whereas the $to object
-           will play the $in animation.
-
-           The $out animation will always be played backwards. See the class documentation for the reasoning.
+           The switch is not animated unless there is both an $in and an $out animation for it.
          ]]
          values {
-            in : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference]]
-            out : Efl.Canvas.Animation; [[The animation to play, the implementation will take an additional reference.
-                                          Can be the same as $in.]]
+            in : Efl.Canvas.Animation @nullable; [[Played forward on $to, the implementation will take an additional
+                                           reference. May be $null.]]
+            out : Efl.Canvas.Animation @nullable; [[Played backwards on $from, the implementation will take an
+                                                    additional reference. Can be the same as $in.
+                                                    May be $null.]]
          }
          set {
          }
@@ -69,7 +66,6 @@ class @beta Efl.Ui.Spotlight.Animation_Manager extends Efl.Ui.Spotlight.Manager
       Efl.Ui.Spotlight.Manager.switch_to;
       Efl.Ui.Spotlight.Manager.size {set;}
       Efl.Ui.Spotlight.Manager.animated_transition {set; get;}
-      Efl.Object.finalize;
       Efl.Object.invalidate;
    }
 }
