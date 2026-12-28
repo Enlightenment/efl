@@ -2362,7 +2362,7 @@ typedef struct
   union
   {
     int ni; // number integer
-    int nd; // number double
+    double nd; // number double
     Efl_Text_Format_Wrap wrap;
     Efl_Text_Style_Background_Type backing;
     Efl_Text_Style_Underline_Type underline;

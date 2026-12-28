@@ -52,7 +52,7 @@ _efl_canvas_layout_part_text_efl_text_style_text_background_type_set(Eo *obj,
 
    eud = _edje_user_text_style_definition_fetch(pd->ed, pd->part);
 
-   eud->u.text_style.types |= EDJE_PART_TEXT_PROP_NONE;
+   eud->u.text_style.types |= EDJE_PART_TEXT_PROP_BACKING_TYPE;
    efl_text_background_type_set(pd->rp->object, type);
 }
 
@@ -245,7 +245,7 @@ _efl_canvas_layout_part_text_efl_text_style_text_underline_type_set(Eo *obj,
 
    eud = _edje_user_text_style_definition_fetch(pd->ed, pd->part);
 
-   eud->u.text_style.types = EDJE_PART_TEXT_PROP_UNDERLINE_TYPE;
+   eud->u.text_style.types |= EDJE_PART_TEXT_PROP_UNDERLINE_TYPE;
    efl_text_underline_type_set(pd->rp->object, type);
 }
 
@@ -447,7 +447,7 @@ _canvas_layout_user_text_collect(Edje *ed, Edje_User_Defined *eud)
         Edje_Part_Text_Prop *prop;
 
         prop = _prop_new(props, EDJE_PART_TEXT_PROP_UNDERLINE_HEIGHT);
-        prop->val.ni = efl_text_underline_height_get(rp->object);
+        prop->val.nd = efl_text_underline_height_get(rp->object);
      }
 
    if (eud->u.text_style.types & EDJE_PART_TEXT_PROP_WRAP)
@@ -510,12 +510,14 @@ _canvas_layout_user_text_apply(Edje_User_Defined *eud, Eo *obj,
         break;
 
       case EDJE_PART_TEXT_PROP_FONT:
-        efl_text_font_family_set(efl_part(obj,
-                 eud->part),
-              prop->val.font.font);
-        efl_text_font_size_set(efl_part(obj,
-                 eud->part),
-              prop->val.font.size);
+        if (prop->val.font.font)
+          efl_text_font_family_set(efl_part(obj,
+                   eud->part),
+                prop->val.font.font);
+        if (prop->val.font.size > 0)
+          efl_text_font_size_set(efl_part(obj,
+                   eud->part),
+                prop->val.font.size);
         break;
 
       case EDJE_PART_TEXT_PROP_SHADOW_DIRECTION:
