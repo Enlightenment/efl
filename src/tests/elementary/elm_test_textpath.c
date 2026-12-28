@@ -311,6 +311,38 @@ EFL_START_TEST(elm_textpath_circle_piece_under_a_pixel)
 }
 EFL_END_TEST
 
+/* The circle of a centered direction starts half the angle of the text before
+ * the start angle, also when a line has replaced it. */
+EFL_START_TEST(elm_textpath_centered_start_from_line)
+{
+   Eina_Slice commands = { 0 }, points = { 0 };
+   const double *p;
+   double center, x, y, angle;
+   int w, h;
+
+   elm_textpath_circular_set(textpath, 60, 20, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_line_to(textpath, 290, 50);
+   efl_gfx_path_commit(textpath);
+   elm_object_text_set(textpath, "changed");
+   evas_object_geometry_get(_text_object_get(), NULL, NULL, &w, &h);
+   ck_assert_int_lt(w, 140);
+
+   /* the line is read half a text height in, the center of the circle is not */
+   center = (300 - h) * 0.5;
+   x = 10 + (h / 2) - center;
+   y = 50 + (h / 2) - center;
+   angle = (20 * M_PI / 180) + (fabs(atan2(y, x + w) - atan2(y, x)) / 2);
+
+   efl_gfx_path_get(textpath, &commands, &points);
+   p = points.mem;
+   ck_assert_ptr_ne(p, NULL);
+   ck_assert(fabs(p[0] - (center + (60 * cos(angle)))) <= 0.5);
+   ck_assert(fabs(p[1] - (center - (60 * sin(angle)))) <= 0.5);
+}
+EFL_END_TEST
+
 void elm_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
@@ -324,6 +356,7 @@ void elm_test_textpath(TCase *tc)
    tcase_add_test(tc, elm_textpath_slice_number_maximum);
    tcase_add_test(tc, elm_textpath_centered_circle_before_text);
    tcase_add_test(tc, elm_textpath_centered_circle_unsized);
+   tcase_add_test(tc, elm_textpath_centered_start_from_line);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
    tcase_add_test(tc, elm_textpath_resize_shifts_path);

@@ -822,6 +822,19 @@ _path_centered_arc_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double offset_angle)
 }
 
 static void
+_segment_point_at(const Efl_Ui_Textpath_Segment *seg, double t, Eina_Vector2 *point)
+{
+   if (seg->type != EFL_GFX_PATH_COMMAND_TYPE_LINE_TO)
+     {
+        eina_bezier_point_at(&seg->bezier, t, &point->x, &point->y);
+        return;
+     }
+
+   point->x = seg->line.start.x + (t * (seg->line.end.x - seg->line.start.x));
+   point->y = seg->line.start.y + (t * (seg->line.end.y - seg->line.start.y));
+}
+
+static void
 _path_start_angle_adjust(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
    Eina_Rect r;
@@ -857,11 +870,11 @@ _path_start_angle_adjust(Eo *obj, Efl_Ui_Textpath_Data *pd)
         if (remained_w < len)
           {
              t = remained_w / (double)len;
-             eina_bezier_point_at(&seg->bezier, t, &last.x, &last.y);
+             _segment_point_at(seg, t, &last);
           }
 
         if (remained_w == r.w)
-          eina_bezier_point_at(&seg->bezier, 0, &first.x, &first.y);
+          _segment_point_at(seg, 0, &first);
 
         remained_w -= len;
      }
