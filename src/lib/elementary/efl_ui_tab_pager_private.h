@@ -7,6 +7,8 @@ struct _Efl_Ui_Tab_Pager_Data
 {
    Eo                                      *tab_bar;
    Eo                                      *spotlight;
+   Eo                                      *shown; // the page whose tab has had its turn
+   Eina_Bool                               selecting : 1;
 };
 
 

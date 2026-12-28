@@ -18,6 +18,108 @@ _efl_ui_tab_pager_spotlight_manager_set(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Da
 }
 
 
+#define ITEM(s) efl_ui_tab_page_tab_bar_item_get(s)
+
+/* Selects the tab of a page that has come to be shown. One that was deselected
+ * stays so as long as its page is the shown one. */
+static void
+_selection_sync(Efl_Ui_Tab_Pager_Data *pd)
+{
+   Eo *page = efl_ui_spotlight_active_element_get(pd->spotlight);
+   Eo *tab = efl_ui_selectable_last_selected_get(pd->tab_bar);
+
+   // the page leaving is still the active one while the next takes over
+   if (!page || (page == pd->shown) || (efl_pack_index_get(pd->spotlight, page) < 0))
+     return;
+   // the selected page is being removed, what replaces it is not decided yet
+   if (tab && (efl_pack_index_get(pd->spotlight, efl_parent_get(tab)) < 0))
+     return;
+
+   pd->shown = page;
+   efl_ui_selectable_selected_set(page, EINA_TRUE);
+}
+
+/* page has left the pager, its tab already out of the bar. */
+static void
+_page_removed(Eo *obj, Efl_Ui_Tab_Pager_Data *pd, Eo *page, Eina_Bool was_selected)
+{
+   Eo *fallback;
+
+   if (pd->shown == page)
+     pd->shown = NULL;
+   if (!was_selected)
+     {
+        _selection_sync(pd);
+        return;
+     }
+
+   fallback = efl_ui_selectable_fallback_selection_get(pd->tab_bar);
+   if (fallback && (efl_pack_index_get(pd->spotlight, efl_parent_get(fallback)) >= 0))
+     {
+        efl_ui_selectable_selected_set(fallback, EINA_TRUE);
+     }
+   else
+     {
+        pd->shown = NULL;
+        _selection_sync(pd);
+     }
+
+   // the bar tells of a new selection, not of one that left with its tab
+   if (!efl_ui_selectable_last_selected_get(pd->tab_bar))
+     efl_event_callback_call(obj, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, NULL);
+}
+
+// a page deleted without having been unpacked
+static void
+_page_invalidate_cb(void *data, const Efl_Event *ev)
+{
+   Efl_Ui_Tab_Pager_Data *pd = efl_data_scope_get(data, MY_CLASS);
+   Eo *tab = ITEM(ev->object);
+   Eina_Bool was_selected;
+
+   // the pages of a pager that is going away just go
+   if (!efl_alive_get(data)) return;
+
+   was_selected = (efl_ui_selectable_last_selected_get(pd->tab_bar) == tab);
+   efl_pack_unpack(pd->tab_bar, tab);
+   efl_ui_selectable_selected_set(tab, EINA_FALSE);
+   _page_removed(data, pd, ev->object, was_selected);
+}
+
+static Eina_Bool
+_page_added(Eo *obj, Efl_Ui_Tab_Pager_Data *pd, Eo *page, Eina_Bool packed)
+{
+   if (!packed) return EINA_FALSE;
+
+   // after the spotlight has let go of it
+   efl_event_callback_priority_add(page, EFL_EVENT_INVALIDATE, EFL_CALLBACK_PRIORITY_AFTER,
+                                   _page_invalidate_cb, obj);
+   _selection_sync(pd);
+
+   return EINA_TRUE;
+}
+
+/* Stops watching the pages, before all of them are removed. */
+static void
+_pages_forget(Eo *obj, Efl_Ui_Tab_Pager_Data *pd)
+{
+   for (int i = 0; i < efl_content_count(pd->spotlight); i++)
+     {
+        efl_event_callback_del(efl_pack_content_get(pd->spotlight, i), EFL_EVENT_INVALIDATE,
+                               _page_invalidate_cb, obj);
+     }
+}
+
+// the page changed by other means than its tab: dragged, or one left
+static void
+_transition_end_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Efl_Ui_Tab_Pager_Data *pd = efl_data_scope_get(data, MY_CLASS);
+
+   if (!pd->selecting)
+     _selection_sync(pd);
+}
+
 static void
 _tab_select_cb(void *data, const Efl_Event *event)
 {
@@ -29,8 +131,15 @@ _tab_select_cb(void *data, const Efl_Event *event)
    EINA_SAFETY_ON_NULL_RETURN(pd);
    selected = efl_ui_selectable_last_selected_get(event->object);
    page = efl_parent_get(selected);
-   if (efl_ui_spotlight_active_element_get(pd->spotlight))
-     efl_ui_spotlight_active_element_set(pd->spotlight, page);
+   pd->shown = page;
+   if (efl_ui_spotlight_active_element_get(pd->spotlight) &&
+       efl_ui_spotlight_active_element_get(pd->spotlight) != page)
+     {
+        // a transition ended by this one is not to select its page again
+        pd->selecting = EINA_TRUE;
+        efl_ui_spotlight_active_element_set(pd->spotlight, page);
+        pd->selecting = EINA_FALSE;
+     }
 }
 
 EOLIAN static Efl_Canvas_Object *
@@ -66,6 +175,8 @@ _efl_ui_tab_pager_efl_object_constructor(Eo *obj, Efl_Ui_Tab_Pager_Data *sd)
    efl_event_callback_forwarder_add(sd->tab_bar, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, obj);
 
    sd->spotlight = efl_add(EFL_UI_SPOTLIGHT_CONTAINER_CLASS, obj);
+   efl_event_callback_add(sd->spotlight, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END,
+                          _transition_end_cb, obj);
 
    return obj;
 }
@@ -123,91 +234,139 @@ _efl_ui_tab_pager_efl_pack_linear_pack_index_get(Eo *obj EINA_UNUSED, Efl_Ui_Tab
    return efl_pack_index_get(pd->spotlight, subobj);
 }
 
-EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_pack_clear(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Data *sd)
+static Eina_Bool
+_pages_remove_all(Eo *obj, Efl_Ui_Tab_Pager_Data *sd, Eina_Bool clear)
 {
-   if (!efl_pack_clear(sd->tab_bar))
+   Eo *selected = efl_ui_selectable_last_selected_get(sd->tab_bar);
+   Eina_Bool ret;
+
+   _pages_forget(obj, sd);
+   if (!(clear ? efl_pack_clear(sd->tab_bar) : efl_pack_unpack_all(sd->tab_bar)))
      return EINA_FALSE;
-   return efl_pack_clear(sd->spotlight);
+   // a tab that has left the bar is no longer the selected one
+   if (selected && !clear)
+     efl_ui_selectable_selected_set(selected, EINA_FALSE);
+
+   sd->selecting = EINA_TRUE;
+   ret = clear ? efl_pack_clear(sd->spotlight) : efl_pack_unpack_all(sd->spotlight);
+   sd->selecting = EINA_FALSE;
+   sd->shown = NULL;
+   if (selected)
+     efl_event_callback_call(obj, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED, NULL);
+
+   return ret;
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_unpack_all(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Data *sd)
+_efl_ui_tab_pager_efl_pack_pack_clear(Eo *obj, Efl_Ui_Tab_Pager_Data *sd)
 {
-   if (!efl_pack_unpack_all(sd->tab_bar))
-     return EINA_FALSE;
-   return efl_pack_unpack_all(sd->spotlight);
+   return _pages_remove_all(obj, sd, EINA_TRUE);
 }
 
-#define ITEM(s) efl_ui_tab_page_tab_bar_item_get(s)
+EOLIAN static Eina_Bool
+_efl_ui_tab_pager_efl_pack_unpack_all(Eo *obj, Efl_Ui_Tab_Pager_Data *sd)
+{
+   return _pages_remove_all(obj, sd, EINA_FALSE);
+}
+
+/* Takes page, whose tab has left the bar, out of the spotlight. */
+static Eina_Bool
+_page_unpack(Eo *obj, Efl_Ui_Tab_Pager_Data *sd, Eo *page, Eina_Bool was_selected)
+{
+   Eina_Bool ret;
+
+   efl_ui_selectable_selected_set(ITEM(page), EINA_FALSE);
+   efl_event_callback_del(page, EFL_EVENT_INVALIDATE, _page_invalidate_cb, obj);
+
+   sd->selecting = EINA_TRUE;
+   ret = efl_pack_unpack(sd->spotlight, page);
+   sd->selecting = EINA_FALSE;
+   if (ret)
+     _page_removed(obj, sd, page, was_selected);
+
+   return ret;
+}
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_unpack(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Data *sd, Efl_Gfx_Entity *subobj)
+_efl_ui_tab_pager_efl_pack_unpack(Eo *obj, Efl_Ui_Tab_Pager_Data *sd, Efl_Gfx_Entity *subobj)
 {
+   Eina_Bool was_selected = (efl_ui_selectable_last_selected_get(sd->tab_bar) == ITEM(subobj));
+
    if (!efl_pack_unpack(sd->tab_bar, ITEM(subobj)))
      return EINA_FALSE;
-   return efl_pack_unpack(sd->spotlight, subobj);
+   return _page_unpack(obj, sd, subobj, was_selected);
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_linear_pack_begin(Eo *obj EINA_UNUSED,
+_efl_ui_tab_pager_efl_pack_linear_pack_begin(Eo *obj,
                                              Efl_Ui_Tab_Pager_Data *sd,
                                              Efl_Gfx_Entity *subobj)
 {
    if (!efl_pack_begin(sd->tab_bar, ITEM(subobj)))
      return EINA_FALSE;
-   return efl_pack_begin(sd->spotlight, subobj);
+   return _page_added(obj, sd, subobj,
+                     efl_pack_begin(sd->spotlight, subobj));
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_linear_pack_end(Eo *obj EINA_UNUSED,
+_efl_ui_tab_pager_efl_pack_linear_pack_end(Eo *obj,
                                            Efl_Ui_Tab_Pager_Data *sd,
                                            Efl_Gfx_Entity *subobj)
 {
    if (!efl_pack_end(sd->tab_bar, ITEM(subobj)))
      return EINA_FALSE;
-   return efl_pack_end(sd->spotlight, subobj);
+   return _page_added(obj, sd, subobj,
+                     efl_pack_end(sd->spotlight, subobj));
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_linear_pack_before(Eo *obj EINA_UNUSED,
+_efl_ui_tab_pager_efl_pack_linear_pack_before(Eo *obj,
                                               Efl_Ui_Tab_Pager_Data *sd,
                                               Efl_Gfx_Entity *subobj,
                                               const Efl_Gfx_Entity *existing)
 {
    if (!efl_pack_before(sd->tab_bar, ITEM(subobj), ITEM(existing)))
      return EINA_FALSE;
-   return efl_pack_before(sd->spotlight, subobj, existing);
+   return _page_added(obj, sd, subobj,
+                     efl_pack_before(sd->spotlight, subobj, existing));
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_linear_pack_after(Eo *obj EINA_UNUSED,
+_efl_ui_tab_pager_efl_pack_linear_pack_after(Eo *obj,
                                              Efl_Ui_Tab_Pager_Data *sd,
                                              Efl_Gfx_Entity *subobj,
                                              const Efl_Gfx_Entity *existing)
 {
    if (!efl_pack_after(sd->tab_bar, ITEM(subobj), ITEM(existing)))
      return EINA_FALSE;
-   return efl_pack_after(sd->spotlight, subobj, existing);
+   return _page_added(obj, sd, subobj,
+                     efl_pack_after(sd->spotlight, subobj, existing));
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_linear_pack_at(Eo *obj EINA_UNUSED,
+_efl_ui_tab_pager_efl_pack_linear_pack_at(Eo *obj,
                                           Efl_Ui_Tab_Pager_Data *sd,
                                           Efl_Gfx_Entity *subobj,
                                           int index)
 {
    if (!efl_pack_at(sd->tab_bar, ITEM(subobj), index))
      return EINA_FALSE;
-   return efl_pack_at(sd->spotlight, subobj, index);
+   return _page_added(obj, sd, subobj,
+                     efl_pack_at(sd->spotlight, subobj, index));
 }
 
 EOLIAN static Efl_Gfx_Entity *
-_efl_ui_tab_pager_efl_pack_linear_pack_unpack_at(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Data *sd, int index)
+_efl_ui_tab_pager_efl_pack_linear_pack_unpack_at(Eo *obj, Efl_Ui_Tab_Pager_Data *sd, int index)
 {
-   if (!efl_pack_unpack_at(sd->tab_bar, index))
+   Efl_Gfx_Entity *item, *page;
+   Eo *selected = efl_ui_selectable_last_selected_get(sd->tab_bar);
+
+   item = efl_pack_unpack_at(sd->tab_bar, index);
+   if (!item)
      return NULL;
-   return efl_pack_unpack_at(sd->spotlight, index);
+   page = efl_parent_get(item);
+   _page_unpack(obj, sd, page, selected == item);
+   return page;
 }
 
 EOLIAN static Efl_Ui_Selectable*

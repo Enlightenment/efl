@@ -22,7 +22,11 @@ _efl_ui_tab_bar_efl_ui_single_selectable_last_selected_get(const Eo *obj EINA_UN
 EOLIAN static void
 _efl_ui_tab_bar_efl_ui_single_selectable_fallback_selection_set(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Bar_Data *pd, Efl_Ui_Selectable *fallback)
 {
+   if (pd->fallback_selection)
+     efl_wref_del(pd->fallback_selection, &pd->fallback_selection);
    pd->fallback_selection = fallback;
+   if (pd->fallback_selection)
+     efl_wref_add(pd->fallback_selection, &pd->fallback_selection);
    if (!pd->selected)
      {
         efl_ui_selectable_selected_set(pd->fallback_selection, EINA_TRUE);
@@ -130,8 +134,10 @@ _register_item(Eo *obj, Efl_Ui_Tab_Bar_Data *pd EINA_UNUSED, Eo *subitem)
 }
 
 EOLIAN static void
-_efl_ui_tab_bar_efl_object_destructor(Eo *obj, Efl_Ui_Tab_Bar_Data *sd EINA_UNUSED)
+_efl_ui_tab_bar_efl_object_destructor(Eo *obj, Efl_Ui_Tab_Bar_Data *sd)
 {
+   if (sd->fallback_selection)
+     efl_wref_del(sd->fallback_selection, &sd->fallback_selection);
    efl_destructor(efl_super(obj, MY_CLASS));
 }
 

@@ -14,6 +14,11 @@ efl_test_parent_get(Eo *obj)
      {
         return efl_ui_item_parent_get(obj);
      }
+   else if (efl_isa(widget, EFL_UI_TAB_PAGER_CLASS) && efl_ui_widget_parent_get(obj))
+     {
+        // a pager shows its pages in a container of its own
+        return efl_ui_widget_parent_get(efl_ui_widget_parent_get(obj));
+     }
    else
      {
         return efl_ui_widget_parent_get(obj);

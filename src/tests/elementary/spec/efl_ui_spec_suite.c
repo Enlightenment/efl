@@ -65,6 +65,7 @@ spec_suite_setup(Eo *global_win)
     EFL_UI_LIST_DEFAULT_ITEM_CLASS,
     EFL_UI_RADIO_CLASS,
     EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS,
+    EFL_UI_TAB_PAGE_CLASS,
     WIDGET_CLASS
    };
    collection_grid = efl_add(EFL_UI_GRID_CLASS, global_win);

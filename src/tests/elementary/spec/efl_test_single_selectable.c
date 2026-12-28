@@ -8,12 +8,13 @@
 
 /* spec-meta-start
       {"test-interface":"Efl.Ui.Single_Selectable",
-       "test-widgets": ["Efl.Ui.Grid", "Efl.Ui.List", "Efl.Ui.Radio_Box", "Efl.Ui.Tab_Bar"],
+       "test-widgets": ["Efl.Ui.Grid", "Efl.Ui.List", "Efl.Ui.Radio_Box", "Efl.Ui.Tab_Bar", "Efl.Ui.Tab_Pager"],
        "custom-mapping" : {
           "Efl.Ui.Grid" : "EFL_UI_GRID_DEFAULT_ITEM_CLASS",
           "Efl.Ui.List" : "EFL_UI_LIST_DEFAULT_ITEM_CLASS",
           "Efl.Ui.Radio_Box" : "EFL_UI_RADIO_CLASS",
-          "Efl.Ui.Tab_Bar" : "EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS"
+          "Efl.Ui.Tab_Bar" : "EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS",
+          "Efl.Ui.Tab_Pager" : "EFL_UI_TAB_PAGE_CLASS"
         }
       }
 
@@ -31,6 +32,10 @@ _setup(void)
           efl_ui_radio_state_value_set(c[i], i+1);
         efl_pack_end(widget, c[i]);
      }
+   // a pager selects the tab of the page it shows, the tests start from none
+   if (efl_isa(widget, EFL_UI_TAB_PAGER_CLASS) &&
+       efl_ui_selectable_last_selected_get(widget))
+     efl_ui_selectable_selected_set(efl_ui_selectable_last_selected_get(widget), EINA_FALSE);
 }
 
 EFL_START_TEST(last_selectable_check)

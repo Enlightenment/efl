@@ -23,6 +23,12 @@ _page_add(void)
    return efl_add(EFL_UI_TAB_PAGE_CLASS, pager);
 }
 
+static Eina_Bool
+_tab_selected(Eo *page)
+{
+   return efl_ui_selectable_selected_get(efl_ui_tab_page_tab_bar_item_get(page));
+}
+
 static void
 _count_events(void *data, const Efl_Event *ev EINA_UNUSED)
 {
@@ -81,6 +87,115 @@ EFL_START_TEST(efl_ui_tab_pager_page_selectable)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_tab_pager_selection_follows_pages)
+{
+   Eo *p = _page_add(), *q = _page_add(), *r = _page_add();
+
+   efl_pack_end(pager, p);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), p);
+   efl_pack_end(pager, q);
+   efl_pack_end(pager, r);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), p);
+
+   efl_ui_selectable_selected_set(q, EINA_TRUE);
+   efl_pack_unpack(pager, q);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), p);
+   ck_assert(!_tab_selected(q));
+   efl_pack_end(pager, q);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), p);
+
+   // the selected page deleted, not unpacked first
+   efl_ui_selectable_selected_set(r, EINA_TRUE);
+   efl_del(r);
+   ck_assert_ptr_nonnull(efl_ui_selectable_last_selected_get(pager));
+   ck_assert(_tab_selected(efl_ui_selectable_last_selected_get(pager)));
+
+   efl_pack_unpack_at(pager, 0);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), q);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_tab_pager_deselection_stands)
+{
+   Eo *p = _page_add(), *q = _page_add(), *r = _page_add();
+
+   efl_pack_end(pager, p);
+   efl_pack_end(pager, q);
+   efl_ui_selectable_selected_set(p, EINA_FALSE);
+   efl_pack_end(pager, r);
+   efl_pack_unpack(pager, q);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), NULL);
+
+   // until another page is shown
+   efl_pack_unpack(pager, p);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), r);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_tab_pager_deselected_in_transition)
+{
+   Eo *p = _page_add(), *q = _page_add();
+
+   efl_ui_tab_pager_spotlight_manager_set(pager, efl_new(EFL_UI_SPOTLIGHT_FADE_MANAGER_CLASS));
+   efl_pack_end(pager, p);
+   efl_pack_end(pager, q);
+   efl_ui_selectable_selected_set(q, EINA_TRUE);
+   suite_main_loop_begin_for(0.1);
+   efl_ui_selectable_selected_set(q, EINA_FALSE);
+   suite_main_loop_begin_for(1.0);
+
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), NULL);
+}
+EFL_END_TEST
+
+// The fallback takes the place of the selected page, however it is removed.
+EFL_START_TEST(efl_ui_tab_pager_fallback_on_removal)
+{
+   for (int how = 0; how < 3; how++)
+     {
+        Eo *p = _page_add(), *q = _page_add(), *r = _page_add(), *s = _page_add();
+
+        efl_pack_end(pager, p);
+        efl_pack_end(pager, q);
+        efl_pack_end(pager, s);
+        efl_pack_end(pager, r);
+        efl_ui_selectable_fallback_selection_set(pager, r);
+        efl_ui_selectable_selected_set(q, EINA_TRUE);
+
+        if (how == 0) efl_pack_unpack(pager, q);
+        else if (how == 1) efl_pack_unpack_at(pager, 1);
+        else efl_del(q);
+
+        ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), r);
+        ck_assert(efl_gfx_entity_visible_get(r));
+        efl_pack_clear(pager);
+     }
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_tab_pager_emptied)
+{
+   for (int how = 0; how < 4; how++)
+     {
+        Eo *p = _page_add();
+        int changes = 0;
+
+        efl_pack_end(pager, p);
+        efl_event_callback_add(pager, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                               _count_events, &changes);
+        if (how == 0) efl_pack_unpack(pager, p);
+        else if (how == 1) efl_pack_unpack_all(pager);
+        else if (how == 2) efl_pack_clear(pager);
+        else efl_del(p);
+
+        ck_assert_int_eq(changes, 1);
+        ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), NULL);
+        efl_event_callback_del(pager, EFL_UI_SELECTABLE_EVENT_SELECTION_CHANGED,
+                               _count_events, &changes);
+     }
+}
+EFL_END_TEST
+
 void efl_ui_test_tab_pager(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -88,4 +203,9 @@ void efl_ui_test_tab_pager(TCase *tc)
    tcase_add_test(tc, efl_ui_tab_pager_pack_adds_tab);
    tcase_add_test(tc, efl_ui_tab_pager_selection_changed);
    tcase_add_test(tc, efl_ui_tab_pager_page_selectable);
+   tcase_add_test(tc, efl_ui_tab_pager_selection_follows_pages);
+   tcase_add_test(tc, efl_ui_tab_pager_deselection_stands);
+   tcase_add_test(tc, efl_ui_tab_pager_deselected_in_transition);
+   tcase_add_test(tc, efl_ui_tab_pager_fallback_on_removal);
+   tcase_add_test(tc, efl_ui_tab_pager_emptied);
 }

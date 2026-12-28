@@ -7,6 +7,11 @@ class @beta Efl.Ui.Tab_Pager extends Efl.Ui.Layout_Base
      The items that are generated out of the pages will be displayed in the tab bar of this pager.
 
      The object has an internal @Efl.Ui.Spotlight.Container which displays the content of a item.
+
+     The tab of a page is selected when that page comes to be shown, the first one packed included. A tab deselected
+     afterwards stays so until another page is shown. When the selected page is removed, the
+     @Efl.Ui.Single_Selectable.fallback_selection is selected and shown if there is one, otherwise the tab of the
+     page shown in its place is selected.
    ]]
    methods {
       @property tab_bar {
