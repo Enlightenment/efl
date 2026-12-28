@@ -42,6 +42,9 @@ class Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.Contai
          }
       }
 
+      // Stays beta: a list of part names is of no use on its own, as nothing
+      // in the unified API turns an accessible part into an Efl.Access.Object
+      // a screen reader could reach.
       access_part_iterate @beta {
          [[Iterates over all accessibility-enabled part names.]]
          return: iterator<string> @move; [[Part name iterator]]
@@ -91,10 +94,6 @@ class Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.Contai
          }
          return: bool; [[$false if $content was not a child or can not be removed.]]
       }
-   }
-   events {
-      part,invalid @beta: string; [[Emitted when trying to use an invalid part.
-                                    The value passed is the part name.]]
    }
    implements {
       Efl.Gfx.Entity.visible { set; }

@@ -12,7 +12,6 @@ _edje_part_invalid_call(const Eo *proxy, const char *function)
 
    WRN("No such part '%s' in group '%s' in call to %s(). Ignored.",
        pd->part, pd->ed ? pd->ed->group : NULL, function);
-   efl_event_callback_call(pd->obj, EFL_LAYOUT_EVENT_PART_INVALID, (void *) pd->part);
 }
 
 #pragma GCC diagnostic push

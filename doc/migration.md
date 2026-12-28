@@ -236,6 +236,9 @@ and rows set, and `efl_pack()` on it; use `efl_pack_table()`. How text looks can
 TEXTBLOCK parts, and is applied again when the layout loads a group or file where that
 part is still a TEXTBLOCK; a TEXT part refuses it with an error. A vertical alignment set
 that way now stays when the layout is recalculated, instead of going back to the theme's.
+The beta event `part,invalid` of `Efl.Canvas.Layout` is gone; an unknown part name still
+logs a warning. Asking `Efl.Ui.Layout` for the `geometry` of a part its theme does not have
+logs an Eo missing-method error instead, and returns a zero rectangle.
 
 ## Writing something the toolkit does not have
 
