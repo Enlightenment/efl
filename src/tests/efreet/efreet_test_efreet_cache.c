@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #ifndef _WIN32
 # include <sys/wait.h>
+# include <utime.h>
 #endif
 
 #include <Ecore_File.h>
@@ -83,6 +84,7 @@ _builder_run_bounded(const char *root, const char *program,
    pid = fork();
    if (pid == 0)
      {
+        setenv("HOME", root, 1);
         snprintf(dir, sizeof(dir), "%s/data", root);
         setenv("XDG_DATA_HOME", dir, 1);
         snprintf(dir, sizeof(dir), "%s/sys", root);
@@ -115,6 +117,88 @@ _builder_path_make(char *path, size_t size, const char *root, const char *rel)
    ck_assert(ecore_file_mkpath(path));
    *slash = '/';
 }
+
+static void
+_icon_file_write(const char *root, const char *rel, const char *contents)
+{
+   char path[PATH_MAX];
+   FILE *f;
+
+   _builder_path_make(path, sizeof(path), root, rel);
+   f = fopen(path, "w");
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_ne(fputs(contents, f), EOF);
+   ck_assert_int_eq(fclose(f), 0);
+}
+
+static void
+_icon_cache_install(const char *apps)
+{
+   Eina_Tmpstr *root;
+   char path[PATH_MAX], icon[PATH_MAX];
+   char *old_cache;
+   Efreet_Desktop *desktop;
+   struct utimbuf times = { 1, 1 };
+
+   ck_assert(eina_file_mkdtemp("efreet_icons_XXXXXX", &root));
+   _icon_file_write(root, "sys/icons/hicolor/index.theme",
+                    "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n"
+                    "[scalable/apps]\nSize=128\nType=Scalable\nMinSize=1\nMaxSize=256\n");
+   _icon_file_write(root, "data/icons/Flat-Remix-Yellow-Dark/index.theme",
+                    "[Icon Theme]\nName=Flat Remix Yellow Dark\nInherits=hicolor\n");
+
+   snprintf(path, sizeof(path), "%s/%s", root, apps);
+   ck_assert(ecore_file_mkpath(path));
+   /* The cache records directory modification times in whole seconds. */
+   ck_assert_int_eq(utime(path, &times), 0);
+   ck_assert(_builder_run_bounded(root, "efreet_icon_cache_create", "-e", ".svg", 20));
+
+   _icon_file_write(root, "sys/applications/ecouter.desktop",
+                    "[Desktop Entry]\nType=Application\nName=Ecouter\nExec=ecouter\nIcon=ecouter\n");
+   snprintf(path, sizeof(path), "%s/ecouter.svg", apps);
+   _icon_file_write(root, path, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+   snprintf(icon, sizeof(icon), "%s/%s/ecouter.svg", root, apps);
+   ck_assert(_builder_run_bounded(root, "efreet_desktop_cache_create", NULL, NULL, 20));
+   ck_assert(_builder_run_bounded(root, "efreet_icon_cache_create", "-e", ".svg", 20));
+
+   /* Read the builders' caches without connecting to the session daemon. */
+   old_cache = eina_strdup(getenv("XDG_CACHE_HOME"));
+   snprintf(path, sizeof(path), "%s/cache", root);
+   eina_init();
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   efreet_cache_disable();
+   setenv("XDG_CACHE_HOME", path, 1);
+   ck_assert_int_eq(efreet_init(), 1);
+   if (old_cache) setenv("XDG_CACHE_HOME", old_cache, 1);
+   else unsetenv("XDG_CACHE_HOME");
+   free(old_cache);
+
+   desktop = efreet_util_desktop_file_id_find("ecouter.desktop");
+   ck_assert_ptr_ne(desktop, NULL);
+   ck_assert_str_eq(desktop->icon, "ecouter");
+   ck_assert_str_eq(efreet_icon_path_find("hicolor", desktop->icon, 48), icon);
+   ck_assert_str_eq(efreet_icon_path_find("Flat-Remix-Yellow-Dark", desktop->icon, 48), icon);
+   efreet_desktop_free(desktop);
+
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   efreet_cache_enable();
+   ck_assert_int_eq(efreet_init(), 1);
+   ecore_file_recursive_rm(root);
+   eina_tmpstr_del(root);
+   eina_shutdown();
+}
+
+EFL_START_TEST(efreet_test_icon_cache_inherited_svg)
+{
+   _icon_cache_install("sys/icons/hicolor/scalable/apps");
+}
+EFL_END_TEST
+
+EFL_START_TEST(efreet_test_icon_cache_user_svg)
+{
+   _icon_cache_install("data/icons/hicolor/scalable/apps");
+}
+EFL_END_TEST
 
 /* A fifo blocks the reader that opens it until a writer comes, and a device
  * like /dev/zero never ends: a builder reads neither, and builds the rest. */
@@ -219,5 +303,7 @@ void efreet_test_efreet_cache(TCase *tc)
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
+   tcase_add_test(tc, efreet_test_icon_cache_inherited_svg);
+   tcase_add_test(tc, efreet_test_icon_cache_user_svg);
 #endif
 }

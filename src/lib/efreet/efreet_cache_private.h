@@ -7,7 +7,7 @@
 #define EFREET_DESKTOP_UTILS_CACHE_MINOR 0
 
 #define EFREET_ICON_CACHE_MAJOR 1
-#define EFREET_ICON_CACHE_MINOR 0
+#define EFREET_ICON_CACHE_MINOR 1
 
 #define EFREET_CACHE_VERSION "__efreet//version"
 #define EFREET_CACHE_ICON_FALLBACK "__efreet_fallback"
