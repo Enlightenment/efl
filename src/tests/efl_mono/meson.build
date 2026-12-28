@@ -146,7 +146,9 @@ env_mono = environment()
 env_mono.set('EFL_RUN_IN_TREE', '1')
 
 
-config_libs = ['eina', 'ecore', 'eo', 'efl', 'evas', 'eio', 'eldbus', 'elementary', 'efl_mono']
+# the generated C# does a DllImport by name: without the build's edje here the
+# loader takes the system's and a layout registers its class twice
+config_libs = ['eina', 'ecore', 'eo', 'efl', 'evas', 'edje', 'eio', 'eldbus', 'elementary', 'efl_mono']
 load_lib = efl_mono_test_suite_path + ':'
 
 foreach config : config_libs

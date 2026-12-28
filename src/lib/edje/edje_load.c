@@ -903,6 +903,15 @@ _edje_process_physics(Edje *ed)
 }
 #endif
 
+static Eina_Bool
+_edje_part_is_textblock(Edje *ed, const char *part)
+{
+   Edje_Real_Part *rp;
+
+   rp = _edje_real_part_recursive_get(&ed, part);
+   return rp && (rp->part->type == EDJE_PART_TYPE_TEXTBLOCK);
+}
+
 Eina_Error
 _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const char *group, const char *parent, Eina_List *group_path, Eina_Array *nested)
 {
@@ -1671,7 +1680,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
                                       {
                                          Edje_Part_Text_Prop *prop;
                                          EINA_LIST_FREE(eud->u.text_style.props, prop)
-                                           free(prop);
+                                           _canvas_layout_user_text_prop_free(prop);
                                       }
                                     break;
                                     case EDJE_USER_TEXT_EXPAND:
@@ -1754,15 +1763,20 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
                                     case EDJE_USER_TEXT_STYLE:
                                         {
                                            Edje_Part_Text_Prop *prop;
+                                           Eina_Bool textblock;
+
+                                           textblock = _edje_part_is_textblock(ed, eud->part);
                                            EINA_LIST_FREE(eud->u.text_style.props, prop)
                                              {
-                                                _canvas_layout_user_text_apply(eud, obj,
-                                                      prop);
-                                                free(prop);
+                                                if (textblock)
+                                                  _canvas_layout_user_text_apply(eud, obj,
+                                                        prop);
+                                                _canvas_layout_user_text_prop_free(prop);
                                              }
                                         }
                                       break;
                                     case EDJE_USER_TEXT_EXPAND:
+                                      if (_edje_part_is_textblock(ed, eud->part))
                                         {
                                            efl_canvas_layout_part_text_expand_set(
                                                  efl_part(obj, eud->part),

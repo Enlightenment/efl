@@ -70,3 +70,25 @@ foreach consumer : stable_api_consumers
     )
   endif
 endforeach
+
+# the C++ umbrellas, built under the same conditions as the C consumers
+stable_api_cxx_consumers = [
+  ['efl-layout-cxx', 'consumer_efl_layout_cxx.cc', 'edje_cxx'],
+]
+
+foreach consumer : stable_api_cxx_consumers
+  if is_variable(consumer[2])
+    stable_api_bin = executable('stable_api_' + consumer[0].underscorify(),
+      consumer[1],
+      dependencies : [get_variable(consumer[2])],
+      include_directories : config_dir,
+      cpp_args : ['-UEFL_BETA_API_SUPPORT'],
+    )
+
+    test('stable-api-' + consumer[0], stable_api_bin,
+      suite : 'stable-api',
+      env : test_env,
+      timeout : master_timeout,
+    )
+  endif
+endforeach

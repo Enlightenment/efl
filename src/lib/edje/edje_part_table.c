@@ -64,6 +64,32 @@ _efl_canvas_layout_part_table_efl_pack_table_table_content_get(Eo *obj, void *_p
    return _edje_part_table_child_get(pd->ed, pd->part, col, row);
 }
 
+EOLIAN static Eina_Bool
+_efl_canvas_layout_part_table_efl_pack_pack(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, Efl_Gfx_Entity *subobj EINA_UNUSED)
+{
+   ERR("This table has no default cell to pack into; use efl_pack_table() "
+       "and say which one.");
+   return EINA_FALSE;
+}
+
+EOLIAN static void
+_efl_canvas_layout_part_table_efl_pack_table_table_size_set(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, int cols EINA_UNUSED, int rows EINA_UNUSED)
+{
+   ERR("This table's size comes from the layout; it cannot be set.");
+}
+
+EOLIAN static void
+_efl_canvas_layout_part_table_efl_pack_table_table_columns_set(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, int cols EINA_UNUSED)
+{
+   ERR("This table's column count comes from the layout; it cannot be set.");
+}
+
+EOLIAN static void
+_efl_canvas_layout_part_table_efl_pack_table_table_rows_set(Eo *obj EINA_UNUSED, void *_pd EINA_UNUSED, int rows EINA_UNUSED)
+{
+   ERR("This table's row count comes from the layout; it cannot be set.");
+}
+
 EOLIAN static void
 _efl_canvas_layout_part_table_efl_pack_table_table_size_get(const Eo *obj, void *_pd EINA_UNUSED, int *cols, int *rows)
 {

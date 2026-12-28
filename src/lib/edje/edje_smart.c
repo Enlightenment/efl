@@ -593,6 +593,18 @@ _efl_canvas_layout_efl_playable_playable_get(const Eo *obj EINA_UNUSED, Edje *pd
    return EINA_TRUE;
 }
 
+EOLIAN static double
+_efl_canvas_layout_efl_playable_length_get(const Eo *obj EINA_UNUSED, Edje *pd EINA_UNUSED)
+{
+   return 0.0;
+}
+
+EOLIAN static Eina_Bool
+_efl_canvas_layout_efl_playable_seekable_get(const Eo *obj EINA_UNUSED, Edje *pd EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
+
 EOLIAN Eina_Bool
 _efl_canvas_layout_efl_player_paused_set(Eo *obj EINA_UNUSED, Edje *ed, Eina_Bool paused)
 {

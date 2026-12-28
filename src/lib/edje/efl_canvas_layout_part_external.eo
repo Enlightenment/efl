@@ -1,4 +1,4 @@
-class @beta Efl.Canvas.Layout_Part_External extends Efl.Canvas.Layout_Part implements Efl.Content
+class Efl.Canvas.Layout_Part_External extends Efl.Canvas.Layout_Part implements Efl.Content
 {
    [[Class representing an external part in Edje layouts.
 
@@ -20,6 +20,8 @@ class @beta Efl.Canvas.Layout_Part_External extends Efl.Canvas.Layout_Part imple
        efl_text_set(efl_part(layout, "title"), "hello");
      Or in pseudo-script:
        layout["title"].text = "hello";
+
+     @since 1.30
    ]]
    data: null;
    implements {

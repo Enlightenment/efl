@@ -5730,8 +5730,14 @@ static Eina_Rect
 _efl_ui_widget_part_efl_gfx_entity_geometry_get(const Eo *obj EINA_UNUSED, Elm_Part_Data *pd)
 {
    Elm_Widget_Smart_Data *sd = efl_data_scope_safe_get(pd->obj, MY_CLASS);
+   Eina_Rect r = EINA_RECT_ZERO();
+
    EINA_SAFETY_ON_NULL_RETURN_VAL(sd, EINA_RECT_EMPTY());
-   return efl_gfx_entity_geometry_get(efl_part(sd->resize_obj, pd->part));
+   /* naviframe or prefs resize a whole widget, which has parts of its own */
+   if (efl_isa(sd->resize_obj, EFL_UI_WIDGET_CLASS))
+     return efl_gfx_entity_geometry_get(efl_part(sd->resize_obj, pd->part));
+   edje_object_part_geometry_get(sd->resize_obj, pd->part, &r.x, &r.y, &r.w, &r.h);
+   return r;
 }
 
 static Eina_Error

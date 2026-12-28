@@ -1,10 +1,13 @@
-class @beta Efl.Canvas.Layout_Part_Box extends Efl.Canvas.Layout_Part implements Efl.Pack_Linear,
+class Efl.Canvas.Layout_Part_Box extends Efl.Canvas.Layout_Part implements Efl.Pack_Linear,
                                   Efl.Ui.Layout_Orientable_Readonly
 {
-   [[Represents a Box created as part of a layout.
+   [[A BOX part of an @Efl.Canvas.Layout, packed into like any other box.
 
-     Its lifetime is limited to one function call only, unless an extra
-     reference is explicitly held.
+     What goes in it is the application's -- @Efl.Pack_Linear works here the
+     way it works anywhere. Which way it packs is not: the theme declared
+     that, so the orientation reads as @Efl.Ui.Layout_Orientable_Readonly.
+
+     @since 1.30
    ]]
    data: null;
    implements {

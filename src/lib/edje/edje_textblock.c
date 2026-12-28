@@ -589,6 +589,7 @@ _edje_part_recalc_single_textblock(FLOAT_T sc,
                }
           }
 
-        evas_object_textblock_valign_set(ep->object, TO_DOUBLE(chosen_desc->text.align.y));
+        if (!ep->typedata.text->valign_override)
+          evas_object_textblock_valign_set(ep->object, TO_DOUBLE(chosen_desc->text.align.y));
      }
 }

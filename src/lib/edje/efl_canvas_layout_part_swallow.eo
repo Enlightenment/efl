@@ -1,9 +1,13 @@
-class @beta Efl.Canvas.Layout_Part_Swallow extends Efl.Canvas.Layout_Part implements Efl.Content
+class Efl.Canvas.Layout_Part_Swallow extends Efl.Canvas.Layout_Part implements Efl.Content
 {
-   [[Represents a SWALLOW part of an Edje object.
+   [[A SWALLOW part of an @Efl.Canvas.Layout: a hole the theme left for the
+     application to put one object in.
 
-     Its lifetime is limited to one function call only, unless an extra
-     reference is explicitely held.
+     Set it with @Efl.Content.content and the layout takes over placing,
+     sizing, clipping and showing it. That is the bargain a swallow makes:
+     the object follows the part, so its geometry is where the part is.
+
+     @since 1.30
    ]]
    data: null;
    implements {

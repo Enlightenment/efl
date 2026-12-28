@@ -226,6 +226,17 @@ change to `INotifyCollectionChanged` as a `Reset`, as the batch names no item.
 The `item_added` and `item_removed` methods of `Efl.Ui.Position_Manager.Entity`, beta in
 1.29, are now `items_changed`, which takes the steps of a batch.
 
+**A layout and its parts no longer need the beta API.** `Efl.Canvas.Layout` and the
+`Efl.Canvas.Layout_Part` classes are stable. Where a part sits, how big it is and whether
+it shows are the theme's to say, so a part is no longer an `Efl.Gfx.Entity` as it was in
+the 1.29 beta: it has no geometry, position, size, visibility or scale. To follow where a
+part is drawn, swallow an object in it and track that object. `Efl.Ui.Widget_Part` keeps
+its `geometry` property, relative to the layout. A table part refuses to have its columns
+and rows set, and `efl_pack()` on it; use `efl_pack_table()`. How text looks can be set on
+TEXTBLOCK parts, and is applied again when the layout loads a group or file where that
+part is still a TEXTBLOCK; a TEXT part refuses it with an error. A vertical alignment set
+that way now stays when the layout is recalculated, instead of going back to the theme's.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;

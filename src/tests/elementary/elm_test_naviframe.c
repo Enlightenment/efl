@@ -41,6 +41,33 @@ EFL_START_TEST(elm_naviframe_test_atspi_role_get)
 }
 EFL_END_TEST
 
+/* the resize object of a naviframe is its current page, a widget */
+EFL_START_TEST(elm_naviframe_test_part_geometry)
+{
+   Evas_Object *win, *nf, *content;
+   Eina_Rect r, shown;
+
+   win = win_add(NULL, "naviframe", ELM_WIN_BASIC);
+   evas_object_resize(win, 300, 300);
+   nf = elm_naviframe_add(win);
+   evas_object_resize(nf, 300, 300);
+   evas_object_show(nf);
+   content = evas_object_rectangle_add(evas_object_evas_get(win));
+   elm_naviframe_item_push(nf, "Title", NULL, NULL, content, NULL);
+   evas_smart_objects_calculate(evas_object_evas_get(win));
+
+   r = efl_gfx_entity_geometry_get(efl_part(nf, "elm.swallow.content"));
+   shown = efl_gfx_entity_geometry_get(content);
+   ck_assert_int_gt(r.w, 0);
+   ck_assert_int_gt(r.h, 0);
+   ck_assert(eina_rectangle_equal(&r.rect, &shown.rect));
+
+   r = efl_gfx_entity_geometry_get(efl_part(nf, "elm.text.title"));
+   ck_assert_int_gt(r.w, 0);
+   ck_assert_int_gt(r.h, 0);
+}
+EFL_END_TEST
+
 static Evas_Object *preserve_on_pop_button;
 static Evas_Object *button;
 static Elm_Object_Item *popped_it;
@@ -169,6 +196,7 @@ EFL_END_TEST
 
 void elm_test_naviframe(TCase *tc)
 {
+   tcase_add_test(tc, elm_naviframe_test_part_geometry);
    tcase_add_test(tc, elm_naviframe_test_legacy_type_check);
    tcase_add_test(tc, elm_naviframe_test_atspi_role_get);
 

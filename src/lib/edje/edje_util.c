@@ -221,7 +221,7 @@ _edje_user_definition_free(Edje_User_Defined *eud)
          Edje_Part_Text_Prop *prop;
          EINA_LIST_FREE(eud->u.text_style.props, prop)
            {
-              free(prop);
+              _canvas_layout_user_text_prop_free(prop);
            }
          break;
       }
@@ -517,6 +517,22 @@ _edje_object_orientation_inform(Evas_Object *obj)
      edje_object_signal_emit(obj, "edje,state,rtl", "edje");
    else
      edje_object_signal_emit(obj, "edje,state,ltr", "edje");
+}
+
+EOLIAN Eina_Bool
+_efl_canvas_layout_efl_ui_i18n_mirrored_automatic_get(const Eo *obj EINA_UNUSED, Edje *ed EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
+
+EOLIAN void
+_efl_canvas_layout_efl_ui_i18n_mirrored_automatic_set(Eo *obj EINA_UNUSED, Edje *ed EINA_UNUSED, Eina_Bool automatic)
+{
+   if (!automatic) return;
+
+   ERR("A layout does not follow the configuration's text direction; the "
+       "widget using it does. Set efl_ui_mirrored on that, or set "
+       "efl_ui_mirrored here to say which way this layout goes.");
 }
 
 EOLIAN void
@@ -2311,7 +2327,7 @@ _edje_user_text_style_definition_fetch(Edje *ed, const char *part)
      {
         eud = _edje_user_definition_new(EDJE_USER_TEXT_STYLE, part, ed);
         if (!eud) return NULL;
-        eud->u.text_style.types = EDJE_PART_TEXT_PROP_NONE;
+        eud->u.text_style.types = 0;
         eud->u.text_style.props = NULL;
      }
 

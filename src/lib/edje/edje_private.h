@@ -2000,7 +2000,9 @@ struct _Edje_Real_Part_Text
       FLOAT_T             align_x, align_y; // 16
    } cache;
    Edje_Part_Description_Spec_Filter filter; // 8
-}; // 88
+   Eina_Bool             valign_override : 1; // the application's, not the theme's
+   Eina_Bool             password_override : 1;
+}; // 176 with 64 bit pointers
 // FIXME make text a potiner to struct and alloc at end
 // if part type is TEXT move common members textblock +
 // text to front and have smaller struct for textblock
@@ -2332,29 +2334,49 @@ struct _Edje_Patterns
 
 typedef enum
 {
-  EDJE_PART_TEXT_PROP_NONE =                   0, // never used
-  EDJE_PART_TEXT_PROP_BACKING_TYPE =           1,
-  EDJE_PART_TEXT_PROP_COLOR_BACKING =          1 << 2,
-  EDJE_PART_TEXT_PROP_COLOR_GLOW =             1 << 3,
-  EDJE_PART_TEXT_PROP_COLOR_GLOW2 =            1 << 4,
-  EDJE_PART_TEXT_PROP_COLOR_NORMAL =           1 << 5,
-  EDJE_PART_TEXT_PROP_COLOR_OUTLINE =          1 << 6,
-  EDJE_PART_TEXT_PROP_COLOR_SHADOW =           1 << 7,
-  EDJE_PART_TEXT_PROP_COLOR_STRIKETHROUGH =    1 << 8,
-  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE =        1 << 9,
-  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE2 =       1 << 10,
-  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE_DASHED = 1 << 11,
-  EDJE_PART_TEXT_PROP_EFFECT_TYPE =            1 << 12,
-  EDJE_PART_TEXT_PROP_ELLIPSIS =               1 << 13,
-  EDJE_PART_TEXT_PROP_FONT =                   1 << 14,
-  EDJE_PART_TEXT_PROP_SHADOW_DIRECTION   =     1 << 15,
-  EDJE_PART_TEXT_PROP_STRIKETHROUGH_TYPE =     1 << 16,
-  EDJE_PART_TEXT_PROP_UNDERLINE_DASHED_GAP =   1 << 17,
-  EDJE_PART_TEXT_PROP_UNDERLINE_DASHED_WIDTH = 1 << 18,
-  EDJE_PART_TEXT_PROP_UNDERLINE_TYPE =         1 << 19,
-  EDJE_PART_TEXT_PROP_UNDERLINE_HEIGHT =       1 << 20,
-  EDJE_PART_TEXT_PROP_WRAP =                   1 << 21
+  EDJE_PART_TEXT_PROP_NONE,
+  EDJE_PART_TEXT_PROP_BACKING_TYPE,
+  EDJE_PART_TEXT_PROP_COLOR_BACKING,
+  EDJE_PART_TEXT_PROP_COLOR_GLOW,
+  EDJE_PART_TEXT_PROP_COLOR_GLOW2,
+  EDJE_PART_TEXT_PROP_COLOR_NORMAL,
+  EDJE_PART_TEXT_PROP_COLOR_OUTLINE,
+  EDJE_PART_TEXT_PROP_COLOR_SHADOW,
+  EDJE_PART_TEXT_PROP_COLOR_STRIKETHROUGH,
+  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE,
+  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE2,
+  EDJE_PART_TEXT_PROP_COLOR_UNDERLINE_DASHED,
+  EDJE_PART_TEXT_PROP_EFFECT_TYPE,
+  EDJE_PART_TEXT_PROP_ELLIPSIS,
+  EDJE_PART_TEXT_PROP_FONT,
+  EDJE_PART_TEXT_PROP_SHADOW_DIRECTION,
+  EDJE_PART_TEXT_PROP_STRIKETHROUGH_TYPE,
+  EDJE_PART_TEXT_PROP_UNDERLINE_DASHED_GAP,
+  EDJE_PART_TEXT_PROP_UNDERLINE_DASHED_WIDTH,
+  EDJE_PART_TEXT_PROP_UNDERLINE_TYPE,
+  EDJE_PART_TEXT_PROP_UNDERLINE_HEIGHT,
+  EDJE_PART_TEXT_PROP_WRAP,
+  EDJE_PART_TEXT_PROP_FONT_SOURCE,
+  EDJE_PART_TEXT_PROP_FONT_FALLBACKS,
+  EDJE_PART_TEXT_PROP_FONT_WEIGHT,
+  EDJE_PART_TEXT_PROP_FONT_SLANT,
+  EDJE_PART_TEXT_PROP_FONT_WIDTH,
+  EDJE_PART_TEXT_PROP_FONT_LANG,
+  EDJE_PART_TEXT_PROP_FONT_BITMAP_SCALABLE,
+  EDJE_PART_TEXT_PROP_MULTILINE,
+  EDJE_PART_TEXT_PROP_HALIGN,
+  EDJE_PART_TEXT_PROP_HALIGN_AUTO_TYPE,
+  EDJE_PART_TEXT_PROP_VALIGN,
+  EDJE_PART_TEXT_PROP_LINE_GAP,
+  EDJE_PART_TEXT_PROP_LINE_REL_GAP,
+  EDJE_PART_TEXT_PROP_TAB_STOPS,
+  EDJE_PART_TEXT_PROP_PASSWORD,
+  EDJE_PART_TEXT_PROP_REPLACEMENT_CHAR,
+  EDJE_PART_TEXT_PROP_GFX_FILTER,
 } Edje_Part_Text_Prop_Type;
+
+/* for the set of properties an application has overridden on a part */
+#define EDJE_PART_TEXT_PROP_BIT(x) (1ULL << EDJE_PART_TEXT_PROP_##x)
 
 typedef struct
 {
@@ -2363,6 +2385,7 @@ typedef struct
   {
     int ni; // number integer
     double nd; // number double
+    const char *str; // stringshared
     Efl_Text_Format_Wrap wrap;
     Efl_Text_Style_Background_Type backing;
     Efl_Text_Style_Underline_Type underline;
@@ -2430,7 +2453,7 @@ struct _Edje_User_Defined
       } drag_size;
       struct {
         Eina_List *props;
-        Edje_Part_Text_Prop_Type types;
+        unsigned long long types; /* EDJE_PART_TEXT_PROP_BIT() */
       } text_style;
       struct {
         Efl_Canvas_Layout_Part_Text_Expand expand;
@@ -3134,6 +3157,7 @@ void _edje_user_definition_free(Edje_User_Defined *eud);
 
 void _canvas_layout_user_text_apply(Edje_User_Defined *eud, Eo *obj, Edje_Part_Text_Prop *prop);
 void _canvas_layout_user_text_collect(Edje *ed, Edje_User_Defined *eud);
+void _canvas_layout_user_text_prop_free(Edje_Part_Text_Prop *prop);
 
 extern Efl_Observable *_edje_color_class_member;
 extern Efl_Observable *_edje_text_class_member;

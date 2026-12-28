@@ -160,6 +160,55 @@ EFL_START_TEST(efl_ui_layout_test_theme_changed_sees_new_version)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_layout_test_part_geometry)
+{
+   char buf[PATH_MAX];
+   Eo *win, *ly;
+   Eina_Rect r;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = efl_add(EFL_UI_LAYOUT_CLASS, win);
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "layout"));
+   efl_gfx_entity_geometry_set(ly, EINA_RECT(30, 40, 1000, 1000));
+
+   /* relative to the layout, not to the canvas */
+   r = efl_gfx_entity_geometry_get(efl_part(ly, "text"));
+   ck_assert_int_eq(r.x, 300);
+   ck_assert_int_eq(r.y, 20);
+   ck_assert_int_eq(r.w, 300);
+   ck_assert_int_eq(r.h, 100);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_ui_layout_test_nested_part_geometry_pending_state)
+{
+   char buf[PATH_MAX];
+   Eo *win, *ly;
+   Eina_Rect r;
+
+   win = win_add(NULL, "layout", EFL_UI_WIN_TYPE_BASIC);
+   ly = efl_add(EFL_UI_LAYOUT_CLASS, win);
+   snprintf(buf, sizeof(buf), "%s/objects/test.edj", ELM_TEST_DATA_DIR);
+   ck_assert(efl_file_simple_load(ly, buf, "nested_parent"));
+   efl_gfx_entity_size_set(ly, EINA_SIZE2D(200, 200));
+
+   r = efl_gfx_entity_geometry_get(efl_part(ly, "sub:leaf"));
+   ck_assert_int_eq(r.x, 20);
+   ck_assert_int_eq(r.w, 80);
+
+   /* the new state is applied, but nothing has calculated the group yet */
+   efl_layout_signal_emit(ly, "sub:grow", "test");
+   efl_layout_signal_process(ly, EINA_TRUE);
+
+   r = efl_gfx_entity_geometry_get(efl_part(ly, "sub:leaf"));
+   ck_assert_int_eq(r.x, 0);
+   ck_assert_int_eq(r.y, 0);
+   ck_assert_int_eq(r.w, 200);
+   ck_assert_int_eq(r.h, 200);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_layout_test_layout_api_size_min)
 {
    Evas_Object *win;
@@ -1538,6 +1587,8 @@ void efl_ui_test_layout(TCase *tc)
    tcase_add_test(tc, efl_ui_layout_content_set_while_building);
    tcase_add_test(tc, efl_ui_layout_test_property_bind);
    tcase_add_test(tc, efl_ui_layout_test_theme_changed_sees_new_version);
+   tcase_add_test(tc, efl_ui_layout_test_part_geometry);
+   tcase_add_test(tc, efl_ui_layout_test_nested_part_geometry_pending_state);
    tcase_add_test(tc, efl_ui_layout_test_layout_api_size_min);
    tcase_add_test(tc, efl_ui_layout_test_layout_api_update_hints);
    tcase_add_test(tc, efl_ui_layout_test_layout_force);

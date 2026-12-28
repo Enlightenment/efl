@@ -1,6 +1,6 @@
 // FIXME: This EO doc needs a direct link to the "edcref" doc
 
-class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.Container, Efl.Part,
+class Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.Container, Efl.Part,
                          Efl.Observer, Efl.Ui.I18n, Efl.Layout.Calc,
                          Efl.Layout.Signal, Efl.Layout.Group,
                          Efl.Player, Efl.Playable, Efl.Gfx.Color_Class, Efl.Gfx.Text_Class,
@@ -9,6 +9,15 @@ class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.
    [[Edje object class
 
      The @Efl.Player.autoplay and @Efl.Player.playback_loop properties both default to $true in this class.
+
+     It is an @Efl.Playable that cannot say how long it plays for and cannot
+     be wound to a position: a layout runs the programs its theme declares,
+     when they are signalled, which has no duration and no timeline. It also
+     does not follow the configuration's text direction on its own -- see
+     @Efl.Ui.I18n.mirrored_automatic -- because that is the widget's decision
+     and a layout is a drawing of one.
+
+     @since 1.30
    ]]
    event_c_prefix: efl_layout;
    data: Edje;
@@ -121,6 +130,7 @@ class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.
       Efl.Layout.Signal.signal_emit;
       Efl.Layout.Signal.signal_process;
       Efl.Ui.I18n.mirrored { set; get; }
+      Efl.Ui.I18n.mirrored_automatic { set; get; }
       Efl.Ui.I18n.language { set; get; }
       Efl.Gfx.Entity.scale { set; get; }
       Efl.File.file { set; }
@@ -131,6 +141,8 @@ class @beta Efl.Canvas.Layout extends Efl.Canvas.Group implements Efl.File, Efl.
       Efl.Part.part_get; [[Returns @Efl.Canvas.Layout_Part]]
       Efl.Observer.update;
       Efl.Playable.playable { get; }
+      Efl.Playable.length { get; }
+      Efl.Playable.seekable { get; }
       @empty Efl.Player.playing { get; set; }
       Efl.Player.paused { get; set; }
       @empty Efl.Player.playback_position { get; set; }

@@ -1,9 +1,13 @@
-class @beta Efl.Canvas.Layout_Part_Table extends Efl.Canvas.Layout_Part implements Efl.Pack_Table
+class Efl.Canvas.Layout_Part_Table extends Efl.Canvas.Layout_Part implements Efl.Pack_Table
 {
-   [[Represents a Table created as part of a layout.
+   [[A TABLE part of an @Efl.Canvas.Layout, packed into by cell.
 
-     Can not be deleted, this is only a representation of an internal object
-     of an EFL layout.
+     What goes in each cell is the application's. How many cells there are is
+     not: the count follows from the theme and from what has been packed, so
+     @Efl.Pack_Table's three shape properties read here and refuse to be
+     written.
+
+     @since 1.30
    ]]
    data: null;
    implements {
@@ -12,13 +16,22 @@ class @beta Efl.Canvas.Layout_Part_Table extends Efl.Canvas.Layout_Part implemen
       Efl.Pack.pack_clear;
       Efl.Pack.unpack_all;
       Efl.Pack.unpack;
+      Efl.Pack.pack; [[Reports an error and does nothing: this table has no
+                       default cell. Use @Efl.Pack_Table.pack_table.]]
       Efl.Pack_Table.pack_table;
       Efl.Pack_Table.table_content_get;
       Efl.Pack_Table.table_contents_get;
       Efl.Pack_Table.table_cell_column { get; set; }
       Efl.Pack_Table.table_cell_row { get; set; }
-      Efl.Pack_Table.table_size { get; }
-      Efl.Pack_Table.table_columns { get; }
-      Efl.Pack_Table.table_rows { get; }
+      /* The setters refuse. How many rows and columns an edje table part has
+         follows from what the theme declared and what has been packed into
+         it; it is not a number an application hands down, the way it is for
+         a table an application built itself. */
+      Efl.Pack_Table.table_size { get; set; [[Setting reports an error and
+                                              changes nothing.]] }
+      Efl.Pack_Table.table_columns { get; set; [[Setting reports an error and
+                                                 changes nothing.]] }
+      Efl.Pack_Table.table_rows { get; set; [[Setting reports an error and
+                                              changes nothing.]] }
    }
 }

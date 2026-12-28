@@ -1,7 +1,12 @@
-enum @beta Efl.Canvas.Layout_Part_Text_Expand
+enum Efl.Canvas.Layout_Part_Text_Expand
 {
-   [[Text layout policy to enforce. If none is set, only min/max descriptions
-     are taken into account.
+   [[Which way a TEXTBLOCK part is allowed to grow to fit its text.
+
+     Without one of these only the part's min and max descriptions decide its
+     size, which is the theme's answer; setting one lets the text argue for
+     more room in the direction named.
+
+     @since 1.30
    ]]
    none = 0,        [[No policy. Use default description parameters.]]
    min_x = 1,       [[Text is tied to the left side of the container.]]
@@ -10,13 +15,20 @@ enum @beta Efl.Canvas.Layout_Part_Text_Expand
    max_y = 1 << 3,  [[Text is tied to the bottom side of the container.]]
 }
 
-class @beta Efl.Canvas.Layout_Part_Text extends Efl.Canvas.Layout_Part implements Efl.Text,
+class Efl.Canvas.Layout_Part_Text extends Efl.Canvas.Layout_Part implements Efl.Text,
 Efl.Text_Markup, Efl.Text_Format, Efl.Text_Font_Properties, Efl.Text_Style
 {
-   [[Represents a TEXT part of a layout
+   [[A TEXT or TEXTBLOCK part of an @Efl.Canvas.Layout, and its text.
 
-     Its lifetime is limited to one function call only, unless an extra
-     reference is explicitly held.
+     The text and its markup can be set on both. Unlike where the part sits,
+     how the text looks is also the application's to change, but only on a
+     TEXTBLOCK part: the theme gives the default, and a font, a colour or an
+     underline set here overrides it for this layout. Each such override is
+     applied again when the layout loads a group or file where this part is
+     still a TEXTBLOCK. A TEXT part refuses these setters with an error, and
+     their getters answer with zero or nothing.
+
+     @since 1.30
    ]]
    methods {
         @property text_expand {
@@ -24,7 +36,7 @@ Efl.Text_Markup, Efl.Text_Format, Efl.Text_Font_Properties, Efl.Text_Style
 
             This will determine whether to consider height or width
             constraints, if text-specific behaviors occur (such as ellipsis,
-            line-wrapping etc.
+            line-wrapping etc). TEXTBLOCK parts only.
            ]]
            values {
               type: Efl.Canvas.Layout_Part_Text_Expand; [[Desired sizing policy.]]
@@ -36,27 +48,161 @@ Efl.Text_Markup, Efl.Text_Format, Efl.Text_Font_Properties, Efl.Text_Style
    implements {
       Efl.Text.text { set; get; }
       Efl.Text_Markup.markup { get; set; }
-      Efl.Text_Format.ellipsis { set; get; }
-      Efl.Text_Format.wrap { set; get; }
-      Efl.Text_Font_Properties.font_family { set; get; }
-      Efl.Text_Font_Properties.font_size { set; get; }
-      Efl.Text_Style.text_color { set; get; }
-      Efl.Text_Style.text_background_type { set; get; }
-      Efl.Text_Style.text_background_color { set; get;}
-      Efl.Text_Style.text_underline_type { set; }
-      Efl.Text_Style.text_underline_color { set; get; }
-      Efl.Text_Style.text_secondary_underline_color { set; get; }
-      Efl.Text_Style.text_underline_dashed_color { set; get; }
-      Efl.Text_Style.text_underline_height { set; }
-      Efl.Text_Style.text_underline_dashed_width { set; }
-      Efl.Text_Style.text_underline_dashed_gap { set; }
-      Efl.Text_Style.text_strikethrough_type { set; }
-      Efl.Text_Style.text_strikethrough_color { set; get; }
-      Efl.Text_Style.text_effect_type { set; }
-      Efl.Text_Style.text_shadow_direction { set; }
-      Efl.Text_Style.text_outline_color { set; get; }
-      Efl.Text_Style.text_shadow_color { set; get; }
-      Efl.Text_Style.text_glow_color { set; get; }
-      Efl.Text_Style.text_secondary_glow_color { set; get; }
+      Efl.Text_Format.ellipsis {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.wrap {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_family {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_size {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_background_type {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_background_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_type {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_secondary_underline_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_dashed_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_height {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_dashed_width {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_underline_dashed_gap {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_strikethrough_type {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_strikethrough_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_effect_type {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_shadow_direction {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_outline_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_shadow_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_glow_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_secondary_glow_color {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Style.text_gfx_filter {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_source {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_fallbacks {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_weight {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_slant {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_width {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_lang {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Font_Properties.font_bitmap_scalable {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.multiline {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.text_horizontal_align_auto_type {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.text_horizontal_align {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.text_vertical_align {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.line_gap {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.line_rel_gap {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.tab_stops {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.password {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
+      Efl.Text_Format.replacement_char {
+         set; [[TEXTBLOCK parts only.]]
+         get; [[TEXTBLOCK parts only.]]
+      }
    }
 }

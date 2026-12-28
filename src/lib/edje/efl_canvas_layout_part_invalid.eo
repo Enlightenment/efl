@@ -1,21 +1,22 @@
-class @beta Efl.Canvas.Layout_Part_Invalid extends Efl.Canvas.Layout_Part implements Efl.Content,
+class Efl.Canvas.Layout_Part_Invalid extends Efl.Canvas.Layout_Part implements Efl.Content,
                                       Efl.Pack_Linear, Efl.Ui.Layout_Orientable_Readonly,
                                       Efl.Pack_Table, Efl.Text,
-                                      Efl.Text_Markup
+                                      Efl.Text_Markup, Efl.Text_Format,
+                                      Efl.Text_Font_Properties, Efl.Text_Style
 {
-   [[Common class for part proxy objects for @Efl.Canvas.Layout.
+   [[The answer to asking a layout for a part that is not there.
 
-     As an @Efl.Part implementation class, all objects of this class are meant
-     to be used for one and only one function call. In pseudo-code, the use
-     of object of this type looks like the following:
-       rect = layout.part("somepart").geometry_get();
+     Every call on it complains and returns nothing, which is why it claims
+     every interface the real part classes do: whatever the caller thought
+     they had, they get told rather than crashing.
+
+     @since 1.30
    ]]
    data: null;
    implements {
       // Efl.Canvas.Layout.Part
       Efl.Canvas.Layout_Part.state { get; }
       Efl.Canvas.Layout_Part_Type_Provider.part_type { get; }
-      Efl.Gfx.Entity.geometry { get; }
       Efl.Ui.Drag.drag_value { set; get; }
       Efl.Ui.Drag.drag_size { set; get; }
       Efl.Ui.Drag.drag_dir { get; }
@@ -29,6 +30,45 @@ class @beta Efl.Canvas.Layout_Part_Invalid extends Efl.Canvas.Layout_Part implem
       // Efl.Canvas.Layout_Part_Text
       Efl.Text.text { set; get; }
       Efl.Text_Markup.markup { get; set; }
+      Efl.Text_Style.text_background_type { set; get; }
+      Efl.Text_Style.text_underline_type { set; get; }
+      Efl.Text_Style.text_underline_height { set; get; }
+      Efl.Text_Style.text_underline_dashed_width { set; get; }
+      Efl.Text_Style.text_underline_dashed_gap { set; get; }
+      Efl.Text_Style.text_strikethrough_type { set; get; }
+      Efl.Text_Style.text_effect_type { set; get; }
+      Efl.Text_Style.text_shadow_direction { set; get; }
+      Efl.Text_Style.text_gfx_filter { set; get; }
+      Efl.Text_Font_Properties.font_family { set; get; }
+      Efl.Text_Font_Properties.font_size { set; get; }
+      Efl.Text_Font_Properties.font_source { set; get; }
+      Efl.Text_Font_Properties.font_fallbacks { set; get; }
+      Efl.Text_Font_Properties.font_weight { set; get; }
+      Efl.Text_Font_Properties.font_slant { set; get; }
+      Efl.Text_Font_Properties.font_width { set; get; }
+      Efl.Text_Font_Properties.font_lang { set; get; }
+      Efl.Text_Font_Properties.font_bitmap_scalable { set; get; }
+      Efl.Text_Format.ellipsis { set; get; }
+      Efl.Text_Format.wrap { set; get; }
+      Efl.Text_Format.multiline { set; get; }
+      Efl.Text_Format.text_horizontal_align_auto_type { set; get; }
+      Efl.Text_Format.text_horizontal_align { set; get; }
+      Efl.Text_Format.text_vertical_align { set; get; }
+      Efl.Text_Format.line_gap { set; get; }
+      Efl.Text_Format.line_rel_gap { set; get; }
+      Efl.Text_Format.tab_stops { set; get; }
+      Efl.Text_Format.password { set; get; }
+      Efl.Text_Format.replacement_char { set; get; }
+      Efl.Text_Style.text_background_color { set; get; }
+      Efl.Text_Style.text_glow_color { set; get; }
+      Efl.Text_Style.text_secondary_glow_color { set; get; }
+      Efl.Text_Style.text_color { set; get; }
+      Efl.Text_Style.text_outline_color { set; get; }
+      Efl.Text_Style.text_shadow_color { set; get; }
+      Efl.Text_Style.text_strikethrough_color { set; get; }
+      Efl.Text_Style.text_underline_color { set; get; }
+      Efl.Text_Style.text_secondary_underline_color { set; get; }
+      Efl.Text_Style.text_underline_dashed_color { set; get; }
       // Efl.Canvas.Layout_Part_Box
       Efl.Container.content_iterate;
       Efl.Container.content_count;
@@ -51,8 +91,8 @@ class @beta Efl.Canvas.Layout_Part_Invalid extends Efl.Canvas.Layout_Part implem
       Efl.Pack_Table.table_contents_get;
       Efl.Pack_Table.table_cell_column { get; set; }
       Efl.Pack_Table.table_cell_row { get; set; }
-      Efl.Pack_Table.table_size { get; }
-      Efl.Pack_Table.table_columns { get; }
-      Efl.Pack_Table.table_rows { get; }
+      Efl.Pack_Table.table_size { get; set; }
+      Efl.Pack_Table.table_columns { get; set; }
+      Efl.Pack_Table.table_rows { get; set; }
    }
 }

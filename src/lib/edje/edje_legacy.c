@@ -28,9 +28,6 @@ edje_object_part_geometry_get(const Edje_Object *obj, const char *part, int *x, 
    Edje *ed, *outer;
    EINA_SAFETY_ON_NULL_RETURN_VAL(part, EINA_FALSE);
 
-   // Similar to geometry_get(efl_part(obj, part), x, y, w, h) but the bool
-   // return value matters here.
-
    ed = _edje_fetch(obj);
    if (!ed)
      {

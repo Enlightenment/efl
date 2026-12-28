@@ -23,6 +23,28 @@ using Efl.Ui;
 
 namespace TestSuite {
 
+public static class TestLayout
+{
+    public static void layout_is_reachable()
+    {
+        var win = new Efl.Ui.Win(null, winName: "layout");
+        var layout = new Efl.Canvas.Layout(win);
+
+        layout.Animated = false;
+        Test.AssertEquals(false, layout.Animated);
+
+        // a layout plays programs: no duration, and no timeline to seek along
+        Test.AssertEquals(true, layout.Playable);
+        Test.AssertEquals(0.0, layout.Length);
+        Test.AssertEquals(false, layout.Seekable);
+
+        // and it does not follow the configuration's text direction itself
+        Test.AssertEquals(false, layout.MirroredAutomatic);
+
+        win.Dispose();
+    }
+}
+
 #if EFL_BETA
 
 [SuppressMessage("Gendarme.Rules.Portability", "DoNotHardcodePathsRule")]
