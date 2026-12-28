@@ -263,7 +263,8 @@ _segment_draw(Efl_Ui_Textpath_Data *pd, int slice_no, double dt, double dist,
 }
 
 static void
-_text_on_line_draw(Efl_Ui_Textpath_Data *pd, int w1, int w2, int cmp, Evas_Map *map, Efl_Ui_Textpath_Line line)
+_text_on_line_draw(Efl_Ui_Textpath_Data *pd, int w1, int w2, int cmp, Evas_Map *map,
+                   Efl_Ui_Textpath_Line line, Eina_Bool whole)
 {
    double x1, x2, y1, y2;
    double line_len_2, line_len, len, sina, cosa;
@@ -276,7 +277,7 @@ _text_on_line_draw(Efl_Ui_Textpath_Data *pd, int w1, int w2, int cmp, Evas_Map *
 
    line_len_2 = (x2 - x1)*(x2 - x1) + (y2 - y1)*(y2 - y1);
    len = w2 - w1;
-   if (line_len_2 > (len * len))
+   if (!whole && (line_len_2 > (len * len)))
      {
         line_len = sqrt(line_len_2);
         x2 = x1 + len * (x2 - x1) / line_len;
@@ -367,7 +368,11 @@ _text_draw(Efl_Ui_Textpath_Data *pd)
           w2 = sz.w;
         if (seg->type == EFL_GFX_PATH_COMMAND_TYPE_LINE_TO)
           {
-             _text_on_line_draw(pd, w1, w2, cur_map_point, map, seg->line);
+             /* Only the end of the text or of the path stops a line short:
+              * its length in whole pixels leaves a gap before the next one. */
+             Eina_Bool whole = (w2 < sz.w) && EINA_INLIST_GET(seg)->next;
+
+             _text_on_line_draw(pd, w1, w2, cur_map_point, map, seg->line, whole);
              cur_map_point += 4;
           }
         else
@@ -403,6 +408,36 @@ static void
 _render_pre_cb(void *data, Evas *e EINA_UNUSED, void *ev EINA_UNUSED)
 {
    _text_draw(data);
+}
+
+/* Returns whether the line is long enough to be one of the segments. run is the
+ * length of the lines it follows, for the fractions of pixels to add up. */
+static Eina_Bool
+_path_line_add(Efl_Ui_Textpath_Data *pd, double x0, double y0, double x1, double y1, double *run)
+{
+   Efl_Ui_Textpath_Segment *seg;
+   double length = sqrt((x1 - x0)*(x1 - x0) + (y1 - y0)*(y1 - y0));
+
+   /* lengths are in whole pixels, and a line of none has no direction */
+   if (length < 1) return EINA_FALSE;
+
+   seg = malloc(sizeof(Efl_Ui_Textpath_Segment));
+   if (!seg)
+     {
+        ERR("Failed to allocate segment");
+        return EINA_FALSE;
+     }
+   seg->type = EFL_GFX_PATH_COMMAND_TYPE_LINE_TO;
+   seg->joined = EINA_FALSE;
+   seg->line.start.x = x0;
+   seg->line.start.y = y0;
+   seg->line.end.x = x1;
+   seg->line.end.y = y1;
+   seg->length = (int)(*run + length) - (int)*run;
+   *run += length;
+   pd->segments = eina_inlist_append(pd->segments, EINA_INLIST_GET(seg));
+   pd->total_length += seg->length;
+   return EINA_TRUE;
 }
 
 static void
@@ -442,6 +477,7 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
      {
         int pos = -1;
         double px0 = 0.0, py0 = 0.0, ctrl_x0, ctrl_y0, ctrl_x1, ctrl_y1, px1, py1;
+        double start_x = 0.0, start_y = 0.0, run = 0.0;
         Eina_Rect rect = EINA_RECT_ZERO();
         Eina_Bool after_curve = EINA_FALSE;
 
@@ -453,6 +489,8 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                   px0 = points[pos] + obj_pos.x;
                   pos++;
                   py0 = points[pos] + obj_pos.y;
+                  start_x = px0;
+                  start_y = py0;
                }
              else if (*cmd == EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO)
                {
@@ -523,30 +561,25 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                   pos++;
                   py1 = points[pos] + obj_pos.y;
 
-                  seg = malloc(sizeof(Efl_Ui_Textpath_Segment));
-                  if (!seg)
-                    {
-                       ERR("Failed to allocate segment");
-                       px0 = px1;
-                       py0 = py1;
-                       continue;
-                    }
-                  seg->type = EFL_GFX_PATH_COMMAND_TYPE_LINE_TO;
-                  seg->joined = EINA_FALSE;
-                  seg->line.start.x = px0;
-                  seg->line.start.y = py0;
-                  seg->line.end.x = px1;
-                  seg->line.end.y = py1;
-                  seg->length = sqrt((px1 - px0)*(px1 - px0) + (py1 - py0)*(py1 - py0));
-                  pd->segments = eina_inlist_append(pd->segments, EINA_INLIST_GET(seg));
-                  pd->total_length += seg->length;
-
                   lrect = EINA_RECT(px0, py0, px1 - px0, py1 - py0);
                   eina_rectangle_union(&rect.rect, &lrect.rect);
 
-                  px0 = px1;
-                  py0 = py1;
+                  /* a line under a pixel is carried on into the next one */
+                  if (_path_line_add(pd, px0, py0, px1, py1, &run))
+                    {
+                       px0 = px1;
+                       py0 = py1;
+                    }
                }
+             else if (*cmd == EFL_GFX_PATH_COMMAND_TYPE_CLOSE)
+               {
+                  _path_line_add(pd, px0, py0, start_x, start_y, &run);
+                  px0 = start_x;
+                  py0 = start_y;
+               }
+             if ((*cmd != EFL_GFX_PATH_COMMAND_TYPE_LINE_TO) &&
+                 (*cmd != EFL_GFX_PATH_COMMAND_TYPE_CLOSE))
+               run = 0.0;
              after_curve = (*cmd == EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO);
              cmd++;
           }

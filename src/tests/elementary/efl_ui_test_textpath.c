@@ -486,6 +486,23 @@ EFL_START_TEST(textpath_curve_after_line_or_move)
 }
 EFL_END_TEST
 
+/* The side which closes a path is as much of it as the others. */
+EFL_START_TEST(textpath_closed_path)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 100, 100);
+   efl_gfx_path_append_line_to(textpath, 130, 100);
+   efl_gfx_path_append_line_to(textpath, 130, 130);
+   efl_gfx_path_append_close(textpath);
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   ck_assert_int_lt(last.x, 126);
+   ck_assert_int_le(abs(last.x - last.y), 3);
+}
+EFL_END_TEST
+
 /* The same for the circle of elm_textpath_circle_set() and its centered
  * directions, which a new text starts elsewhere. */
 EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
@@ -553,6 +570,69 @@ EFL_START_TEST(textpath_curve_under_a_pixel)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_closed_where_it_started)
+{
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 100, 100);
+   efl_gfx_path_append_line_to(textpath, 120, 100);
+   efl_gfx_path_append_line_to(textpath, 120, 120);
+   efl_gfx_path_append_line_to(textpath, 100, 100);
+   efl_gfx_path_append_close(textpath);
+   efl_gfx_path_commit(textpath);
+   _assert_map_within_widget();
+}
+EFL_END_TEST
+
+/* A path of nothing but steps under a pixel is followed all the same. */
+EFL_START_TEST(textpath_lines_under_a_pixel)
+{
+   Eina_Position2D first, last;
+   int i;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 100, 50);
+   for (i = 1; i <= 300; i++)
+     efl_gfx_path_append_line_to(textpath, 100, 50 + (i * 0.5));
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   ck_assert_int_le(abs(last.x - 100), 2);
+   ck_assert_int_gt(last.y, 100);
+}
+EFL_END_TEST
+
+/* Steps of less than two pixels, whose lengths lose much of one when cut to
+ * whole pixels. */
+EFL_START_TEST(textpath_short_lines_without_gaps)
+{
+   const Evas_Map *map;
+   double u;
+   int i, x, y, z, end_x = 0, quads = 0;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 20, 100);
+   for (i = 1; i <= 70; i++)
+     efl_gfx_path_append_line_to(textpath, 20 + (i * 0.9), 100);
+   efl_gfx_path_commit(textpath);
+   force_render(win);
+   map = evas_object_map_get(_text_object_get());
+   ck_assert_ptr_ne(map, NULL);
+   for (i = 0; i < evas_map_count_get(map); i += 4)
+     {
+        evas_map_point_image_uv_get(map, i + 1, &u, NULL);
+        if (u <= 0) continue;
+        evas_map_point_coord_get(map, i, &x, &y, &z);
+        if (quads) ck_assert_int_eq(x, end_x);
+        evas_map_point_coord_get(map, i + 1, &end_x, &y, &z);
+        quads++;
+     }
+   ck_assert_int_gt(quads, 10);
+
+   /* and the path is as long as they are, for the ellipsis to fill */
+   efl_ui_textpath_ellipsis_set(textpath, EINA_TRUE);
+   ck_assert_int_ge(_text_width_get(), 62);
+}
+EFL_END_TEST
+
 void efl_ui_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -573,6 +653,10 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_path_of_lines);
    tcase_add_test(tc, textpath_curve_after_line_or_move);
    tcase_add_test(tc, textpath_curve_under_a_pixel);
+   tcase_add_test(tc, textpath_closed_path);
+   tcase_add_test(tc, textpath_closed_where_it_started);
+   tcase_add_test(tc, textpath_lines_under_a_pixel);
+   tcase_add_test(tc, textpath_short_lines_without_gaps);
    tcase_add_test(tc, textpath_part_names);
    tcase_add_test(tc, textpath_part_translatable_text);
    tcase_add_test(tc, textpath_part_markup);
