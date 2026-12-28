@@ -167,7 +167,7 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
    if (pd->content[0])
      efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
 
-   if (is_valid(pd->container, to) && is_valid(pd->container, from))
+   if (pd->animation && is_valid(pd->container, to) && is_valid(pd->container, from))
      {
         int tmp[2] = {from, to};
 
@@ -184,24 +184,22 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
                animation = pd->pop_anim[i];
              if (!animation)
                animation = pd->jump_anim[i];
-             if (pd->animation)
-               efl_canvas_object_animation_start(pd->content[i], animation, -1.0+2.0*i, 0.0);
+             efl_canvas_object_animation_start(pd->content[i], animation, -1.0+2.0*i, 0.0);
              efl_gfx_entity_visible_set(pd->content[i], EINA_TRUE);
           }
-        if (pd->animation)
-          {
-             // once each, however often this content has been the one left
-             efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
-             efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
-             efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
-             efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
-             efl_gfx_stack_above(pd->content[1], pd->content[0]); //Stack the "to content" above the "from content"
-          }
+        // once each, however often this content has been the one left
+        efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
+        efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
+        efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_CHANGED, _hide_object_cb, obj);
+        efl_event_callback_add(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
+        efl_gfx_stack_above(pd->content[1], pd->content[0]); //Stack the "to content" above the "from content"
      }
    else
      {
         double pos = to;
 
+        if (is_valid(pd->container, from) && (from != to))
+          efl_gfx_entity_visible_set(efl_pack_content_get(pd->container, from), EINA_FALSE);
         pd->ids[0] = -1;
         pd->content[0] = NULL;
         pd->ids[1] = to;
@@ -241,14 +239,24 @@ _efl_ui_spotlight_animation_manager_efl_object_invalidate(Eo *obj, Efl_Ui_Spotli
 }
 
 EOLIAN static void
-_efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_animated_transition_set(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Eina_Bool animation)
+_efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_animated_transition_set(Eo *obj, Efl_Ui_Spotlight_Animation_Manager_Data *pd, Eina_Bool animation)
 {
+   if (pd->animation == animation) return;
+
    for (int i = 0; i < 2; ++i)
      {
         if (pd->content[i])
           efl_canvas_object_animation_stop(pd->content[i]);
      }
    pd->animation = animation;
+
+   // whatever was running is over, the content switched to is where it ends
+   if (!animation && pd->content[1])
+     {
+        double pos = efl_pack_index_get(pd->container, pd->content[1]);
+
+        efl_event_callback_call(obj, EFL_UI_SPOTLIGHT_MANAGER_EVENT_POS_UPDATE, &pos);
+     }
 }
 
 EOLIAN static Eina_Bool

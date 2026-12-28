@@ -350,8 +350,9 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_animated_transition_se
    if (pd->transition.active && !animation)
      {
         efl_event_callback_del(pd->container, EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK, _page_set_animation, obj);
-        _apply_box_properties(obj, pd);
         pd->transition.active = EINA_FALSE;
+        pd->transition.progress = 0.0;
+        _apply_box_properties(obj, pd);
      }
 }
 
