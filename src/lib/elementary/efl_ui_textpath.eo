@@ -20,7 +20,8 @@ class @beta Efl.Ui.Textpath extends Efl.Ui.Layout_Base implements Efl.Text, Efl.
          [[Set a circle with given radius and start angle.
            The center of the circle will be decided by the object center position.]]
          params {
-            @in radius: double; [[Radius of the circle]]
+            @in radius: double; [[Radius of the circle, above 0. Anything
+                                    else is ignored, with an error in the log.]]
             @in start_angle: double; [[Start angle of the circle]]
             @in direction: Efl.Ui.Textpath_Direction; [[Textpath direction]]
          }

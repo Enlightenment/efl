@@ -1675,7 +1675,8 @@ EINA_DEPRECATED EAPI void elm_win_name_set(Evas_Object *obj, const char *name);
  * @param[in] obj The object.
  * @param[in] x X coordinate of center
  * @param[in] y Y coordinate of center
- * @param[in] radius Radius of the circle
+ * @param[in] radius Radius of the circle, above 0. Anything else is ignored,
+ * with an error in the log.
  * @param[in] start_angle Start angle of the circle
  * @param[in] direction Textpath direction
  *

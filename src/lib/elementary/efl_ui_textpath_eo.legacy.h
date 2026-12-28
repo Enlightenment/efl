@@ -31,7 +31,8 @@ typedef enum
  *        The circle center will be decided by the object center position.
  *
  * @param[in] obj The object.
- * @param[in] radius Radius of the circle
+ * @param[in] radius Radius of the circle, above 0. Anything else is ignored,
+ * with an error in the log.
  * @param[in] start_angle Start angle of the circle
  * @param[in] direction Textpath direction
  *

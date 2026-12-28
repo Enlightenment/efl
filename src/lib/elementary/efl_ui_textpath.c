@@ -410,6 +410,15 @@ _render_pre_cb(void *data, Evas *e EINA_UNUSED, void *ev EINA_UNUSED)
    _text_draw(data);
 }
 
+static Eina_Bool
+_radius_check(double radius)
+{
+   if (radius > 0) return EINA_TRUE;
+
+   ERR("A textpath circle needs a radius above 0, not %g", radius);
+   return EINA_FALSE;
+}
+
 /* Returns whether the line is long enough to be one of the segments. run is the
  * length of the lines it follows, for the fractions of pixels to add up. */
 static Eina_Bool
@@ -1161,6 +1170,7 @@ _efl_ui_textpath_efl_gfx_entity_size_set(Eo *obj, Efl_Ui_Textpath_Data *pd, Eina
 EOLIAN static void
 _efl_ui_textpath_circular_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double radius, double start_angle, Efl_Ui_Textpath_Direction direction)
 {
+   if (!_radius_check(radius)) return;
    if (EINA_DBL_EQ(pd->circle.radius, radius) &&
        EINA_DBL_EQ(pd->circle.start_angle, start_angle) &&
        pd->direction == direction &&
@@ -1288,6 +1298,7 @@ elm_textpath_circle_set(Eo *obj, double x, double y, double radius, double start
 
    EFL_UI_TEXTPATH_DATA_GET(obj, pd);
    if (!pd) return;
+   if (!_radius_check(radius)) return;
 
    if (EINA_DBL_EQ(pd->circle.x, x) && EINA_DBL_EQ(pd->circle.y, y) &&
        EINA_DBL_EQ(pd->circle.radius, radius) &&

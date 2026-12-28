@@ -184,6 +184,22 @@ EFL_START_TEST(elm_textpath_slice_number_below_one)
 }
 EFL_END_TEST
 
+EFL_START_TEST(elm_textpath_circle_radius_above_zero)
+{
+   elm_textpath_circular_set(textpath, 80, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+
+   EXPECT_ERROR_START;
+   elm_textpath_circular_set(textpath, 0, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   elm_textpath_circular_set(textpath, -20, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   elm_textpath_circle_set(textpath, 150, 150, -20, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+#pragma GCC diagnostic pop
+   EXPECT_ERROR_END;
+   ck_assert_int_gt(_text_first_x_get(), 200);
+}
+EFL_END_TEST
+
 /* The inset of a circle is no part of the path elm_textpath reads back ... */
 EFL_START_TEST(elm_textpath_circle_path_without_inset)
 {
@@ -262,6 +278,7 @@ void elm_test_textpath(TCase *tc)
    tcase_add_test(tc, elm_textpath_path_after_circle_is_inset);
    tcase_add_test(tc, elm_textpath_circle_piece_under_a_pixel);
    tcase_add_test(tc, elm_textpath_slice_number_below_one);
+   tcase_add_test(tc, elm_textpath_circle_radius_above_zero);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
    tcase_add_test(tc, elm_textpath_resize_shifts_path);
