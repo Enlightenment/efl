@@ -48,7 +48,7 @@ _fetch_partners(Eina_List *list, Eo *subobj, Eo **next, Eo **prev)
    *prev = eina_list_data_get(eina_list_prev(node));
 }
 
-static void _unpack(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj, int index);
+static void _unpack(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj);
 static void _unpack_all(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Eina_Bool clear);
 
 static int
@@ -266,8 +266,7 @@ static void
 _child_inv(void *data, const Efl_Event *ev)
 {
    Efl_Ui_Spotlight_Container_Data *pd = efl_data_scope_get(data, MY_CLASS);
-   int index = eina_list_data_idx(pd->content_list, ev->object);
-   _unpack(data, pd, ev->object, index);
+   _unpack(data, pd, ev->object);
 }
 
 #define ADJUST_PRIVATE_MIN_MAX(obj, subobj, pd) \
@@ -323,8 +322,10 @@ _register_child(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gf
 }
 
 static void
-_update_internals(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj EINA_UNUSED, int index)
+_update_internals(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj)
 {
+   int index = eina_list_data_idx(pd->content_list, subobj);
+
    pd->prevent_transition_interaction = EINA_TRUE;
    if (pd->transition)
      efl_ui_spotlight_manager_content_add(pd->transition, subobj, index);
@@ -342,7 +343,7 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_begin(Eo *obj EINA_UNUSED,
 {
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_prepend(pd->content_list, subobj);
-   _update_internals(obj, pd, subobj, 0);
+   _update_internals(obj, pd, subobj);
    return EINA_TRUE;
 }
 
@@ -353,7 +354,7 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_end(Eo *obj EINA_UNUSED,
 {
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_append(pd->content_list, subobj);
-   _update_internals(obj, pd, subobj, eina_list_count(pd->content_list) - 1);
+   _update_internals(obj, pd, subobj);
    return EINA_TRUE;
 }
 
@@ -363,13 +364,12 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_before(Eo *obj EINA_UNUSED,
                                           Efl_Gfx_Entity *subobj,
                                           const Efl_Gfx_Entity *existing)
 {
-   int index = eina_list_data_idx(pd->content_list, (void *)existing);
    if (existing)
-     EINA_SAFETY_ON_FALSE_RETURN_VAL(index >= 0, EINA_FALSE);
+     EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_list_data_find(pd->content_list, existing), EINA_FALSE);
 
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_prepend_relative(pd->content_list, subobj, existing);
-   _update_internals(obj, pd, subobj, index);
+   _update_internals(obj, pd, subobj);
    return EINA_TRUE;
 }
 
@@ -379,13 +379,12 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_after(Eo *obj EINA_UNUSED,
                                          Efl_Gfx_Entity *subobj,
                                          const Efl_Gfx_Entity *existing)
 {
-   int index = eina_list_data_idx(pd->content_list, (void *)existing);
    if (existing)
-     EINA_SAFETY_ON_FALSE_RETURN_VAL(index >= 0, EINA_FALSE);
+     EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_list_data_find(pd->content_list, existing), EINA_FALSE);
 
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_append_relative(pd->content_list, subobj, existing);
-   _update_internals(obj, pd, subobj, index + 1);
+   _update_internals(obj, pd, subobj);
    return EINA_TRUE;
 }
 
@@ -399,7 +398,6 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_at(Eo *obj,
 
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    int clamp = clamp_index(pd, index);
-   int pass_index = -1;
    if (clamp == 0)
      {
         existing = eina_list_nth(pd->content_list, index_rollover(pd, index));
@@ -409,14 +407,12 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_at(Eo *obj,
    else if (clamp == 1)
      {
         pd->content_list = eina_list_append(pd->content_list, subobj);
-        pass_index = eina_list_count(pd->content_list);
      }
    else
      {
         pd->content_list = eina_list_prepend(pd->content_list, subobj);
-        pass_index = 0;
      }
-   _update_internals(obj, pd, subobj, pass_index);
+   _update_internals(obj, pd, subobj);
 
    return EINA_TRUE;
 }
@@ -523,7 +519,7 @@ _unpack_all(Eo *obj EINA_UNUSED,
         if (clear)
           efl_del(content);
         else
-          _unpack(obj, pd, content, 0);
+          _unpack(obj, pd, content);
      }
 }
 
@@ -548,10 +544,10 @@ _efl_ui_spotlight_container_efl_pack_unpack_all(Eo *obj EINA_UNUSED,
 static void
 _unpack(Eo *obj,
         Efl_Ui_Spotlight_Container_Data *pd,
-        Efl_Gfx_Entity *subobj,
-        int index)
+        Efl_Gfx_Entity *subobj)
 {
    int early_curr_page = efl_pack_index_get(obj, pd->curr.page);
+   int index = eina_list_data_idx(pd->content_list, subobj);
    Eina_Bool deletion_of_active = (subobj == pd->curr.page);
    Efl_Ui_Widget *next, *prev;
 
@@ -603,14 +599,13 @@ _efl_ui_spotlight_container_efl_pack_unpack(Eo *obj,
 {
    if (!subobj) return EINA_FALSE;
 
-   int index = eina_list_data_idx(pd->content_list, subobj);
-   if (index == -1)
+   if (!eina_list_data_find(pd->content_list, subobj))
      {
         ERR("Item %p is not part of this container", subobj);
         return EINA_FALSE;
      }
 
-   _unpack(obj, pd, subobj, index);
+   _unpack(obj, pd, subobj);
 
    return EINA_TRUE;
 }
@@ -622,7 +617,7 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_unpack_at(Eo *obj,
 {
    Efl_Gfx_Entity *subobj = eina_list_nth(pd->content_list, index_rollover(pd, index_rollover(pd, index)));
 
-   _unpack(obj, pd, subobj, index);
+   _unpack(obj, pd, subobj);
 
    return subobj;
 }

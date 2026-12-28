@@ -868,6 +868,48 @@ EFL_START_TEST(efl_ui_spotlight_util_is_abstract)
 }
 EFL_END_TEST
 
+#define CK_ADDED_AT(w) \
+   ck_assert_int_eq(transition_calls.content_add.index, efl_pack_index_get(container, w))
+
+// Managers and indicators are told where a page really is.
+EFL_START_TEST (efl_ui_spotlight_content_indexes)
+{
+   Eo *w[5];
+   int i;
+
+   efl_ui_spotlight_manager_set(container, _create_transition());
+   for (i = 0; i < 5; i++)
+     w[i] = efl_add(WIDGET_CLASS, win);
+
+   efl_pack_at(container, w[0], 0);
+   CK_ADDED_AT(w[0]);
+   efl_pack_at(container, w[1], 0);
+   CK_ADDED_AT(w[1]);
+   efl_pack_at(container, w[2], 99);
+   CK_ADDED_AT(w[2]);
+   efl_pack_after(container, w[3], NULL);
+   CK_ADDED_AT(w[3]);
+   efl_pack_before(container, w[4], NULL);
+   CK_ADDED_AT(w[4]);
+
+   ck_assert_ptr_eq(efl_pack_unpack_at(container, -1), w[3]);
+   ck_assert_int_eq(transition_calls.content_del.index, 4);
+}
+EFL_END_TEST
+
+// A manager that takes over knows which page is shown.
+EFL_START_TEST (efl_ui_spotlight_position_after_manager_replaced)
+{
+   efl_pack_end(container, efl_add(WIDGET_CLASS, win));
+   efl_pack_end(container, efl_add(WIDGET_CLASS, win));
+   efl_ui_spotlight_indicator_set(container, _create_indicator());
+   efl_ui_spotlight_manager_set(container, efl_new(EFL_UI_SPOTLIGHT_FADE_MANAGER_CLASS));
+   efl_pack_end(container, efl_add(WIDGET_CLASS, win));
+
+   ck_assert(EINA_DBL_EQ(indicator_calls.position_update.position, 0.0));
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -892,4 +934,6 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_manager_ownership);
    tcase_add_test(tc, efl_ui_spotlight_indicator_ownership);
    tcase_add_test(tc, efl_ui_spotlight_util_is_abstract);
+   tcase_add_test(tc, efl_ui_spotlight_content_indexes);
+   tcase_add_test(tc, efl_ui_spotlight_position_after_manager_replaced);
 }

@@ -78,8 +78,11 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_bind(Eo *obj, Efl_U
         }
         if (efl_ui_spotlight_active_element_get(spotlight))
           {
-             pd->content[0] = efl_ui_spotlight_active_element_get(spotlight);
-             efl_gfx_entity_visible_set(pd->content[0], EINA_TRUE);
+             // the shown page is the one a switch leads to, none is left
+             pd->content[1] = efl_ui_spotlight_active_element_get(spotlight);
+             pd->ids[0] = -1;
+             pd->ids[1] = efl_pack_index_get(spotlight, pd->content[1]);
+             efl_gfx_entity_visible_set(pd->content[1], EINA_TRUE);
              _geom_sync(obj, pd);
           }
      }
