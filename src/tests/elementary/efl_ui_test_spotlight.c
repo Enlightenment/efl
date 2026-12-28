@@ -2205,6 +2205,30 @@ EFL_START_TEST (efl_ui_spotlight_animation_manager_without_animation)
 }
 EFL_END_TEST
 
+static void
+_destructed(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   *(Eina_Bool *)data = EINA_TRUE;
+}
+
+// The animations a manager holds go when it does.
+EFL_START_TEST (efl_ui_spotlight_animation_manager_releases)
+{
+   Eina_Bool gone = EINA_FALSE;
+   Eo *manager = efl_new(EFL_UI_SPOTLIGHT_FADE_MANAGER_CLASS);
+   Eina_Iterator *it = efl_children_iterator_new(manager);
+   Eo *animation = NULL;
+
+   ck_assert(eina_iterator_next(it, (void **)&animation));
+   eina_iterator_free(it);
+   efl_event_callback_add(animation, EFL_EVENT_DESTRUCT, _destructed, &gone);
+
+   efl_ui_spotlight_manager_set(container, manager);
+   efl_ui_spotlight_manager_set(container, NULL);
+   ck_assert(gone);
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -2256,6 +2280,7 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_stack_not_animated);
    tcase_add_test(tc, efl_ui_spotlight_animation_turned_off);
    tcase_add_test(tc, efl_ui_spotlight_animation_manager_without_animation);
+   tcase_add_test(tc, efl_ui_spotlight_animation_manager_releases);
 }
 
 void efl_ui_test_spotlight_moves(TCase *tc)

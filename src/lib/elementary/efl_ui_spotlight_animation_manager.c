@@ -302,4 +302,17 @@ _efl_ui_spotlight_animation_manager_jump_setup_set(Eo *obj EINA_UNUSED, Efl_Ui_S
    efl_replace(&pd->jump_anim[1], in);
 }
 
+EOLIAN static void
+_efl_ui_spotlight_animation_manager_efl_object_destructor(Eo *obj, Efl_Ui_Spotlight_Animation_Manager_Data *pd)
+{
+   for (int i = 0; i < 2; ++i)
+     {
+        efl_replace(&pd->push_anim[i], NULL);
+        efl_replace(&pd->pop_anim[i], NULL);
+        efl_replace(&pd->jump_anim[i], NULL);
+     }
+
+   efl_destructor(efl_super(obj, MY_CLASS));
+}
+
 #include "efl_ui_spotlight_animation_manager.eo.c"

@@ -21,7 +21,6 @@ _efl_ui_spotlight_fade_manager_efl_object_constructor(Eo *obj, Efl_Ui_Spotlight_
    efl_animation_duration_set(animation, 0.5);
 
    efl_ui_spotlight_manager_animation_jump_setup_set(obj, animation, animation);
-   efl_unref(animation);
 
    return obj;
 }
