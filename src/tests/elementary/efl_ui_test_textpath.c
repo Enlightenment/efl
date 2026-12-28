@@ -1,0 +1,129 @@
+#ifdef HAVE_CONFIG_H
+# include "elementary_config.h"
+#endif
+
+#include <Efl_Ui.h>
+#include <Elementary.h>
+#include "efl_ui_suite.h"
+
+#define TEXT "around the bend"
+#define RADIUS 80
+
+static Eo *win, *textpath;
+
+static void
+textpath_setup(void)
+{
+   win = win_add(NULL, "textpath", EFL_UI_WIN_TYPE_BASIC);
+   efl_gfx_entity_size_set(win, EINA_SIZE2D(500, 500));
+
+   textpath = efl_add(EFL_UI_TEXTPATH_CLASS, win);
+   efl_gfx_entity_size_set(textpath, EINA_SIZE2D(300, 300));
+}
+
+/* The widget draws its text with an edje object of its own, bent by a map. */
+static Evas_Object *
+_text_object_get(void)
+{
+   Eina_List *members = evas_object_smart_members_get(textpath);
+   Evas_Object *member, *found = NULL;
+
+   EINA_LIST_FREE(members, member)
+     {
+        const char *text;
+
+        if (found || !eina_streq(evas_object_type_get(member), "edje")) continue;
+        text = edje_object_part_text_get(member, "efl.text");
+        if (text && text[0]) found = member;
+     }
+   ck_assert_ptr_ne(found, NULL);
+   return found;
+}
+
+static Eina_Position2D
+_map_edge_middle(const Evas_Map *map, int top, int bottom)
+{
+   int x1, y1, x2, y2, z;
+
+   evas_map_point_coord_get(map, top, &x1, &y1, &z);
+   evas_map_point_coord_get(map, bottom, &x2, &y2, &z);
+   return EINA_POSITION2D((x1 + x2) / 2, (y1 + y2) / 2);
+}
+
+/* Where the drawn text begins and ends on its path, in canvas coordinates. */
+static void
+_text_ends_get(Eina_Position2D *first, Eina_Position2D *last)
+{
+   Evas_Object *text;
+   const Evas_Map *map;
+   double u, max_u = 0;
+   int i;
+
+   force_render(win);
+   text = _text_object_get();
+   ck_assert(evas_object_map_enable_get(text));
+   map = evas_object_map_get(text);
+   ck_assert_ptr_ne(map, NULL);
+
+   *first = _map_edge_middle(map, 0, 3);
+   *last = *first;
+   for (i = 0; i < evas_map_count_get(map); i += 4)
+     {
+        evas_map_point_image_uv_get(map, i + 1, &u, NULL);
+        if (u > max_u)
+          {
+             max_u = u;
+             *last = _map_edge_middle(map, i + 1, i + 2);
+          }
+     }
+}
+
+static void
+_assert_near(Eina_Position2D pos, int x, int y)
+{
+   ck_assert_int_le(abs(pos.x - x), 2);
+   ck_assert_int_le(abs(pos.y - y), 2);
+}
+
+/* Nothing else on the canvas changes between these renders. */
+EFL_START_TEST(textpath_redraws_new_circle)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 180, EFL_UI_TEXTPATH_DIRECTION_CW);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 - RADIUS, 150);
+}
+EFL_END_TEST
+
+EFL_START_TEST(textpath_redraws_new_path)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_line_to(textpath, 290, 50);
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 200);
+   efl_gfx_path_append_line_to(textpath, 290, 200);
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   ck_assert_int_gt(first.y, 150);
+}
+EFL_END_TEST
+
+void efl_ui_test_textpath(TCase *tc)
+{
+   tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
+   tcase_add_checked_fixture(tc, textpath_setup, NULL);
+   tcase_add_test(tc, textpath_redraws_new_circle);
+   tcase_add_test(tc, textpath_redraws_new_path);
+}

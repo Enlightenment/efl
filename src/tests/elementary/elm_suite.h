@@ -32,6 +32,7 @@ void elm_test_photo(TCase *tc);
 void elm_test_actionslider(TCase *tc);
 void elm_test_box(TCase *tc);
 void elm_test_table(TCase *tc);
+void elm_test_textpath(TCase *tc);
 void elm_test_thumb(TCase *tc);
 void elm_test_menu(TCase *tc);
 void elm_test_photocam(TCase *tc);

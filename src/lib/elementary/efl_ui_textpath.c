@@ -528,9 +528,13 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
 }
 
 static void
-_sizing_eval(Efl_Ui_Textpath_Data *pd)
+_sizing_eval(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
    pd->need_redraw = EINA_TRUE;
+
+   /* The map is set in _render_pre_cb(), and a canvas renders only once one of
+    * its objects changed, which a new path is not. */
+   efl_canvas_group_change(obj);
 }
 
 static void
@@ -602,7 +606,7 @@ static void
 _efl_ui_textpath_efl_gfx_path_commit(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
    _path_data_get(obj, pd);
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 }
 
 static void
@@ -694,7 +698,7 @@ _textpath_text_set_internal(Eo *obj, Efl_Ui_Textpath_Data *pd, const char *part,
    if (pd->circle.radius > 0)
      _path_start_angle_adjust(obj, pd);
 
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 
    return ret;
 }
@@ -703,7 +707,8 @@ EOLIAN static void
 _efl_ui_textpath_efl_canvas_group_group_calculate(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
    efl_canvas_group_need_recalculate_set(obj, EINA_FALSE);
-   _sizing_eval(pd);
+   /* not _sizing_eval(), which asks for another calculation */
+   pd->need_redraw = EINA_TRUE;
 }
 
 EOLIAN static void
@@ -835,7 +840,7 @@ _efl_ui_textpath_efl_gfx_entity_position_set(Eo *obj, Efl_Ui_Textpath_Data *pd, 
                                cex, cey, ex, ey);
      }
 
-   _text_draw(pd);
+   _sizing_eval(obj, pd);
 }
 
 EOLIAN static void
@@ -873,7 +878,7 @@ _efl_ui_textpath_efl_gfx_entity_size_set(Eo *obj, Efl_Ui_Textpath_Data *pd EINA_
                                cex, cey, ex, ey);
      }
 
-   _text_draw(pd);
+   _sizing_eval(obj, pd);
 }
 
 EOLIAN static void
@@ -922,7 +927,7 @@ _efl_ui_textpath_circular_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double radius, 
 
    _path_data_get(obj, pd);
    _path_start_angle_adjust(obj, pd);
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 
    efl_gfx_hint_size_restricted_min_set(obj, EINA_SIZE2D((radius * 2) + text_size.h, (radius * 2) + text_size.h));
 }
@@ -934,11 +939,11 @@ _efl_ui_textpath_slice_number_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Dat
 }
 
 EOLIAN static void
-_efl_ui_textpath_slice_number_set(Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *pd, int slice_no)
+_efl_ui_textpath_slice_number_set(Eo *obj, Efl_Ui_Textpath_Data *pd, int slice_no)
 {
    if (pd->slice_no == slice_no) return;
    pd->slice_no = slice_no;
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 }
 
 EOLIAN static void
@@ -948,7 +953,7 @@ _efl_ui_textpath_ellipsis_set(Eo *obj, Efl_Ui_Textpath_Data *pd, Eina_Bool ellip
    pd->ellipsis = ellipsis;
 
    _ellipsis_set(pd, obj);
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 }
 
 EOLIAN static Eina_Bool
@@ -1042,7 +1047,7 @@ elm_textpath_circle_set(Eo *obj, double x, double y, double radius, double start
 
    _path_data_get(obj, pd);
    _path_start_angle_adjust(obj, pd);
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 
    efl_gfx_hint_size_restricted_min_set(obj, EINA_SIZE2D(x * 2, y * 2));
 }
@@ -1076,7 +1081,7 @@ elm_textpath_text_user_style_set(Eo *obj, const char *style)
      }
 
    _ellipsis_set(pd, obj);
-   _sizing_eval(pd);
+   _sizing_eval(obj, pd);
 }
 
 #include "efl_ui_textpath_legacy_eo.c"
