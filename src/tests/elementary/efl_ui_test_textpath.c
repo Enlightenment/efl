@@ -2,6 +2,7 @@
 # include "elementary_config.h"
 #endif
 
+#include <math.h>
 #include <Efl_Ui.h>
 #include <Elementary.h>
 #include "efl_ui_suite.h"
@@ -139,11 +140,83 @@ EFL_START_TEST(textpath_circle_direction)
 }
 EFL_END_TEST
 
+/* The text is as far to one side of the start angle as to the other, on the
+ * circle around cx, cy, and reads from left to right. */
+static void
+_assert_centered(int cx, int cy, Eina_Bool top)
+{
+   Eina_Position2D first, last;
+
+   _text_ends_get(&first, &last);
+   ck_assert_int_lt(first.x, cx - 20);
+   ck_assert_int_gt(last.x, cx + 20);
+   ck_assert_int_le(abs((first.x + last.x) - (2 * cx)), 6);
+   ck_assert_int_le(abs(first.y - last.y), 4);
+   ck_assert_int_le(abs((int)hypot(first.x - cx, first.y - cy) - RADIUS), 3);
+   ck_assert_int_le(abs((int)hypot(last.x - cx, last.y - cy) - RADIUS), 3);
+   if (top)
+     ck_assert_int_lt(first.y, cy - 40);
+   else
+     ck_assert_int_gt(first.y, cy + 40);
+}
+
+EFL_START_TEST(textpath_circle_direction_centered)
+{
+   efl_text_set(textpath, TEXT);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 90, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   _assert_centered(150, 150, EINA_TRUE);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 270, EFL_UI_TEXTPATH_DIRECTION_CCW_CENTER);
+   _assert_centered(150, 150, EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(textpath_circle_follows_widget)
+{
+   /* the circle comes first, when there is no text to measure yet */
+   efl_ui_textpath_circular_set(textpath, RADIUS, 90, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   efl_text_set(textpath, TEXT);
+   _assert_centered(150, 150, EINA_TRUE);
+
+   efl_gfx_entity_size_set(textpath, EINA_SIZE2D(400, 400));
+   _assert_centered(200, 200, EINA_TRUE);
+
+   efl_text_set(textpath, TEXT "f");
+   _assert_centered(200, 200, EINA_TRUE);
+
+   efl_gfx_entity_position_set(textpath, EINA_POSITION2D(50, 50));
+   _assert_centered(250, 250, EINA_TRUE);
+
+   efl_text_set(textpath, TEXT);
+   _assert_centered(250, 250, EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(textpath_circle_set_before_text)
+{
+   Eina_Position2D first, last;
+   Eina_Size2D min;
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_text_set(textpath, TEXT);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+
+   min = efl_gfx_hint_size_restricted_min_get(textpath);
+   ck_assert_int_eq(min.w, (2 * RADIUS) + efl_gfx_entity_size_get(_text_object_get()).h);
+   ck_assert_int_eq(min.h, min.w);
+}
+EFL_END_TEST
+
 void efl_ui_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
    tcase_add_test(tc, textpath_circle_direction);
+   tcase_add_test(tc, textpath_circle_direction_centered);
+   tcase_add_test(tc, textpath_circle_follows_widget);
+   tcase_add_test(tc, textpath_circle_set_before_text);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }
