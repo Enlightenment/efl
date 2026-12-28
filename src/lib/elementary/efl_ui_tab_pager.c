@@ -106,9 +106,9 @@ _efl_ui_tab_pager_efl_container_content_iterate(Eo *obj EINA_UNUSED, Efl_Ui_Tab_
 }
 
 EOLIAN static Eina_Bool
-_efl_ui_tab_pager_efl_pack_pack(Eo *obj EINA_UNUSED, Efl_Ui_Tab_Pager_Data *pd, Efl_Gfx_Entity *subobj)
+_efl_ui_tab_pager_efl_pack_pack(Eo *obj, Efl_Ui_Tab_Pager_Data *pd EINA_UNUSED, Efl_Gfx_Entity *subobj)
 {
-   return efl_pack(pd->spotlight, subobj);
+   return efl_pack_begin(obj, subobj);
 }
 
 EOLIAN static Efl_Gfx_Entity*

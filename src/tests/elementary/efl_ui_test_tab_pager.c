@@ -29,6 +29,16 @@ _count_events(void *data, const Efl_Event *ev EINA_UNUSED)
    (*(int *)data)++;
 }
 
+EFL_START_TEST(efl_ui_tab_pager_pack_adds_tab)
+{
+   Eo *page = _page_add();
+
+   ck_assert(efl_pack(pager, page));
+   ck_assert_int_eq(efl_content_count(pager), 1);
+   ck_assert_int_eq(efl_content_count(efl_ui_tab_pager_tab_bar_get(pager)), 1);
+}
+EFL_END_TEST
+
 EFL_START_TEST(efl_ui_tab_pager_selection_changed)
 {
    Eo *p = _page_add(), *q = _page_add();
@@ -48,5 +58,6 @@ void efl_ui_test_tab_pager(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_checked_fixture(tc, _tab_pager_setup, NULL);
+   tcase_add_test(tc, efl_ui_tab_pager_pack_adds_tab);
    tcase_add_test(tc, efl_ui_tab_pager_selection_changed);
 }
