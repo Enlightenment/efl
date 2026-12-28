@@ -637,6 +637,18 @@ EFL_START_TEST(textpath_lines_under_a_pixel)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_placed_circle_before_text)
+{
+   Eo *empty = efl_add(EFL_UI_TEXTPATH_CLASS, win);
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   elm_textpath_circle_set(empty, 0, 0, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+#pragma GCC diagnostic pop
+   force_render(win);
+}
+EFL_END_TEST
+
 /* Steps of less than two pixels, whose lengths lose much of one when cut to
  * whole pixels. */
 EFL_START_TEST(textpath_short_lines_without_gaps)
@@ -678,6 +690,7 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_circle_direction_centered);
    tcase_add_test(tc, textpath_circle_follows_widget);
    tcase_add_test(tc, textpath_circle_set_before_text);
+   tcase_add_test(tc, textpath_placed_circle_before_text);
    tcase_add_test(tc, textpath_ellipsis_cuts_to_current_circle);
    tcase_add_test(tc, textpath_ellipsis_cuts_to_current_path);
    tcase_add_test(tc, textpath_path_replaces_circle);

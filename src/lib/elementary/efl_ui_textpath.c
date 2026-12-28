@@ -874,7 +874,9 @@ _path_start_angle_adjust(Eo *obj, Efl_Ui_Textpath_Data *pd)
    eina_vector2_normalize(&first, &first);
    eina_vector2_normalize(&last, &last);
    rad = acos(eina_vector2_dot_product(&first, &last));
-   if (EINA_DBL_EQ(rad, 0)) return;
+   /* also NaN: an end on the center has no direction, and rounding takes the
+    * product of two equal ones past 1 */
+   if (!(rad > 0)) return;
 
    offset_angle = _rad_to_deg(rad);
    if (r.w > pd->total_length / 2)

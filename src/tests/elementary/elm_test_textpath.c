@@ -213,6 +213,20 @@ EFL_START_TEST(elm_textpath_slice_number_maximum)
 }
 EFL_END_TEST
 
+/* Without a text, a centered direction starts and ends on one point. */
+EFL_START_TEST(elm_textpath_centered_circle_before_text)
+{
+   Evas_Object *empty = elm_textpath_add(win);
+
+   evas_object_resize(empty, 200, 213);
+   evas_object_show(empty);
+   elm_textpath_circular_set(empty, 40, 0, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   elm_textpath_circular_set(empty, 40, 0, EFL_UI_TEXTPATH_DIRECTION_CCW_CENTER);
+   elm_object_text_set(empty, TEXT);
+   force_render(win);
+}
+EFL_END_TEST
+
 /* The inset of a circle is no part of the path elm_textpath reads back ... */
 EFL_START_TEST(elm_textpath_circle_path_without_inset)
 {
@@ -249,6 +263,21 @@ EFL_START_TEST(elm_textpath_path_after_circle_is_inset)
    evas_map_point_coord_get(map, 3, &x3, &y3, &z);
    ck_assert_int_le(abs(((x0 + x3) / 2) - (10 + (h / 2))), 2);
    ck_assert_int_le(abs(((y0 + y3) / 2) - (50 + (h / 2))), 2);
+}
+EFL_END_TEST
+
+/* Nor size, which leaves both ends on the center of the circle. */
+EFL_START_TEST(elm_textpath_centered_circle_unsized)
+{
+   Evas_Object *empty = elm_textpath_add(win);
+
+   elm_textpath_circular_set(empty, 40, 0, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   elm_textpath_circular_set(empty, 40, 0, EFL_UI_TEXTPATH_DIRECTION_CCW_CENTER);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   elm_textpath_circle_set(empty, 0, 0, 40, 0, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+#pragma GCC diagnostic pop
+   force_render(win);
 }
 EFL_END_TEST
 
@@ -293,6 +322,8 @@ void elm_test_textpath(TCase *tc)
    tcase_add_test(tc, elm_textpath_slice_number_below_one);
    tcase_add_test(tc, elm_textpath_circle_radius_above_zero);
    tcase_add_test(tc, elm_textpath_slice_number_maximum);
+   tcase_add_test(tc, elm_textpath_centered_circle_before_text);
+   tcase_add_test(tc, elm_textpath_centered_circle_unsized);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
    tcase_add_test(tc, elm_textpath_resize_shifts_path);
