@@ -30,6 +30,7 @@ static const Efl_Test_Case etc[] = {
   { "efl_ui_widget", efl_ui_test_widget },
   { "efl_ui_spotlight", efl_ui_test_spotlight},
   { "efl_ui_spotlight_moves", efl_ui_test_spotlight_moves},
+  { "efl_ui_tab_pager", efl_ui_test_tab_pager},
   { "efl_ui_check", efl_ui_test_check },
   { "efl_ui_property_bind", efl_ui_test_property_bind },
   { "efl_ui_label", efl_ui_test_label },
