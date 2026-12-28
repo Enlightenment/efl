@@ -58,6 +58,7 @@ struct _Efl_Ui_Textpath_Data
    char *text;
    Eina_Strbuf *user_style;
    Efl_Gfx_Path *path;
+   Eina_Binbuf *circle_path; /* the circle as this widget laid it */
    struct {
         double x, y;
         double radius;
@@ -602,9 +603,67 @@ _ellipsis_set(Efl_Ui_Textpath_Data *pd, Eo *obj)
    _textpath_ellipsis_set(obj, pd, is_ellipsis);
 }
 
+/* The commands and points of the path as it is now. */
+static Eina_Binbuf *
+_path_snapshot_new(const Eo *obj)
+{
+   Eina_Slice commands = { 0 }, points = { 0 };
+   Eina_Binbuf *snapshot = eina_binbuf_new();
+
+   efl_gfx_path_get(obj, &commands, &points);
+   if (commands.len)
+     eina_binbuf_append_slice(snapshot, commands);
+   if (points.len)
+     eina_binbuf_append_slice(snapshot, points);
+
+   return snapshot;
+}
+
+/* _path_data_get() for a path that is one of the widget's own circles. */
+static void
+_circle_path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
+{
+   if (pd->circle_path) eina_binbuf_free(pd->circle_path);
+   pd->circle_path = _path_snapshot_new(obj);
+   _path_data_get(obj, pd);
+}
+
+static Eina_Bool
+_path_is_circle(const Eo *obj, const Efl_Ui_Textpath_Data *pd)
+{
+   Eina_Binbuf *current;
+   Eina_Bool same;
+   size_t len;
+
+   if (!pd->circle_path) return EINA_FALSE;
+
+   current = _path_snapshot_new(obj);
+   len = eina_binbuf_length_get(current);
+   same = (len == eina_binbuf_length_get(pd->circle_path)) &&
+          !memcmp(eina_binbuf_string_get(current),
+                  eina_binbuf_string_get(pd->circle_path), len);
+   eina_binbuf_free(current);
+
+   return same;
+}
+
+static void
+_circle_forget(Eo *obj, Efl_Ui_Textpath_Data *pd)
+{
+   if (!pd->circular && (pd->circle.radius <= 0)) return;
+
+   pd->circle.radius = 0;
+   pd->circular = EINA_FALSE;
+   efl_gfx_hint_size_restricted_min_set(obj, EINA_SIZE2D(0, 0));
+}
+
 static void
 _efl_ui_textpath_efl_gfx_path_commit(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
+   /* A commit with another path than the circle is for one the application
+    * laid, which takes over from the circle. */
+   if (!elm_widget_is_legacy(obj) && !_path_is_circle(obj, pd))
+     _circle_forget(obj, pd);
    _path_data_get(obj, pd);
    _sizing_eval(obj, pd);
 }
@@ -648,7 +707,7 @@ _circle_path_build(Eo *obj, Efl_Ui_Textpath_Data *pd)
                            pd->circle.y - radius,
                            radius * 2,
                            radius * 2, pd->circle.start_angle, sweep_length);
-   _path_data_get(obj, pd);
+   _circle_path_data_get(obj, pd);
 
    efl_gfx_hint_size_restricted_min_set(obj, EINA_SIZE2D((radius * 2) + text_size.h,
                                                          (radius * 2) + text_size.h));
@@ -681,7 +740,7 @@ _path_centered_arc_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double offset_angle)
                                 pd->circle.start_angle - offset_angle,
                                 360);
      }
-   _path_data_get(obj, pd);
+   _circle_path_data_get(obj, pd);
 }
 
 static void
@@ -753,10 +812,14 @@ static void
 _textpath_layout(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
    _ellipsis_set(pd, obj);
-   if (_circle_follows_widget(obj, pd))
-     _circle_path_build(obj, pd);
-   if (pd->circle.radius > 0)
-     _path_start_angle_adjust(obj, pd);
+   /* a path the application is still building stays until its commit() */
+   if (elm_widget_is_legacy(obj) || (pd->circle.radius <= 0) || _path_is_circle(obj, pd))
+     {
+        if (_circle_follows_widget(obj, pd))
+          _circle_path_build(obj, pd);
+        if (pd->circle.radius > 0)
+          _path_start_angle_adjust(obj, pd);
+     }
    _sizing_eval(obj, pd);
 }
 
@@ -836,6 +899,7 @@ _efl_ui_textpath_efl_object_destructor(Eo *obj, Efl_Ui_Textpath_Data *pd)
    if (pd->text) free(pd->text);
    if (pd->text_obj) evas_object_del(pd->text_obj);
    if (pd->user_style) eina_strbuf_free(pd->user_style);
+   if (pd->circle_path) eina_binbuf_free(pd->circle_path);
    EINA_INLIST_FREE(pd->segments, seg)
      {
         pd->segments = eina_inlist_remove(pd->segments, EINA_INLIST_GET(seg));
@@ -1106,7 +1170,7 @@ elm_textpath_circle_set(Eo *obj, double x, double y, double radius, double start
    efl_gfx_path_append_arc(obj, x - radius, y - radius, radius * 2,
                            radius * 2,  start_angle, sweep_length);
 
-   _path_data_get(obj, pd);
+   _circle_path_data_get(obj, pd);
    _path_start_angle_adjust(obj, pd);
    _sizing_eval(obj, pd);
 

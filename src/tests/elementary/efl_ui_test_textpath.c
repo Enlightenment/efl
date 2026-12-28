@@ -209,6 +209,93 @@ EFL_START_TEST(textpath_circle_set_before_text)
 }
 EFL_END_TEST
 
+static void
+_line_path_commit(int x1, int x2)
+{
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, x1, 50);
+   efl_gfx_path_append_line_to(textpath, x2, 50);
+   efl_gfx_path_commit(textpath);
+}
+
+EFL_START_TEST(textpath_path_replaces_circle)
+{
+   Eina_Position2D first, last;
+   Eina_Size2D min;
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   efl_text_set(textpath, TEXT);
+
+   _line_path_commit(10, 290);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+   ck_assert_int_eq(last.y, first.y);
+
+   min = efl_gfx_hint_size_restricted_min_get(textpath);
+   ck_assert_int_eq(min.w, 0);
+   ck_assert_int_eq(min.h, 0);
+
+   efl_text_set(textpath, "other words");
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+   ck_assert_int_eq(last.y, first.y);
+}
+EFL_END_TEST
+
+/* circular_set() needs no commit, and one does no harm */
+EFL_START_TEST(textpath_commit_keeps_circle)
+{
+   efl_ui_textpath_circular_set(textpath, RADIUS, 90, EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+   efl_gfx_path_commit(textpath);
+   efl_text_set(textpath, TEXT);
+   efl_gfx_path_commit(textpath);
+   _assert_centered(150, 150, EINA_TRUE);
+
+   efl_gfx_entity_size_set(textpath, EINA_SIZE2D(400, 400));
+   _assert_centered(200, 200, EINA_TRUE);
+   ck_assert_int_gt(efl_gfx_hint_size_restricted_min_get(textpath).w, 2 * RADIUS);
+}
+EFL_END_TEST
+
+/* The circle is laid anew on a resize, but not over a path being built. */
+EFL_START_TEST(textpath_resize_keeps_uncommitted_path)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_cubic_to(textpath, 290, 50, 100, 50, 200, 50);
+   efl_gfx_entity_size_set(textpath, EINA_SIZE2D(400, 400));
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+}
+EFL_END_TEST
+
+/* The same for the circle of elm_textpath_circle_set() and its centered
+ * directions, which a new text starts elsewhere. */
+EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+   elm_textpath_circle_set(textpath, 150, 150, RADIUS, 0,
+                           EFL_UI_TEXTPATH_DIRECTION_CW_CENTER);
+#pragma GCC diagnostic pop
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_cubic_to(textpath, 290, 50, 100, 50, 200, 50);
+   efl_text_set(textpath, "around");
+   efl_gfx_path_commit(textpath);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 10, 50);
+}
+EFL_END_TEST
+
 void efl_ui_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -217,6 +304,10 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_circle_direction_centered);
    tcase_add_test(tc, textpath_circle_follows_widget);
    tcase_add_test(tc, textpath_circle_set_before_text);
+   tcase_add_test(tc, textpath_path_replaces_circle);
+   tcase_add_test(tc, textpath_commit_keeps_circle);
+   tcase_add_test(tc, textpath_resize_keeps_uncommitted_path);
+   tcase_add_test(tc, textpath_placed_circle_keeps_uncommitted_path);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }
