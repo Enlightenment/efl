@@ -72,4 +72,12 @@ _efl_ui_tab_bar_default_item_efl_object_constructor(Eo *obj, Efl_Ui_Tab_Bar_Defa
    return eo;
 }
 
+EOLIAN static void
+_efl_ui_tab_bar_default_item_efl_object_destructor(Eo *obj, Efl_Ui_Tab_Bar_Default_Item_Data *pd)
+{
+   eina_stringshare_del(pd->icon_name);
+
+   efl_destructor(efl_super(obj, MY_CLASS));
+}
+
 #include "efl_ui_tab_bar_default_item.eo.c"

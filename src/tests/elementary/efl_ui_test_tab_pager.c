@@ -212,6 +212,17 @@ EFL_START_TEST(efl_ui_tab_pager_pack_selected)
 }
 EFL_END_TEST
 
+EFL_START_TEST(efl_ui_tab_bar_default_item_icon)
+{
+   Eo *item = efl_add(EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS, win);
+
+   efl_ui_tab_bar_default_item_icon_set(item, "home");
+   efl_ui_tab_bar_default_item_icon_set(item, "folder");
+   ck_assert_str_eq(efl_ui_tab_bar_default_item_icon_get(item), "folder");
+   efl_del(item);
+}
+EFL_END_TEST
+
 void efl_ui_test_tab_pager(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -225,4 +236,5 @@ void efl_ui_test_tab_pager(TCase *tc)
    tcase_add_test(tc, efl_ui_tab_pager_fallback_on_removal);
    tcase_add_test(tc, efl_ui_tab_pager_emptied);
    tcase_add_test(tc, efl_ui_tab_pager_pack_selected);
+   tcase_add_test(tc, efl_ui_tab_bar_default_item_icon);
 }

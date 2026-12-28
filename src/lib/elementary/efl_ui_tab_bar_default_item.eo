@@ -17,5 +17,6 @@ class @beta Efl.Ui.Tab_Bar_Default_Item extends Efl.Ui.Default_Item
    }
    implements {
       Efl.Object.constructor;
+      Efl.Object.destructor;
    }
 }
