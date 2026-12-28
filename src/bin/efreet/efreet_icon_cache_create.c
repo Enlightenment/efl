@@ -233,24 +233,20 @@ static Eina_Hash *already_scanned_path = NULL;
 static void
 cache_theme_change_verify(Efreet_Cache_Icon_Theme *theme)
 {
-   Eina_Bool changed = EINA_FALSE;
-   Eina_List *l;
+   Eina_List *l, *ll;
+   const char *path;
    Efreet_Icon_Theme_Directory *d;
-   char buf[PATH_MAX], *tdir, *sep;
+   char buf[PATH_MAX];
 
-   tdir = strdup(theme->path);
-   sep = strrchr(tdir, '/');
-   if (sep) *sep = 0;
-   EINA_LIST_FOREACH(theme->theme.directories, l, d)
+   EINA_LIST_FOREACH(theme->theme.paths, l, path)
      {
-        snprintf(buf, sizeof(buf), "%s/%s", tdir, d->name);
-        if (cache_directory_modified(theme->dirs, buf))
+        EINA_LIST_FOREACH(theme->theme.directories, ll, d)
           {
-             changed = EINA_TRUE;
+             snprintf(buf, sizeof(buf), "%s/%s", path, d->name);
+             if (cache_directory_modified(theme->dirs, buf))
+               theme->changed = EINA_TRUE;
           }
      }
-   free(tdir);
-   if (changed) theme->changed = changed;
 }
 
 static Eina_Bool
@@ -1026,6 +1022,15 @@ main(int argc, char **argv)
     cache_theme_scan("/usr/local/share/pixmaps");
     cache_theme_scan("/usr/share/pixmaps");
 
+    /* Inherited icons are copied into each theme's cache. A theme can
+     * precede hicolor or another parent in the hash iteration order. */
+    it = eina_hash_iterator_data_new(icon_themes);
+    EINA_ITERATOR_FOREACH(it, theme)
+      {
+         if (theme->valid) cache_theme_change_verify(theme);
+      }
+    eina_iterator_free(it);
+
     /* scan icons */
     it = eina_hash_iterator_data_new(icon_themes);
     EINA_ITERATOR_FOREACH(it, theme)
@@ -1035,7 +1040,6 @@ main(int argc, char **argv)
         if (!theme->theme.name.name) continue;
 #endif
         INF("scan theme %s", theme->theme.name.name);
-        cache_theme_change_verify(theme);
         theme->changed = check_changed(theme);
         if (flush)
             theme->changed = EINA_TRUE;
