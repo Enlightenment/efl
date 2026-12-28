@@ -1,4 +1,4 @@
-class @beta Efl.Ui.Tab_Page extends Efl.Ui.Layout_Base implements Efl.Content
+class @beta Efl.Ui.Tab_Page extends Efl.Ui.Layout_Base implements Efl.Content, Efl.Ui.Selectable
 {
    [[A holder class for setting up a page in the pager.
 
@@ -27,5 +27,6 @@ class @beta Efl.Ui.Tab_Page extends Efl.Ui.Layout_Base implements Efl.Content
       Efl.Object.destructor;
       Efl.Content.content { get; set; }
       Efl.Content.content_unset;
+      Efl.Ui.Selectable.selected { get; set; }
    }
 }

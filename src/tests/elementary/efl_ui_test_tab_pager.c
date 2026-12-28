@@ -54,10 +54,38 @@ EFL_START_TEST(efl_ui_tab_pager_selection_changed)
 }
 EFL_END_TEST
 
+// What the pager selects are its pages, and they answer as selectables.
+EFL_START_TEST(efl_ui_tab_pager_page_selectable)
+{
+   Eo *p = _page_add(), *q = _page_add();
+   int changes = 0;
+
+   efl_pack_end(pager, p);
+   efl_pack_end(pager, q);
+   ck_assert(efl_isa(q, EFL_UI_SELECTABLE_INTERFACE));
+   efl_event_callback_add(q, EFL_UI_EVENT_SELECTED_CHANGED, _count_events, &changes);
+
+   efl_ui_selectable_selected_set(q, EINA_TRUE);
+   ck_assert(efl_ui_selectable_selected_get(q));
+   ck_assert(!efl_ui_selectable_selected_get(p));
+   ck_assert_int_eq(changes, 1);
+   ck_assert_ptr_eq(efl_ui_selectable_last_selected_get(pager), q);
+   ck_assert(efl_gfx_entity_visible_get(q));
+   ck_assert(!efl_gfx_entity_visible_get(p));
+
+   efl_ui_selectable_fallback_selection_set(pager, p);
+   ck_assert_ptr_eq(efl_ui_selectable_fallback_selection_get(pager), p);
+   efl_ui_selectable_selected_set(q, EINA_FALSE);
+   ck_assert(efl_ui_selectable_selected_get(p));
+   ck_assert_int_eq(changes, 2);
+}
+EFL_END_TEST
+
 void efl_ui_test_tab_pager(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_checked_fixture(tc, _tab_pager_setup, NULL);
    tcase_add_test(tc, efl_ui_tab_pager_pack_adds_tab);
    tcase_add_test(tc, efl_ui_tab_pager_selection_changed);
+   tcase_add_test(tc, efl_ui_tab_pager_page_selectable);
 }

@@ -99,9 +99,24 @@ _efl_ui_tab_page_tab_bar_item_get(const Eo *obj, Efl_Ui_Tab_Page_Data *pd)
        pd->tab_bar_icon = efl_add(EFL_UI_TAB_BAR_DEFAULT_ITEM_CLASS, (Eo*)obj);
        efl_text_set(pd->tab_bar_icon, pd->tab_label);
        efl_ui_tab_bar_default_item_icon_set(pd->tab_bar_icon, pd->tab_icon);
+       // the page is selected when its tab is
+       efl_event_callback_forwarder_priority_add(pd->tab_bar_icon, EFL_UI_EVENT_SELECTED_CHANGED,
+                                                 EFL_CALLBACK_PRIORITY_AFTER, (Eo*)obj);
     }
 
   return pd->tab_bar_icon;
+}
+
+EOLIAN static void
+_efl_ui_tab_page_efl_ui_selectable_selected_set(Eo *obj, Efl_Ui_Tab_Page_Data *pd EINA_UNUSED, Eina_Bool selected)
+{
+   efl_ui_selectable_selected_set(efl_ui_tab_page_tab_bar_item_get(obj), selected);
+}
+
+EOLIAN static Eina_Bool
+_efl_ui_tab_page_efl_ui_selectable_selected_get(const Eo *obj, Efl_Ui_Tab_Page_Data *pd EINA_UNUSED)
+{
+   return efl_ui_selectable_selected_get(efl_ui_tab_page_tab_bar_item_get(obj));
 }
 
 /* Efl.Part end */
