@@ -1166,17 +1166,21 @@ _selectable_range_apply(Eina_List *start, Eina_Bool flag)
 EOLIAN static void
 _efl_ui_collection_efl_ui_multi_selectable_all_select(Eo *obj EINA_UNUSED, Efl_Ui_Collection_Data *pd)
 {
+   Eina_Bool api_selection_change = pd->api_selection_change;
+
    pd->api_selection_change = EINA_TRUE;
    _selectable_range_apply(pd->items, EINA_TRUE);
-   pd->api_selection_change = EINA_FALSE;
+   pd->api_selection_change = api_selection_change;
 }
 
 EOLIAN static void
 _efl_ui_collection_efl_ui_multi_selectable_all_unselect(Eo *obj EINA_UNUSED, Efl_Ui_Collection_Data *pd)
 {
+   Eina_Bool api_selection_change = pd->api_selection_change;
+
    pd->api_selection_change = EINA_TRUE;
    _selectable_range_apply(pd->items, EINA_FALSE);
-   pd->api_selection_change = EINA_FALSE;
+   pd->api_selection_change = api_selection_change;
 }
 
 static void
@@ -1218,13 +1222,21 @@ _range_selection_find(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Selectable *a,
 EOLIAN static void
 _efl_ui_collection_efl_ui_multi_selectable_object_range_range_select(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Selectable *a, Efl_Ui_Selectable *b)
 {
+   Eina_Bool api_selection_change = pd->api_selection_change;
+
+   pd->api_selection_change = EINA_TRUE;
    _range_selection_find(obj, pd, a, b, EINA_TRUE);
+   pd->api_selection_change = api_selection_change;
 }
 
 EOLIAN static void
 _efl_ui_collection_efl_ui_multi_selectable_object_range_range_unselect(Eo *obj, Efl_Ui_Collection_Data *pd, Efl_Ui_Selectable *a, Efl_Ui_Selectable *b)
 {
+   Eina_Bool api_selection_change = pd->api_selection_change;
+
+   pd->api_selection_change = EINA_TRUE;
    _range_selection_find(obj, pd, a, b, EINA_FALSE);
+   pd->api_selection_change = api_selection_change;
 }
 
 EOLIAN static void

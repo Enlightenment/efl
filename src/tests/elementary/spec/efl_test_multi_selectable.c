@@ -2,6 +2,7 @@
 # include "elementary_config.h"
 #endif
 
+#include <Elementary.h>
 #include <Efl_Ui.h>
 #include "efl_ui_spec_suite.h"
 #include "suite_helpers.h"
@@ -261,6 +262,62 @@ EFL_START_TEST(range_select_one)
 }
 EFL_END_TEST
 
+static void
+_select_first_item(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   Eina_Bool *nested = data;
+   Eo *first;
+
+   if (*nested) return;
+   *nested = EINA_TRUE;
+   first = efl_pack_content_get(widget, 0);
+   efl_ui_multi_selectable_range_select(widget, first, first);
+}
+
+/* A handler selecting from within a range leaves the range whole. */
+EFL_START_TEST(range_select_nested_desktop_entry)
+{
+   Eina_Array *arr_selected;
+   Eina_Bool desktop_entry = elm_config_desktop_entry_get();
+   Eina_Bool nested = EINA_FALSE;
+
+   elm_config_desktop_entry_set(EINA_TRUE);
+   efl_ui_multi_selectable_select_mode_set(widget, EFL_UI_SELECT_MODE_MULTI);
+   efl_event_callback_add(efl_pack_content_get(widget, 1), EFL_UI_EVENT_SELECTED_CHANGED,
+                          _select_first_item, &nested);
+   efl_ui_multi_selectable_range_select(widget, efl_pack_content_get(widget, 1),
+                                        efl_pack_content_get(widget, 2));
+   efl_event_callback_del(efl_pack_content_get(widget, 1), EFL_UI_EVENT_SELECTED_CHANGED,
+                          _select_first_item, &nested);
+   _iterator_to_array(&arr_selected, efl_ui_multi_selectable_selected_iterator_new(widget));
+   elm_config_desktop_entry_set(desktop_entry);
+
+   ck_assert_int_eq(nested, EINA_TRUE);
+   ck_assert_int_eq(eina_array_count(arr_selected), 3);
+   eina_array_free(arr_selected);
+}
+EFL_END_TEST
+
+/* Where a click replaces the selection, as on a desktop, a range asked
+ * for through the API still selects all of it. */
+EFL_START_TEST(range_select_desktop_entry)
+{
+   Eina_Array *arr_selected;
+   Eina_Bool desktop_entry = elm_config_desktop_entry_get();
+
+   elm_config_desktop_entry_set(EINA_TRUE);
+   efl_ui_multi_selectable_select_mode_set(widget, EFL_UI_SELECT_MODE_MULTI);
+   efl_ui_multi_selectable_range_select(widget, efl_pack_content_get(widget, 1), efl_pack_content_get(widget, 2));
+   _iterator_to_array(&arr_selected, efl_ui_multi_selectable_selected_iterator_new(widget));
+   elm_config_desktop_entry_set(desktop_entry);
+
+   ck_assert_int_eq(eina_array_count(arr_selected), 2);
+   ck_assert_ptr_eq(eina_array_data_get(arr_selected, 0), efl_pack_content_get(widget, 1));
+   ck_assert_ptr_eq(eina_array_data_get(arr_selected, 1), efl_pack_content_get(widget, 2));
+   eina_array_free(arr_selected);
+}
+EFL_END_TEST
+
 EFL_START_TEST(change_mode_from_multi_to_single)
 {
    int sel = 0;
@@ -325,6 +382,8 @@ efl_ui_multi_selectable_behavior_test(TCase *tc)
    tcase_add_test(tc, range_select);
    tcase_add_test(tc, range_select2);
    tcase_add_test(tc, range_select_one);
+   tcase_add_test(tc, range_select_desktop_entry);
+   tcase_add_test(tc, range_select_nested_desktop_entry);
    tcase_add_test(tc, change_mode_from_multi_to_single);
    tcase_add_test(tc, change_mode_from_multi_to_none);
    tcase_add_test(tc, change_mode_from_single_to_none);
