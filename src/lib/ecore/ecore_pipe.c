@@ -717,7 +717,13 @@ _ecore_pipe_read(void             *data,
         // catch the non error case first
         // if we read enough data to finish the message/buffer
         if (ret == (ssize_t)(p->len - p->already_read))
-          _ecore_pipe_handler_call(p, p->passed_data, p->len);
+          {
+             _ecore_pipe_handler_call(p, p->passed_data, p->len);
+             /* A pipe deleted by its own callback is not read any more: a
+              * child forked from that callback shares the read end with its
+              * parent, and what it read would be lost to the parent. */
+             if (p->delete_me) break;
+          }
         else if (ret > 0)
           {
              // more data left to read

@@ -8,6 +8,7 @@
 # include <malloc.h>
 #endif
 #ifndef _WIN32
+# include <pthread.h>
 # include <signal.h>
 # include <fcntl.h>
 # include <sys/resource.h>
@@ -2571,6 +2572,194 @@ EFL_END_TEST
 #endif
 
 #ifndef _WIN32
+#define FORK_WAKEUP_ROUNDS 10
+#define FORK_WAKEUP_PENDING_MAX 1000
+
+static int _fork_wakeup_stop = 0;
+static int _fork_wakeup_fork_requested = 0;
+static int _fork_wakeup_pending = 0;
+static unsigned long _fork_wakeup_calls = 0;
+static unsigned long _fork_wakeup_calls_at_fork = 0;
+static pid_t _fork_wakeup_pid = 0;
+static Eina_Bool _fork_wakeup_is_child = EINA_FALSE;
+static int _fork_wakeup_pause = 0;
+static int _fork_wakeup_paused = 0;
+
+/* Reaps a child that ends by itself, and kills one that does not. */
+static void
+_fork_reap_ending(pid_t pid)
+{
+   int i;
+
+   for (i = 0; i < 5000; i++)
+     {
+        if (waitpid(pid, NULL, WNOHANG) != 0) return;
+        usleep(1000);
+     }
+   kill(pid, SIGKILL);
+   waitpid(pid, NULL, 0);
+}
+
+static void
+_fork_wakeup_count(void *data EINA_UNUSED)
+{
+   __atomic_sub_fetch(&_fork_wakeup_pending, 1, __ATOMIC_RELAXED);
+   _fork_wakeup_calls++;
+}
+
+static Eina_Bool
+_fork_wakeup_child_exit(void *data EINA_UNUSED)
+{
+   _exit(0);
+   return EINA_FALSE;
+}
+
+/* Waits until the poster thread has acknowledged a change of the pause
+ * request. */
+static void
+_fork_wakeup_pause_set(int pause)
+{
+   double end = ecore_time_get() + 2.0;
+
+   __atomic_store_n(&_fork_wakeup_pause, pause, __ATOMIC_RELEASE);
+   while ((__atomic_load_n(&_fork_wakeup_paused, __ATOMIC_ACQUIRE) != pause) &&
+          (ecore_time_get() < end))
+     {
+        usleep(10);
+     }
+   ck_assert_int_eq(__atomic_load_n(&_fork_wakeup_paused, __ATOMIC_ACQUIRE),
+                    pause);
+}
+
+/* A plain fork() from a callback of the pipe of thread-safe calls: the child
+ * shares that pipe with the parent and must not read from it again. The fork
+ * is made while the poster thread is paused outside of any EFL call, where it
+ * holds no lock the child needs. */
+static void
+_fork_wakeup_fork(void *data EINA_UNUSED)
+{
+   pid_t pid;
+
+   _fork_wakeup_pause_set(1);
+   pid = fork();
+   if (pid) _fork_wakeup_pause_set(0);
+   if (pid == 0)
+     {
+        ecore_fork_reset();
+        _fork_wakeup_is_child = EINA_TRUE;
+        ecore_timer_add(0.05, _fork_wakeup_child_exit, NULL);
+        return;
+     }
+   _fork_wakeup_pid = pid;
+   _fork_wakeup_calls_at_fork = _fork_wakeup_calls;
+}
+
+static void *
+_fork_wakeup_poster(void *data EINA_UNUSED)
+{
+   while (!__atomic_load_n(&_fork_wakeup_stop, __ATOMIC_RELAXED))
+     {
+        /* The call posted before the pause comes after the flush took the
+         * batch being run: it makes sure a wakeup byte is in the pipe at
+         * the fork, written by it or by an earlier post since the flush
+         * took its batch. */
+        if (__atomic_load_n(&_fork_wakeup_pause, __ATOMIC_ACQUIRE))
+          {
+             __atomic_add_fetch(&_fork_wakeup_pending, 1, __ATOMIC_RELAXED);
+             ecore_main_loop_thread_safe_call_async(_fork_wakeup_count, NULL);
+             __atomic_store_n(&_fork_wakeup_paused, 1, __ATOMIC_RELEASE);
+             while (__atomic_load_n(&_fork_wakeup_pause, __ATOMIC_ACQUIRE))
+               {
+               }
+             __atomic_store_n(&_fork_wakeup_paused, 0, __ATOMIC_RELEASE);
+             continue;
+          }
+        if (__atomic_exchange_n(&_fork_wakeup_fork_requested, 0,
+                                __ATOMIC_ACQ_REL))
+          ecore_main_loop_thread_safe_call_async(_fork_wakeup_fork, NULL);
+        if (__atomic_load_n(&_fork_wakeup_pending, __ATOMIC_RELAXED) <
+            FORK_WAKEUP_PENDING_MAX)
+          {
+             __atomic_add_fetch(&_fork_wakeup_pending, 1, __ATOMIC_RELAXED);
+             ecore_main_loop_thread_safe_call_async(_fork_wakeup_count, NULL);
+          }
+        usleep(20);
+     }
+   return NULL;
+}
+
+/* The child is inside the iteration it was forked from: it must run its
+ * loop until its timer ends it, and never go back to the test. */
+static void
+_fork_wakeup_iterate(void)
+{
+   ecore_main_loop_iterate();
+   if (_fork_wakeup_is_child) ecore_main_loop_begin();
+}
+
+static void
+_fork_wakeup_iterate_until(unsigned long calls)
+{
+   double end = ecore_time_get() + 2.0;
+
+   while ((_fork_wakeup_calls < calls) && (ecore_time_get() < end))
+     {
+        _fork_wakeup_iterate();
+     }
+}
+
+static void
+_fork_wakeup_iterate_until_forked(void)
+{
+   double end = ecore_time_get() + 2.0;
+
+   while (!_fork_wakeup_pid && (ecore_time_get() < end))
+     {
+        _fork_wakeup_iterate();
+     }
+}
+
+/* The calls a thread posts still reach the parent after a child forked from
+ * the callback of a call returned from it. The child must not eat the
+ * wakeups that are meant for the parent. The end of an Ecore_Thread is not
+ * tried: its worker is still in EFL, posting its join, when the end callback
+ * forks, and cannot be paused. */
+EFL_START_TEST(ecore_test_fork_reset_keeps_parent_wakeups)
+{
+   pthread_t thread;
+   int round;
+
+   _fork_wakeup_stop = 0;
+   _fork_wakeup_fork_requested = 0;
+   _fork_wakeup_pending = 0;
+   _fork_wakeup_calls = 0;
+   _fork_wakeup_pause = 0;
+   _fork_wakeup_paused = 0;
+   ck_assert_int_eq(pthread_create(&thread, NULL, _fork_wakeup_poster, NULL), 0);
+   _fork_wakeup_iterate_until(10);
+   ck_assert_uint_ge(_fork_wakeup_calls, 10);
+
+   for (round = 0; round < (2 * FORK_WAKEUP_ROUNDS); round++)
+     {
+        _fork_wakeup_pid = 0;
+        __atomic_store_n(&_fork_wakeup_fork_requested, 1, __ATOMIC_RELEASE);
+        _fork_wakeup_iterate_until_forked();
+        ck_assert_int_gt(_fork_wakeup_pid, 0);
+        _fork_reap_ending(_fork_wakeup_pid);
+        _fork_wakeup_calls_at_fork = _fork_wakeup_calls;
+        _fork_wakeup_iterate_until(_fork_wakeup_calls_at_fork + 50);
+        ck_assert_msg(_fork_wakeup_calls >= (_fork_wakeup_calls_at_fork + 50),
+                      "the calls of a thread stopped after fork %d", round);
+     }
+
+   __atomic_store_n(&_fork_wakeup_stop, 1, __ATOMIC_RELAXED);
+   pthread_join(thread, NULL);
+   ecore_main_loop_iterate();
+}
+EFL_END_TEST
+#endif
+
+#ifndef _WIN32
 static int _late_resets;
 
 static void
@@ -2636,6 +2825,7 @@ void ecore_test_ecore(TCase *tc)
 #  endif
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_stuck_cancels_queued);
 # endif
+   tcase_add_test(tc, ecore_test_fork_reset_keeps_parent_wakeups);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);
