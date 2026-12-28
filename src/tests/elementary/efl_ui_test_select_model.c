@@ -173,7 +173,7 @@ EFL_START_TEST(efl_test_select_model_selects_the_first)
    ck_assert(!!model);
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 0, 2);
+   efl_ui_multi_selectable_index_range_select(model, 0, 2);
    /* One future per child, so more than one turn of the loop. */
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
 
@@ -233,7 +233,7 @@ EFL_START_TEST(efl_test_select_model_deprecated_names)
    model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 2);
+   efl_ui_multi_selectable_index_range_select(model, 1, 2);
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
 
    ck_assert_int_eq(_index_mask(efl_ui_multi_selectable_selected_indexes_iterator_new(model)),
@@ -269,7 +269,7 @@ EFL_START_TEST(efl_test_select_model_reversed_range)
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 0);
+   efl_ui_multi_selectable_index_range_select(model, 2, 0);
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
 
    it = efl_ui_multi_selectable_selected_indexes_iterator_new(model);
@@ -421,17 +421,17 @@ EFL_START_TEST(efl_test_select_model_multi_to_single_keeps_last)
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
 
    // (one at a time, the last one is the one selected last)
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
+   efl_ui_multi_selectable_index_range_select(model, 1, 1);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
@@ -475,7 +475,7 @@ EFL_START_TEST(efl_test_select_model_single_index_select_replaces)
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_SINGLE);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
@@ -483,7 +483,7 @@ EFL_START_TEST(efl_test_select_model_single_index_select_replaces)
    ck_assert_int_eq(_selected_count(model, &first), 1);
    ck_assert_int_eq(first, 2);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -514,17 +514,17 @@ EFL_START_TEST(efl_test_select_model_multi_to_single_keeps_one_without_last)
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
+   efl_ui_multi_selectable_index_range_select(model, 1, 1);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_unselect(model, 4, 4);
+   efl_ui_multi_selectable_index_range_unselect(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
@@ -543,7 +543,7 @@ EFL_START_TEST(efl_test_select_model_multi_to_single_keeps_one_without_last)
    ck_assert_ptr_ne(efl_ui_selectable_last_selected_get(model), NULL);
    ck_assert_int_eq(efl_composite_model_index_get(efl_ui_selectable_last_selected_get(model)), 1);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 3, 3);
+   efl_ui_multi_selectable_index_range_select(model, 3, 3);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -572,20 +572,20 @@ EFL_START_TEST(efl_test_select_model_multi_to_single_select_at_once)
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 1, 1);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_unselect(model, 4, 4);
+   efl_ui_multi_selectable_index_range_unselect(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
 
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_SINGLE);
-   efl_ui_multi_selectable_ndx_range_select(model, 3, 3);
+   efl_ui_multi_selectable_index_range_select(model, 3, 3);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -614,7 +614,7 @@ EFL_START_TEST(efl_test_select_model_single_selects_in_one_turn)
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_SINGLE);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 3);
+   efl_ui_multi_selectable_index_range_select(model, 1, 3);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -622,8 +622,8 @@ EFL_START_TEST(efl_test_select_model_single_selects_in_one_turn)
    ck_assert_int_eq(_selected_count(model, &first), 1);
    ck_assert_int_eq(first, 3);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 5, 5);
-   efl_ui_multi_selectable_ndx_range_select(model, 0, 0);
+   efl_ui_multi_selectable_index_range_select(model, 5, 5);
+   efl_ui_multi_selectable_index_range_select(model, 0, 0);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -653,13 +653,13 @@ EFL_START_TEST(efl_test_select_model_single_to_none_unselects_all)
    model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 1, 1);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_unselect(model, 4, 4);
+   efl_ui_multi_selectable_index_range_unselect(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
@@ -768,7 +768,7 @@ EFL_START_TEST(efl_test_select_model_single_later_direct_select_wins)
    model = efl_add_ref(EFL_UI_SELECT_MODEL_CLASS, efl_main_loop_get(),
                        efl_ui_view_model_set(efl_added, base_model));
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_SINGLE);
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    eina_future_then(efl_model_children_slice_get(model, 8, 1), _gone_then, kids, NULL);
    for (i = 0; i < 12; i++)
      {
@@ -778,7 +778,7 @@ EFL_START_TEST(efl_test_select_model_single_later_direct_select_wins)
    ck_assert_int_eq(_selected_count(model, &first), 1);
    ck_assert_int_eq(first, 2);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 5, 5);
+   efl_ui_multi_selectable_index_range_select(model, 5, 5);
    eina_future_then(efl_model_property_set(kids[0], "self.selected", &select),
                     _state_ignore, NULL, NULL);
    for (i = 0; i < 12; i++)
@@ -827,7 +827,7 @@ EFL_START_TEST(efl_test_select_model_noop_select_keeps_index_select)
    ck_assert_int_eq(_selected_count(model, &first), 1);
    ck_assert_int_eq(first, 2);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 5, 5);
+   efl_ui_multi_selectable_index_range_select(model, 5, 5);
    eina_future_then(efl_model_property_set(kids[0], "self.selected", &select),
                     _state_ignore, NULL, NULL);
    for (i = 0; i < 12; i++)
@@ -867,17 +867,17 @@ EFL_START_TEST(efl_test_select_model_multi_to_single_pick_a_selected_row)
      }
    ck_assert(!!kids[1]);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
+   efl_ui_multi_selectable_index_range_select(model, 1, 1);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_select(model, 4, 4);
+   efl_ui_multi_selectable_index_range_select(model, 4, 4);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
      }
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    for (i = 0; i < 8; i++)
      {
         ecore_main_loop_iterate();
@@ -941,7 +941,7 @@ EFL_START_TEST(efl_test_select_model_fallback_after_direct_unselect)
    ck_assert(!!rows[3]);
 
    efl_ui_selectable_fallback_selection_set(model, rows[0]);
-   efl_ui_multi_selectable_ndx_range_select(model, 3, 3);
+   efl_ui_multi_selectable_index_range_select(model, 3, 3);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -988,7 +988,7 @@ EFL_START_TEST(efl_test_select_model_none_clears_without_manual_deselection)
 
    for (round = 0; round < 2; round++)
      {
-        efl_ui_multi_selectable_ndx_range_select(model, 1, 1);
+        efl_ui_multi_selectable_index_range_select(model, 1, 1);
         for (i = 0; i < 12; i++)
           {
              ecore_main_loop_iterate();
@@ -1222,7 +1222,7 @@ EFL_START_TEST(efl_test_select_model_failed_unselect_rolls_back_last)
      }
    ck_assert(!!rows[2]);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -1290,7 +1290,7 @@ EFL_START_TEST(efl_test_select_model_refused_unselect_rolls_back)
      }
    ck_assert(!!rows[2]);
 
-   efl_ui_multi_selectable_ndx_range_select(model, 2, 2);
+   efl_ui_multi_selectable_index_range_select(model, 2, 2);
    for (i = 0; i < 12; i++)
      {
         ecore_main_loop_iterate();
@@ -2103,7 +2103,7 @@ EFL_START_TEST(efl_test_select_model_clear_after_all_select)
 
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_NONE);
    efl_ui_multi_selectable_select_mode_set(model, EFL_UI_SELECT_MODE_MULTI);
-   efl_ui_multi_selectable_ndx_range_select(model, 3, 5);
+   efl_ui_multi_selectable_index_range_select(model, 3, 5);
    for (i = 0; i < 100; i++)
      {
         ecore_main_loop_iterate();

@@ -249,6 +249,13 @@ implement the new names. The C++ and C# bindings have the new names only.
 `efl_boolean_model_boolean_iterator_get()`, which was beta in 1.29, is now
 `efl_boolean_model_indexes_iterator_new()`; the old name is gone.
 
+**A range of items can be selected without the beta API.**
+`efl_ui_multi_selectable_range_select()` and `range_unselect()`, by item, are stable.
+The by-index pair, `ndx_range_select` and `ndx_range_unselect` under the beta API, is
+stable as `index_range_select()` and `index_range_unselect()`; the beta names are gone.
+A C# class that implements `Efl.Ui.IMultiSelectableObjectRange` or
+`IMultiSelectableIndexRange` itself has to add the range methods.
+
 ## Writing something the toolkit does not have
 
 *Subclass.* From C, inherit the closest `Efl.Ui.*` class and override what you need;

@@ -53,26 +53,48 @@ interface Efl.Ui.Multi_Selectable_Index_Range extends Efl.Ui.Multi_Selectable
                                                       children change. Calling this before a model is
                                                       set is an error: it logs and returns $null.]]
       }
-      ndx_range_select @beta {
+      index_range_select {
          [[Select a range of @Efl.Ui.Selectable objects using their indices inside the container.
 
            This will select the range of @Efl.Ui.Selectable objects from $a to $b or from $b to $a depending on
            which one comes first. Both ends are selected too.
            Indices past the last child are ignored: the range stops at the
            last child.
+
+           The items are fetched from the model, so the selection changes
+           once the main loop has run, not before the call returns. In
+           single selection mode only one item of the range ends up selected,
+           the one with the highest index; in none mode, nothing is.
+
+           Calling this before a model is set is an error: it logs and does
+           nothing.
+
+           @since 1.30
          ]]
          params {
            a : uint; [[One side of the range.]]
            b : uint; [[The other side of the range.]]
          }
       }
-      ndx_range_unselect @beta {
+      index_range_unselect {
          [[Unselect a range of @Efl.Ui.Selectable objects using their indices inside the container.
 
            This will unselect the range of @Efl.Ui.Selectable objects from $a to $b or from $b to $a depending on
            which one comes first. Both ends are unselected too.
            Indices past the last child are ignored: the range stops at the
            last child.
+
+           The items are fetched from the model, so the selection changes
+           once the main loop has run, not before the call returns. In
+           single selection mode with
+           @Efl.Ui.Single_Selectable.allow_manual_deselection off, this
+           cannot unselect the last selected item, unless a fallback
+           selection takes its place.
+
+           Calling this before a model is set is an error: it logs and does
+           nothing.
+
+           @since 1.30
          ]]
          params {
            a : uint; [[One side of the range.]]

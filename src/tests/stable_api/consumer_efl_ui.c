@@ -104,16 +104,21 @@ open_a_gl_window(void)
                   efl_ui_win_gl_msaa_set(efl_added, EFL_UI_WIN_GL_MSAA_LOW));
 }
 
-/* The selection of a list, read by index. */
+/* A shift-click, everything between two items of a list, by object and, on
+ * a model, by index; then what that selected. */
 static void
-read_the_selection(Eo *list)
+select_between(Eo *list, Eo *first, Eo *last, Eo *select_model)
 {
    Eina_Iterator *it;
 
    efl_ui_multi_selectable_select_mode_set(list, EFL_UI_SELECT_MODE_MULTI);
-   it = efl_ui_multi_selectable_selected_indexes_iterator_new(list);
+   efl_ui_multi_selectable_range_select(list, first, last);
+   efl_ui_multi_selectable_range_unselect(list, first, first);
+   efl_ui_multi_selectable_index_range_select(select_model, 10, 2);
+   efl_ui_multi_selectable_index_range_unselect(select_model, 2, 3);
+   it = efl_ui_multi_selectable_selected_indexes_iterator_new(select_model);
    eina_iterator_free(it);
-   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(list);
+   it = efl_ui_multi_selectable_unselected_indexes_iterator_new(select_model);
    eina_iterator_free(it);
 }
 
@@ -231,7 +236,7 @@ main(void)
       (const void *) hold_the_scrollers,
       (const void *) serve_screen_readers,
       (const void *) say_it_is_busy,
-      (const void *) read_the_selection,
+      (const void *) select_between,
    };
 
    (void) syms;

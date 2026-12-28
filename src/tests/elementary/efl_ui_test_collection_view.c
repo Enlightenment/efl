@@ -305,7 +305,7 @@ EFL_START_TEST(test_efl_ui_collection_view_selected_indexes)
    efl_content_set(win, lv);
    get_me_to_those_events(lv);
 
-   efl_ui_multi_selectable_ndx_range_select(lv, 1, 2);
+   efl_ui_multi_selectable_index_range_select(lv, 1, 2);
    for (i = 0; i < 8; i++) ecore_main_loop_iterate();
    rows = efl_model_children_count_get(model);
 

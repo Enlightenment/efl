@@ -15,26 +15,35 @@ interface Efl.Ui.Multi_Selectable_Object_Range extends Efl.Ui.Multi_Selectable
          [[Get the selected items in an iterator. The iterator sequence will be decided by selection.]]
          return: iterator<Efl.Ui.Selectable> @move @no_unused; [[User has to free the iterator after usage.]]
       }
-      range_select @beta {
+      range_select {
          [[Select a range of @Efl.Ui.Selectable.
 
            This will select the range of @Efl.Ui.Selectable objects from $a to $b or from $b to $a depending on
            which one comes first. Both ends are selected too, and when $a
            and $b are the same item, only that item is.
            If $a or $b is not an item of this container, nothing changes.
+
+           The selection has changed when the call returns. In single
+           selection mode only one item of the range stays selected, the one
+           that comes last in the container; in none mode, nothing is.
+
+           @since 1.30
          ]]
          params {
            a : Efl.Ui.Selectable; [[One side of the range.]]
            b : Efl.Ui.Selectable; [[The other side of the range.]]
          }
       }
-      range_unselect @beta {
+      range_unselect {
          [[Unselect a range of @Efl.Ui.Selectable.
 
            This will unselect the range of @Efl.Ui.Selectable objects from $a to $b or from $b to $a depending on
            which one comes first. Both ends are unselected too, and when
            $a and $b are the same item, only that item is.
            If $a or $b is not an item of this container, nothing changes.
+           The selection has changed when the call returns.
+
+           @since 1.30
          ]]
          params {
            a : Efl.Ui.Selectable; [[One side of the range.]]
