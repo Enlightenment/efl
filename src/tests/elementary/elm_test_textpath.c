@@ -170,6 +170,20 @@ EFL_START_TEST(elm_textpath_ellipsis_before_path)
 }
 EFL_END_TEST
 
+EFL_START_TEST(elm_textpath_slice_number_below_one)
+{
+   elm_textpath_circular_set(textpath, 80, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   elm_textpath_slice_number_set(textpath, 24);
+
+   EXPECT_ERROR_START;
+   elm_textpath_slice_number_set(textpath, 0);
+   elm_textpath_slice_number_set(textpath, -5);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(elm_textpath_slice_number_get(textpath), 24);
+   ck_assert_int_gt(_text_first_x_get(), 200);
+}
+EFL_END_TEST
+
 /* The inset of a circle is no part of the path elm_textpath reads back ... */
 EFL_START_TEST(elm_textpath_circle_path_without_inset)
 {
@@ -216,6 +230,7 @@ void elm_test_textpath(TCase *tc)
    tcase_add_test(tc, elm_textpath_ellipsis_before_path);
    tcase_add_test(tc, elm_textpath_circle_path_without_inset);
    tcase_add_test(tc, elm_textpath_path_after_circle_is_inset);
+   tcase_add_test(tc, elm_textpath_slice_number_below_one);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
    tcase_add_test(tc, elm_textpath_resize_shifts_path);

@@ -45,7 +45,8 @@ EAPI void elm_textpath_circular_set(Efl_Ui_Textpath *obj, double radius, double 
  * better the text follows the path.
  *
  * @param[in] obj The object.
- * @param[in] slice_no Number of slices
+ * @param[in] slice_no Number of slices, at least 1. Anything less is ignored,
+ * with an error in the log.
  *
  * @ingroup Elm_Textpath_Group
  */

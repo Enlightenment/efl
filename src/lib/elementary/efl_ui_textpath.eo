@@ -29,7 +29,8 @@ class @beta Efl.Ui.Textpath extends Efl.Ui.Layout_Base implements Efl.Text, Efl.
          [[The number of slices. The larger the number of slice_num is,
            The better the text follows the path.]]
          values {
-            slice_no: int; [[Number of slices]]
+            slice_no: int; [[Number of slices, at least 1. Anything less is
+                             ignored, with an error in the log.]]
          }
       }
       @property ellipsis {

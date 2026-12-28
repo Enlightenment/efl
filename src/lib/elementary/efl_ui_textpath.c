@@ -1090,6 +1090,12 @@ _efl_ui_textpath_slice_number_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Dat
 EOLIAN static void
 _efl_ui_textpath_slice_number_set(Eo *obj, Efl_Ui_Textpath_Data *pd, int slice_no)
 {
+   /* no slice leaves no text */
+   if (slice_no < 1)
+     {
+        ERR("A textpath is drawn in at least one slice, not %d", slice_no);
+        return;
+     }
    if (pd->slice_no == slice_no) return;
    pd->slice_no = slice_no;
    _sizing_eval(obj, pd);

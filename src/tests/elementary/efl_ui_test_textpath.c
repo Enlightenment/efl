@@ -312,6 +312,27 @@ EFL_START_TEST(textpath_path_in_widget_coordinates)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_slice_number_range)
+{
+   Eina_Position2D first, last;
+
+   efl_text_set(textpath, TEXT);
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   efl_ui_textpath_slice_number_set(textpath, 24);
+
+   EXPECT_ERROR_START;
+   efl_ui_textpath_slice_number_set(textpath, 0);
+   efl_ui_textpath_slice_number_set(textpath, -5);
+   EXPECT_ERROR_END;
+   ck_assert_int_eq(efl_ui_textpath_slice_number_get(textpath), 24);
+
+   efl_ui_textpath_slice_number_set(textpath, 1);
+   ck_assert_int_eq(efl_ui_textpath_slice_number_get(textpath), 1);
+   _text_ends_get(&first, &last);
+   _assert_near(first, 150 + RADIUS, 150);
+}
+EFL_END_TEST
+
 /* circular_set() needs no commit, and one does no harm */
 EFL_START_TEST(textpath_commit_keeps_circle)
 {
@@ -399,6 +420,7 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_placed_circle_keeps_uncommitted_path);
    tcase_add_test(tc, textpath_path_in_widget_coordinates);
    tcase_add_test(tc, textpath_circle_points_in_widget_coordinates);
+   tcase_add_test(tc, textpath_slice_number_range);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }
