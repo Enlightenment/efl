@@ -451,7 +451,8 @@ _active_element_set(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Ui_Widget 
 
    if (pd->show_request.active && pd->show_request.from == -1 && pd->show_request.to)
      pd->show_request.to = index; //we just edit this here, a user animation will end when the progress is at the goal.
-   else
+   // the page shown, set again, moves nothing that could end a transition
+   else if (pd->show_request.active || (new_page != pd->curr.page))
      {
         _transition_start(obj, pd, before, index, before);
      }
@@ -763,7 +764,9 @@ _efl_ui_spotlight_container_push(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd EI
         if (!efl_pack_end(obj, view))
           return;
      }
-   _active_element_set(obj, pd, view, EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_PUSH);
+   // the first page has taken the spotlight by being packed
+   if (efl_ui_spotlight_active_element_get(obj) != view)
+     _active_element_set(obj, pd, view, EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_PUSH);
 }
 
 static Eina_Value

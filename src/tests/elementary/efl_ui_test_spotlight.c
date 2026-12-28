@@ -868,6 +868,46 @@ EFL_START_TEST(efl_ui_spotlight_util_is_abstract)
 }
 EFL_END_TEST
 
+static void
+_count_transition(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   (*(int *)data)++;
+}
+
+// The first page pushed gets one transition, not one that is never ended.
+EFL_START_TEST (efl_ui_spotlight_push_first)
+{
+   int starts = 0, ends = 0;
+   Eo *a = efl_add(WIDGET_CLASS, win);
+
+   efl_event_callback_add(container, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START,
+                          _count_transition, &starts);
+   efl_event_callback_add(container, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END,
+                          _count_transition, &ends);
+   efl_ui_spotlight_push(container, a);
+
+   ck_assert_ptr_eq(efl_ui_spotlight_active_element_get(container), a);
+   ck_assert_int_eq(starts, 1);
+   ck_assert_int_eq(ends, 1);
+}
+EFL_END_TEST
+
+EFL_START_TEST (efl_ui_spotlight_set_shown_again)
+{
+   int starts = 0, ends = 0;
+   Eo *a = efl_add(WIDGET_CLASS, win);
+
+   efl_ui_spotlight_push(container, a);
+   efl_event_callback_add(container, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START,
+                          _count_transition, &starts);
+   efl_event_callback_add(container, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END,
+                          _count_transition, &ends);
+   efl_ui_spotlight_active_element_set(container, a);
+
+   ck_assert_int_eq(starts, ends);
+}
+EFL_END_TEST
+
 #define CK_ADDED_AT(w) \
    ck_assert_int_eq(transition_calls.content_add.index, efl_pack_index_get(container, w))
 
@@ -947,7 +987,9 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_manager_ownership);
    tcase_add_test(tc, efl_ui_spotlight_indicator_ownership);
    tcase_add_test(tc, efl_ui_spotlight_util_is_abstract);
+   tcase_add_test(tc, efl_ui_spotlight_push_first);
    tcase_add_test(tc, efl_ui_spotlight_content_indexes);
    tcase_add_test(tc, efl_ui_spotlight_position_after_manager_replaced);
    tcase_add_test(tc, efl_ui_spotlight_manager_set_not_animated);
+   tcase_add_test(tc, efl_ui_spotlight_set_shown_again);
 }
