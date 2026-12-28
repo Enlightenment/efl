@@ -41,6 +41,12 @@ _text_object_get(void)
    return found;
 }
 
+static int
+_text_width_get(void)
+{
+   return efl_gfx_entity_size_get(_text_object_get()).w;
+}
+
 static Eina_Position2D
 _map_edge_middle(const Evas_Map *map, int top, int bottom)
 {
@@ -209,6 +215,29 @@ EFL_START_TEST(textpath_circle_set_before_text)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_ellipsis_cuts_to_current_circle)
+{
+   int full;
+
+   efl_text_set(textpath, TEXT);
+   full = _text_width_get();
+
+   efl_ui_textpath_ellipsis_set(textpath, EINA_TRUE);
+   ck_assert_int_eq(_text_width_get(), full);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   ck_assert_int_eq(_text_width_get(), full);
+
+   efl_ui_textpath_circular_set(textpath, 10, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   ck_assert_int_gt(_text_width_get(), 0);
+   /* the length of the arc as its curves measure it, near 2 * pi * r */
+   ck_assert_int_lt(_text_width_get(), 70);
+
+   efl_ui_textpath_circular_set(textpath, RADIUS, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   ck_assert_int_eq(_text_width_get(), full);
+}
+EFL_END_TEST
+
 static void
 _line_path_commit(int x1, int x2)
 {
@@ -217,6 +246,22 @@ _line_path_commit(int x1, int x2)
    efl_gfx_path_append_line_to(textpath, x2, 50);
    efl_gfx_path_commit(textpath);
 }
+
+EFL_START_TEST(textpath_ellipsis_cuts_to_current_path)
+{
+   int full;
+
+   efl_text_set(textpath, TEXT);
+   full = _text_width_get();
+   efl_ui_textpath_ellipsis_set(textpath, EINA_TRUE);
+
+   _line_path_commit(10, 50);
+   ck_assert_int_eq(_text_width_get(), 40);
+
+   _line_path_commit(10, 290);
+   ck_assert_int_eq(_text_width_get(), full);
+}
+EFL_END_TEST
 
 EFL_START_TEST(textpath_path_replaces_circle)
 {
@@ -304,6 +349,8 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_circle_direction_centered);
    tcase_add_test(tc, textpath_circle_follows_widget);
    tcase_add_test(tc, textpath_circle_set_before_text);
+   tcase_add_test(tc, textpath_ellipsis_cuts_to_current_circle);
+   tcase_add_test(tc, textpath_ellipsis_cuts_to_current_path);
    tcase_add_test(tc, textpath_path_replaces_circle);
    tcase_add_test(tc, textpath_commit_keeps_circle);
    tcase_add_test(tc, textpath_resize_keeps_uncommitted_path);

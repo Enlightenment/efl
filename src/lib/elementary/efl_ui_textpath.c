@@ -553,6 +553,7 @@ _textpath_ellipsis_set(Eo *obj, Efl_Ui_Textpath_Data *pd, Eina_Bool enabled)
      {
         if (pd->user_style)
           {
+             eina_strbuf_replace_first(pd->user_style, "DEFAULT='ellipsis=1.0 ", "DEFAULT='");
              eina_strbuf_replace_first(pd->user_style, "DEFAULT='", "DEFAULT='ellipsis=1.0 ");
              edje_object_part_text_style_user_push(pd->text_obj, text_part,
                                                    eina_strbuf_string_get(pd->user_style));
@@ -591,7 +592,8 @@ _ellipsis_set(Efl_Ui_Textpath_Data *pd, Eo *obj)
 
    evas_object_textblock_size_native_get(tb, &w, &h);
    efl_gfx_hint_size_restricted_min_set(pd->text_obj, EINA_SIZE2D(w, h));
-   if (pd->ellipsis)
+   /* with no path yet there is nothing to cut the text to */
+   if (pd->ellipsis && (pd->total_length > 0))
      {
         if (w > pd->total_length)
           {
@@ -602,6 +604,9 @@ _ellipsis_set(Efl_Ui_Textpath_Data *pd, Eo *obj)
    efl_gfx_entity_size_set(pd->text_obj, EINA_SIZE2D(w,  h));
    _textpath_ellipsis_set(obj, pd, is_ellipsis);
 }
+
+static void _textpath_layout(Eo *obj, Efl_Ui_Textpath_Data *pd);
+static void _textpath_path_layout(Eo *obj, Efl_Ui_Textpath_Data *pd);
 
 /* The commands and points of the path as it is now. */
 static Eina_Binbuf *
@@ -665,7 +670,13 @@ _efl_ui_textpath_efl_gfx_path_commit(Eo *obj, Efl_Ui_Textpath_Data *pd)
    if (!elm_widget_is_legacy(obj) && !_path_is_circle(obj, pd))
      _circle_forget(obj, pd);
    _path_data_get(obj, pd);
-   _sizing_eval(obj, pd);
+   /* only an ellipsis depends on the path's length */
+   if (pd->ellipsis)
+     _ellipsis_set(pd, obj);
+   if (elm_widget_is_legacy(obj))
+     _sizing_eval(obj, pd);
+   else
+     _textpath_path_layout(obj, pd);
 }
 
 /* A circle elm_textpath_circle_set() placed keeps the center it was given. */
@@ -806,12 +817,11 @@ _path_start_angle_adjust(Eo *obj, Efl_Ui_Textpath_Data *pd)
    _path_centered_arc_set(obj, pd, offset_angle);
 }
 
-/* Everything that follows from the text and the path: the size of the text
- * object, a circle laid about the widget and where a centered text starts. */
+/* What follows from the path alone: a circle laid about the widget and where
+ * a centered text starts. */
 static void
-_textpath_layout(Eo *obj, Efl_Ui_Textpath_Data *pd)
+_textpath_path_layout(Eo *obj, Efl_Ui_Textpath_Data *pd)
 {
-   _ellipsis_set(pd, obj);
    /* a path the application is still building stays until its commit() */
    if (elm_widget_is_legacy(obj) || (pd->circle.radius <= 0) || _path_is_circle(obj, pd))
      {
@@ -821,6 +831,14 @@ _textpath_layout(Eo *obj, Efl_Ui_Textpath_Data *pd)
           _path_start_angle_adjust(obj, pd);
      }
    _sizing_eval(obj, pd);
+}
+
+/* Everything that follows from the text and the path. */
+static void
+_textpath_layout(Eo *obj, Efl_Ui_Textpath_Data *pd)
+{
+   _ellipsis_set(pd, obj);
+   _textpath_path_layout(obj, pd);
 }
 
 /* For what changes the text's size or shape without changing the text. */
@@ -1054,6 +1072,9 @@ _efl_ui_textpath_circular_set(Eo *obj, Efl_Ui_Textpath_Data *pd, double radius, 
    pd->circular = EINA_TRUE;
 
    _circle_path_build(obj, pd);
+   /* the new circle may hold more or less of the text */
+   if (pd->ellipsis)
+     _ellipsis_set(pd, obj);
    _path_start_angle_adjust(obj, pd);
    _sizing_eval(obj, pd);
 }
@@ -1171,6 +1192,8 @@ elm_textpath_circle_set(Eo *obj, double x, double y, double radius, double start
                            radius * 2,  start_angle, sweep_length);
 
    _circle_path_data_get(obj, pd);
+   if (pd->ellipsis)
+     _ellipsis_set(pd, obj);
    _path_start_angle_adjust(obj, pd);
    _sizing_eval(obj, pd);
 

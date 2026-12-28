@@ -119,10 +119,42 @@ EFL_START_TEST(elm_textpath_redraws_new_circle)
 }
 EFL_END_TEST
 
+static int
+_text_width_get(void)
+{
+   int w;
+
+   evas_object_geometry_get(_text_object_get(), NULL, NULL, &w, NULL);
+   return w;
+}
+
+EFL_START_TEST(elm_textpath_ellipsis_before_path)
+{
+   int full = _text_width_get();
+
+   elm_textpath_ellipsis_set(textpath, EINA_TRUE);
+   ck_assert_int_eq(_text_width_get(), full);
+
+   elm_textpath_circular_set(textpath, 80, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   ck_assert_int_eq(_text_width_get(), full);
+
+   elm_textpath_circular_set(textpath, 10, 0, EFL_UI_TEXTPATH_DIRECTION_CW);
+   ck_assert_int_gt(_text_width_get(), 0);
+   ck_assert_int_lt(_text_width_get(), 70);
+
+   efl_gfx_path_reset(textpath);
+   efl_gfx_path_append_move_to(textpath, 10, 50);
+   efl_gfx_path_append_line_to(textpath, 50, 50);
+   efl_gfx_path_commit(textpath);
+   ck_assert_int_eq(_text_width_get(), 40);
+}
+EFL_END_TEST
+
 void elm_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
    tcase_add_test(tc, elm_textpath_redraws_new_circle);
+   tcase_add_test(tc, elm_textpath_ellipsis_before_path);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);
 }
