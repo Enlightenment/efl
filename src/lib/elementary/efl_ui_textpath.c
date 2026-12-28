@@ -1119,16 +1119,30 @@ _efl_ui_textpath_ellipsis_get(const Eo *obj EINA_UNUSED, Efl_Ui_Textpath_Data *p
 /* Efl.Part begin */
 
 static Eina_Bool
-_part_is_efl_ui_textpath_part(const Eo *obj EINA_UNUSED, const char *part)
+_part_is_efl_ui_textpath_part(const Eo *obj, const char *part)
 {
-   //Use Efl.Ui.Widget's "background" and "shadow" parts
-   if (eina_streq(part, "background") || eina_streq(part, "shadow"))
-     return EINA_FALSE;
+   /* elm_textpath passes any name on to its theme */
+   if (elm_widget_is_legacy(obj))
+     return !eina_streq(part, "background") && !eina_streq(part, "shadow");
 
-   return EINA_TRUE;
+   return eina_streq(part, "text") || eina_streq(part, EFL_UI_TEXT_PART_NAME);
 }
 
-ELM_PART_OVERRIDE_PARTIAL(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data, _part_is_efl_ui_textpath_part)
+EOLIAN static Efl_Object *
+_efl_ui_textpath_efl_part_part_get(const Eo *obj, Efl_Ui_Textpath_Data *pd EINA_UNUSED, const char *part)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(part, NULL);
+   if (!_part_is_efl_ui_textpath_part(obj, part))
+     return efl_part_get(efl_super(obj, MY_CLASS), part);
+
+   /* "text" is the theme's "efl.text", also for what the widget keeps by part
+    * name, such as the text to translate */
+   if (!elm_widget_is_legacy(obj) && eina_streq(part, "text"))
+     part = EFL_UI_TEXT_PART_NAME;
+
+   return ELM_PART_IMPLEMENT(EFL_UI_TEXTPATH_PART_CLASS, obj, part);
+}
+
 ELM_PART_OVERRIDE_TEXT_SET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
 ELM_PART_OVERRIDE_TEXT_GET(efl_ui_textpath, EFL_UI_TEXTPATH, Efl_Ui_Textpath_Data)
 #include "efl_ui_textpath_part.eo.c"

@@ -2,6 +2,8 @@
 # include "elementary_config.h"
 #endif
 
+#define EFL_UI_L10N_PROTECTED
+
 #include <math.h>
 #include <Efl_Ui.h>
 #include <Elementary.h>
@@ -333,6 +335,17 @@ EFL_START_TEST(textpath_slice_number_range)
 }
 EFL_END_TEST
 
+EFL_START_TEST(textpath_part_names)
+{
+   efl_text_set(efl_part(textpath, "text"), TEXT);
+   ck_assert_str_eq(efl_text_get(textpath), TEXT);
+   ck_assert_str_eq(efl_text_get(efl_part(textpath, "text")), TEXT);
+
+   ck_assert_str_ne(efl_class_name_get(efl_part(textpath, "no.such.part")),
+                    "Efl.Ui.Textpath_Part");
+}
+EFL_END_TEST
+
 /* circular_set() needs no commit, and one does no harm */
 EFL_START_TEST(textpath_commit_keeps_circle)
 {
@@ -382,6 +395,18 @@ EFL_START_TEST(textpath_circle_points_in_widget_coordinates)
 }
 EFL_END_TEST
 
+/* "text" and "efl.text" are one part, with one text to translate */
+EFL_START_TEST(textpath_part_translatable_text)
+{
+   efl_ui_l10n_text_set(textpath, "widget", NULL);
+   efl_ui_l10n_text_set(efl_part(textpath, "text"), "part", NULL);
+   ck_assert_str_eq(efl_ui_l10n_text_get(textpath, NULL), "part");
+
+   efl_ui_l10n_translation_update(textpath);
+   ck_assert_str_eq(efl_text_get(textpath), "part");
+}
+EFL_END_TEST
+
 /* The same for the circle of elm_textpath_circle_set() and its centered
  * directions, which a new text starts elsewhere. */
 EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
@@ -421,6 +446,8 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_path_in_widget_coordinates);
    tcase_add_test(tc, textpath_circle_points_in_widget_coordinates);
    tcase_add_test(tc, textpath_slice_number_range);
+   tcase_add_test(tc, textpath_part_names);
+   tcase_add_test(tc, textpath_part_translatable_text);
    tcase_add_test(tc, textpath_redraws_new_circle);
    tcase_add_test(tc, textpath_redraws_new_path);
 }

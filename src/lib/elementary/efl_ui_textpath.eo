@@ -44,6 +44,9 @@ class @beta Efl.Ui.Textpath extends Efl.Ui.Layout_Base implements Efl.Text, Efl.
          }
       }
    }
+   parts {
+      text: Efl.Ui.Textpath_Part; [[The text laid along the path.]]
+   }
    implements {
       Efl.Object.constructor;
       Efl.Object.destructor;
