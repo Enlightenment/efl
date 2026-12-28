@@ -223,6 +223,36 @@ EFL_START_TEST(elm_textpath_path_after_circle_is_inset)
 }
 EFL_END_TEST
 
+static void
+_map_copy(int *coords, int count)
+{
+   const Evas_Map *map;
+   int i, z;
+
+   force_render(win);
+   map = evas_object_map_get(_text_object_get());
+   ck_assert_ptr_ne(map, NULL);
+   ck_assert_int_ge(evas_map_count_get(map), count);
+   for (i = 0; i < count; i++)
+     evas_map_point_coord_get(map, i, &coords[i * 2], &coords[(i * 2) + 1], &z);
+}
+
+/* The circle from 89 degrees begins with a piece under a pixel, up to 90, after
+ * which it is the circle from 90 degrees. */
+EFL_START_TEST(elm_textpath_circle_piece_under_a_pixel)
+{
+   int from_90[40 * 2], from_89[40 * 2];
+   int i;
+
+   elm_textpath_circular_set(textpath, 40, 90, EFL_UI_TEXTPATH_DIRECTION_CW);
+   _map_copy(from_90, 40);
+   elm_textpath_circular_set(textpath, 40, 89, EFL_UI_TEXTPATH_DIRECTION_CW);
+   _map_copy(from_89, 40);
+   for (i = 0; i < 40 * 2; i++)
+     ck_assert_int_eq(from_89[i], from_90[i]);
+}
+EFL_END_TEST
+
 void elm_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, textpath_setup, NULL);
@@ -230,6 +260,7 @@ void elm_test_textpath(TCase *tc)
    tcase_add_test(tc, elm_textpath_ellipsis_before_path);
    tcase_add_test(tc, elm_textpath_circle_path_without_inset);
    tcase_add_test(tc, elm_textpath_path_after_circle_is_inset);
+   tcase_add_test(tc, elm_textpath_circle_piece_under_a_pixel);
    tcase_add_test(tc, elm_textpath_slice_number_below_one);
    tcase_add_test(tc, elm_textpath_circular_direction);
    tcase_add_test(tc, elm_textpath_part_text_is_markup);

@@ -452,6 +452,40 @@ EFL_START_TEST(textpath_path_of_lines)
 }
 EFL_END_TEST
 
+/* A curve starts where it is, whatever came before it. */
+EFL_START_TEST(textpath_curve_after_line_or_move)
+{
+   const Evas_Map *map;
+   Evas_Object *text;
+   double u;
+   int i, k, x, y, z;
+
+   efl_text_set(textpath, TEXT);
+   for (k = 0; k < 2; k++)
+     {
+        efl_gfx_path_reset(textpath);
+        efl_gfx_path_append_move_to(textpath, 10, 100);
+        efl_gfx_path_append_line_to(textpath, 40, 100);
+        if (k) efl_gfx_path_append_move_to(textpath, 60, 100);
+        efl_gfx_path_append_cubic_to(textpath, 140, 250, 90, 100, 140, 150);
+        efl_gfx_path_commit(textpath);
+        force_render(win);
+        text = _text_object_get();
+        map = evas_object_map_get(text);
+        ck_assert_ptr_ne(map, NULL);
+        for (i = 0; i < evas_map_count_get(map); i++)
+          {
+             /* the points past the end of the text are left unused */
+             evas_map_point_image_uv_get(map, (i / 4 * 4) + 1, &u, NULL);
+             if (u <= 0) continue;
+             evas_map_point_coord_get(map, i, &x, &y, &z);
+             ck_assert_int_ge(x, 5);
+             ck_assert_int_ge(y, 80);
+          }
+     }
+}
+EFL_END_TEST
+
 /* The same for the circle of elm_textpath_circle_set() and its centered
  * directions, which a new text starts elsewhere. */
 EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
@@ -474,6 +508,51 @@ EFL_START_TEST(textpath_placed_circle_keeps_uncommitted_path)
 }
 EFL_END_TEST
 
+/* Points made of no direction are far outside of anything. */
+static void
+_assert_map_within_widget(void)
+{
+   const Evas_Map *map;
+   int i, x, y, z;
+
+   force_render(win);
+   map = evas_object_map_get(_text_object_get());
+   ck_assert_ptr_ne(map, NULL);
+   for (i = 0; i < evas_map_count_get(map); i++)
+     {
+        evas_map_point_coord_get(map, i, &x, &y, &z);
+        ck_assert_int_ge(x, 0);
+        ck_assert_int_le(x, 300);
+        ck_assert_int_ge(y, 0);
+        ck_assert_int_le(y, 300);
+     }
+}
+
+EFL_START_TEST(textpath_curve_under_a_pixel)
+{
+   int k;
+
+   efl_text_set(textpath, TEXT);
+   for (k = 0; k < 2; k++)
+     {
+        efl_gfx_path_reset(textpath);
+        efl_gfx_path_append_move_to(textpath, 10, 100);
+        if (k)
+          {
+             efl_gfx_path_append_line_to(textpath, 40, 100);
+          }
+        else
+          {
+             efl_gfx_path_append_move_to(textpath, 40, 100);
+          }
+        efl_gfx_path_append_cubic_to(textpath, 40.3, 100, 40.1, 100, 40.2, 100);
+        efl_gfx_path_append_cubic_to(textpath, 140, 250, 90, 100, 140, 150);
+        efl_gfx_path_commit(textpath);
+        _assert_map_within_widget();
+     }
+}
+EFL_END_TEST
+
 void efl_ui_test_textpath(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -492,6 +571,8 @@ void efl_ui_test_textpath(TCase *tc)
    tcase_add_test(tc, textpath_circle_points_in_widget_coordinates);
    tcase_add_test(tc, textpath_slice_number_range);
    tcase_add_test(tc, textpath_path_of_lines);
+   tcase_add_test(tc, textpath_curve_after_line_or_move);
+   tcase_add_test(tc, textpath_curve_under_a_pixel);
    tcase_add_test(tc, textpath_part_names);
    tcase_add_test(tc, textpath_part_translatable_text);
    tcase_add_test(tc, textpath_part_markup);

@@ -46,6 +46,7 @@ struct _Efl_Ui_Textpath_Segment
         Eina_Bezier bezier;
         Efl_Ui_Textpath_Line line;
      };
+   Eina_Bool joined : 1; /* a curve carrying on from the curve before it */
 };
 
 /* If you need to draw slices using Evas Line,
@@ -88,7 +89,7 @@ _rad_to_deg(double rad)
 
 static void
 _segment_draw(Efl_Ui_Textpath_Data *pd, int slice_no, double dt, double dist,
-              int w1, int cmp, Evas_Map *map, Eina_Bezier bezier,
+              int w1, int cmp, Evas_Map *map, Eina_Bezier bezier, Eina_Bool joined,
               int *last_x1, int *last_y1, int *last_x2, int *last_y2)
 {
    int i;
@@ -124,7 +125,7 @@ _segment_draw(Efl_Ui_Textpath_Data *pd, int slice_no, double dt, double dist,
    vec2.x = (-vec.x + px);
    vec2.y = (-vec.y + py);
 
-   if (cmp == 0)
+   if (!joined)
      {
         *last_x1 = (int) round(vec1.x + r.x);
         *last_y1 = (int) round(vec1.y + r.y);
@@ -383,7 +384,7 @@ _text_draw(Efl_Ui_Textpath_Data *pd)
              dist = (double)slice_value * dist / (double)slice_no;
 
              _segment_draw(pd, slice_no, dt, dist,
-                           w1, cur_map_point, map, seg->bezier,
+                           w1, cur_map_point, map, seg->bezier, seg->joined,
                            &last_x1, &last_y1, &last_x2, &last_y2);
              cur_map_point += slice_no * 4;
           }
@@ -442,6 +443,7 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
         int pos = -1;
         double px0 = 0.0, py0 = 0.0, ctrl_x0, ctrl_y0, ctrl_x1, ctrl_y1, px1, py1;
         Eina_Rect rect = EINA_RECT_ZERO();
+        Eina_Bool after_curve = EINA_FALSE;
 
         while (*cmd != EFL_GFX_PATH_COMMAND_TYPE_END)
           {
@@ -455,7 +457,7 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
              else if (*cmd == EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO)
                {
                   Eina_Bezier bz;
-                  double bx, by, bw, bh;
+                  double bx, by, bw, bh, length;
                   Eina_Rect brect;
 
                   pos++;
@@ -472,6 +474,23 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                   py1 = points[pos] + obj_pos.y;
 
                   eina_bezier_values_set(&bz, px0, py0, ctrl_x0, ctrl_y0, ctrl_x1, ctrl_y1, px1, py1);
+
+                  /* lengths are in whole pixels, and a curve of none has no
+                   * direction: the next one starts where this one did */
+                  length = eina_bezier_length_get(&bz);
+                  if (length < 1)
+                    {
+                       /* elm_textpath has always drawn the next one from its
+                        * own start, and its circles are cut in such pieces */
+                       if (elm_widget_is_legacy(obj))
+                         {
+                            px0 = px1;
+                            py0 = py1;
+                         }
+                       cmd++;
+                       continue;
+                    }
+
                   seg = malloc(sizeof(Efl_Ui_Textpath_Segment));
                   if (!seg)
                     {
@@ -480,9 +499,10 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                        py0 = py1;
                        continue;
                     }
-                  seg->length = eina_bezier_length_get(&bz);
+                  seg->length = length;
                   seg->bezier = bz;
                   seg->type = EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO;
+                  seg->joined = after_curve;
                   pd->segments = eina_inlist_append(pd->segments, EINA_INLIST_GET(seg));
                   pd->total_length += seg->length;
 
@@ -512,6 +532,7 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                        continue;
                     }
                   seg->type = EFL_GFX_PATH_COMMAND_TYPE_LINE_TO;
+                  seg->joined = EINA_FALSE;
                   seg->line.start.x = px0;
                   seg->line.start.y = py0;
                   seg->line.end.x = px1;
@@ -526,6 +547,7 @@ _path_data_get(Eo *obj, Efl_Ui_Textpath_Data *pd)
                   px0 = px1;
                   py0 = py1;
                }
+             after_curve = (*cmd == EFL_GFX_PATH_COMMAND_TYPE_CUBIC_TO);
              cmd++;
           }
      }
