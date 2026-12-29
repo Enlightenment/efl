@@ -236,6 +236,9 @@ _page_set_animation(void *data, const Efl_Event *event EINA_UNUSED)
 
    if (p >= 1.0) p = 1.0;
    p = ecore_animator_pos_map(p, ECORE_POS_MAP_ACCELERATE, 0.0, 0.0);
+   // its fixed point sine is not monotonic: a frame behind the one before reads
+   // as a move the other way, and the container gives up on it
+   if (p < pd->transition.progress) p = pd->transition.progress;
 
    pd->transition.progress = p;
 

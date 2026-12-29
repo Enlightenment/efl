@@ -1018,6 +1018,50 @@ EFL_START_TEST (efl_ui_spotlight_popped_page_hidden)
 }
 EFL_END_TEST
 
+static void
+_record_backward_frame(void *data, const Efl_Event *ev)
+{
+   double *frame = data, pos = *(double *)ev->info;
+
+   // the scroll goes from the second page down to the first
+   if (pos > frame[0]) frame[1] += 1;
+   frame[0] = pos;
+}
+
+// No frame of a scroll goes back from the one before it.
+EFL_START_TEST (efl_ui_spotlight_scroll_manager_frames)
+{
+   double frame[2] = { 1.0, 0.0 };
+   int ends = 0;
+   double start;
+   Eo *a = efl_add(WIDGET_CLASS, win);
+   int i;
+
+   efl_ui_spotlight_push(container, a);
+   efl_ui_spotlight_push(container, efl_add(WIDGET_CLASS, win));
+   efl_ui_spotlight_manager_set(container, efl_new(EFL_UI_SPOTLIGHT_SCROLL_MANAGER_CLASS));
+   efl_event_callback_add(container, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END,
+                          _count_transition, &ends);
+   efl_event_callback_add(efl_ui_spotlight_manager_get(container),
+                          EFL_UI_SPOTLIGHT_MANAGER_EVENT_POS_UPDATE,
+                          _record_backward_frame, frame);
+
+   // in the past, so that the frames to come are not in the future
+   start = ecore_time_get() - 1.0;
+   ecore_loop_time_set(start);
+   efl_ui_spotlight_active_element_set(container, a);
+   // the 500 ms of the move but the last one, 25 microseconds at a time
+   for (i = 1; i < 19960; i++)
+     {
+        ecore_loop_time_set(start + (i * 25e-6));
+        efl_event_callback_call(container, EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK, NULL);
+     }
+
+   ck_assert_int_eq((int)frame[1], 0);
+   ck_assert_int_eq(ends, 0);
+}
+EFL_END_TEST
+
 void efl_ui_test_spotlight(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -1050,4 +1094,5 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_scroll_manager_replaced);
    tcase_add_test(tc, efl_ui_spotlight_fade_manager_replaced);
    tcase_add_test(tc, efl_ui_spotlight_popped_page_hidden);
+   tcase_add_test(tc, efl_ui_spotlight_scroll_manager_frames);
 }
