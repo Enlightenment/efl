@@ -167,11 +167,23 @@ void eina_cpu_count_internal(void);
 /* Fork groups of eina, created by eina_fork_groups_init(). A module adds its
  * participants to the group of its lock nesting level. */
 extern Eina_Fork_Group *_eina_fork_group_log;
+extern Eina_Fork_Group *_eina_fork_group_mempool;
 
 Eina_Bool eina_fork_groups_init(void);
 Eina_Bool eina_fork_groups_shutdown(void);
 Eina_Bool eina_log_fork_init(void);
 void eina_log_fork_shutdown(void);
+
+/* Participant callbacks for a spinlock given as data: take it before the
+ * fork, release it in the parent, re-create it in the child. */
+void eina_fork_spinlock_prepare(void *spinlock);
+void eina_fork_spinlock_parent(void *spinlock);
+void eina_fork_spinlock_child(void *spinlock);
+
+/* Same for a non recursive Eina_Lock. */
+void eina_fork_lock_prepare(void *lock);
+void eina_fork_lock_parent(void *lock);
+void eina_fork_lock_child(void *lock);
 
 Eina_Bool eina_file_mmap_faulty(void *addr, long page_size);
 

@@ -826,6 +826,45 @@ EFL_START_TEST(eina_test_fork_log_print_cb)
 }
 EFL_END_TEST
 
+static void
+_mempool_op(void *data, unsigned int i)
+{
+   Eina_Mempool *mp = data;
+   void *items[4];
+   unsigned int j;
+
+   for (j = 0; j < 4; j++)
+     {
+        items[j] = eina_mempool_malloc(mp, 32);
+     }
+   for (j = 0; j < 4; j++)
+     {
+        eina_mempool_free(mp, items[(j + i) % 4]);
+     }
+}
+
+static void
+_mempool_busy_run(const char *backend)
+{
+   Eina_Mempool *mp;
+
+   mp = eina_mempool_add(backend, "fork_test", NULL, 32, 64);
+   ck_assert_ptr_nonnull(mp);
+   ck_assert_uint_eq(_busy_fork_run(_mempool_op, mp), FORK_BUSY_FORKS);
+   eina_mempool_del(mp);
+}
+
+EFL_START_TEST(eina_test_fork_mempool_busy)
+{
+   _mempool_busy_run("chained_mempool");
+}
+EFL_END_TEST
+
+EFL_START_TEST(eina_test_fork_one_big_mempool_busy)
+{
+   _mempool_busy_run("one_big");
+}
+EFL_END_TEST
 #endif
 
 void
@@ -846,5 +885,7 @@ eina_test_fork(TCase *tc)
    tcase_add_test(tc, eina_test_fork_nested);
    tcase_add_test(tc, eina_test_fork_log_busy);
    tcase_add_test(tc, eina_test_fork_log_print_cb);
+   tcase_add_test(tc, eina_test_fork_mempool_busy);
+   tcase_add_test(tc, eina_test_fork_one_big_mempool_busy);
 #endif
 }

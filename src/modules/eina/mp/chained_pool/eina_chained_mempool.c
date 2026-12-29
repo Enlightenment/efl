@@ -91,6 +91,7 @@ struct _Chained_Mempool
    Eina_Inlist *first;
    Eina_Rbtree *root;
    const char *name;
+   Eina_Fork_Participant *fork_participant;
    unsigned int item_alloc;
    unsigned int pool_size;
    unsigned int alloc_size;
@@ -723,6 +724,19 @@ eina_chained_mempool_init(const char *context,
 #endif
    mp->first_fill = NULL;
    eina_spinlock_new(&mp->mutex);
+   /* Lock: mp->mutex. Bounded: held around pool bookkeeping, malloc and
+    * mmap, and the logger, bounded by its print callback contract. */
+   mp->fork_participant = eina_fork_spinlock_participant_add(_eina_fork_group_mempool,
+                                                             &mp->mutex);
+   if (!mp->fork_participant)
+     {
+        eina_spinlock_free(&mp->mutex);
+#ifndef NVALGRIND
+        VALGRIND_DESTROY_MEMPOOL(mp);
+#endif
+        free(mp);
+        return NULL;
+     }
 
    return mp;
 }
@@ -760,6 +774,7 @@ eina_chained_mempool_shutdown(void *data)
    VALGRIND_DESTROY_MEMPOOL(mp);
 #endif
 
+   eina_fork_participant_del(mp->fork_participant);
    eina_spinlock_free(&mp->mutex);
 
    free(mp);

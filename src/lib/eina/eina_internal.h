@@ -151,6 +151,29 @@ EINA_API Eina_Fork_Participant *eina_fork_participant_add(Eina_Fork_Group *group
 EINA_API void eina_fork_participant_del(Eina_Fork_Participant *p);
 
 /**
+ * Adds a participant to @p group for one lock, a non recursive @p lock that
+ * is taken before the fork, released in the parent and made anew with
+ * eina_lock_fork_reinit() in the child. See eina_fork_participant_add().
+ *
+ * Internal function. Do not use.
+ *
+ * @internal
+ */
+EINA_API Eina_Fork_Participant *eina_fork_lock_participant_add(Eina_Fork_Group *group,
+                                                              Eina_Lock *lock);
+
+/**
+ * Same as eina_fork_lock_participant_add() for @p spinlock, made anew with
+ * eina_spinlock_fork_reinit() in the child.
+ *
+ * Internal function. Do not use.
+ *
+ * @internal
+ */
+EINA_API Eina_Fork_Participant *eina_fork_spinlock_participant_add(Eina_Fork_Group *group,
+                                                                  Eina_Spinlock *spinlock);
+
+/**
  * Runs the prepare callbacks, newest group first, before a fork. Holds the
  * registry lock until eina_fork_parent() or eina_fork_child().
  *

@@ -110,6 +110,62 @@ log_fail:
    return EINA_FALSE;
 }
 
+void
+eina_fork_spinlock_prepare(void *spinlock)
+{
+   eina_spinlock_take(spinlock);
+}
+
+void
+eina_fork_spinlock_parent(void *spinlock)
+{
+   eina_spinlock_release(spinlock);
+}
+
+void
+eina_fork_spinlock_child(void *spinlock)
+{
+   eina_spinlock_fork_reinit(spinlock);
+}
+
+void
+eina_fork_lock_prepare(void *lock)
+{
+   eina_lock_take(lock);
+}
+
+void
+eina_fork_lock_parent(void *lock)
+{
+   eina_lock_release(lock);
+}
+
+void
+eina_fork_lock_child(void *lock)
+{
+   eina_lock_fork_reinit(lock, EINA_FALSE);
+}
+
+EINA_API Eina_Fork_Participant *
+eina_fork_lock_participant_add(Eina_Fork_Group *group, Eina_Lock *lock)
+{
+   return eina_fork_participant_add(group,
+                                    eina_fork_lock_prepare,
+                                    eina_fork_lock_parent,
+                                    eina_fork_lock_child,
+                                    lock);
+}
+
+EINA_API Eina_Fork_Participant *
+eina_fork_spinlock_participant_add(Eina_Fork_Group *group, Eina_Spinlock *spinlock)
+{
+   return eina_fork_participant_add(group,
+                                    eina_fork_spinlock_prepare,
+                                    eina_fork_spinlock_parent,
+                                    eina_fork_spinlock_child,
+                                    (void *)spinlock);
+}
+
 /*
  * Lock nesting of eina, from the innermost lock to the outermost.
  *
@@ -130,14 +186,21 @@ log_fail:
  * held across a write to the efl_debugd socket, so a fork may wait for a
  * stalled daemon, and in the child an error logged before the debug group
  * is made anew may wait for a debug spinlock another thread held.
+ *
+ * mempool: a mempool lock is held while calling malloc(), mmap() and the
+ * logger only. No other eina lock is taken under it, and eina_list users
+ * allocate from mempools under any other lock, so the mempool group comes
+ * right after the log one.
  */
 Eina_Fork_Group *_eina_fork_group_log = NULL;
+Eina_Fork_Group *_eina_fork_group_mempool = NULL;
 
 Eina_Bool
 eina_fork_groups_init(void)
 {
    _eina_fork_group_log = eina_fork_group_add("eina.log");
-   if (!_eina_fork_group_log)
+   _eina_fork_group_mempool = eina_fork_group_add("eina.mempool");
+   if (!_eina_fork_group_log || !_eina_fork_group_mempool)
      goto fail;
    if (!eina_log_fork_init())
      goto fail;
@@ -151,9 +214,10 @@ fail:
 Eina_Bool
 eina_fork_groups_shutdown(void)
 {
-   if (!_eina_fork_group_log) return EINA_TRUE;
-   eina_log_fork_shutdown();
-   eina_fork_group_del(_eina_fork_group_log);
+   if (_eina_fork_group_log) eina_log_fork_shutdown();
+   if (_eina_fork_group_mempool) eina_fork_group_del(_eina_fork_group_mempool);
+   if (_eina_fork_group_log) eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_mempool = NULL;
    _eina_fork_group_log = NULL;
    return EINA_TRUE;
 }
