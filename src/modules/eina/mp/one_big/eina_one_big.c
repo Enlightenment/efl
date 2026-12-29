@@ -164,6 +164,7 @@ eina_one_big_free(void *data, void *ptr)
 
 #ifndef NVALGRIND
         VALGRIND_MAKE_MEM_NOACCESS(ptr, pool->item_size);
+        VALGRIND_MEMPOOL_FREE(pool, ptr);
 #endif
      }
    else

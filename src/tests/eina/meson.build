@@ -71,7 +71,7 @@ eina_test_builtin_lib = static_library('eina_test_builtin',
 eina_test_exe = executable('eina_suite',
   include_directories : config_dir,
   sources : eina_test_src,
-  dependencies: [m, check, eina],
+  dependencies: [m, check, eina, valgrind],
   link_with : eina_test_builtin_lib,
   c_args : [
   '-DTESTS_WD="`pwd`"',

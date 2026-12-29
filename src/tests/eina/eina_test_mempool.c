@@ -22,6 +22,10 @@
 
 #include <Eina.h>
 
+#ifndef NVALGRIND
+# include <memcheck.h>
+#endif
+
 #include "eina_suite.h"
 
 static void
@@ -115,6 +119,53 @@ EFL_START_TEST(eina_mempool_one_big)
 EFL_END_TEST
 #endif
 
+#ifdef EINA_BUILD_ONE_BIG
+#define ONE_BIG_REUSE_ITEMS 8
+
+/* Items given back and handed out again: under valgrind, an item that was
+ * not told free is told allocated twice, and memcheck aborts at its next
+ * leak check. */
+EFL_START_TEST(eina_mempool_one_big_reuse)
+{
+   Eina_Mempool *mp;
+   int *first[ONE_BIG_REUSE_ITEMS];
+   int *again[ONE_BIG_REUSE_ITEMS];
+   int i;
+   int j;
+
+   mp = eina_mempool_add("one_big", "test", NULL, sizeof(int), 16);
+   fail_if(!mp);
+   for (i = 0; i < ONE_BIG_REUSE_ITEMS; i++)
+     {
+        first[i] = eina_mempool_malloc(mp, sizeof(int));
+        fail_if(!first[i]);
+     }
+   for (i = 0; i < ONE_BIG_REUSE_ITEMS; i++)
+     {
+        eina_mempool_free(mp, first[i]);
+     }
+   for (i = 0; i < ONE_BIG_REUSE_ITEMS; i++)
+     {
+        again[i] = eina_mempool_malloc(mp, sizeof(int));
+        fail_if(!again[i]);
+        *again[i] = i;
+        for (j = 0; j < i; j++)
+          {
+             ck_assert_ptr_ne(again[i], again[j]);
+          }
+     }
+#ifndef NVALGRIND
+   VALGRIND_DO_LEAK_CHECK;
+#endif
+   for (i = 0; i < ONE_BIG_REUSE_ITEMS; i++)
+     {
+        eina_mempool_free(mp, again[i]);
+     }
+   eina_mempool_del(mp);
+}
+EFL_END_TEST
+#endif
+
 void
 eina_test_mempool(TCase *tc)
 {
@@ -126,5 +177,6 @@ eina_test_mempool(TCase *tc)
 #endif
 #ifdef EINA_BUILD_ONE_BIG
    tcase_add_test(tc, eina_mempool_one_big);
+   tcase_add_test(tc, eina_mempool_one_big_reuse);
 #endif
 }
