@@ -1622,112 +1622,118 @@ EFL_START_TEST (efl_ui_spotlight_tap_during_scroll)
 }
 EFL_END_TEST
 
+typedef struct {
+   Efl_Ui_Spotlight_Transition_Event starts[4], ends[4];
+   int started, ended;
+} Moves;
+
 static void
-_watch_ends(Eo *c, int *starts, Ends *e)
+_record_move(void *data, const Efl_Event *ev)
 {
-   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START, _count_transition, starts);
-   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, _record_end, e);
-}
+   Moves *m = data;
+   Efl_Ui_Spotlight_Transition_Event *te = ev->info;
 
-// A drag released on the page a pop is taking out comes to rest.
-EFL_START_TEST (efl_ui_spotlight_drag_to_popped_page)
-{
-   Pop_Result res = { 0 };
-   Ends e = { 0 };
-   int starts = 0;
-   Eo *p[3];
-   Eo *c = _sized_spotlight(EFL_UI_PAGER_CLASS, p, 3);
-   Evas *evas = evas_object_evas_get(win);
-   int w = efl_gfx_entity_size_get(c).w;
-
-   _watch_ends(c, &starts, &e);
-   _pop(c, EINA_FALSE, &res);
-   suite_main_loop_begin_for(0.1);
-   evas_event_feed_mouse_move(evas, 190, 100, 1, NULL);
-   evas_event_feed_mouse_down(evas, 1, 0, 2, NULL);
-   evas_event_feed_mouse_move(evas, 100, 100, 3, NULL);
-   evas_event_feed_mouse_move(evas, 190 - ((w * 7) / 10), 100, 4, NULL);
-   evas_event_feed_mouse_up(evas, 1, 0, 5, NULL);
-   suite_main_loop_begin_for(1.0);
-
-   ck_assert(res.done);
-   ck_assert_int_eq(efl_content_count(c), 2);
-   ck_assert_int_le(abs(_offset(c, p[1])), 1);
-   // no button is held
-   evas_event_feed_mouse_move(evas, 60, 100, 6, NULL);
-   ck_assert_int_le(abs(_offset(c, p[1])), 1);
-}
-EFL_END_TEST
-
-// Setting the page a pop is taking out leaves the pop's page shown.
-EFL_START_TEST (efl_ui_spotlight_set_popped_page)
-{
-   FOR_ANIMATED_SPOTLIGHTS(k)
+   if (ev->desc == EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START)
      {
-        Pop_Result res = { 0 };
-        Ends e = { 0 };
-        int starts = 0;
+        ck_assert_int_lt(m->started, 4);
+        m->starts[m->started++] = *te;
+     }
+   else
+     {
+        ck_assert_int_lt(m->ended, 4);
+        m->ends[m->ended++] = *te;
+     }
+}
+
+static void
+_ck_move(const Efl_Ui_Spotlight_Transition_Event *ev, int from, int to)
+{
+   ck_assert_int_eq(ev->from, from);
+   ck_assert_int_eq(ev->to, to);
+}
+
+// A switch made while the pages scroll goes on from where they are.
+EFL_START_TEST (efl_ui_spotlight_switch_during_scroll)
+{
+   // the page shown first, then the two switched to, one during the other
+   const int ways[][3] = { { 0, 1, 2 }, { 2, 0, 1 }, { 0, 1, 0 } };
+
+   for (int w = 0; w < 3; w++)
+     {
+        Moves m = { 0 };
         Eo *p[3];
-        Eo *c = _animated_spotlight(classes[k], p, 3);
+        Eo *c = _animated_spotlight(EFL_UI_PAGER_CLASS, p, 3);
 
-        _watch_ends(c, &starts, &e);
-        _pop(c, EINA_FALSE, &res);
-        suite_main_loop_begin_for(0.1);
-        efl_ui_spotlight_active_element_set(c, p[2]);
+        efl_ui_spotlight_active_element_set(c, p[ways[w][0]]);
         suite_main_loop_begin_for(0.8);
+        efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START, _record_move, &m);
+        efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, _record_move, &m);
+        efl_ui_spotlight_active_element_set(c, p[ways[w][1]]);
+        suite_main_loop_begin_for(0.25);
+        efl_ui_spotlight_active_element_set(c, p[ways[w][2]]);
+        suite_main_loop_begin_for(0.05);
+        ck_assert_int_eq(m.ended, 1);
+        suite_main_loop_begin_for(1.5);
 
-        ck_assert(res.done);
-        ck_assert_int_eq(efl_content_count(c), 2);
-        ck_assert_ptr_eq(efl_ui_spotlight_active_element_get(c), p[1]);
+        ck_assert_int_eq(m.started, 2);
+        ck_assert_int_eq(m.ended, 2);
+        _ck_move(&m.starts[1], ways[w][1], ways[w][2]);
+        _ck_move(&m.ends[1], ways[w][1], ways[w][2]);
         efl_del(c);
      }
 }
 EFL_END_TEST
 
-// Setting the page a pop goes to, mid way, ends the new transition too.
-EFL_START_TEST (efl_ui_spotlight_set_pop_destination)
+// The page a cut short scroll was leaving can go.
+EFL_START_TEST (efl_ui_spotlight_unpack_behind_switch_during_scroll)
 {
-   Pop_Result res = { 0 };
-   Ends e = { 0 };
-   int starts = 0;
+   Moves m = { 0 };
    Eo *p[3];
-   Eo *c = _animated_stack(p, 3);
+   Eo *c = _animated_spotlight(EFL_UI_PAGER_CLASS, p, 3);
 
-   _watch_ends(c, &starts, &e);
-   _pop(c, EINA_FALSE, &res);
-   suite_main_loop_begin_for(0.1);
-   efl_ui_spotlight_active_element_set(c, p[1]);
+   efl_ui_spotlight_active_element_set(c, p[0]);
    suite_main_loop_begin_for(0.8);
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START, _record_move, &m);
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, _record_move, &m);
+   efl_ui_spotlight_active_element_set(c, p[1]);
+   suite_main_loop_begin_for(0.25);
+   efl_ui_spotlight_active_element_set(c, p[2]);
+   efl_pack_unpack(c, p[0]);
+   efl_del(p[0]);
+   suite_main_loop_begin_for(0.05);
+   ck_assert_int_eq(m.ended, 1);
+   suite_main_loop_begin_for(1.5);
 
-   ck_assert(res.done);
-   ck_assert_int_eq(starts, e.ends);
+   ck_assert_int_eq(m.started, 2);
+   ck_assert_int_eq(m.ended, 2);
+   _ck_move(&m.ends[1], 0, 1);
 }
 EFL_END_TEST
 
-// What a manager tells while a pop takes its page out is not lost on it.
-EFL_START_TEST (efl_ui_spotlight_set_shown_after_plain_pop)
+// A page popped while the pages scroll stays until they are there.
+EFL_START_TEST (efl_ui_spotlight_pop_during_scroll)
 {
+   Moves m = { 0 };
    Pop_Result res = { 0 };
-   Ends e = { 0 };
-   int starts = 0;
-   Eo *c = efl_add(EFL_UI_SPOTLIGHT_CONTAINER_CLASS, win);
-   Eo *p[2];
+   Eo *p[3];
+   Eo *c = _animated_spotlight(EFL_UI_PAGER_CLASS, p, 3);
 
-   efl_content_set(win, c);
-   for (int i = 0; i < 2; i++)
-     {
-        p[i] = efl_add(WIDGET_CLASS, win);
-        efl_pack_end(c, p[i]);
-     }
-   suite_main_loop_begin_for(0.05);
-   _watch_ends(c, &starts, &e);
-   _pop(c, EINA_FALSE, &res);
-   suite_main_loop_begin_for(0.1);
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START, _record_move, &m);
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, _record_move, &m);
    efl_ui_spotlight_active_element_set(c, p[1]);
-   suite_main_loop_begin_for(0.1);
+   suite_main_loop_begin_for(0.25);
+   _pop(c, EINA_FALSE, &res);
+   suite_main_loop_begin_for(0.05);
+   ck_assert_int_eq(efl_content_count(c), 3);
+   ck_assert(!res.done);
+   suite_main_loop_begin_for(1.5);
 
    ck_assert(res.done);
-   ck_assert_int_eq(starts, e.ends);
+   ck_assert_ptr_eq(res.page, p[1]);
+   ck_assert_int_eq(efl_content_count(c), 2);
+   ck_assert_int_eq(m.started, 2);
+   ck_assert_int_eq(m.ended, 2);
+   _ck_move(&m.ends[1], 1, 0);
 }
 EFL_END_TEST
 
@@ -1823,6 +1829,117 @@ EFL_START_TEST (efl_ui_spotlight_drag_released_on_a_page)
 EFL_END_TEST
 
 static void
+_watch_ends(Eo *c, int *starts, Ends *e)
+{
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_START, _count_transition, starts);
+   efl_event_callback_add(c, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, _record_end, e);
+}
+
+// A drag released on the page a pop is taking out comes to rest.
+EFL_START_TEST (efl_ui_spotlight_drag_to_popped_page)
+{
+   Pop_Result res = { 0 };
+   Ends e = { 0 };
+   int starts = 0;
+   Eo *p[3];
+   Eo *c = _sized_spotlight(EFL_UI_PAGER_CLASS, p, 3);
+   Evas *evas = evas_object_evas_get(win);
+   int w = efl_gfx_entity_size_get(c).w;
+
+   _watch_ends(c, &starts, &e);
+   _pop(c, EINA_FALSE, &res);
+   suite_main_loop_begin_for(0.1);
+   evas_event_feed_mouse_move(evas, 190, 100, 1, NULL);
+   evas_event_feed_mouse_down(evas, 1, 0, 2, NULL);
+   evas_event_feed_mouse_move(evas, 100, 100, 3, NULL);
+   evas_event_feed_mouse_move(evas, 190 - ((w * 7) / 10), 100, 4, NULL);
+   evas_event_feed_mouse_up(evas, 1, 0, 5, NULL);
+   suite_main_loop_begin_for(1.0);
+
+   ck_assert(res.done);
+   ck_assert_int_eq(efl_content_count(c), 2);
+   ck_assert_int_eq(starts, e.ends);
+   ck_assert_int_le(abs(_offset(c, p[1])), 1);
+   // no button is held
+   evas_event_feed_mouse_move(evas, 60, 100, 6, NULL);
+   ck_assert_int_le(abs(_offset(c, p[1])), 1);
+}
+EFL_END_TEST
+
+// Setting the page a pop is taking out leaves the pop's page shown.
+EFL_START_TEST (efl_ui_spotlight_set_popped_page)
+{
+   FOR_ANIMATED_SPOTLIGHTS(k)
+     {
+        Pop_Result res = { 0 };
+        Ends e = { 0 };
+        int starts = 0;
+        Eo *p[3];
+        Eo *c = _animated_spotlight(classes[k], p, 3);
+
+        _watch_ends(c, &starts, &e);
+        _pop(c, EINA_FALSE, &res);
+        suite_main_loop_begin_for(0.1);
+        efl_ui_spotlight_active_element_set(c, p[2]);
+        suite_main_loop_begin_for(0.8);
+
+        ck_assert(res.done);
+        ck_assert_int_eq(efl_content_count(c), 2);
+        ck_assert_ptr_eq(efl_ui_spotlight_active_element_get(c), p[1]);
+        ck_assert_int_eq(starts, e.ends);
+        efl_del(c);
+     }
+}
+EFL_END_TEST
+
+// Setting the page a pop goes to, mid way, ends the new transition too.
+EFL_START_TEST (efl_ui_spotlight_set_pop_destination)
+{
+   Pop_Result res = { 0 };
+   Ends e = { 0 };
+   int starts = 0;
+   Eo *p[3];
+   Eo *c = _animated_stack(p, 3);
+
+   _watch_ends(c, &starts, &e);
+   _pop(c, EINA_FALSE, &res);
+   suite_main_loop_begin_for(0.1);
+   efl_ui_spotlight_active_element_set(c, p[1]);
+   suite_main_loop_begin_for(0.8);
+
+   ck_assert(res.done);
+   ck_assert_int_eq(starts, e.ends);
+}
+EFL_END_TEST
+
+// What a manager tells while a pop takes its page out is not lost on it.
+EFL_START_TEST (efl_ui_spotlight_set_shown_after_plain_pop)
+{
+   Pop_Result res = { 0 };
+   Ends e = { 0 };
+   int starts = 0;
+   Eo *c = efl_add(EFL_UI_SPOTLIGHT_CONTAINER_CLASS, win);
+   Eo *p[2];
+
+   efl_content_set(win, c);
+   for (int i = 0; i < 2; i++)
+     {
+        p[i] = efl_add(WIDGET_CLASS, win);
+        efl_pack_end(c, p[i]);
+     }
+   suite_main_loop_begin_for(0.05);
+   _watch_ends(c, &starts, &e);
+   _pop(c, EINA_FALSE, &res);
+   suite_main_loop_begin_for(0.1);
+   efl_ui_spotlight_active_element_set(c, p[1]);
+   suite_main_loop_begin_for(0.1);
+
+   ck_assert(res.done);
+   ck_assert_int_eq(starts, e.ends);
+}
+EFL_END_TEST
+
+static void
 _pop_twice_on_end_cb(void *data, const Efl_Event *ev)
 {
    Handler *h = data;
@@ -1851,6 +1968,61 @@ _four_page_spotlight(const Efl_Class *klass, Eo **pages, int shown)
    suite_main_loop_begin_for(0.05);
    return c;
 }
+
+// A scroll goes on from where a page that left has moved it to.
+EFL_START_TEST (efl_ui_spotlight_push_after_unpack_between)
+{
+   const double delays[] = { 0.15, 0.25, 0.4 };
+
+   for (int d = 0; d < 3; d++)
+     {
+        Ends e = { 0 };
+        int starts = 0;
+        Eo *p[4];
+        Eo *c = _four_page_spotlight(EFL_UI_PAGER_CLASS, p, 0);
+
+        _watch_ends(c, &starts, &e);
+        efl_ui_spotlight_active_element_set(c, p[2]);
+        suite_main_loop_begin_for(delays[d]);
+        efl_pack_unpack(c, p[1]);
+        efl_ui_spotlight_push(c, efl_add(WIDGET_CLASS, win));
+        suite_main_loop_begin_for(1.0);
+
+        ck_assert_int_eq(starts, e.ends);
+        efl_del(c);
+        efl_del(p[1]);
+     }
+}
+EFL_END_TEST
+
+// A scroll goes on from where a page that came has moved it to.
+EFL_START_TEST (efl_ui_spotlight_pop_after_pack_between)
+{
+   const double delays[] = { 0.15, 0.25, 0.4 };
+
+   for (int d = 0; d < 3; d++)
+     {
+        Pop_Result res = { 0 };
+        Ends e = { 0 };
+        int starts = 0;
+        Eo *p[4];
+        Eo *c = _four_page_spotlight(EFL_UI_PAGER_CLASS, p, 3);
+
+        _watch_ends(c, &starts, &e);
+        efl_ui_spotlight_active_element_set(c, p[1]);
+        suite_main_loop_begin_for(delays[d]);
+        efl_pack_at(c, efl_add(WIDGET_CLASS, win), 2);
+        _pop(c, EINA_FALSE, &res);
+        suite_main_loop_begin_for(0.05);
+        ck_assert(!res.done);
+        suite_main_loop_begin_for(1.0);
+
+        ck_assert(res.done);
+        ck_assert_int_eq(starts, e.ends);
+        efl_del(c);
+     }
+}
+EFL_END_TEST
 
 // Two pops asked for while the page shown is being unpacked both settle.
 EFL_START_TEST (efl_ui_spotlight_end_handler_pops_during_unpack)
@@ -1959,6 +2131,7 @@ void efl_ui_test_spotlight(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_pop_pages_changed);
    tcase_add_test(tc, efl_ui_spotlight_pack_during_switch);
    tcase_add_test(tc, efl_ui_spotlight_indices_during_switch);
+   tcase_add_test(tc, efl_ui_spotlight_switch_during_scroll);
    tcase_add_test(tc, efl_ui_spotlight_drag_to_popped_page);
    tcase_add_test(tc, efl_ui_spotlight_set_popped_page);
    tcase_add_test(tc, efl_ui_spotlight_set_pop_destination);
@@ -1980,9 +2153,13 @@ void efl_ui_test_spotlight_moves(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_pack_during_drag);
    tcase_add_test(tc, efl_ui_spotlight_indicator_position_during_switch);
    tcase_add_test(tc, efl_ui_spotlight_tap_during_scroll);
+   tcase_add_test(tc, efl_ui_spotlight_unpack_behind_switch_during_scroll);
+   tcase_add_test(tc, efl_ui_spotlight_pop_during_scroll);
    tcase_add_test(tc, efl_ui_spotlight_push_and_pop_at_once);
    tcase_add_test(tc, efl_ui_spotlight_switch_and_back_at_once);
    tcase_add_test(tc, efl_ui_spotlight_drag_released_on_a_page);
+   tcase_add_test(tc, efl_ui_spotlight_push_after_unpack_between);
+   tcase_add_test(tc, efl_ui_spotlight_pop_after_pack_between);
    tcase_add_test(tc, efl_ui_spotlight_end_handler_pops_during_unpack);
    tcase_add_test(tc, efl_ui_spotlight_pop_during_unpack_rejected);
 }

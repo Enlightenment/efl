@@ -396,6 +396,8 @@ static double
 _index_shifted(double value, int index, int step)
 {
    if (value >= index + (step < 0)) return value + step;
+   // a position between the page removed and the next one goes to the latter
+   if ((step < 0) && (value > index)) return index;
    return value;
 }
 
@@ -613,7 +615,11 @@ _active_element_set(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Ui_Widget 
    // a transition
    else if (running || pd->show_request.active || (new_page != pd->curr.page))
      {
-        _transition_start(obj, pd, before, index, before);
+        double start = before;
+
+        // a switch made mid move goes on from where the manager is
+        if (fabs(pd->position - index) > fabs(start - index)) start = pd->position;
+        _transition_start(obj, pd, before, index, start);
      }
 
    pd->curr.page = new_page;

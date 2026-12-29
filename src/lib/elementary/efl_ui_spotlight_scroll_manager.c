@@ -204,15 +204,29 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_bind(Eo *obj, Efl_Ui_S
      }
 }
 
+/* Makes a scroll that runs go on to its page from position, where it is now. */
+static void
+_scroll_rebase(Efl_Ui_Spotlight_Scroll_Manager_Data *pd, double position)
+{
+   double p = pd->transition.progress;
+
+   pd->transition.from = (position - (pd->transition.to * p)) / (1.0 - p);
+}
+
 EOLIAN static void
 _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_add(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index)
 {
+   Eina_Bool scrolling = pd->transition.active && !pd->mouse_move.active;
+   double position = pd->transition.from + ((pd->transition.to - pd->transition.from) * pd->transition.progress);
+
+   if (index <= position) position += 1;
    // a scroll that runs keeps to its pages
    if (index <= pd->transition.from) pd->transition.from += 1;
    if (index <= pd->transition.to) pd->transition.to++;
    if (index <= pd->mouse_move.from) pd->mouse_move.from++;
    // a drag has no page it goes to: one page width is one page
    if (pd->mouse_move.active) pd->transition.to = pd->transition.from + 1;
+   if (scrolling) _scroll_rebase(pd, position);
 
    efl_key_data_set(subobj, "_elm_leaveme", pd->container);
    efl_gfx_entity_visible_set(subobj, EINA_TRUE);
@@ -227,9 +241,15 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_add(Eo *obj EI
 EOLIAN static void
 _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_del(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index)
 {
-   if (index < pd->transition.from) pd->transition.from -= 1;
+   Eina_Bool scrolling = pd->transition.active && !pd->mouse_move.active;
+   double position = pd->transition.from + ((pd->transition.to - pd->transition.from) * pd->transition.progress);
+
+   if (index < position) position = MAX(position - 1, index);
+   // from is between two pages when a switch cut another short
+   if (index < pd->transition.from) pd->transition.from = MAX(pd->transition.from - 1, index);
    if (index < pd->transition.to) pd->transition.to--;
    if (index < pd->mouse_move.from) pd->mouse_move.from--;
+   if (scrolling) _scroll_rebase(pd, position);
 
    efl_key_data_set(subobj, "_elm_leaveme", NULL);
    efl_canvas_object_clipper_set(subobj, NULL);
@@ -281,8 +301,9 @@ _animation_request_switch(Eo *obj, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, int
    //if there is a ongoing transition, try to guess a better time, and try copy over the position where we are right now
    if (pd->transition.active || pd->mouse_move.active)
      {
-        pd->transition.from = MIN(pd->transition.from, pd->transition.to) + pd->transition.progress;
+        pd->transition.from += (pd->transition.to - pd->transition.from) * pd->transition.progress;
         pd->transition.max_time = MIN(MAX(fabs(pd->transition.progress), 0.2), 0.5f);
+        pd->transition.progress = 0.0;
         pd->mouse_move.active = EINA_FALSE;
      }
    else
