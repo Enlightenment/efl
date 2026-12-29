@@ -120,6 +120,7 @@ struct _Message
 struct _Efl_Loop_Data
 {
    double               loop_time;
+   double               loop_time_read; // the loop time as last handed out
 
    Efl_Loop_Message_Handler *future_message_handler;
 

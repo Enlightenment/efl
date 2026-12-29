@@ -2,6 +2,8 @@
 #include <config.h>
 #endif
 
+#define EFL_LOOP_PROTECTED
+
 #include <math.h>
 #ifndef _WIN32
 # include <dirent.h>
@@ -181,6 +183,114 @@ _tick_give_up_cb(void *data)
    ecore_main_loop_quit();
    return EINA_FALSE;
 }
+
+static int aligned_ticks = 0;
+
+static Eina_Bool
+_aligned_tick_cb(void *data)
+{
+   double ft = *(double *)data;
+   double off = fmod(ecore_loop_time_get(), ft);
+
+   if (((off < 0.000001) || ((ft - off) < 0.000001)) &&
+       (ecore_loop_time_get() <= ecore_time_get()))
+     aligned_ticks++;
+   ticks++;
+   if (ticks >= 10) ecore_main_loop_quit();
+   return EINA_TRUE;
+}
+
+/* The time of 10 ticks, read by their animators: how many are a time of the
+ * frame, not later than now. */
+static int
+_aligned_ticks_run(double loop_time_ahead)
+{
+   Ecore_Animator *animator;
+   Ecore_Timer *give_up;
+   double ft = 0.02;
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   ecore_animator_frametime_set(ft);
+   ticks = 0;
+   aligned_ticks = 0;
+   animator = ecore_animator_add(_aligned_tick_cb, &ft);
+   fail_if(!animator);
+   give_up = ecore_timer_add(2.0, _tick_give_up_cb, &give_up);
+   if (loop_time_ahead > 0.0)
+     {
+        efl_loop_time_set(efl_main_loop_get(), ecore_time_get() + loop_time_ahead);
+        ck_assert(ecore_loop_time_get() > ecore_time_get());
+     }
+   ecore_main_loop_begin();
+   if (give_up) ecore_timer_del(give_up);
+   ecore_animator_del(animator);
+   ck_assert_int_eq(ticks, 10);
+   return aligned_ticks;
+}
+
+/* The loop wakes later than the time of a tick. Nothing reads the loop time
+ * before the tick is handled, so the animators get the time of the tick. */
+EFL_START_TEST(ecore_test_animator_tick_time)
+{
+   ck_assert_int_ge(_aligned_ticks_run(0.0), 8);
+}
+EFL_END_TEST
+
+/* A loop time ahead of the clock, set and then read: the ticks take it back,
+ * instead of being refused until the clock gets there. */
+EFL_START_TEST(ecore_test_animator_tick_time_ahead)
+{
+   ck_assert_int_ge(_aligned_ticks_run(0.5), 8);
+}
+EFL_END_TEST
+
+static double loop_time_seen = 0.0;
+static int late_ticks = -1;
+
+static Eina_Bool
+_late_tick_cb(void *data EINA_UNUSED)
+{
+   ck_assert(ecore_loop_time_get() >= loop_time_seen);
+   /* a late tick gives the time that was read, a new one a later time */
+   if (!late_ticks)
+     ck_assert_msg(ecore_loop_time_get() <= loop_time_seen,
+                   "no tick was late: the tick thread did not run");
+   loop_time_seen = ecore_loop_time_get();
+   if (late_ticks >= 0) late_ticks++;
+   if (late_ticks >= 3) ecore_main_loop_quit();
+   return EINA_TRUE;
+}
+
+/* Busy past the next ticks, then the loop time advances and is read, as when
+ * an animation starts. The ticks that waited are for earlier times, and the
+ * loop wakes once more before it handles them. */
+static Eina_Bool
+_busy_loop_cb(void *data EINA_UNUSED)
+{
+   usleep(100000);
+   ecore_loop_time_set(ecore_time_get());
+   loop_time_seen = ecore_loop_time_get();
+   late_ticks = 0;
+   return EINA_FALSE;
+}
+
+EFL_START_TEST(ecore_test_animator_late_tick)
+{
+   Ecore_Animator *animator;
+   Ecore_Timer *give_up;
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   ecore_animator_frametime_set(0.02);
+   animator = ecore_animator_add(_late_tick_cb, NULL);
+   fail_if(!animator);
+   fail_if(!ecore_timer_add(0.05, _busy_loop_cb, NULL));
+   give_up = ecore_timer_add(2.0, _tick_give_up_cb, &give_up);
+   ecore_main_loop_begin();
+   if (give_up) ecore_timer_del(give_up);
+   ecore_animator_del(animator);
+   fail_if(late_ticks < 3);
+}
+EFL_END_TEST
 
 static void
 _child_exit(int result_fd, char result)
@@ -402,6 +512,9 @@ void ecore_test_animator(TCase *tc)
   tcase_add_test(tc, ecore_test_pos_map);
   tcase_add_test(tc, ecore_test_begin_end_tick);
 #ifndef _WIN32
+  tcase_add_test(tc, ecore_test_animator_late_tick);
+  tcase_add_test(tc, ecore_test_animator_tick_time);
+  tcase_add_test(tc, ecore_test_animator_tick_time_ahead);
   tcase_add_test(tc, ecore_test_animator_fork);
 # ifdef __linux__
   tcase_add_test(tc, ecore_test_animator_tick_thread_late);

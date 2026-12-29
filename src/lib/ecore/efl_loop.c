@@ -94,6 +94,7 @@ _efl_loop_time_set(Eo *obj EINA_UNUSED, Efl_Loop_Data *pd, double t)
 EOLIAN static double
 _efl_loop_time_get(const Eo *obj EINA_UNUSED, Efl_Loop_Data *pd)
 {
+   pd->loop_time_read = pd->loop_time;
    return pd->loop_time;
 }
 

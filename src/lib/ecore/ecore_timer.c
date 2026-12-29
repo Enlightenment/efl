@@ -603,7 +603,9 @@ _efl_loop_timer_next_get(Eo *obj, Efl_Loop_Data *pd)
    if (!object) return -1;
 
    first = _efl_loop_timer_after_get(efl_data_scope_get(object, MY_CLASS));
-   now = efl_loop_time_get(obj);
+   // not efl_loop_time_get(): the loop only reads it to know how long to sleep,
+   // and a time nobody was handed does not hold back the next animator tick
+   now = pd->loop_time;
    in = first->at - now;
    if (in < 0) in = 0;
    return in;

@@ -380,13 +380,21 @@ _timer_tick_notify(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED, voi
    DBG("notify.... %3.3f %i", *((double *)msg), timer_event_is_busy);
    if (timer_event_is_busy)
      {
-        double *t = msg;
+        double *t = msg, set_time;
         static double pt = 0.0;
 
         DBG("VSYNC %1.8f = delt %1.8f", *t, *t - pt);
         if ((!tick_skip) || (tick_queued == 1))
           {
-             ecore_loop_time_set(*t);
+             /* The thread chose this time before it slept. The loop time
+              * may step back to it, as far as nobody has read a later one.
+              * One read ahead of the clock does not count, as
+              * ecore_loop_time_set() would refuse it on every tick. */
+             set_time = *t;
+             if ((ML_DAT->loop_time_read > set_time) &&
+                 (ML_DAT->loop_time_read <= ecore_time_get()))
+               set_time = ML_DAT->loop_time_read;
+             ecore_loop_time_set(set_time);
 #ifndef _WIN32
              if (!exit_signal_received)
 #endif
