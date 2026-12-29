@@ -34,6 +34,7 @@
 #include "eina_iterator.h"
 #include "eina_accessor.h"
 #include "eina_stringshare.h"
+#include "eina_internal.h"
 
 #ifdef _WIN32
 
@@ -162,6 +163,15 @@ void eina_log_threads_shutdown(void);
 #endif
 
 void eina_cpu_count_internal(void);
+
+/* Fork groups of eina, created by eina_fork_groups_init(). A module adds its
+ * participants to the group of its lock nesting level. */
+extern Eina_Fork_Group *_eina_fork_group_log;
+
+Eina_Bool eina_fork_groups_init(void);
+Eina_Bool eina_fork_groups_shutdown(void);
+Eina_Bool eina_log_fork_init(void);
+void eina_log_fork_shutdown(void);
 
 Eina_Bool eina_file_mmap_faulty(void *addr, long page_size);
 

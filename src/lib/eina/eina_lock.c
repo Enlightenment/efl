@@ -277,6 +277,16 @@ _eina_spinlock_free(Eina_Spinlock *spinlock)
 #endif
 }
 
+EINA_API void
+eina_spinlock_fork_reinit(Eina_Spinlock *spinlock)
+{
+#if defined(EINA_HAVE_POSIX_SPINLOCK) || defined(EINA_HAVE_OSX_SPINLOCK)
+   eina_spinlock_new(spinlock);
+#else
+   eina_lock_fork_reinit(spinlock, EINA_FALSE);
+#endif
+}
+
 EINA_API Eina_Bool
 _eina_semaphore_new(Eina_Semaphore *sem, int count_init)
 {

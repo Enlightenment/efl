@@ -6,6 +6,8 @@
 #include <string.h>
 #ifdef HAVE_FORK
 # include <pthread.h>
+# include <errno.h>
+# include <fcntl.h>
 # include <signal.h>
 # include <sys/types.h>
 # include <sys/wait.h>
@@ -650,6 +652,180 @@ EFL_START_TEST(eina_test_fork_nested)
    ck_assert_msg(_fork_child_wait(pid), "the child could not fork again");
 }
 EFL_END_TEST
+
+#define FORK_BUSY_THREADS 4
+#define FORK_BUSY_FORKS 200
+#define FORK_BUSY_CHILD_OPS 1000
+
+typedef struct
+{
+   void (*op)(void *data, unsigned int i);
+   void *data;
+   int stop;
+} Fork_Busy;
+
+static void *
+_busy_run(void *data)
+{
+   Fork_Busy *busy = data;
+   unsigned int i = 0;
+
+   while (!__atomic_load_n(&busy->stop, __ATOMIC_RELAXED))
+     {
+        busy->op(busy->data, i++);
+     }
+   return NULL;
+}
+
+/* Reads the one byte verdict of a child, giving it FORK_CHILD_TIMEOUT_MS. */
+static Eina_Bool
+_busy_verdict_read(int fd)
+{
+   struct timespec pause = { 0, 1000 * 1000 };
+   char verdict = 0;
+   int i;
+
+   for (i = 0; i < FORK_CHILD_TIMEOUT_MS; i++)
+     {
+        ssize_t n = read(fd, &verdict, 1);
+
+        if (n == 1) return verdict == 'K';
+        if ((n == 0) || ((n < 0) && (errno != EAGAIN))) return EINA_FALSE;
+        nanosleep(&pause, NULL);
+     }
+   return EINA_FALSE;
+}
+
+/* Threads run @p op nonstop while the main thread forks. Every child runs
+ * @p op itself and reports 'K' through a pipe. Returns how many children
+ * reported. */
+static unsigned int
+_busy_fork_run(void (*op)(void *data, unsigned int i), void *data)
+{
+   Fork_Busy busy = { op, data, 0 };
+   pthread_t threads[FORK_BUSY_THREADS];
+   unsigned int good = 0;
+   int i;
+
+   for (i = 0; i < FORK_BUSY_THREADS; i++)
+     ck_assert_int_eq(pthread_create(&threads[i], NULL, _busy_run, &busy), 0);
+
+   for (i = 0; i < FORK_BUSY_FORKS; i++)
+     {
+        int fds[2];
+        pid_t pid;
+
+        ck_assert_int_eq(pipe(fds), 0);
+        fcntl(fds[0], F_SETFL, O_NONBLOCK);
+        pid = efl_test_fork_eina();
+        if (pid == 0)
+          {
+             unsigned int j;
+
+             close(fds[0]);
+             for (j = 0; j < FORK_BUSY_CHILD_OPS; j++)
+               op(data, j);
+             if (write(fds[1], "K", 1) != 1) _exit(1);
+             _exit(0);
+          }
+        ck_assert_int_ne(pid, -1);
+        close(fds[1]);
+        if (_busy_verdict_read(fds[0])) good++;
+        else kill(pid, SIGKILL);
+        close(fds[0]);
+        waitpid(pid, NULL, 0);
+     }
+
+   __atomic_store_n(&busy.stop, 1, __ATOMIC_RELAXED);
+   for (i = 0; i < FORK_BUSY_THREADS; i++)
+     pthread_join(threads[i], NULL);
+   return good;
+}
+
+static void
+_log_print_cb_none(EINA_UNUSED const Eina_Log_Domain *d,
+                   EINA_UNUSED Eina_Log_Level level,
+                   EINA_UNUSED const char *file,
+                   EINA_UNUSED const char *fnc,
+                   EINA_UNUSED int line,
+                   EINA_UNUSED const char *fmt,
+                   EINA_UNUSED void *data,
+                   EINA_UNUSED va_list args)
+{
+}
+
+static void
+_log_op(EINA_UNUSED void *data, EINA_UNUSED unsigned int i)
+{
+   EINA_LOG_ERR("fork test message");
+}
+
+EFL_START_TEST(eina_test_fork_log_busy)
+{
+   unsigned int good;
+
+   eina_log_threads_enable();
+   eina_log_print_cb_set(_log_print_cb_none, NULL);
+   good = _busy_fork_run(_log_op, NULL);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_uint_eq(good, FORK_BUSY_FORKS);
+}
+EFL_END_TEST
+
+static unsigned int _print_cb_count;
+
+static void
+_log_print_cb_count(EINA_UNUSED const Eina_Log_Domain *d,
+                    EINA_UNUSED Eina_Log_Level level,
+                    EINA_UNUSED const char *file,
+                    EINA_UNUSED const char *fnc,
+                    EINA_UNUSED int line,
+                    EINA_UNUSED const char *fmt,
+                    EINA_UNUSED void *data,
+                    EINA_UNUSED va_list args)
+{
+   __atomic_add_fetch(&_print_cb_count, 1, __ATOMIC_RELAXED);
+}
+
+/* A print callback installed by the application keeps being called in the
+ * child, and the log lock it runs under is usable there. */
+EFL_START_TEST(eina_test_fork_log_print_cb)
+{
+   int fds[2];
+   pid_t pid;
+   Eina_Bool ok;
+
+   eina_log_threads_enable();
+   eina_log_print_cb_set(_log_print_cb_count, NULL);
+   ck_assert_int_eq(pipe(fds), 0);
+   fcntl(fds[0], F_SETFL, O_NONBLOCK);
+
+   pid = efl_test_fork_eina();
+   if (pid == 0)
+     {
+        unsigned int i;
+
+        close(fds[0]);
+        _print_cb_count = 0;
+        for (i = 0; i < 100; i++)
+          {
+             EINA_LOG_ERR("fork test message");
+          }
+        if (write(fds[1], (_print_cb_count == 100) ? "K" : "N", 1) != 1)
+          _exit(1);
+        _exit(0);
+     }
+   ck_assert_int_ne(pid, -1);
+   close(fds[1]);
+   ok = _busy_verdict_read(fds[0]);
+   if (!ok) kill(pid, SIGKILL);
+   close(fds[0]);
+   waitpid(pid, NULL, 0);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   fail_unless(ok);
+}
+EFL_END_TEST
+
 #endif
 
 void
@@ -668,5 +844,7 @@ eina_test_fork(TCase *tc)
 # endif
    tcase_add_test(tc, eina_test_fork_child_with_busy_lock_tracking);
    tcase_add_test(tc, eina_test_fork_nested);
+   tcase_add_test(tc, eina_test_fork_log_busy);
+   tcase_add_test(tc, eina_test_fork_log_print_cb);
 #endif
 }

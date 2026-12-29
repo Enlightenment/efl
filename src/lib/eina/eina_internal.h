@@ -154,6 +154,10 @@ EINA_API void eina_fork_participant_del(Eina_Fork_Participant *p);
  * Runs the prepare callbacks, newest group first, before a fork. Holds the
  * registry lock until eina_fork_parent() or eina_fork_child().
  *
+ * From eina_fork_prepare() until it calls eina_fork_parent() or
+ * eina_fork_child(), on both sides of fork(), the calling thread must take
+ * no EFL lock and must not log, because the locks are held.
+ *
  * Internal function. Do not use.
  *
  * @internal
@@ -193,6 +197,15 @@ EINA_API void eina_fork_child(void);
  * @internal
  */
 EINA_API void eina_lock_fork_reinit(Eina_Lock *mutex, Eina_Bool recursive);
+
+/**
+ * Same as eina_lock_fork_reinit() for a spinlock.
+ *
+ * Internal function. Do not use.
+ *
+ * @internal
+ */
+EINA_API void eina_spinlock_fork_reinit(Eina_Spinlock *spinlock);
 
 /**
  * Make the app specific paths accessible as virtual path

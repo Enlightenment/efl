@@ -110,6 +110,54 @@ log_fail:
    return EINA_FALSE;
 }
 
+/*
+ * Lock nesting of eina, from the innermost lock to the outermost.
+ *
+ * A group created first is run last by eina_fork_prepare(), so it holds the
+ * innermost locks, and a prepare callback may still take any lock of the
+ * groups created before it.
+ *
+ * Creating or deleting a group, a participant or a mempool takes the
+ * registry lock, which a fork holds while it waits for the participants'
+ * locks: none of them may be called with one of those locks held.
+ *
+ * log: the log spinlock is taken while anything else is held, since a mempool
+ * or a share_common lock holder may log an error, and eina logs under it
+ * without taking any lock of the other groups. A print callback installed by
+ * the application runs under it, see eina_log.h. One exception: with
+ * libunwind, the print callbacks of eina write a backtrace for ERR and CRI,
+ * which takes the debug spinlock under the log lock. The debug spinlock is
+ * held across a write to the efl_debugd socket, so a fork may wait for a
+ * stalled daemon, and in the child an error logged before the debug group
+ * is made anew may wait for a debug spinlock another thread held.
+ */
+Eina_Fork_Group *_eina_fork_group_log = NULL;
+
+Eina_Bool
+eina_fork_groups_init(void)
+{
+   _eina_fork_group_log = eina_fork_group_add("eina.log");
+   if (!_eina_fork_group_log)
+     goto fail;
+   if (!eina_log_fork_init())
+     goto fail;
+   return EINA_TRUE;
+
+fail:
+   eina_fork_groups_shutdown();
+   return EINA_FALSE;
+}
+
+Eina_Bool
+eina_fork_groups_shutdown(void)
+{
+   if (!_eina_fork_group_log) return EINA_TRUE;
+   eina_log_fork_shutdown();
+   eina_fork_group_del(_eina_fork_group_log);
+   _eina_fork_group_log = NULL;
+   return EINA_TRUE;
+}
+
 Eina_Bool
 eina_fork_shutdown(void)
 {
