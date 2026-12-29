@@ -205,8 +205,15 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_bind(Eo *obj, Efl_Ui_S
 }
 
 EOLIAN static void
-_efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_add(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index EINA_UNUSED)
+_efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_add(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index)
 {
+   // a scroll that runs keeps to its pages
+   if (index <= pd->transition.from) pd->transition.from += 1;
+   if (index <= pd->transition.to) pd->transition.to++;
+   if (index <= pd->mouse_move.from) pd->mouse_move.from++;
+   // a drag has no page it goes to: one page width is one page
+   if (pd->mouse_move.active) pd->transition.to = pd->transition.from + 1;
+
    efl_key_data_set(subobj, "_elm_leaveme", pd->container);
    efl_gfx_entity_visible_set(subobj, EINA_TRUE);
    efl_canvas_object_clipper_set(subobj, pd->backclip);
@@ -218,8 +225,12 @@ _efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_add(Eo *obj EI
 
 
 EOLIAN static void
-_efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_del(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index EINA_UNUSED)
+_efl_ui_spotlight_scroll_manager_efl_ui_spotlight_manager_content_del(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Scroll_Manager_Data *pd, Efl_Gfx_Entity *subobj, int index)
 {
+   if (index < pd->transition.from) pd->transition.from -= 1;
+   if (index < pd->transition.to) pd->transition.to--;
+   if (index < pd->mouse_move.from) pd->mouse_move.from--;
+
    efl_key_data_set(subobj, "_elm_leaveme", NULL);
    efl_canvas_object_clipper_set(subobj, NULL);
    efl_canvas_group_member_remove(pd->container, subobj);

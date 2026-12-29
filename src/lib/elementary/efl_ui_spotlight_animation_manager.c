@@ -153,7 +153,14 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
 {
 
    if (efl_pack_content_get(pd->container, to) == pd->content[1])
-     return;
+     {
+        double pos = to;
+
+        // the page left is gone, and its progress with it
+        if (!pd->content[0])
+          efl_event_callback_call(obj, EFL_UI_SPOTLIGHT_MANAGER_EVENT_POS_UPDATE, &pos);
+        return;
+     }
 
 
    if (is_valid(pd->container, to) && is_valid(pd->container, from))

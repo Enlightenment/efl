@@ -21,11 +21,13 @@ typedef struct _Efl_Ui_Spotlight_Container_Data
      int from;
      int to;
      double last_pos;
-     Eina_Bool active;
+     Eina_Bool active : 1;
    } show_request;
    struct {
      Eina_Promise *transition_done;
      Efl_Gfx_Entity *content;
+     Eina_Bool delete_content : 1;
+     Eina_Bool defer_delete : 1;
    } transition_done;
    Efl_Ui_Spotlight_Manager *transition;
    Efl_Ui_Spotlight_Indicator *indicator;
@@ -50,6 +52,7 @@ _fetch_partners(Eina_List *list, Eo *subobj, Eo **next, Eo **prev)
 
 static void _unpack(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj);
 static void _unpack_all(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Eina_Bool clear);
+static void _animated_transition_manager_eval(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd);
 
 static int
 clamp_index(Efl_Ui_Spotlight_Container_Data *pd, int index)
@@ -74,31 +77,88 @@ index_rollover(Efl_Ui_Spotlight_Container_Data *pd, int index)
    return index;
 }
 
+static Eina_Value
+_delete_cb(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   efl_del(obj);
+   return v;
+}
+
+/* The popped page has left the container: content is the page, or NULL when it
+ * is being deleted. */
 static void
-_transition_end(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd)
+_pop_finish(Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *content)
+{
+   Eina_Promise *p = pd->transition_done.transition_done;
+   Eina_Value v = EINA_VALUE_EMPTY;
+
+   pd->transition_done.transition_done = NULL;
+   pd->transition_done.content = NULL;
+
+   if (content && pd->transition_done.delete_content)
+     {
+        // one the caller unpacked is still in their hands until they return
+        if (pd->transition_done.defer_delete)
+          efl_future_then(content, efl_loop_job(efl_loop_get(content)), .success = _delete_cb);
+        else
+          efl_del(content);
+     }
+   else if (content)
+     v = eina_value_object_init(content);
+   pd->transition_done.defer_delete = EINA_FALSE;
+
+   // NULL when the caller has cancelled the future
+   if (p) eina_promise_resolve(p, v);
+}
+
+static void
+_pop_cancel(void *data, const Eina_Promise *dead_promise EINA_UNUSED)
+{
+   Efl_Ui_Spotlight_Container_Data *pd = data;
+
+   pd->transition_done.transition_done = NULL;
+}
+
+static void
+_pop_complete(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd)
+{
+   if (!pd->transition_done.content) return;
+
+   // the positions told while the popped page leaves are no new transition
+   pd->prevent_transition_interaction = EINA_TRUE;
+   efl_pack_unpack(obj, pd->transition_done.content);
+   pd->prevent_transition_interaction = EINA_FALSE;
+}
+
+static void
+_transition_end(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd)
 {
    Efl_Ui_Spotlight_Transition_Event ev;
 
    if (pd->prevent_transition_interaction) return;
 
-   if (pd->transition_done.content)
-     {
-        Eina_Value v = eina_value_object_init(pd->transition_done.content);
-        //first store the fields, then NULL them, then resolve the situation, otherwise we might get trapped in a endless recursion
-        Eina_Promise *p = pd->transition_done.transition_done;
-        Eo *content = pd->transition_done.content;
-        pd->transition_done.transition_done = NULL;
-        pd->transition_done.content = NULL;
-        efl_pack_unpack(obj, content);
-        eina_promise_resolve(p , v);
-     }
+   _pop_complete(obj, pd);
 
    ev.from = pd->show_request.from;
    ev.to = pd->show_request.to;
-   efl_event_callback_call(obj, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, &ev);
+   // over before anyone is told: a handler may switch, pop or change the manager
    pd->show_request.active = EINA_FALSE;
    pd->show_request.from = -1;
    pd->show_request.to = -1;
+   efl_event_callback_call(obj, EFL_UI_SPOTLIGHT_EVENT_TRANSITION_END, &ev);
+}
+
+/* Ends the transition that runs, for a caller that goes on to start another or
+ * to change what it moves between. One started by a handler of its end is
+ * finished, its popped page included, without being told of. */
+static void
+_transition_settle(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd)
+{
+   if (pd->prevent_transition_interaction || !pd->show_request.active) return;
+
+   _transition_end(obj, pd);
+   _pop_complete(obj, pd);
+   pd->show_request.active = EINA_FALSE;
 }
 
 static void
@@ -143,6 +203,7 @@ _transition_event_emission(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data 
              //abort event here, movement is not in the direction we request
              pd->show_request.to = -1;
              _transition_end(obj, pd);
+             return;
           }
         if (EINA_DBL_EQ(pd->position, pd->show_request.to))
           {
@@ -219,12 +280,6 @@ _efl_ui_spotlight_container_efl_object_constructor(Eo *obj,
    return obj;
 }
 
-static void
-_animated_transition_manager_eval(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd)
-{
-   efl_ui_spotlight_manager_animated_transition_set(pd->transition, pd->animation_enabled_internal && pd->animation_enabled);
-}
-
 EOLIAN static Efl_Object*
 _efl_ui_spotlight_container_efl_object_finalize(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd)
 {
@@ -251,6 +306,16 @@ EOLIAN static void
 _efl_ui_spotlight_container_efl_object_invalidate(Eo *obj,
                                     Efl_Ui_Spotlight_Container_Data *pd)
 {
+   // the popped page is deleted with the others, there is none to give back
+   if (pd->transition_done.transition_done)
+     {
+        Eina_Promise *p = pd->transition_done.transition_done;
+
+        pd->transition_done.transition_done = NULL;
+        eina_promise_reject(p, ECANCELED);
+     }
+   pd->transition_done.content = NULL;
+
    _unpack_all(obj, pd, EINA_TRUE);
    efl_invalidate(efl_super(obj, MY_CLASS));
 }
@@ -266,6 +331,8 @@ static void
 _child_inv(void *data, const Efl_Event *ev)
 {
    Efl_Ui_Spotlight_Container_Data *pd = efl_data_scope_get(data, MY_CLASS);
+   if (ev->object == pd->transition_done.content)
+     _pop_finish(pd, NULL);
    _unpack(data, pd, ev->object);
 }
 
@@ -300,6 +367,52 @@ EFL_CALLBACKS_ARRAY_DEFINE(children_evt,
   {EFL_GFX_ENTITY_EVENT_HINTS_CHANGED, _hints_changed_cb}
 )
 
+static void
+_animated_transition_manager_eval(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd)
+{
+   efl_ui_spotlight_manager_animated_transition_set(pd->transition, pd->animation_enabled_internal && pd->animation_enabled);
+}
+
+/* A page a running transition moves between, or one it waits to take out, is
+ * about to change: what its manager animates would not hold. */
+static void
+_transition_interrupt(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd)
+{
+   if (pd->prevent_transition_interaction || !pd->show_request.active) return;
+
+   _transition_settle(obj, pd);
+   // a handler of the end may have deleted the container or taken its manager
+   if (!efl_alive_get(obj) || !pd->transition) return;
+
+   // turning the animation off is what makes a manager finish at once
+   pd->prevent_transition_interaction = EINA_TRUE;
+   efl_ui_spotlight_manager_animated_transition_set(pd->transition, EINA_FALSE);
+   _animated_transition_manager_eval(obj, pd);
+   pd->prevent_transition_interaction = EINA_FALSE;
+}
+
+// where an index ends up once one page is added (step 1) or removed (-1) at index
+static double
+_index_shifted(double value, int index, int step)
+{
+   if (value >= index + (step < 0)) return value + step;
+   return value;
+}
+
+/* A page that the running transition does not move between comes or goes: it
+ * goes on, under new indices. */
+static Eina_Bool
+_transition_shift(Efl_Ui_Spotlight_Container_Data *pd, int index, int step)
+{
+   if (pd->prevent_transition_interaction || !pd->show_request.active) return EINA_FALSE;
+
+   pd->show_request.from = _index_shifted(pd->show_request.from, index, step);
+   pd->show_request.to = _index_shifted(pd->show_request.to, index, step);
+   pd->show_request.last_pos = _index_shifted(pd->show_request.last_pos, index, step);
+
+   return EINA_TRUE;
+}
+
 static Eina_Bool
 _register_child(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj)
 {
@@ -309,6 +422,13 @@ _register_child(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gf
      {
         ERR("Object %p is already part of this!", subobj);
         return EINA_FALSE;
+     }
+   // ending a pop is what takes its page out, and indices count without it
+   if (pd->transition_done.content)
+     {
+        _transition_interrupt(obj, pd);
+        // a handler of the end may have deleted the container
+        if (!efl_alive_get(obj)) return EINA_FALSE;
      }
    if (!efl_ui_widget_sub_object_add(obj, subobj))
      return EINA_FALSE;
@@ -325,6 +445,8 @@ static void
 _update_internals(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_Gfx_Entity *subobj)
 {
    int index = eina_list_data_idx(pd->content_list, subobj);
+   double position = pd->position;
+   Eina_Bool moving = _transition_shift(pd, index, 1);
 
    pd->prevent_transition_interaction = EINA_TRUE;
    if (pd->transition)
@@ -332,6 +454,9 @@ _update_internals(Eo *obj EINA_UNUSED, Efl_Ui_Spotlight_Container_Data *pd, Efl_
    if (pd->indicator)
      efl_ui_spotlight_indicator_content_add(pd->indicator, subobj, index);
    pd->prevent_transition_interaction = EINA_FALSE;
+   // a manager may tell of the page it goes to, not of where it is
+   if (moving)
+     _position_set(obj, pd, _index_shifted(position, index, 1));
    if (eina_list_count(pd->content_list) == 1)
      efl_ui_spotlight_active_element_set(obj, subobj);
 }
@@ -367,6 +492,16 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_before(Eo *obj EINA_UNUSED,
    if (existing)
      EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_list_data_find(pd->content_list, existing), EINA_FALSE);
 
+   // the popped page is gone once packing ends its transition
+   if (existing && (existing == pd->transition_done.content))
+     {
+        Eo *next, *prev;
+
+        _fetch_partners(pd->content_list, pd->transition_done.content, &next, &prev);
+        if (!next) return efl_pack_end(obj, subobj);
+        existing = next;
+     }
+
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_prepend_relative(pd->content_list, subobj, existing);
    _update_internals(obj, pd, subobj);
@@ -381,6 +516,16 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_after(Eo *obj EINA_UNUSED,
 {
    if (existing)
      EINA_SAFETY_ON_FALSE_RETURN_VAL(eina_list_data_find(pd->content_list, existing), EINA_FALSE);
+
+   // the popped page is gone once packing ends its transition
+   if (existing && (existing == pd->transition_done.content))
+     {
+        Eo *next, *prev;
+
+        _fetch_partners(pd->content_list, pd->transition_done.content, &next, &prev);
+        if (!prev) return efl_pack_begin(obj, subobj);
+        existing = prev;
+     }
 
    if (!_register_child(obj, pd, subobj)) return EINA_FALSE;
    pd->content_list = eina_list_append_relative(pd->content_list, subobj, existing);
@@ -436,23 +581,37 @@ _efl_ui_spotlight_container_efl_pack_linear_pack_index_get(Eo *obj EINA_UNUSED,
 static void
 _active_element_set(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Efl_Ui_Widget *new_page, Efl_Ui_Spotlight_Manager_Switch_Reason reason)
 {
+   Eina_Bool running = pd->show_request.active;
+   Eina_Bool packed = efl_pack_index_get(obj, new_page) != -1;
    int before = -1;
    int index;
+
+   // a transition still running ends before the indices it is told of change
+   if (pd->curr.page)
+     _transition_settle(obj, pd);
 
    if (pd->curr.page)
      before = efl_pack_index_get(obj, pd->curr.page);
    index = efl_pack_index_get(obj, new_page);
+   // ending a pop took that page out: the manager still has to come to rest
+   if (packed && (index == -1) && pd->curr.page)
+     {
+        new_page = pd->curr.page;
+        index = before;
+     }
 
    EINA_SAFETY_ON_FALSE_RETURN(index != -1);
 
-   pd->show_request.last_pos = efl_pack_index_get(obj, pd->curr.page);
-   pd->show_request.from = efl_pack_index_get(obj, pd->curr.page);
-   pd->show_request.to = index;
-
-   if (pd->show_request.active && pd->show_request.from == -1 && pd->show_request.to)
-     pd->show_request.to = index; //we just edit this here, a user animation will end when the progress is at the goal.
-   // the page shown, set again, moves nothing that could end a transition
-   else if (pd->show_request.active || (new_page != pd->curr.page))
+   if (pd->show_request.active && (before == -1) && index)
+     {
+        //we just edit this here, a user animation will end when the progress is at the goal.
+        pd->show_request.last_pos = before;
+        pd->show_request.from = before;
+        pd->show_request.to = index;
+     }
+   // the page shown, set again while nothing moves, moves nothing that could end
+   // a transition
+   else if (running || pd->show_request.active || (new_page != pd->curr.page))
      {
         _transition_start(obj, pd, before, index, before);
      }
@@ -511,6 +670,11 @@ _unpack_all(Eo *obj EINA_UNUSED,
             Efl_Ui_Spotlight_Container_Data *pd,
             Eina_Bool clear)
 {
+   // clearing deletes the popped page too, it is not given back
+   if (clear && pd->transition_done.content)
+     efl_del(pd->transition_done.content);
+   if (efl_alive_get(obj))
+     _transition_interrupt(obj, pd);
    pd->curr.page = NULL;
 
    while(pd->content_list)
@@ -547,10 +711,26 @@ _unpack(Eo *obj,
         Efl_Ui_Spotlight_Container_Data *pd,
         Efl_Gfx_Entity *subobj)
 {
-   int early_curr_page = efl_pack_index_get(obj, pd->curr.page);
-   int index = eina_list_data_idx(pd->content_list, subobj);
-   Eina_Bool deletion_of_active = (subobj == pd->curr.page);
+   Eina_Bool deletion_of_active, silent, moving = EINA_FALSE;
+   double position;
    Efl_Ui_Widget *next, *prev;
+   int early_curr_page, index;
+
+   if (efl_alive_get(obj))
+     {
+        if (!pd->prevent_transition_interaction && (subobj == pd->transition_done.content))
+          pd->transition_done.defer_delete = EINA_TRUE;
+        index = eina_list_data_idx(pd->content_list, subobj);
+        if (pd->transition_done.content || (subobj == pd->curr.page) ||
+            (index == pd->show_request.from) || (index == pd->show_request.to))
+          _transition_interrupt(obj, pd);
+        // ending the transition is what took the popped page out
+        if (!eina_list_data_find(pd->content_list, subobj)) return;
+     }
+
+   deletion_of_active = (subobj == pd->curr.page);
+   early_curr_page = efl_pack_index_get(obj, pd->curr.page);
+   index = eina_list_data_idx(pd->content_list, subobj);
 
    _fetch_partners(pd->content_list, subobj, &next, &prev);
    pd->content_list = eina_list_remove(pd->content_list, subobj);
@@ -558,10 +738,22 @@ _unpack(Eo *obj,
 
    if (!efl_alive_get(obj)) return;
 
+   // another page than the one shown leaving is no move to tell of
+   silent = !deletion_of_active && !pd->prevent_transition_interaction;
+   position = pd->position;
+   if (silent)
+     {
+        moving = _transition_shift(pd, index, -1);
+        pd->prevent_transition_interaction = EINA_TRUE;
+     }
    if (pd->transition)
      efl_ui_spotlight_manager_content_del(pd->transition, subobj, index);
    if (pd->indicator)
      efl_ui_spotlight_indicator_content_del(pd->indicator, subobj, index);
+   if (silent)
+     pd->prevent_transition_interaction = EINA_FALSE;
+   if (moving)
+     _position_set(obj, pd, _index_shifted(position, index, -1));
 
    //we deleted the current index
    if (deletion_of_active)
@@ -591,6 +783,9 @@ _unpack(Eo *obj,
 
    efl_event_callback_array_del(subobj, children_evt(), obj);
    efl_canvas_group_change(obj);
+
+   if (subobj == pd->transition_done.content)
+     _pop_finish(pd, subobj);
 }
 
 EOLIAN static Eina_Bool
@@ -641,7 +836,9 @@ _pos_updated(void *data, const Efl_Event *event)
    Efl_Ui_Spotlight_Container_Data *pd = efl_data_scope_get(data, MY_CLASS);
    double progress = *((double*)event->info);
    //ignore this here, this could result in unintendet transition,start / end calls
-   if (EINA_DBL_EQ(progress, pd->position))
+   // unless it is the end of a move that starts where it goes
+   if (EINA_DBL_EQ(progress, pd->position) &&
+       !(pd->show_request.active && EINA_DBL_EQ(progress, pd->show_request.to)))
      return;
    _position_set(data, pd, progress);
    _transition_event_emission(data, pd);
@@ -675,6 +872,12 @@ _efl_ui_spotlight_container_spotlight_manager_set(Eo *obj, Efl_Ui_Spotlight_Cont
    // none is given) is taken over the same way
    if (pd->transition)
      {
+        // nothing is left to end a running transition once its manager is gone
+        if (pd->show_request.active)
+          {
+             _transition_settle(obj, pd);
+             _position_set(obj, pd, efl_pack_index_get(obj, pd->curr.page));
+          }
         efl_ui_spotlight_manager_bind(pd->transition, NULL);
         efl_del(pd->transition);
         pd->transition = NULL;
@@ -769,14 +972,6 @@ _efl_ui_spotlight_container_push(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd EI
      _active_element_set(obj, pd, view, EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_PUSH);
 }
 
-static Eina_Value
-_delete_obj(void *data EINA_UNUSED, const Eina_Value value, const Eina_Future *dead_future EINA_UNUSED)
-{
-   efl_del(eina_value_object_get(&value));
-
-   return EINA_VALUE_EMPTY;
-}
-
 EOLIAN static Eina_Future*
 _efl_ui_spotlight_container_pop(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Eina_Bool del)
 {
@@ -786,11 +981,17 @@ _efl_ui_spotlight_container_pop(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Ei
    int count;
    Eo *content;
 
+   // a transition still running, an earlier pop's among them, ends first
+   _transition_settle(obj, pd);
+
    count = (int)eina_list_count(pd->content_list);
 
    if (count == 0) return NULL;
 
    content = efl_ui_spotlight_active_element_get(obj);
+   // told from inside the unpack of the page shown: it is leaving already
+   if (!eina_list_data_find(pd->content_list, content))
+     return efl_loop_future_rejected(obj, ECANCELED);
 
    //pop() unpacks content without transition if there is one content.
    if (count == 1)
@@ -815,11 +1016,11 @@ _efl_ui_spotlight_container_pop(Eo *obj, Efl_Ui_Spotlight_Container_Data *pd, Ei
      new_index += 2;
 
    pd->transition_done.content = content;
-   pd->transition_done.transition_done = efl_loop_promise_new(obj);
+   pd->transition_done.delete_content = del;
+   pd->transition_done.transition_done =
+     eina_promise_new(efl_loop_future_scheduler_get(obj), _pop_cancel, pd);
 
    transition_done = eina_future_new(pd->transition_done.transition_done);
-   if (del)
-     transition_done = eina_future_then(transition_done, _delete_obj, NULL);
 
    _active_element_set(obj, pd, efl_pack_content_get(obj, new_index), EFL_UI_SPOTLIGHT_MANAGER_SWITCH_REASON_POP);
 
