@@ -163,6 +163,10 @@ _efl_ui_spotlight_animation_manager_efl_ui_spotlight_manager_switch_to(Eo *obj, 
      }
 
 
+   // the page an earlier switch left would tell its progress between these ones
+   if (pd->content[0])
+     efl_event_callback_del(pd->content[0], EFL_CANVAS_OBJECT_ANIMATION_EVENT_ANIMATION_PROGRESS_UPDATED, _running_cb, obj);
+
    if (is_valid(pd->container, to) && is_valid(pd->container, from))
      {
         int tmp[2] = {from, to};

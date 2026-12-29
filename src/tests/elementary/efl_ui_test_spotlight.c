@@ -1828,6 +1828,32 @@ EFL_START_TEST (efl_ui_spotlight_drag_released_on_a_page)
 }
 EFL_END_TEST
 
+// A page an earlier switch was leaving tells nothing about the next one.
+EFL_START_TEST (efl_ui_spotlight_quick_switches)
+{
+   const double gaps[] = { 0.09, 0.18 };
+
+   for (int g = 0; g < 2; g++)
+     {
+        Count n = { 0 };
+        Eo *p[3];
+        Eo *c = _animated_stack(p, 3);
+
+        _watch_moves(c, &n);
+        efl_ui_spotlight_active_element_set(c, p[0]);
+        suite_main_loop_begin_for(gaps[g]);
+        efl_ui_spotlight_active_element_set(c, p[1]);
+        suite_main_loop_begin_for(gaps[g]);
+        efl_ui_spotlight_active_element_set(c, p[0]);
+        suite_main_loop_begin_for(1.5);
+
+        ck_assert_int_eq(n.starts, 3);
+        ck_assert_int_eq(n.ends, 3);
+        efl_del(c);
+     }
+}
+EFL_END_TEST
+
 static void
 _watch_ends(Eo *c, int *starts, Ends *e)
 {
@@ -2158,6 +2184,7 @@ void efl_ui_test_spotlight_moves(TCase *tc)
    tcase_add_test(tc, efl_ui_spotlight_push_and_pop_at_once);
    tcase_add_test(tc, efl_ui_spotlight_switch_and_back_at_once);
    tcase_add_test(tc, efl_ui_spotlight_drag_released_on_a_page);
+   tcase_add_test(tc, efl_ui_spotlight_quick_switches);
    tcase_add_test(tc, efl_ui_spotlight_push_after_unpack_between);
    tcase_add_test(tc, efl_ui_spotlight_pop_after_pack_between);
    tcase_add_test(tc, efl_ui_spotlight_end_handler_pops_during_unpack);
