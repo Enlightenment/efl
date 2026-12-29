@@ -189,6 +189,34 @@ EFL_START_TEST(edje_test_simple_layout_geometry)
 }
 EFL_END_TEST
 
+EFL_START_TEST(edje_test_nested_part_geometry_pending_state)
+{
+   Evas *evas = _setup_evas();
+   Evas_Object *obj, *sub;
+   int x, y, w, h;
+
+   obj = edje_object_add(evas);
+   fail_unless(edje_object_file_set(obj, test_layout_get("test_nested_part.edj"), "parent"));
+   evas_object_resize(obj, 200, 200);
+
+   edje_object_part_geometry_get(obj, "sub:leaf", &x, &y, &w, &h);
+   ck_assert_int_eq(x, 20);
+   ck_assert_int_eq(w, 80);
+
+   /* the new state is applied, but nothing has calculated the group yet */
+   sub = edje_object_part_swallow_get(obj, "sub");
+   ck_assert_ptr_ne(sub, NULL);
+   edje_object_signal_emit(sub, "grow", "test");
+   edje_object_message_signal_process(sub);
+
+   edje_object_part_geometry_get(obj, "sub:leaf", &x, &y, &w, &h);
+   ck_assert_int_eq(x, 0);
+   ck_assert_int_eq(y, 0);
+   ck_assert_int_eq(w, 200);
+   ck_assert_int_eq(h, 200);
+}
+EFL_END_TEST
+
 EFL_START_TEST(edje_test_complex_layout)
 {
    int x, y, w, h;
@@ -999,6 +1027,7 @@ void edje_test_edje(TCase *tc)
    tcase_add_test(tc, edje_test_edje_reload_same_second);
 #endif
    tcase_add_test(tc, edje_test_simple_layout_geometry);
+   tcase_add_test(tc, edje_test_nested_part_geometry_pending_state);
    tcase_add_test(tc, edje_test_complex_layout);
    tcase_add_test(tc, edje_test_calculate_parens);
    tcase_add_test(tc, edje_test_access);

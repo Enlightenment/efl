@@ -1,0 +1,50 @@
+collections {
+   group {
+      name: "child";
+
+      parts {
+         part {
+            name: "leaf";
+            type: RECT;
+
+            description {
+               state: "default" 0.0;
+
+               rel1.relative: 0.1 0.1;
+               rel2.relative: 0.5 0.5;
+            }
+            description {
+               state: "full" 0.0;
+               inherit: "default" 0.0;
+
+               rel1.relative: 0.0 0.0;
+               rel2.relative: 1.0 1.0;
+            }
+         }
+      }
+
+      programs {
+         program {
+            signal: "grow";
+            source: "test";
+            action: STATE_SET "full" 0.0;
+            target: "leaf";
+         }
+      }
+   }
+   group {
+      name: "parent";
+
+      parts {
+         part {
+            name: "sub";
+            type: GROUP;
+            source: "child";
+
+            description {
+               state: "default" 0.0;
+            }
+         }
+      }
+   }
+}

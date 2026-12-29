@@ -9,6 +9,7 @@ edc_files = [
   'test_layout.edc',
   'test_masking.edc',
   'test_messages.edc',
+  'test_nested_part.edc',
   'test_parens.edc',
   'test_part_api.edc',
   'test_signal_callback_del_full.edc',

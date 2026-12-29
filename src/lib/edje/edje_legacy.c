@@ -25,7 +25,7 @@ EAPI Eina_Bool
 edje_object_part_geometry_get(const Edje_Object *obj, const char *part, int *x, int *y, int *w, int *h)
 {
    Edje_Real_Part *rp;
-   Edje *ed;
+   Edje *ed, *outer;
    EINA_SAFETY_ON_NULL_RETURN_VAL(part, EINA_FALSE);
 
    // Similar to geometry_get(efl_part(obj, part), x, y, w, h) but the bool
@@ -44,6 +44,7 @@ edje_object_part_geometry_get(const Edje_Object *obj, const char *part, int *x, 
    /* Need to recalc before providing the object. */
    _edje_recalc_do(ed);
 
+   outer = ed;
    rp = _edje_real_part_recursive_get(&ed, part);
    if (!rp)
      {
@@ -53,6 +54,9 @@ edje_object_part_geometry_get(const Edje_Object *obj, const char *part, int *x, 
         if (h) *h = 0;
         return EINA_FALSE;
      }
+   /* a nested group can be waiting for a calculation of its own */
+   if (ed != outer) _edje_recalc_do(ed);
+
    if (x) *x = rp->x;
    if (y) *y = rp->y;
    if (w) *w = rp->w;
