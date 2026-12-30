@@ -156,6 +156,8 @@ static void *drm_lib = NULL;
 static Eina_Thread_Queue *thq = NULL;
 static Ecore_Thread *drm_thread = NULL;
 static Eina_Spinlock tick_queue_lock;
+static Eina_Bool     tick_queue_lock_made = EINA_FALSE;
+static pid_t         drm_thread_pid = 0;
 static int           tick_queue_count = 0;
 static Eina_Bool     tick_skip = EINA_FALSE;
 static Eina_Bool     threaded_vsync = EINA_TRUE;
@@ -483,9 +485,9 @@ _drm_tick_core(void *data EINA_UNUSED, Ecore_Thread *thread)
         D("VSYNC:    @%1.5f tick = %i\n", ecore_time_get(), tick);
         if (tick == -1)
           {
-             drm_thread = NULL;
              eina_thread_queue_free(thq);
              thq = NULL;
+             __atomic_store_n(&drm_thread, NULL, __ATOMIC_RELEASE);
              return;
           }
         else if (tick)
@@ -876,10 +878,15 @@ checkdone:
    if (threaded_vsync)
      {
         tick_queue_count = 0;
-        eina_spinlock_new(&tick_queue_lock);
+        if (!tick_queue_lock_made)
+          {
+             eina_spinlock_new(&tick_queue_lock);
+             tick_queue_lock_made = EINA_TRUE;
+          }
         thq = eina_thread_queue_new();
         drm_thread = ecore_thread_feedback_run(_drm_tick_core, _drm_tick_notify,
                                                NULL, NULL, NULL, EINA_TRUE);
+        drm_thread_pid = getpid();
      }
    else
      {
@@ -927,17 +934,19 @@ _drm_animator_tick_source_set(void)
 // handling ala mesa (taken from mesa likely)
 
 static int mode = 0;
+static int _vsync_done = 0;
 
 static void
 _vsync_init(void)
 {
-   static int done = 0;
    struct stat stb;
    int flags = 0;
 
-   if (done) return;
+   if (_vsync_done) return;
 
-   _vsync_log_dom = eina_log_domain_register("ecore_x_vsync", EINA_COLOR_LIGHTRED);
+   if (_vsync_log_dom < 0)
+     _vsync_log_dom = eina_log_domain_register("ecore_x_vsync",
+                                               EINA_COLOR_LIGHTRED);
    if (_ecore_x_image_shm_check())
      {
 #ifdef ECORE_X_VSYNC_DRM
@@ -952,7 +961,65 @@ _vsync_init(void)
           }
 #endif
      }
-   done = 1;
+   _vsync_done = 1;
+}
+
+#ifdef ECORE_X_VSYNC_DRM
+/* The thread of the vsync waits on its queue for the tick that ends it:
+ * ecore_shutdown() waits for the thread, and would wait for ever. The log
+ * domain and the lock of the queue stay for the life of the process: the
+ * notifications the thread posted are still queued in the main loop, and
+ * run after this. */
+static void
+_drm_shutdown(void)
+{
+   int i;
+
+   if (!drm_thread) return;
+   if (drm_thread_pid == getpid())
+     _drm_tick_end(NULL);
+   ecore_animator_custom_source_tick_begin_callback_set(NULL, NULL);
+   ecore_animator_custom_source_tick_end_callback_set(NULL, NULL);
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   if (drm_thread_pid != getpid())
+     {
+        /* a child of fork() does not have the thread of its parent: there is
+         * nothing to stop, and its queue is read by no one */
+        drm_event_is_busy = 0;
+        /* that thread may have held the lock at the fork */
+        tick_queue_lock_made = EINA_FALSE;
+        thq = NULL;
+        drm_thread = NULL;
+     }
+   else
+     {
+        _tick_send(-1);
+        for (i = 0;
+             __atomic_load_n(&drm_thread, __ATOMIC_ACQUIRE) && (i < 1000);
+             i++)
+          {
+             usleep(1000);
+          }
+        if (drm_thread)
+          {
+             ERR("the thread of the vsync did not end");
+             return;
+          }
+     }
+   close(drm_fd);
+   drm_fd = -1;
+   vsync_root = 0;
+   mode = 0;
+   _vsync_done = 0;
+}
+#endif
+
+void
+_ecore_x_vsync_shutdown(void)
+{
+#ifdef ECORE_X_VSYNC_DRM
+   _drm_shutdown();
+#endif
 }
 
 static Eina_Bool

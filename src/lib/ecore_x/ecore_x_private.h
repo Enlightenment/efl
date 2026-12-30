@@ -386,6 +386,7 @@ KeySym _ecore_x_XKeycodeToKeysym(Display *display, KeyCode keycode, int index);
 void _ecore_x_resource_shutdown(void);
 
 int _ecore_x_shutdown(void);
+void _ecore_x_vsync_shutdown(void);
 //#define LOGFNS 1
 
 #ifdef LOGFNS

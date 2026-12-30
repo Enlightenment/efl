@@ -829,6 +829,7 @@ _ecore_x_shutdown(void)
                           ECORE_X_EVENT_PRESENT_COMPLETE,
                           ECORE_X_EVENT_PRESENT_IDLE);
    ecore_main_fd_handler_del(_ecore_x_fd_handler_handle);
+   _ecore_x_vsync_shutdown();
 
    free(_ecore_x_event_handlers);
    _ecore_x_fd_handler_handle = NULL;

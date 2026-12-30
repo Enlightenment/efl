@@ -2,6 +2,7 @@
 # include <config.h>
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -118,6 +119,57 @@ EFL_START_TEST(ecore_x_vsync_works_beside_a_master)
 }
 EFL_END_TEST
 
+/* by the name _drm_tick_core() gives its thread */
+static Eina_Bool
+_vsync_thread_exists(void)
+{
+   char path[64], name[32];
+   struct dirent *entry;
+   Eina_Bool found = EINA_FALSE;
+   DIR *dir;
+   FILE *f;
+
+   dir = opendir("/proc/self/task");
+   ck_assert_ptr_nonnull(dir);
+   while ((!found) && (entry = readdir(dir)))
+     {
+        if (entry->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "/proc/self/task/%s/comm", entry->d_name);
+        f = fopen(path, "r");
+        if (!f) continue;
+        if (fgets(name, sizeof(name), f))
+          found = !strcmp(name, "Eanimator-vsync\n");
+        fclose(f);
+     }
+   closedir(dir);
+   return found;
+}
+
+/* a thread names itself once it runs, and leaves /proc some time after the
+ * last thing it does */
+static Eina_Bool
+_vsync_thread_wait(Eina_Bool exists)
+{
+   int i;
+
+   for (i = 0; (_vsync_thread_exists() != exists) && (i < 5000); i++)
+     {
+        usleep(1000);
+     }
+   return _vsync_thread_exists() == exists;
+}
+
+/* the main loop does not run here: only ecore_x_shutdown() can end the thread */
+EFL_START_TEST(ecore_x_vsync_thread_ends_with_x)
+{
+   fake_drm_other_master_set(0);
+   _vsync_start();
+   ck_assert(_vsync_thread_wait(EINA_TRUE));
+   ecore_x_shutdown();
+   ck_assert(_vsync_thread_wait(EINA_FALSE));
+}
+EFL_END_TEST
+
 static void
 ecore_x_vsync_test_master(TCase *tc)
 {
@@ -125,8 +177,15 @@ ecore_x_vsync_test_master(TCase *tc)
    tcase_add_test(tc, ecore_x_vsync_works_beside_a_master);
 }
 
+static void
+ecore_x_vsync_test_shutdown(TCase *tc)
+{
+   tcase_add_test(tc, ecore_x_vsync_thread_ends_with_x);
+}
+
 static const Efl_Test_Case etc[] = {
   { "Master", ecore_x_vsync_test_master },
+  { "Shutdown", ecore_x_vsync_test_shutdown },
   { NULL, NULL }
 };
 
