@@ -19,7 +19,15 @@ static const Efl_Canvas_Vg_Interpolation interpolation_identity = {
 static void
 _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
 {
+   Eina_List *l;
+   Efl_VG *user;
+
    if (!nd) return;
+
+   /* The shapes using a gradient need not be anywhere near it in the tree. */
+   EINA_LIST_FOREACH(nd->users, l, user)
+     efl_canvas_vg_node_change(user);
+
    if (nd->flags != EFL_GFX_CHANGE_FLAG_NONE)
      {
        if ((nd->vd && nd->vd->obj) &&

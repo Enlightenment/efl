@@ -15,6 +15,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #ifndef _WIN32
 # include <sys/mman.h>
 # include <unistd.h>
@@ -1092,6 +1093,392 @@ EFL_START_TEST(evas_vg_shape_as_root_is_released)
 }
 EFL_END_TEST
 
+// A shape keeps drawing its fill and its stroke fill after they were first
+// rendered, so a change to the gradient behind them has to reach it wherever
+// that gradient sits in the tree, or outside of it.
+typedef enum
+{
+   GRAD_CHILD_OF_OBJECT,
+   GRAD_CHILD_OF_ROOT,
+   GRAD_CHILD_OF_OTHER_CONTAINER,
+   GRAD_UNPARENTED,
+   GRAD_PLACES
+} Grad_Place;
+
+typedef struct
+{
+   Grad_Place place;
+   Eina_Bool stroke;
+   Eina_Bool radial;
+   Eina_Bool shape_is_root;
+   Eina_Bool narrow; // the gradient ends within the shape, so a spread shows
+} Grad_Scene;
+
+typedef struct
+{
+   Eo *vg, *root, *shape, *grad, *other;
+} Grad_Nodes;
+
+typedef void (*Grad_Change)(Grad_Nodes *n);
+
+static const Efl_Gfx_Gradient_Stop _red_blue[] = {
+   { 0.0, 255, 0, 0, 255 },
+   { 1.0, 0, 0, 255, 255 },
+};
+static const Efl_Gfx_Gradient_Stop _green_white[] = {
+   { 0.0, 0, 255, 0, 255 },
+   { 1.0, 255, 255, 255, 255 },
+};
+
+static Eo *
+_grad_add(Eo *parent, Eina_Bool radial, const Efl_Gfx_Gradient_Stop *stops)
+{
+   const Efl_Class *klass = radial ? EFL_CANVAS_VG_GRADIENT_RADIAL_CLASS :
+                                     EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS;
+   Eo *grad;
+
+   grad = parent ? efl_add(klass, parent) : efl_add_ref(klass, NULL);
+   if (radial)
+     {
+        efl_gfx_gradient_radial_center_set(grad, 64, 64);
+        efl_gfx_gradient_radial_radius_set(grad, 64);
+     }
+   else
+     {
+        efl_gfx_gradient_linear_start_set(grad, 0, 0);
+        efl_gfx_gradient_linear_end_set(grad, 128, 0);
+     }
+   efl_gfx_gradient_stop_set(grad,
+                             EINA_SLICE_N(stops, 2));
+   return grad;
+}
+
+static void
+_grad_geometry_change(Grad_Nodes *n)
+{
+   if (efl_isa(n->grad, EFL_CANVAS_VG_GRADIENT_RADIAL_CLASS))
+     {
+        efl_gfx_gradient_radial_center_set(n->grad, 32, 32);
+        efl_gfx_gradient_radial_radius_set(n->grad, 40);
+     }
+   else
+     {
+        efl_gfx_gradient_linear_start_set(n->grad, 40, 0);
+        efl_gfx_gradient_linear_end_set(n->grad, 72, 0);
+     }
+}
+
+static void
+_grad_scene_build(Evas *e, const Grad_Scene *sc, Grad_Nodes *n)
+{
+   Eo *parent, *bg;
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   n->vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(n->vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(n->vg, EINA_TRUE);
+
+   if (sc->shape_is_root)
+     n->root = n->shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, n->vg);
+   else
+     {
+        n->root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->vg);
+        n->shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, n->root);
+     }
+   n->other = NULL;
+   efl_gfx_path_append_rect(n->shape, 16, 16, 96, 96, 0, 0);
+
+   switch (sc->place)
+     {
+      case GRAD_CHILD_OF_OBJECT: parent = n->vg; break;
+      case GRAD_CHILD_OF_ROOT: parent = n->root; break;
+      case GRAD_CHILD_OF_OTHER_CONTAINER:
+        parent = n->other = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+        break;
+      default: parent = NULL; break;
+     }
+   n->grad = _grad_add(parent, sc->radial, _red_blue);
+   if (sc->narrow) _grad_geometry_change(n);
+
+   if (sc->stroke)
+     {
+        efl_gfx_shape_stroke_width_set(n->shape, 16);
+        efl_gfx_shape_stroke_color_set(n->shape, 255, 255, 255, 255);
+        efl_canvas_vg_shape_stroke_fill_set(n->shape, n->grad);
+     }
+   else efl_canvas_vg_shape_fill_set(n->shape, n->grad);
+
+   efl_canvas_vg_object_root_node_set(n->vg, n->root);
+}
+
+static void
+_grad_scene_release(const Grad_Scene *sc, Grad_Nodes *n)
+{
+   if (sc->place == GRAD_UNPARENTED) efl_unref(n->grad);
+}
+
+static void
+_grad_stops_change(Grad_Nodes *n)
+{
+   efl_gfx_gradient_stop_set(n->grad, EINA_SLICE_C_ARRAY(_green_white));
+}
+
+static void
+_grad_stops_empty(Grad_Nodes *n)
+{
+   efl_gfx_gradient_stop_set(n->grad, EINA_SLICE_N(_green_white, 0));
+}
+
+static void
+_grad_spread_change(Grad_Nodes *n)
+{
+   efl_gfx_gradient_spread_set(n->grad, EFL_GFX_GRADIENT_SPREAD_REPEAT);
+}
+
+static unsigned int *
+_grad_frame(Ecore_Evas *ee)
+{
+   unsigned int *frame = malloc(128 * 128 * 4);
+
+   ck_assert_ptr_nonnull(frame);
+   ecore_evas_manual_render(ee);
+   memcpy(frame, ecore_evas_buffer_pixels_get(ee), 128 * 128 * 4);
+   return frame;
+}
+
+static Ecore_Evas *
+_grad_ecore_evas_new(void)
+{
+   Ecore_Evas *ee = ecore_evas_buffer_new(128, 128);
+
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   return ee;
+}
+
+// Draw, apply @p change, draw again: the result has to be what a scene that
+// had the change before its first frame looks like.
+static void
+_assert_change_is_drawn(const Grad_Scene *sc, Grad_Change change,
+                        const char *what)
+{
+   unsigned int *before, *after, *fresh;
+   Grad_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _grad_scene_build(ecore_evas_get(ee), sc, &n);
+   before = _grad_frame(ee);
+   change(&n);
+   after = _grad_frame(ee);
+   _grad_scene_release(sc, &n);
+   ecore_evas_free(ee);
+
+   ee = _grad_ecore_evas_new();
+   _grad_scene_build(ecore_evas_get(ee), sc, &n);
+   change(&n);
+   fresh = _grad_frame(ee);
+   _grad_scene_release(sc, &n);
+   ecore_evas_free(ee);
+
+   ck_assert_msg(memcmp(before, fresh, 128 * 128 * 4),
+                 "%s: place %d stroke %d radial %d root shape %d: the change "
+                 "is not visible", what, sc->place, sc->stroke, sc->radial,
+                 sc->shape_is_root);
+   ck_assert_msg(!memcmp(after, fresh, 128 * 128 * 4),
+                 "%s: place %d stroke %d radial %d root shape %d: not redrawn",
+                 what, sc->place, sc->stroke, sc->radial, sc->shape_is_root);
+   free(before);
+   free(after);
+   free(fresh);
+}
+
+static void
+_assert_change_is_drawn_everywhere(Grad_Change change, const char *what,
+                                   Eina_Bool narrow)
+{
+   Grad_Scene sc;
+   int place, bits;
+
+   sc.narrow = narrow;
+   for (place = 0; place < GRAD_PLACES; place++)
+     {
+        for (bits = 0; bits < 8; bits++)
+          {
+             sc.place = place;
+             sc.stroke = !!(bits & 1);
+             sc.radial = !!(bits & 2);
+             sc.shape_is_root = !!(bits & 4);
+             // A shape as root has no container to hold the gradient.
+             if (sc.shape_is_root &&
+                 ((place == GRAD_CHILD_OF_ROOT) ||
+                  (place == GRAD_CHILD_OF_OTHER_CONTAINER)))
+               continue;
+             _assert_change_is_drawn(&sc, change, what);
+          }
+     }
+}
+
+EFL_START_TEST(evas_vg_gradient_stops_change_is_drawn)
+{
+   _assert_change_is_drawn_everywhere(_grad_stops_change, "stops", EINA_FALSE);
+   _assert_change_is_drawn_everywhere(_grad_stops_empty, "no stops", EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_gradient_geometry_change_is_drawn)
+{
+   _assert_change_is_drawn_everywhere(_grad_geometry_change, "geometry",
+                                      EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_gradient_spread_change_is_drawn)
+{
+   _assert_change_is_drawn_everywhere(_grad_spread_change, "spread",
+                                      EINA_TRUE);
+}
+EFL_END_TEST
+
+static void
+_grad_fill_replace(Grad_Nodes *n)
+{
+   Eo *grad = _grad_add(n->root == n->shape ? n->vg : n->root, EINA_FALSE,
+                        _green_white);
+
+   efl_canvas_vg_shape_fill_set(n->shape, grad);
+   // The replaced gradient no longer is this shape's business.
+   efl_gfx_gradient_stop_set(n->grad, EINA_SLICE_C_ARRAY(_green_white));
+}
+
+static void
+_grad_stroke_fill_replace(Grad_Nodes *n)
+{
+   Eo *grad = _grad_add(n->root == n->shape ? n->vg : n->root, EINA_FALSE,
+                        _green_white);
+
+   efl_canvas_vg_shape_stroke_fill_set(n->shape, grad);
+}
+
+EFL_START_TEST(evas_vg_gradient_replaced_fill_is_drawn)
+{
+   Grad_Scene sc = { GRAD_CHILD_OF_OBJECT, EINA_FALSE, EINA_FALSE, EINA_FALSE,
+                     EINA_FALSE };
+
+   _assert_change_is_drawn(&sc, _grad_fill_replace, "fill replaced");
+   sc.shape_is_root = EINA_TRUE;
+   _assert_change_is_drawn(&sc, _grad_fill_replace, "fill replaced");
+   sc.stroke = EINA_TRUE;
+   _assert_change_is_drawn(&sc, _grad_stroke_fill_replace,
+                           "stroke fill replaced");
+}
+EFL_END_TEST
+
+// One gradient behind the fill and the stroke of two shapes, and a duplicate
+// of one of them; then the shapes and the gradient go away in either order.
+// Mostly a valgrind test for the bookkeeping between them.
+EFL_START_TEST(evas_vg_gradient_shared_and_released)
+{
+   Grad_Scene sc = { GRAD_UNPARENTED, EINA_FALSE, EINA_FALSE, EINA_FALSE,
+                     EINA_FALSE };
+   unsigned int *before, *after;
+   Grad_Nodes n;
+   Ecore_Evas *ee;
+   Eo *second, *dup, *dup_fill;
+
+   ee = _grad_ecore_evas_new();
+   _grad_scene_build(ecore_evas_get(ee), &sc, &n);
+
+   second = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, n.root);
+   efl_gfx_path_append_rect(second, 0, 0, 16, 128, 0, 0);
+   efl_canvas_vg_shape_fill_set(second, n.grad);
+   efl_gfx_shape_stroke_width_set(second, 4);
+   efl_gfx_shape_stroke_color_set(second, 255, 255, 255, 255);
+   efl_canvas_vg_shape_stroke_fill_set(second, n.grad);
+
+   // The duplicate gets copies of the gradient and has to follow those.
+   dup = efl_duplicate(second);
+   efl_parent_set(dup, n.root);
+   efl_unref(dup);
+   efl_gfx_entity_position_set(dup, EINA_POSITION2D(112, 0));
+   dup_fill = efl_canvas_vg_shape_fill_get(dup);
+   ck_assert_ptr_ne(dup_fill, n.grad);
+   before = _grad_frame(ee);
+
+   _grad_stops_change(&n);
+   after = _grad_frame(ee);
+   // (8, 64) is in the second shape only, (64, 64) in the first only.
+   ck_assert_uint_ne(before[(64 * 128) + 8], after[(64 * 128) + 8]);
+   ck_assert_uint_ne(before[(64 * 128) + 64], after[(64 * 128) + 64]);
+   ck_assert_uint_eq(before[(64 * 128) + 120], after[(64 * 128) + 120]);
+   free(before);
+
+   efl_gfx_gradient_stop_set(dup_fill, EINA_SLICE_C_ARRAY(_green_white));
+   before = after;
+   after = _grad_frame(ee);
+   ck_assert_uint_ne(before[(64 * 128) + 120], after[(64 * 128) + 120]);
+   ck_assert_uint_eq(before[(64 * 128) + 8], after[(64 * 128) + 8]);
+   free(before);
+   free(after);
+
+   // Shapes gone first, the gradient still held and changed afterwards.
+   efl_del(dup);
+   efl_del(second);
+   efl_gfx_gradient_stop_set(n.grad, EINA_SLICE_C_ARRAY(_red_blue));
+   free(_grad_frame(ee));
+
+   // Gradient released by its owner while the shape still uses it.
+   efl_unref(n.grad);
+   efl_gfx_path_append_rect(n.shape, 0, 0, 8, 8, 0, 0);
+   free(_grad_frame(ee));
+
+   // And deleted from a tree while the shape still uses it.
+   n.grad = _grad_add(n.root, EINA_FALSE, _green_white);
+   efl_canvas_vg_shape_fill_set(n.shape, n.grad);
+   free(_grad_frame(ee));
+   efl_del(n.grad);
+   efl_gfx_path_append_rect(n.shape, 8, 8, 8, 8, 0, 0);
+   free(_grad_frame(ee));
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// The tree may outlive the vector object it was set on; its gradient can
+// still be changed then.
+EFL_START_TEST(evas_vg_gradient_change_after_object_is_deleted)
+{
+   Ecore_Evas *ee;
+   Eo *vg, *root, *shape, *grad;
+
+   ee = _grad_ecore_evas_new();
+   root = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(shape, 0, 0, 64, 64, 0, 0);
+   grad = _grad_add(NULL, EINA_FALSE, _red_blue);
+   efl_canvas_vg_shape_fill_set(shape, grad);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   efl_canvas_vg_object_root_node_set(vg, root);
+   ecore_evas_manual_render(ee);
+   // Deleted with its canvas, which frees it for good.
+   ecore_evas_free(ee);
+
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(_green_white));
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(_red_blue));
+
+   efl_unref(root);
+   efl_unref(grad);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -1114,6 +1501,12 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_load_after_unload_draws_again);
    tcase_add_test(tc, evas_vg_tree_outlives_its_object);
    tcase_add_test(tc, evas_vg_shape_as_root_is_released);
+   tcase_add_test(tc, evas_vg_gradient_stops_change_is_drawn);
+   tcase_add_test(tc, evas_vg_gradient_geometry_change_is_drawn);
+   tcase_add_test(tc, evas_vg_gradient_spread_change_is_drawn);
+   tcase_add_test(tc, evas_vg_gradient_replaced_fill_is_drawn);
+   tcase_add_test(tc, evas_vg_gradient_shared_and_released);
+   tcase_add_test(tc, evas_vg_gradient_change_after_object_is_deleted);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

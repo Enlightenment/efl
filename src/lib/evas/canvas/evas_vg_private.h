@@ -65,6 +65,8 @@ struct _Efl_Canvas_Vg_Node_Data
 
    Ector_Renderer *renderer;
 
+   Eina_List *users; //shapes filled or stroked with this gradient
+
    Efl_VG *vg_obj;
    Efl_Canvas_Vg_Object_Data *vd;
 

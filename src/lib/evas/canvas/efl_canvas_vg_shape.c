@@ -14,12 +14,38 @@ struct _Efl_Canvas_Vg_Shape_Data
       Efl_Canvas_Vg_Node *fill;
       Efl_Canvas_Vg_Node *marker;
    } stroke;
+
+   /* This shape in the users list of its gradients, to leave it at once. */
+   Eina_List *fill_user, *stroke_user;
 };
 
 // FIXME: Use the renderer bounding box when it has been created instead of an estimation
 
+static Eina_List *
+_efl_canvas_vg_shape_gradient_user_add(Eo *obj, Efl_Canvas_Vg_Node *f)
+{
+   Efl_Canvas_Vg_Node_Data *nd;
+
+   if (!f || !efl_isa(f, EFL_CANVAS_VG_GRADIENT_CLASS)) return NULL;
+
+   nd = efl_data_scope_get(f, EFL_CANVAS_VG_NODE_CLASS);
+   nd->users = eina_list_append(nd->users, obj);
+   return eina_list_last(nd->users);
+}
+
 static void
-_efl_canvas_vg_shape_fill_set(Eo *obj EINA_UNUSED,
+_efl_canvas_vg_shape_gradient_user_del(Efl_Canvas_Vg_Node *f, Eina_List *user)
+{
+   Efl_Canvas_Vg_Node_Data *nd;
+
+   if (!user) return;
+
+   nd = efl_data_scope_get(f, EFL_CANVAS_VG_NODE_CLASS);
+   nd->users = eina_list_remove_list(nd->users, user);
+}
+
+static void
+_efl_canvas_vg_shape_fill_set(Eo *obj,
                        Efl_Canvas_Vg_Shape_Data *pd,
                        Efl_Canvas_Vg_Node *f)
 {
@@ -27,8 +53,11 @@ _efl_canvas_vg_shape_fill_set(Eo *obj EINA_UNUSED,
 
    Efl_Canvas_Vg_Node *tmp = pd->fill;
 
+   _efl_canvas_vg_shape_gradient_user_del(tmp, pd->fill_user);
+   pd->fill_user = _efl_canvas_vg_shape_gradient_user_add(obj, f);
    pd->fill = efl_ref(f);
    efl_unref(tmp);
+   efl_canvas_vg_node_change(obj);
 }
 
 static Efl_Canvas_Vg_Node *
@@ -38,15 +67,18 @@ _efl_canvas_vg_shape_fill_get(const Eo *obj EINA_UNUSED, Efl_Canvas_Vg_Shape_Dat
 }
 
 static void
-_efl_canvas_vg_shape_stroke_fill_set(Eo *obj EINA_UNUSED,
+_efl_canvas_vg_shape_stroke_fill_set(Eo *obj,
                               Efl_Canvas_Vg_Shape_Data *pd,
                               Efl_Canvas_Vg_Node *f)
 {
    if (pd->stroke.fill == f) return;
 
    Efl_Canvas_Vg_Node *tmp = pd->stroke.fill;
+   _efl_canvas_vg_shape_gradient_user_del(tmp, pd->stroke_user);
+   pd->stroke_user = _efl_canvas_vg_shape_gradient_user_add(obj, f);
    pd->stroke.fill = efl_ref(f);
    efl_unref(tmp);
+   efl_canvas_vg_node_change(obj);
 }
 
 static Efl_Canvas_Vg_Node *
@@ -151,6 +183,8 @@ _efl_canvas_vg_shape_efl_object_constructor(Eo *obj, Efl_Canvas_Vg_Shape_Data *p
 static void
 _efl_canvas_vg_shape_efl_object_destructor(Eo *obj, Efl_Canvas_Vg_Shape_Data *pd)
 {
+   _efl_canvas_vg_shape_gradient_user_del(pd->fill, pd->fill_user);
+   _efl_canvas_vg_shape_gradient_user_del(pd->stroke.fill, pd->stroke_user);
    if (pd->fill) efl_unref(pd->fill);
    if (pd->stroke.fill) efl_unref(pd->stroke.fill);
    if (pd->stroke.marker) efl_unref(pd->stroke.marker);
@@ -216,12 +250,14 @@ _efl_canvas_vg_shape_efl_duplicate_duplicate(const Eo *obj, Efl_Canvas_Vg_Shape_
    if (pd->fill)
      {
         sd->fill = efl_duplicate(pd->fill);
+        sd->fill_user = _efl_canvas_vg_shape_gradient_user_add(node, sd->fill);
         efl_parent_set(sd->fill, efl_parent_get(node));
      }
 
    if (pd->stroke.fill)
      {
         sd->stroke.fill = efl_duplicate(pd->stroke.fill);
+        sd->stroke_user = _efl_canvas_vg_shape_gradient_user_add(node, sd->stroke.fill);
         efl_parent_set(sd->stroke.fill, efl_parent_get(node));
      }
 

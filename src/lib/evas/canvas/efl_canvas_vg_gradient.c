@@ -16,14 +16,12 @@ _efl_canvas_vg_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
    unsigned int length = EINA_SLICE_COUNT(colors_slice, Efl_Gfx_Gradient_Stop);
 
    pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
-   if (!pd->colors)
+   if (pd->colors)
      {
-        pd->colors_count = 0;
-        return ;
+        memcpy(pd->colors, colors, length * sizeof(Efl_Gfx_Gradient_Stop));
+        pd->colors_count = length;
      }
-
-   memcpy(pd->colors, colors, length * sizeof(Efl_Gfx_Gradient_Stop));
-   pd->colors_count = length;
+   else pd->colors_count = 0;
 
    efl_canvas_vg_node_change(obj);
 }
