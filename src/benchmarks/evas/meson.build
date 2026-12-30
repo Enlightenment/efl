@@ -6,6 +6,7 @@ evas_bench_src = files(
   'evas_bench_textgrid.c',
   'evas_bench_map.c',
   'evas_bench_buffer_damage.c',
+  'evas_bench_vg_gradient.c',
 )
 
 evas_bench = executable('evas_bench',
