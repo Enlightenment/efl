@@ -748,11 +748,16 @@ _efl_exe_efl_object_destructor(Eo *obj, Efl_Exe_Data *pd)
 #else
    if ((!pd->exit_called) && (!pd->exit_signalled))
      ERR("Exe being destroyed while child has not exited yet.");
-   if (pd->fd.exited_read >= 0)
+   /* even after a close(), which keeps the write end: nothing may be written
+    * to that descriptor number once it is closed */
+   if (pd->fd.exited_write >= 0)
      {
         _ecore_signal_pid_lock();
-        _ecore_signal_pid_unregister(pd->pid, pd->fd.exited_read);
+        _ecore_signal_pid_unregister(pd->pid, pd->fd.exited_write);
         _ecore_signal_pid_unlock();
+     }
+   if (pd->fd.exited_read >= 0)
+     {
         close(pd->fd.exited_read);
         pd->fd.exited_read = -1;
         efl_del(pd->exit_handler);

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
 #define EFL_BETA_API_SUPPORT
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
@@ -225,6 +226,63 @@ EFL_START_TEST(efl_exe_test_run_keeps_stdin_inheritable)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+/* The exit of a program is written to a pipe of its Efl.Exe. One that is
+ * deleted while the program runs must not be written to afterwards: the
+ * descriptor number belongs to whatever was opened since. */
+static void
+_exe_deleted_gets_no_exit(Eina_Bool close_first)
+{
+   char buf[256];
+   int fds[8][2];
+   unsigned int i;
+   double end;
+   pid_t pid;
+   Eo *exe;
+
+   exe = efl_add(EFL_EXE_CLASS, efl_main_loop_get(),
+                 efl_core_command_line_command_string_set(efl_added, "cat"),
+                 efl_task_flags_set(efl_added, EFL_TASK_FLAGS_USE_STDIN));
+   ck_assert_ptr_nonnull(exe);
+   ck_assert(efl_task_run(exe));
+   pid = efl_exe_pid_get(exe);
+   if (close_first) efl_io_closer_close(exe);
+   efl_del(exe);
+   /* these take the lowest free numbers, those of the exe among them */
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(fds); i++)
+     {
+        ck_assert_int_eq(pipe(fds[i]), 0);
+        fcntl(fds[i][0], F_SETFL, O_NONBLOCK);
+     }
+   /* cat leaves at the end of its input; kill() finds it until it is reaped */
+   end = ecore_time_get() + 10.0;
+   while (!kill(pid, 0) && (ecore_time_get() < end))
+     {
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+   ck_assert_int_eq(kill(pid, 0), -1);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(fds); i++)
+     {
+        ck_assert_int_eq(read(fds[i][0], buf, sizeof(buf)), -1);
+        close(fds[i][0]);
+        close(fds[i][1]);
+     }
+}
+
+EFL_START_TEST(efl_exe_test_deleted_while_running)
+{
+   _exe_deleted_gets_no_exit(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(efl_exe_test_closed_and_deleted_while_running)
+{
+   _exe_deleted_gets_no_exit(EINA_TRUE);
+}
+EFL_END_TEST
+#endif
+
 void
 efl_app_test_efl_exe(TCase *tc)
 {
@@ -234,4 +292,8 @@ efl_app_test_efl_exe(TCase *tc)
    tcase_add_test(tc, efl_exe_test_closer_properties);
    tcase_add_test(tc, efl_exe_test_unrun_closes_nothing);
    tcase_add_test(tc, efl_exe_test_run_keeps_stdin_inheritable);
+#ifndef _WIN32
+   tcase_add_test(tc, efl_exe_test_deleted_while_running);
+   tcase_add_test(tc, efl_exe_test_closed_and_deleted_while_running);
+#endif
 }
