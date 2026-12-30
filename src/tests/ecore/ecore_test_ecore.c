@@ -13,6 +13,11 @@
 # include <sys/resource.h>
 # include <sys/select.h>
 # include <sys/wait.h>
+# include <pthread.h>
+#endif
+
+#ifdef __GLIBC__
+# include <dlfcn.h>
 #endif
 
 #ifdef _WIN32
@@ -1192,6 +1197,260 @@ EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
 }
 EFL_END_TEST
 
+#ifdef __GLIBC__
+/* Runs scenario in a child that has no Ecore_Thread worker yet, and tells
+ * whether it returned EINA_TRUE within timeout seconds. */
+static Eina_Bool
+_scenario_in_child(Eina_Bool (*scenario)(void), double timeout)
+{
+   int result_pipe[2];
+   pid_t child;
+   double end;
+   char result = 1;
+   int status;
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   ck_assert_int_ge(child, 0);
+   if (!child)
+     {
+        ecore_fork_reset();
+        _child_exit(result_pipe[1], scenario());
+     }
+   close(result_pipe[1]);
+   end = ecore_time_get() + timeout;
+   while (waitpid(child, &status, WNOHANG) == 0)
+     {
+        if (ecore_time_get() > end)
+          {
+             kill(child, SIGKILL);
+             waitpid(child, &status, 0);
+             close(result_pipe[0]);
+             return EINA_FALSE;
+          }
+        usleep(1000);
+     }
+   if (read(result_pipe[0], &result, 1) != 1) result = 1;
+   close(result_pipe[0]);
+   return WIFEXITED(status) && (result == 0);
+}
+
+static int _jobs_ended = 0;
+static int _jobs_cancelled = 0;
+
+static void
+_thread_count_end(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _jobs_ended++;
+}
+
+static void
+_thread_count_cancel(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _jobs_cancelled++;
+}
+
+/* The child of _scenario_in_child() inherits the timer of the suite, that
+ * ends it after 5 s: the wait gives up before. */
+static Eina_Bool
+_jobs_ended_wait(int wanted)
+{
+   double end = ecore_time_get() + 4.0;
+
+   while ((_jobs_ended < wanted) && (ecore_time_get() < end))
+     {
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+   return _jobs_ended >= wanted;
+}
+
+static void *
+_nproc_probe_run(void *data EINA_UNUSED)
+{
+   return NULL;
+}
+
+/* RLIMIT_NPROC does not hold back root, or a user with CAP_SYS_RESOURCE:
+ * only trying to start a thread says if the limit binds this process. */
+static Eina_Bool
+_nproc_limit_set(struct rlimit *saved)
+{
+   struct rlimit low;
+   pthread_t probe;
+
+   if (getrlimit(RLIMIT_NPROC, saved)) return EINA_FALSE;
+   low = *saved;
+   low.rlim_cur = 1;
+   if (setrlimit(RLIMIT_NPROC, &low)) return EINA_FALSE;
+   if (pthread_create(&probe, NULL, _nproc_probe_run, NULL))
+     return EINA_TRUE;
+   pthread_join(probe, NULL);
+   setrlimit(RLIMIT_NPROC, saved);
+   return EINA_FALSE;
+}
+
+static void (*_threads_init_hook)(void) = NULL;
+static void (*_threads_shutdown_hook)(void) = NULL;
+
+/* The libraries find this eina_threads_init() first. ecore_thread_run()
+ * and ecore_thread_feedback_run() call it once the job is queued and the
+ * lock of the queue let go, before they start a worker for the job: an
+ * armed hook runs there. */
+int
+eina_threads_init(void)
+{
+   static int (*real)(void) = NULL;
+   void (*hook)(void);
+
+   if (!real) real = (int (*)(void))dlsym(RTLD_NEXT, "eina_threads_init");
+   hook = __atomic_exchange_n(&_threads_init_hook, NULL, __ATOMIC_ACQ_REL);
+   if (hook) hook();
+   return real();
+}
+
+/* Found first too. ecore_thread_feedback_run() calls it when its last try
+ * to start a worker failed, with the lock of the queue let go again,
+ * before it decides to cancel the job. */
+int
+eina_threads_shutdown(void)
+{
+   static int (*real)(void) = NULL;
+   void (*hook)(void);
+
+   if (!real) real = (int (*)(void))dlsym(RTLD_NEXT, "eina_threads_shutdown");
+   hook = __atomic_exchange_n(&_threads_shutdown_hook, NULL, __ATOMIC_ACQ_REL);
+   if (hook) hook();
+   return real();
+}
+
+static int _job_taken_go = 0;
+static int _job_taken_hooks_ran = 0;
+static Eina_Bool _job_taken_limited = EINA_FALSE;
+static struct rlimit _job_taken_saved;
+
+static void
+_thread_wait_go(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   while (!__atomic_load_n(&_job_taken_go, __ATOMIC_ACQUIRE))
+     {
+        usleep(1000);
+     }
+}
+
+/* The worker of the first job takes the queued one, ends it and leaves. */
+static void
+_job_taken_release(void)
+{
+   double end = ecore_time_get() + 2.0;
+
+   _job_taken_hooks_ran++;
+   __atomic_store_n(&_job_taken_go, 1, __ATOMIC_RELEASE);
+   while ((ecore_thread_active_get() > 0) && (ecore_time_get() < end))
+     {
+        usleep(1000);
+     }
+}
+
+/* No thread can start from now on. */
+static void
+_job_taken_limit(void)
+{
+   _job_taken_hooks_ran++;
+   _job_taken_limited = _nproc_limit_set(&_job_taken_saved);
+}
+
+static void
+_job_taken_release_limit(void)
+{
+   _job_taken_release();
+   _job_taken_limit();
+}
+
+/* The worker that was there when the job was queued took it, then left,
+ * while the thread for the job failed to start: the job ran and ends, it
+ * is not cancelled and freed under the worker that ran it. The worker
+ * takes the job before the first try to start a thread, or, with
+ * after_retry, once the last try failed. */
+static Eina_Bool
+_job_taken_check(Eina_Bool feedback, Eina_Bool after_retry)
+{
+   Ecore_Thread *taken;
+
+   if (!ecore_thread_run(_thread_wait_go, _thread_count_end,
+                         _thread_count_cancel, NULL))
+     return EINA_FALSE;
+   if (after_retry)
+     {
+        _threads_init_hook = _job_taken_limit;
+        _threads_shutdown_hook = _job_taken_release;
+     }
+   else
+     _threads_init_hook = _job_taken_release_limit;
+   if (feedback)
+     taken = ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                       _thread_count_cancel, NULL, EINA_FALSE);
+   else
+     taken = ecore_thread_run(_thread_noop, _thread_count_end,
+                              _thread_count_cancel, NULL);
+   _threads_init_hook = NULL;
+   _threads_shutdown_hook = NULL;
+   __atomic_store_n(&_job_taken_go, 1, __ATOMIC_RELEASE);
+   if (!_job_taken_hooks_ran)
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_job_taken: "
+                "eina_threads_init() is no longer called where the job "
+                "waits for a thread\n");
+        return EINA_FALSE;
+     }
+   if (!_job_taken_limited)
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_job_taken: "
+                "skipped, RLIMIT_NPROC does not stop this user from starting "
+                "a thread: run it as non-root\n");
+        return EINA_TRUE;
+     }
+   setrlimit(RLIMIT_NPROC, &_job_taken_saved);
+   if (after_retry && (_job_taken_hooks_ran != 2))
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_job_taken: "
+                "eina_threads_shutdown() is no longer called after the "
+                "last failed start\n");
+        return EINA_FALSE;
+     }
+   return taken && _jobs_ended_wait(2) && (_jobs_cancelled == 0);
+}
+
+static Eina_Bool
+_scenario_failed_start_job_taken(void)
+{
+   return _job_taken_check(EINA_FALSE, EINA_FALSE);
+}
+
+static Eina_Bool
+_scenario_failed_start_feedback_job_taken(void)
+{
+   return _job_taken_check(EINA_TRUE, EINA_FALSE);
+}
+
+static Eina_Bool
+_scenario_failed_start_feedback_job_taken_after_retry(void)
+{
+   return _job_taken_check(EINA_TRUE, EINA_TRUE);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_failed_start_job_taken)
+{
+   ck_assert(_scenario_in_child(_scenario_failed_start_job_taken, 20.0));
+   ck_assert(_scenario_in_child(_scenario_failed_start_feedback_job_taken, 20.0));
+   ck_assert(_scenario_in_child(_scenario_failed_start_feedback_job_taken_after_retry,
+                                20.0));
+}
+EFL_END_TEST
+#endif
+#endif
+
+#ifndef _WIN32
 static int _late_resets;
 
 static void
@@ -1232,10 +1491,13 @@ EFL_END_TEST
 void ecore_test_ecore(TCase *tc)
 {
 #ifndef _WIN32
+   tcase_add_test(tc, ecore_test_ecore_fork_reset_callback_added_by_one);
    tcase_add_test(tc, ecore_test_ecore_signal_handlers_onstack);
    tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
-   tcase_add_test(tc, ecore_test_ecore_fork_reset_callback_added_by_one);
+# ifdef __GLIBC__
+   tcase_add_test(tc, ecore_test_ecore_thread_failed_start_job_taken);
+# endif
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

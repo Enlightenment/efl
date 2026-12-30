@@ -542,6 +542,16 @@ restart:
    return NULL;
 }
 
+/* The lock of the queue is let go between queueing a job and deciding what
+ * to do when no thread starts for it: a worker that was there may have
+ * taken the job, and even have ended it and left. That job is no longer for
+ * the caller to cancel. */
+static Eina_Bool
+_ecore_thread_job_taken(const Eina_List *queue, const Ecore_Pthread_Worker *work)
+{
+   return !eina_list_data_find_list(queue, work);
+}
+
 static Ecore_Pthread_Worker *
 _ecore_thread_worker_new(void)
 {
@@ -725,6 +735,12 @@ retry:
      {
         _ecore_thread_count++;
         SLKU(_ecore_pending_job_threads_mutex);
+        return (Ecore_Thread *)work;
+     }
+   if (_ecore_thread_job_taken(_ecore_pending_job_threads, work))
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+        eina_threads_shutdown();
         return (Ecore_Thread *)work;
      }
    if (!tried)
@@ -1015,6 +1031,12 @@ retry:
         SLKU(_ecore_pending_job_threads_mutex);
         return (Ecore_Thread *)worker;
      }
+   if (_ecore_thread_job_taken(_ecore_pending_job_threads_feedback, worker))
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+        eina_threads_shutdown();
+        return (Ecore_Thread *)worker;
+     }
    if (!tried)
      {
         _ecore_main_call_flush();
@@ -1027,7 +1049,8 @@ retry:
 
 on_error:
    SLKL(_ecore_pending_job_threads_mutex);
-   if (_ecore_thread_count == 0)
+   if ((_ecore_thread_count == 0) &&
+       (!worker || !_ecore_thread_job_taken(_ecore_pending_job_threads_feedback, worker)))
      {
         _ecore_pending_job_threads_feedback = eina_list_remove(_ecore_pending_job_threads_feedback,
                                                                worker);
