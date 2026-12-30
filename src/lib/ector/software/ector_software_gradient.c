@@ -38,6 +38,9 @@ ector_software_gradient_color_update(Ector_Renderer_Software_Gradient_Data *gdat
         gdata->alpha = EINA_TRUE;
      }
    gdata->ctable_status = CTABLE_READY_DONE;
+   /* The table is ready whenever the GL engine looks at it, so it can not
+    * tell by itself that the content changed. */
+   gdata->cached_ctable_crc_valid = EINA_FALSE;
 }
 
 Eina_Bool

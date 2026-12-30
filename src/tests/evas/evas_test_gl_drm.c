@@ -2297,6 +2297,71 @@ EFL_START_TEST(evas_test_gl_drm_no_node)
 }
 EFL_END_TEST
 
+static void
+_gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
+{
+   const Evas_Vg_Gradient_Stop stops[] = {
+      { 0.0, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255 },
+      { 1.0, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255 },
+   };
+
+   evas_vg_gradient_stop_set(grad, stops, EINA_C_ARRAY_LENGTH(stops));
+}
+
+/* The colors of a gradient are a row of a texture the engine keeps: new
+ * stops have to reach it. */
+EFL_START_TEST(evas_test_gl_drm_gradient_stops_change)
+{
+   /* The two gradients never have the same colors, so they never share a
+    * row */
+   static const unsigned int colors[][2] = {
+      { RED, BLUE }, { GREEN, YELLOW }, { YELLOW, RED }, { RED, BLUE }
+   };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *shape, *linear, *radial, *other;
+   unsigned int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+
+   if (!c) return;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   linear = evas_vg_gradient_linear_add(root);
+   evas_vg_gradient_linear_end_set(linear, c->w, 0);
+   radial = evas_vg_gradient_radial_add(root);
+   evas_vg_gradient_radial_center_set(radial, c->w / 2, c->h / 2);
+   evas_vg_gradient_radial_radius_set(radial, c->w);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_fill_set(shape, linear);
+   other = evas_vg_shape_add(root);
+   evas_vg_shape_fill_set(other, radial);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(colors); i++)
+     {
+        _gradient_color_set(linear, colors[i][0]);
+        _gradient_color_set(radial, colors[i][1]);
+        evas_vg_shape_reset(shape);
+        evas_vg_shape_append_rect(shape, 0, 0, c->w / 2, c->h, 0, 0);
+        evas_vg_shape_reset(other);
+        evas_vg_shape_append_rect(other, c->w / 2, 0, c->w / 2, c->h, 0, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 16, 48, colors[i][0]));
+        ck_assert(_pixel_is(c->held[0], c->w - 16, 48, colors[i][1]));
+        _held_release_all(c);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm(TCase *tc)
 {
@@ -2336,5 +2401,6 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);
+   tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
 }

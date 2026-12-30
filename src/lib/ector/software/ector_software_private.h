@@ -52,8 +52,8 @@ typedef struct _Ector_Renderer_Software_Gradient_Data
 
    // GL atlas CRC cache: avoids re-hashing 4 KB of color_table on every
    // span push when the ramp content has not changed since the previous
-   // compute.  Invalidated when the framework regenerates color_table
-   // (status cycles through CTABLE_NOT_READY before becoming READY again).
+   // compute.  Dropped by ector_software_gradient_color_update() when it
+   // regenerates color_table.
    //
    // Lives here rather than on Span_Collector so the cache survives the
    // collector pool's high-water-mark slot reuse - collectors are
@@ -63,7 +63,6 @@ typedef struct _Ector_Renderer_Software_Gradient_Data
    // Zero-initialised automatically: Eo private data is calloc'd by the
    // Eo framework, so cached_ctable_crc_valid starts as EINA_FALSE.
    unsigned int cached_ctable_crc;
-   int          cached_ctable_status;   // ctable_status when crc was computed
    Eina_Bool    cached_ctable_crc_valid;
 } Ector_Renderer_Software_Gradient_Data;
 

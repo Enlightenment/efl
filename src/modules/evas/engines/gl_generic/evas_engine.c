@@ -3148,11 +3148,6 @@ _compute_gradient_coeffs(Span_Collector *sc,
    // The identity fast path in evas_gl_span_grad_atlas_lookup is keyed on (grad_id,
    // content_crc) - animated stop changes force a re-lookup automatically.
    // Fallback: if atlas is unavailable, mark the shape as atlas-skip.
-   //
-   // Tier-3 cache: skip the 4 KB CRC recompute on frames where the
-   // color_table pointer and ctable_status are unchanged from the last
-   // observed READY state.  Invalidated if either differs (stop change,
-   // regen in flight, or pointer realloc).
    if (!(atlas && gd->color_table && (gd->ctable_status == CTABLE_READY_DONE)))
      {
         // Ramp not ready or atlas unavailable - invalidate gd-side cache so
@@ -3167,15 +3162,12 @@ _compute_gradient_coeffs(Span_Collector *sc,
    // _upload_row in the atlas does the ARGB->RGBA swap at GL upload time.
    //
    // Tier-3 cache: skip the 4 KB CRC recompute on frames where color_table
-   // content has not changed.  Staleness signal: the framework cycles
-   // ctable_status through CTABLE_NOT_READY when stops change; we check
-   // the status at the time the CRC was last computed rather than the
-   // pointer (pointer may survive in-place regen).  Cache lives on gd so
-   // it survives Span_Collector slot reuse across shapes between frames.
+   // content has not changed.  ector drops the cached CRC when it
+   // regenerates the table.  Cache lives on gd so it survives
+   // Span_Collector slot reuse across shapes between frames.
    const uint8_t *ramp_bytes = (const uint8_t *)gd->color_table;
    unsigned int version;
-   if (gd->cached_ctable_crc_valid &&
-       (gd->cached_ctable_status == CTABLE_READY_DONE))
+   if (gd->cached_ctable_crc_valid)
      {
         version = gd->cached_ctable_crc;
      }
@@ -3183,7 +3175,6 @@ _compute_gradient_coeffs(Span_Collector *sc,
      {
         version = evas_gl_span_grad_atlas_hash(ramp_bytes);
         gd->cached_ctable_crc       = version;
-        gd->cached_ctable_status    = gd->ctable_status;
         gd->cached_ctable_crc_valid = EINA_TRUE;
      }
 
