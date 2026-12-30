@@ -14,6 +14,9 @@
 # include <sys/select.h>
 # include <sys/wait.h>
 # include <pthread.h>
+# ifdef __linux__
+#  include <sys/syscall.h>
+# endif
 #endif
 
 #ifdef __GLIBC__
@@ -1083,11 +1086,18 @@ _thread_run_wait(Ecore_Thread_Cb func)
 {
    Eina_Bool ended = EINA_FALSE;
    Ecore_Timer *timer;
+   double end = ecore_time_get() + 5.0;
 
    if (!ecore_thread_run(func, _thread_ended, _thread_ended, &ended))
      return EINA_FALSE;
    timer = ecore_timer_add(5.0, _quit_cb, NULL);
-   ecore_main_loop_begin();
+   /* the child of a fork may still be told the end of a job of its parent,
+    * which quits the loop too */
+   do
+     {
+        ecore_main_loop_begin();
+     }
+   while ((!ended) && (ecore_time_get() < end));
    if (ended) ecore_timer_del(timer);
    return ended;
 }
@@ -1126,36 +1136,11 @@ _child_ok(pid_t child, int result_fd)
    return WIFEXITED(status) && (result == 0);
 }
 
-/* A child forked while a worker of its parent holds a lock of Ecore_Thread
- * runs threads of its own. The fork comes right after a job ended, while
- * its worker looks for more and counts itself out, holding the lock of
- * the pending jobs. */
-EFL_START_TEST(ecore_test_ecore_thread_fork_reset)
-{
-   int result_pipe[2];
-   pid_t child;
-   int round;
-
-   for (round = 0; round < 10; round++)
-     {
-        ck_assert(_thread_run_wait(_thread_noop));
-        ck_assert_int_eq(pipe(result_pipe), 0);
-        child = fork();
-        ck_assert_int_ge(child, 0);
-        if (!child)
-          {
-             ecore_fork_reset();
-             _child_exit(result_pipe[1], _thread_run_wait(_thread_noop));
-          }
-        close(result_pipe[1]);
-        ck_assert_msg(_child_ok(child, result_pipe[0]), "child %d failed", round);
-        close(result_pipe[0]);
-     }
-}
-EFL_END_TEST
-
 static int _sync_calls_stop = 0;
 static int _sync_calls = 0;
+#ifdef __linux__
+static int _sync_calls_tid = 0;
+#endif
 
 static void *
 _sync_count(void *data)
@@ -1167,12 +1152,17 @@ _sync_count(void *data)
 static void
 _sync_call_loop(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
 {
+#ifdef __linux__
+   __atomic_store_n(&_sync_calls_tid, (int)syscall(SYS_gettid), __ATOMIC_RELEASE);
+#endif
    while (!__atomic_load_n(&_sync_calls_stop, __ATOMIC_ACQUIRE))
      ecore_main_loop_thread_safe_call_sync(_sync_count, NULL);
 }
 
 /* The thread waiting on a call of the main loop is not in a child forked
- * meanwhile: the child neither runs that call nor waits on its lock. */
+ * meanwhile: the child neither runs that call nor waits on its lock. The
+ * fork is made while the thread sleeps in that wait: it holds no lock of
+ * Eina that the child of a plain fork() could not take back. */
 EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
 {
    Eina_Bool ended = EINA_FALSE;
@@ -1183,12 +1173,24 @@ EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
    int round, calls;
 
    __atomic_store_n(&_sync_calls_stop, 0, __ATOMIC_RELEASE);
+#ifdef __linux__
+   __atomic_store_n(&_sync_calls_tid, 0, __ATOMIC_RELEASE);
+#endif
    ck_assert(ecore_thread_run(_sync_call_loop, _thread_ended, _thread_ended, &ended));
    for (round = 0; round < 10; round++)
      {
         ecore_main_loop_iterate_may_block(EINA_TRUE);
-        /* the thread asks for its next call */
+        /* the thread asks for its next call, and waits for it */
+#ifdef __linux__
+        while (!__atomic_load_n(&_sync_calls_tid, __ATOMIC_ACQUIRE))
+          {
+             usleep(100);
+          }
+        ck_assert(efl_test_thread_sleep_wait
+                    (__atomic_load_n(&_sync_calls_tid, __ATOMIC_ACQUIRE)));
+#else
         usleep(1000);
+#endif
         ck_assert_int_eq(pipe(result_pipe), 0);
         child = fork();
         ck_assert_int_ge(child, 0);
@@ -1289,6 +1291,9 @@ static int _worker_stall_exited = 0;
 static pthread_key_t _worker_stall_key;
 static Eina_Bool _worker_stall_key_ready = EINA_FALSE;
 static int (*_spin_unlock_real)(pthread_spinlock_t *lock);
+static int _worker_hold_armed = 0;
+static int _worker_held = 0;
+static int _worker_hold_end = 0;
 
 /* The worker of Ecore_Thread that finds no job left releases the lock of
  * its queues twice from the moment it is named: after it looked for a job,
@@ -1316,6 +1321,24 @@ _worker_stall_check(void)
    usleep(_worker_stall_us);
 }
 
+/* The same release as above, but the worker stays there with the lock held,
+ * until the test tells it to go. */
+static void
+_worker_hold_check(void)
+{
+   static __thread int releases = 0;
+   char name[32];
+
+   if (pthread_getname_np(pthread_self(), name, sizeof(name))) return;
+   if (strcmp(name, "Ethread-worker")) return;
+   if (++releases != 2) return;
+   __atomic_store_n(&_worker_held, 1, __ATOMIC_RELEASE);
+   while (!__atomic_load_n(&_worker_hold_end, __ATOMIC_ACQUIRE))
+     {
+        usleep(1000);
+     }
+}
+
 /* Defined for the libraries to find it first: they take it from the test. */
 __attribute__((visibility("default"))) int
 pthread_spin_unlock(pthread_spinlock_t *lock)
@@ -1324,6 +1347,8 @@ pthread_spin_unlock(pthread_spinlock_t *lock)
 
    if (!_spin_unlock_real)
      _spin_unlock_real = dlsym(RTLD_NEXT, "pthread_spin_unlock");
+   if (__atomic_load_n(&_worker_hold_armed, __ATOMIC_ACQUIRE))
+     _worker_hold_check();
    ret = _spin_unlock_real(lock);
    if (__atomic_load_n(&_worker_stall_armed, __ATOMIC_ACQUIRE))
      _worker_stall_check();
@@ -1351,6 +1376,51 @@ _worker_stalled_wait(void)
      }
    return __atomic_load_n(&_worker_stalled, __ATOMIC_ACQUIRE);
 }
+
+/* A child forked while a worker of its parent holds a lock of Ecore_Thread
+ * runs threads of its own. The fork is made while the worker, that found no
+ * job left, counts itself out: it holds the lock of the pending jobs, and
+ * no lock of Eina that the child of a plain fork() could not take back. */
+EFL_START_TEST(ecore_test_ecore_thread_fork_reset)
+{
+   Eina_Bool ended = EINA_FALSE;
+   Ecore_Timer *timer;
+   int result_pipe[2];
+   pid_t child;
+   double end;
+
+   __atomic_store_n(&_worker_hold_armed, 1, __ATOMIC_RELEASE);
+   ck_assert(ecore_thread_run(_thread_noop, _thread_ended, _thread_ended, &ended));
+   /* the main loop stays out: it would wait on the lock the worker holds */
+   end = ecore_time_get() + 4.0;
+   while (!__atomic_load_n(&_worker_held, __ATOMIC_ACQUIRE) &&
+          (ecore_time_get() < end))
+     {
+        usleep(1000);
+     }
+   ck_assert(__atomic_load_n(&_worker_held, __ATOMIC_ACQUIRE));
+
+   ck_assert_int_eq(pipe(result_pipe), 0);
+   child = fork();
+   ck_assert_int_ge(child, 0);
+   if (!child)
+     {
+        __atomic_store_n(&_worker_hold_armed, 0, __ATOMIC_RELEASE);
+        ecore_fork_reset();
+        _child_exit(result_pipe[1], _thread_run_wait(_thread_noop));
+     }
+   __atomic_store_n(&_worker_hold_armed, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_worker_hold_end, 1, __ATOMIC_RELEASE);
+   close(result_pipe[1]);
+   ck_assert_msg(_child_ok(child, result_pipe[0]), "child failed");
+   close(result_pipe[0]);
+
+   timer = ecore_timer_add(5.0, _quit_cb, NULL);
+   if (!ended) ecore_main_loop_begin();
+   ck_assert(ended);
+   ecore_timer_del(timer);
+}
+EFL_END_TEST
 
 /* A worker that found no job left and goes away does not leave the next
  * job without a worker: the job was queued while the worker counted as
@@ -1945,9 +2015,9 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_fork_reset_callback_added_by_one);
    tcase_add_test(tc, ecore_test_ecore_signal_handlers_onstack);
    tcase_add_test(tc, ecore_test_ecore_signal_handler_keeps_errno);
-   tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
 # ifdef __GLIBC__
+   tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_job_taken);
    tcase_add_test(tc, ecore_test_ecore_thread_leaving_worker_keeps_job);
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_waits_for_workers);

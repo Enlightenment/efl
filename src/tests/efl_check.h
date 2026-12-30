@@ -45,6 +45,34 @@
 # endif
 #endif
 
+#ifdef __linux__
+/* Waits until the thread tid of this process sleeps, as one waiting on a
+ * condition or in a poll does. EINA_FALSE when it did not within 10 s. */
+static EINA_UNUSED Eina_Bool
+efl_test_thread_sleep_wait(int tid)
+{
+   char path[64], buf[256];
+   const char *state;
+   FILE *f;
+   size_t len;
+   int i;
+
+   snprintf(path, sizeof(path), "/proc/self/task/%d/stat", tid);
+   for (i = 0; i < 10000; i++)
+     {
+        f = fopen(path, "r");
+        if (!f) return EINA_FALSE;
+        len = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[len] = 0;
+        state = strrchr(buf, ')');
+        if (state && (state[1] == ' ') && (state[2] == 'S')) return EINA_TRUE;
+        usleep(1000);
+     }
+   return EINA_FALSE;
+}
+#endif
+
 /* Uncomment this line to print a warning line to stdout for every expected error received.
    Otherwise, expected errors are just silently ignored, greatly reducing the log size.
 */

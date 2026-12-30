@@ -10,6 +10,9 @@
 # include <sys/wait.h>
 # include <signal.h>
 #endif
+#ifdef __linux__
+# include <sys/syscall.h>
+#endif
 
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
@@ -284,10 +287,16 @@ _quit_main_loop(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
 }
 
 static volatile Eina_Bool _thread_running = EINA_FALSE;
+#ifdef __linux__
+static volatile int _thread_tid = 0;
+#endif
 
 static void
 _running_main(void *data EINA_UNUSED, const Efl_Event *ev EINA_UNUSED)
 {
+#ifdef __linux__
+   _thread_tid = (int)syscall(SYS_gettid);
+#endif
    _thread_running = EINA_TRUE;
 }
 
@@ -301,7 +310,12 @@ _wait_thread_in_loop(void)
    for (i = 0; (i < 10000) && (!_thread_running); i++)
      usleep(1000);
    ck_assert_msg(_thread_running, "the thread did not start in 10 s");
+#ifdef __linux__
+   ck_assert_msg(efl_test_thread_sleep_wait(_thread_tid),
+                 "the thread did not sleep in its loop in 10 s");
+#else
    usleep(100000);
+#endif
 }
 
 static void
