@@ -1046,6 +1046,22 @@ EFL_START_TEST(ecore_test_ecore_signal_handlers_onstack)
 }
 EFL_END_TEST
 
+/* A signal can land between a system call that failed and the read of its
+ * errno, as when a child ends while its parent polls a pipe: the handler of
+ * Ecore must leave errno as it found it. */
+EFL_START_TEST(ecore_test_ecore_signal_handler_keeps_errno)
+{
+   int raised, seen;
+
+   errno = EAGAIN;
+   raised = raise(SIGUSR1);
+   seen = errno;
+   ck_assert_int_eq(raised, 0);
+   ck_assert_int_eq(seen, EAGAIN);
+   ecore_main_loop_iterate();
+}
+EFL_END_TEST
+
 static void
 _thread_noop(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
 {
@@ -1493,6 +1509,7 @@ void ecore_test_ecore(TCase *tc)
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_fork_reset_callback_added_by_one);
    tcase_add_test(tc, ecore_test_ecore_signal_handlers_onstack);
+   tcase_add_test(tc, ecore_test_ecore_signal_handler_keeps_errno);
    tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
 # ifdef __GLIBC__

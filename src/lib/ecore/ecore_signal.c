@@ -159,13 +159,14 @@ static void
 _ecore_signal_callback(int sig, siginfo_t *si, void *foo EINA_UNUSED)
 {
    Signal_Data sdata;
+   int saved_errno = errno;
 
    memset(&sdata, 0, sizeof(Signal_Data));
    sdata.sig = sig;
    sdata.info = *si;
    if (sdata.sig >= 0)
      {
-        int err = errno;
+        int err;
         if (pipe_dead) return;
         for (unsigned int i = 0; i < NUM_PIPES; i++)
           {
@@ -181,7 +182,6 @@ _ecore_signal_callback(int sig, siginfo_t *si, void *foo EINA_UNUSED)
                        else if (i == NUM_PIPES - 1) //only print errors on last pipe
                          ERR("write() failed: %d: %s", err, strerror(err));
                     }
-                  errno = err;
                   /* loop if we got preempted */
                } while (err == EINTR);
              if (!err) break;
@@ -196,6 +196,7 @@ _ecore_signal_callback(int sig, siginfo_t *si, void *foo EINA_UNUSED)
         break;
       default: break;
      }
+   errno = saved_errno;
 }
 
 static void
