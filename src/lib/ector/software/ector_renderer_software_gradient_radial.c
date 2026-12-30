@@ -13,15 +13,11 @@
 static Eina_Bool
 _ector_renderer_software_gradient_radial_ector_renderer_prepare(Eo *obj, Ector_Renderer_Software_Gradient_Data *pd)
 {
-   pd->ctable_status = CTABLE_NOT_READY;
-
    if (!pd->surface)
      {
         Ector_Renderer_Data *base = efl_data_scope_get(obj, ECTOR_RENDERER_CLASS);
         pd->surface = efl_data_xref(base->surface, ECTOR_SOFTWARE_SURFACE_CLASS, obj);
      }
-
-   ector_software_gradient_color_update(pd);
 
    pd->radial.cx = pd->grd->radial.x;
    pd->radial.cy = pd->grd->radial.y;
@@ -105,9 +101,12 @@ _ector_renderer_software_gradient_radial_efl_object_destructor(Eo *obj,
 }
 
 void
-_ector_renderer_software_gradient_radial_efl_gfx_gradient_stop_set(Eo *obj, Ector_Renderer_Software_Gradient_Data *pd EINA_UNUSED,
+_ector_renderer_software_gradient_radial_efl_gfx_gradient_stop_set(Eo *obj, Ector_Renderer_Software_Gradient_Data *pd,
                                                                    Eina_Slice colors)
 {
+   if (ector_software_gradient_stops_equal(pd, colors)) return;
+
+   pd->ctable_status = CTABLE_NOT_READY;
    efl_gfx_gradient_stop_set(efl_super(obj, ECTOR_RENDERER_SOFTWARE_GRADIENT_RADIAL_CLASS), colors);
 }
 

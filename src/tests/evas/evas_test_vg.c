@@ -21,6 +21,7 @@
 #endif
 
 #include <Evas.h>
+#include <Ecore.h>
 #include <Ecore_Evas.h>
 
 #include "evas_suite.h"
@@ -258,6 +259,141 @@ EFL_START_TEST(evas_vg_radial_without_solution_pads_to_first_stop)
    ck_assert_msg((((px >> 16) & 0xff) > 200) && ((px & 0xff) < 50),
                  "no gradient solution should pad to the first stop (red), "
                  "got %08x", px);
+}
+EFL_END_TEST
+
+static void
+_solid_stops_set(Eo *grad, int r, int g, int b)
+{
+   const Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, r, g, b, 255 },
+      { 1.0, r, g, b, 255 },
+   };
+
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(stops));
+}
+
+static void
+_square_path_reset(Eo *shape)
+{
+   efl_gfx_path_reset(shape);
+   efl_gfx_path_append_rect(shape, 0, 0, 128, 128, 0, 0);
+   efl_gfx_path_commit(shape);
+}
+
+// Colors given to a gradient while its shape is hidden must not be the ones
+// drawn once it is shown with other colors.  This caught a color table built on
+// a worker thread, only in some runs, hence the many tries.
+EFL_START_TEST(evas_vg_gradient_changed_while_hidden_is_not_stale)
+{
+   static const unsigned int colors[] = {
+      0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00
+   };
+   Ecore_Evas *ee;
+   const unsigned int *pixels;
+   Eo *bg, *vg, *shape, *grad;
+   double end;
+   int i, frame;
+
+   ee = ecore_evas_buffer_new(128, 128);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+
+   bg = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, vg);
+   efl_gfx_gradient_linear_end_set(grad, 128, 0);
+   _solid_stops_set(grad, 255, 0, 0);
+   efl_canvas_vg_shape_fill_set(shape, grad);
+   efl_canvas_vg_object_root_node_set(vg, shape);
+
+   end = ecore_time_get() + 1.0;
+   for (i = 0; (i < 1000) && (ecore_time_get() < end); i++)
+     {
+        unsigned int color = colors[i % EINA_C_ARRAY_LENGTH(colors)];
+
+        efl_gfx_entity_visible_set(shape, EINA_FALSE);
+        for (frame = 0; frame < 5; frame++)
+          {
+             _solid_stops_set(grad, 40 * frame, 40, 40);
+             _square_path_reset(shape);
+             ecore_evas_manual_render(ee);
+          }
+
+        efl_gfx_entity_visible_set(shape, EINA_TRUE);
+        _solid_stops_set(grad, (color >> 16) & 0xff, (color >> 8) & 0xff,
+                         color & 0xff);
+        _square_path_reset(shape);
+        ecore_evas_manual_render(ee);
+
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_msg(pixels[(64 * 128) + 64] == color,
+                      "try %d: drew %08x, the stops are %08x",
+                      i, pixels[(64 * 128) + 64], color);
+     }
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// An SVG can have a gradient without any stop, which paints nothing.
+EFL_START_TEST(evas_vg_gradient_without_stops_draws_nothing)
+{
+   Ecore_Evas *ee;
+   const unsigned int *pixels;
+   Eo *bg, *vg, *root, *shape[2], *grad[2];
+   int i, frame;
+
+   ee = ecore_evas_buffer_new(128, 128);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+
+   bg = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   grad[0] = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   grad[1] = efl_add(EFL_CANVAS_VG_GRADIENT_RADIAL_CLASS, root);
+   efl_gfx_gradient_radial_radius_set(grad[1], 64);
+   for (i = 0; i < 2; i++)
+     {
+        shape[i] = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+        efl_gfx_path_append_rect(shape[i], 64 * i, 0, 64, 128, 0, 0);
+        efl_canvas_vg_shape_fill_set(shape[i], grad[i]);
+     }
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   // The second frame prepares the gradients again.
+   for (frame = 0; frame < 2; frame++)
+     {
+        efl_gfx_gradient_linear_end_set(grad[0], 64 + frame, 0);
+        efl_gfx_gradient_radial_center_set(grad[1], 96, 64 + frame);
+        for (i = 0; i < 2; i++)
+          {
+             efl_gfx_path_reset(shape[i]);
+             efl_gfx_path_append_rect(shape[i], 64 * i, 0, 64, 128, 0, 0);
+          }
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[(64 * 128) + 32], 0xff0000ff);
+        ck_assert_uint_eq(pixels[(64 * 128) + 96], 0xff0000ff);
+     }
+
+   ecore_evas_free(ee);
 }
 EFL_END_TEST
 
@@ -876,6 +1012,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_container_alpha_is_applied);
    tcase_add_test(tc, evas_vg_tiny_surface_cache);
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
+   tcase_add_test(tc, evas_vg_gradient_changed_while_hidden_is_not_stale);
+   tcase_add_test(tc, evas_vg_gradient_without_stops_draws_nothing);
    tcase_add_test(tc, evas_vg_shape_dash_is_released);
    tcase_add_test(tc, evas_vg_dashed_curve_is_drawn);
    tcase_add_test(tc, evas_vg_translated_shape_is_not_clipped);

@@ -17,39 +17,38 @@ typedef void (*Ector_Linear_Helper_Func)(uint32_t *buffer, int length, Ector_Ren
 static Ector_Radial_Helper_Func _ector_radial_helper;
 static Ector_Linear_Helper_Func _ector_linear_helper;
 
-static void
-_update_color_table(void *data, Ector_Software_Thread *t EINA_UNUSED)
-{
-   Ector_Renderer_Software_Gradient_Data *gdata = data;
-   gdata->alpha = efl_draw_generate_gradient_color_table(gdata->gd->colors, gdata->gd->colors_count,
-                                                         gdata->color_table, GRADIENT_STOPTABLE_SIZE);
-}
-
-static void
-_done_color_table(void *data)
-{
-   Ector_Renderer_Software_Gradient_Data *gdata = data;
-   gdata->ctable_status = CTABLE_READY_DONE;
-}
-
 void
 ector_software_gradient_color_update(Ector_Renderer_Software_Gradient_Data *gdata)
 {
    if (gdata->ctable_status == CTABLE_READY_DONE) return;
 
-   //OPTIMIZE: This color can be updated only when gradient properties are changed.
-
    //Alloc only one time.
    if (!gdata->color_table)
      gdata->color_table = malloc(GRADIENT_STOPTABLE_SIZE * 4);
 
-   if (gdata->ctable_status == CTABLE_NOT_READY)
+   if (gdata->gd->colors_count)
      {
-        gdata->ctable_status = CTABLE_PROCESSING;
-        ector_software_schedule(_update_color_table, _done_color_table, gdata);
+        gdata->alpha = efl_draw_generate_gradient_color_table(gdata->gd->colors, gdata->gd->colors_count,
+                                                              gdata->color_table, GRADIENT_STOPTABLE_SIZE);
      }
-   else if (gdata->ctable_status == CTABLE_PROCESSING)
-        ector_software_wait(_update_color_table, _done_color_table, gdata);
+   else
+     {
+        /* SVG: without any stop, paint as if there was no fill. */
+        memset(gdata->color_table, 0, GRADIENT_STOPTABLE_SIZE * 4);
+        gdata->alpha = EINA_TRUE;
+     }
+   gdata->ctable_status = CTABLE_READY_DONE;
+}
+
+Eina_Bool
+ector_software_gradient_stops_equal(const Ector_Renderer_Software_Gradient_Data *gdata,
+                                    Eina_Slice colors)
+{
+   if (EINA_SLICE_COUNT(colors, Efl_Gfx_Gradient_Stop) != gdata->gd->colors_count)
+     return EINA_FALSE;
+   if (!gdata->gd->colors_count) return EINA_TRUE;
+
+   return !memcmp(gdata->gd->colors, colors.mem, colors.len);
 }
 
 void

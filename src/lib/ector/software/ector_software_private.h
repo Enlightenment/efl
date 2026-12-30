@@ -236,5 +236,6 @@ void ector_software_wait(Ector_Thread_Worker_Cb cb, Eina_Free_Cb done, void *dat
 void ector_software_schedule(Ector_Thread_Worker_Cb cb, Eina_Free_Cb done, void *data);
 
 void ector_software_gradient_color_update(Ector_Renderer_Software_Gradient_Data *gdata);
+Eina_Bool ector_software_gradient_stops_equal(const Ector_Renderer_Software_Gradient_Data *gdata, Eina_Slice colors);
 
 #endif
