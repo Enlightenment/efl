@@ -13,6 +13,7 @@ EAPI int ELPUT_EVENT_MODIFIERS_SEND = 0;
 EAPI int ELPUT_EVENT_DEVICE_CHANGE = 0;
 EAPI int ELPUT_EVENT_SESSION_ACTIVE = 0;
 EAPI int ELPUT_EVENT_POINTER_MOTION = 0;
+EAPI int ELPUT_EVENT_POINTER_AXIS = 0;
 EAPI int ELPUT_EVENT_SWITCH = 0;
 EAPI int ELPUT_EVENT_SWIPE_BEGIN = 0;
 EAPI int ELPUT_EVENT_SWIPE_UPDATE = 0;
@@ -42,6 +43,7 @@ elput_init(void)
    ELPUT_EVENT_DEVICE_CHANGE = ecore_event_type_new();
    ELPUT_EVENT_SESSION_ACTIVE = ecore_event_type_new();
    ELPUT_EVENT_POINTER_MOTION = ecore_event_type_new();
+   ELPUT_EVENT_POINTER_AXIS = ecore_event_type_new();
    ELPUT_EVENT_SWITCH = ecore_event_type_new();
    ELPUT_EVENT_SWIPE_BEGIN = ecore_event_type_new();
    ELPUT_EVENT_SWIPE_UPDATE = ecore_event_type_new();
@@ -74,6 +76,7 @@ elput_shutdown(void)
                           ELPUT_EVENT_DEVICE_CHANGE,
                           ELPUT_EVENT_SESSION_ACTIVE,
                           ELPUT_EVENT_POINTER_MOTION,
+                          ELPUT_EVENT_POINTER_AXIS,
                           ELPUT_EVENT_SWITCH);
 
    eina_log_domain_unregister(_elput_log_dom);

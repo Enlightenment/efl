@@ -10,6 +10,16 @@
 
 #include <sys/utsname.h>
 
+_Static_assert((int)ECORE_DRM2_TOUCH_SCROLL_METHOD_NONE ==
+               (int)ELPUT_TOUCH_SCROLL_METHOD_NONE,
+               "Ecore_Drm2 and Elput scroll method values differ");
+_Static_assert((int)ECORE_DRM2_TOUCH_SCROLL_METHOD_TWO_FINGER ==
+               (int)ELPUT_TOUCH_SCROLL_METHOD_TWO_FINGER,
+               "Ecore_Drm2 and Elput scroll method values differ");
+_Static_assert((int)ECORE_DRM2_TOUCH_SCROLL_METHOD_EDGE ==
+               (int)ELPUT_TOUCH_SCROLL_METHOD_EDGE,
+               "Ecore_Drm2 and Elput scroll method values differ");
+
 Eina_Bool _ecore_drm2_use_atomic = EINA_TRUE;
 
 static Eina_Bool
@@ -796,6 +806,30 @@ ecore_drm2_device_touch_tap_to_click_enabled_set(Ecore_Drm2_Device *device, Eina
    EINA_SAFETY_ON_NULL_RETURN(device);
 
    elput_input_touch_tap_to_click_enabled_set(device->em, NULL, enabled);
+}
+
+EAPI void
+ecore_drm2_device_touch_accel_speed_set(Ecore_Drm2_Device *device, double speed)
+{
+   EINA_SAFETY_ON_NULL_RETURN(device);
+
+   elput_input_touch_accel_speed_set(device->em, NULL, speed);
+}
+
+EAPI void
+ecore_drm2_device_touch_natural_scroll_set(Ecore_Drm2_Device *device, Eina_Bool enabled)
+{
+   EINA_SAFETY_ON_NULL_RETURN(device);
+
+   elput_input_touch_natural_scroll_set(device->em, NULL, enabled);
+}
+
+EAPI void
+ecore_drm2_device_touch_scroll_method_set(Ecore_Drm2_Device *device, int method)
+{
+   EINA_SAFETY_ON_NULL_RETURN(device);
+
+   elput_input_touch_scroll_method_set(device->em, NULL, method);
 }
 
 EAPI void

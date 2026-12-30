@@ -230,6 +230,7 @@ struct _Elput_Device
    uint32_t ow, oh;
 
    double absx, absy;
+   double scroll[2];
 
    const char *path;
    const char *output_name;

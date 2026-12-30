@@ -104,6 +104,52 @@ typedef struct Elput_Event_Pointer_Motion
    double dy_unaccel;
 } Elput_Event_Pointer_Motion;
 
+/** @since 1.30 */
+typedef enum
+{
+   ELPUT_POINTER_AXIS_VERTICAL = 0,
+   ELPUT_POINTER_AXIS_HORIZONTAL = 1,
+} Elput_Pointer_Axis;
+
+/** @since 1.30 */
+typedef enum
+{
+   ELPUT_POINTER_AXIS_SOURCE_WHEEL = 0,
+   ELPUT_POINTER_AXIS_SOURCE_FINGER,
+   ELPUT_POINTER_AXIS_SOURCE_CONTINUOUS,
+   ELPUT_POINTER_AXIS_SOURCE_WHEEL_TILT,
+} Elput_Pointer_Axis_Source;
+
+/**
+ * A pointer axis event from libinput. For finger and continuous sources,
+ * vertical and horizontal are in relative scroll units. For wheel sources,
+ * vertical_discrete and horizontal_discrete are in wheel clicks. A stop
+ * event has the axis stop flag set and a value of zero.
+ *
+ * @since 1.30
+ */
+typedef struct _Elput_Event_Pointer_Axis
+{
+   uint64_t time_usec;
+   Elput_Pointer_Axis_Source source;
+   double vertical;
+   double horizontal;
+   int vertical_discrete;
+   int horizontal_discrete;
+   Eina_Bool vertical_valid : 1;
+   Eina_Bool horizontal_valid : 1;
+   Eina_Bool vertical_stop : 1;
+   Eina_Bool horizontal_stop : 1;
+} Elput_Event_Pointer_Axis;
+
+/** @since 1.30 */
+typedef enum
+{
+   ELPUT_TOUCH_SCROLL_METHOD_NONE = 0,
+   ELPUT_TOUCH_SCROLL_METHOD_TWO_FINGER = 1,
+   ELPUT_TOUCH_SCROLL_METHOD_EDGE = 2,
+} Elput_Touch_Scroll_Method;
+
 /** @since 1.21 */
 typedef enum
 {
@@ -137,6 +183,9 @@ EAPI extern int ELPUT_EVENT_SESSION_ACTIVE;
 
 /** @since 1.19 */
 EAPI extern int ELPUT_EVENT_POINTER_MOTION;
+
+/** @since 1.30 */
+EAPI extern int ELPUT_EVENT_POINTER_AXIS;
 
 /** @since 1.21 */
 EAPI extern int ELPUT_EVENT_SWITCH;
@@ -404,6 +453,43 @@ EAPI Eina_Bool elput_input_pointer_rotation_set(Elput_Manager *manager, int rota
 EAPI void elput_input_touch_tap_to_click_enabled_set(Elput_Manager *manager, const char *seat, Eina_Bool enabled);
 
 /**
+ * Set the acceleration speed of touchpads
+ *
+ * @param manager
+ * @param seat
+ * @param speed
+ *
+ * @ingroup Elput_Input_Group
+ * @since 1.30
+ */
+EAPI void elput_input_touch_accel_speed_set(Elput_Manager *manager, const char *seat, double speed);
+
+/**
+ * Enable or disable natural scrolling on touchpads
+ *
+ * @param manager
+ * @param seat
+ * @param enabled
+ *
+ * @ingroup Elput_Input_Group
+ * @since 1.30
+ */
+EAPI void elput_input_touch_natural_scroll_set(Elput_Manager *manager, const char *seat,
+                                               Eina_Bool enabled);
+
+/**
+ * Set the scroll method of touchpads
+ *
+ * @param manager
+ * @param seat
+ * @param method An Elput_Touch_Scroll_Method value
+ *
+ * @ingroup Elput_Input_Group
+ * @since 1.30
+ */
+EAPI void elput_input_touch_scroll_method_set(Elput_Manager *manager, const char *seat, int method);
+
+/**
  * Calibrate input devices for given screen size
  *
  * @param manager
@@ -481,6 +567,9 @@ EAPI void elput_input_pointer_accel_profile_set(Elput_Manager *manager, const ch
 
 /**
  * Set the pointer acceleration speed
+ *
+ * Touchpads are not changed; use elput_input_touch_accel_speed_set() for
+ * them.
  *
  * @param manager
  * @param seat

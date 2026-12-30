@@ -1153,6 +1153,7 @@ _pointer_axis_value(struct libinput_event_pointer *event, enum libinput_pointer_
    switch (source)
      {
       case LIBINPUT_POINTER_AXIS_SOURCE_WHEEL:
+      case LIBINPUT_POINTER_AXIS_SOURCE_WHEEL_TILT:
         val = libinput_event_pointer_get_axis_value_discrete(event, axis);
         break;
       case LIBINPUT_POINTER_AXIS_SOURCE_FINGER:
@@ -1166,14 +1167,69 @@ _pointer_axis_value(struct libinput_event_pointer *event, enum libinput_pointer_
    return val;
 }
 
+static Elput_Pointer_Axis_Source
+_pointer_axis_source_get(enum libinput_pointer_axis_source source)
+{
+   switch (source)
+     {
+      case LIBINPUT_POINTER_AXIS_SOURCE_WHEEL:
+        return ELPUT_POINTER_AXIS_SOURCE_WHEEL;
+      case LIBINPUT_POINTER_AXIS_SOURCE_FINGER:
+        return ELPUT_POINTER_AXIS_SOURCE_FINGER;
+      case LIBINPUT_POINTER_AXIS_SOURCE_CONTINUOUS:
+        return ELPUT_POINTER_AXIS_SOURCE_CONTINUOUS;
+      case LIBINPUT_POINTER_AXIS_SOURCE_WHEEL_TILT:
+        return ELPUT_POINTER_AXIS_SOURCE_WHEEL_TILT;
+      default:
+        return ELPUT_POINTER_AXIS_SOURCE_WHEEL;
+     }
+}
+
+static Eina_Bool
+_pointer_axis_is_discrete(Elput_Pointer_Axis_Source source)
+{
+   return (source == ELPUT_POINTER_AXIS_SOURCE_WHEEL) ||
+          (source == ELPUT_POINTER_AXIS_SOURCE_WHEEL_TILT);
+}
+
+static void
+_pointer_axis_legacy_send(Elput_Device *dev, Elput_Pointer_Axis_Source source,
+                          int axis, double value)
+{
+   double *accum;
+   int steps;
+
+   if (_pointer_axis_is_discrete(source))
+     {
+        steps = (int)value;
+        if (steps) _pointer_axis_send(dev, axis, steps);
+        return;
+     }
+
+   accum = &dev->scroll[axis];
+   if (value == 0.0)
+     {
+        *accum = 0.0;
+        return;
+     }
+
+   *accum += value;
+   steps = (int)*accum;
+   if (!steps) return;
+
+   *accum -= steps;
+   _pointer_axis_send(dev, axis, steps);
+}
+
 static Eina_Bool
 _pointer_axis(struct libinput_device *idevice, struct libinput_event_pointer *event)
 {
    Elput_Device *dev;
    Elput_Pointer *ptr;
-   enum libinput_pointer_axis axis;
+   Elput_Event_Pointer_Axis *raw;
+   Elput_Pointer_Axis_Source source;
    Eina_Bool vert = EINA_FALSE, horiz = EINA_FALSE;
-   int dir = 0, val = 0;
+   double vert_val = 0.0, horiz_val = 0.0;
 
    dev = libinput_device_get_user_data(idevice);
    if (!dev) return EINA_FALSE;
@@ -1189,22 +1245,54 @@ _pointer_axis(struct libinput_device *idevice, struct libinput_event_pointer *ev
                                      LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL);
    if ((!vert) && (!horiz)) return EINA_FALSE;
 
-   if (vert)
-     {
-        axis = LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL;
-        val = _pointer_axis_value(event, axis);
-     }
+   source =
+     _pointer_axis_source_get(libinput_event_pointer_get_axis_source(event));
 
+   if (vert)
+     vert_val =
+       _pointer_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
    if (horiz)
-     {
-        axis = LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL;
-        val = _pointer_axis_value(event, axis);
-        dir = 1;
-     }
+     horiz_val =
+       _pointer_axis_value(event, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL);
 
    ptr->timestamp = libinput_event_pointer_get_time(event);
 
-   _pointer_axis_send(dev, dir, val);
+   raw = calloc(1, sizeof(*raw));
+   if (raw)
+     {
+        raw->time_usec = libinput_event_pointer_get_time_usec(event);
+        raw->source = source;
+        if (vert)
+          {
+             raw->vertical_valid = 1;
+             if (_pointer_axis_is_discrete(source))
+               raw->vertical_discrete = (int)vert_val;
+             else
+               {
+                  raw->vertical = vert_val;
+                  raw->vertical_stop = (vert_val == 0.0);
+               }
+          }
+        if (horiz)
+          {
+             raw->horizontal_valid = 1;
+             if (_pointer_axis_is_discrete(source))
+               raw->horizontal_discrete = (int)horiz_val;
+             else
+               {
+                  raw->horizontal = horiz_val;
+                  raw->horizontal_stop = (horiz_val == 0.0);
+               }
+          }
+        ecore_event_add(ELPUT_EVENT_POINTER_AXIS, raw, NULL, NULL);
+     }
+
+   if (vert)
+     _pointer_axis_legacy_send(dev, source,
+                               ELPUT_POINTER_AXIS_VERTICAL, vert_val);
+   if (horiz)
+     _pointer_axis_legacy_send(dev, source,
+                               ELPUT_POINTER_AXIS_HORIZONTAL, horiz_val);
 
    return EINA_TRUE;
 }

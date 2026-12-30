@@ -50,6 +50,13 @@ typedef enum _Ecore_Drm2_Relative_Mode
    ECORE_DRM2_RELATIVE_MODE_TO_BELOW
 } Ecore_Drm2_Relative_Mode;
 
+typedef enum _Ecore_Drm2_Touch_Scroll_Method
+{
+   ECORE_DRM2_TOUCH_SCROLL_METHOD_NONE = 0,
+   ECORE_DRM2_TOUCH_SCROLL_METHOD_TWO_FINGER = 1,
+   ECORE_DRM2_TOUCH_SCROLL_METHOD_EDGE = 2,
+} Ecore_Drm2_Touch_Scroll_Method;
+
 /* opaque structure to represent a drm device */
 typedef struct _Ecore_Drm2_Device Ecore_Drm2_Device;
 
@@ -322,6 +329,39 @@ EAPI Eina_Bool ecore_drm2_device_pointer_rotation_set(Ecore_Drm2_Device *device,
  * @since 1.22
  */
 EAPI void ecore_drm2_device_touch_tap_to_click_enabled_set(Ecore_Drm2_Device *device, Eina_Bool enabled);
+
+/**
+ * Set the acceleration speed of touchpads
+ *
+ * @param device
+ * @param speed
+ *
+ * @ingroup Ecore_Drm2_Device_Group
+ * @since 1.30
+ */
+EAPI void ecore_drm2_device_touch_accel_speed_set(Ecore_Drm2_Device *device, double speed);
+
+/**
+ * Enable or disable natural scrolling on touchpads
+ *
+ * @param device
+ * @param enabled
+ *
+ * @ingroup Ecore_Drm2_Device_Group
+ * @since 1.30
+ */
+EAPI void ecore_drm2_device_touch_natural_scroll_set(Ecore_Drm2_Device *device, Eina_Bool enabled);
+
+/**
+ * Set the scroll method of touchpads
+ *
+ * @param device
+ * @param method An Ecore_Drm2_Touch_Scroll_Method value
+ *
+ * @ingroup Ecore_Drm2_Device_Group
+ * @since 1.30
+ */
+EAPI void ecore_drm2_device_touch_scroll_method_set(Ecore_Drm2_Device *device, int method);
 
 /**
  * Set info to be used on keyboards

@@ -13,7 +13,27 @@ elput_suite = executable('elput_suite',
   include_directories : [config_dir, include_directories('../../lib/elput')],
   c_args : [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
-  '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
+  '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"'],
+  link_args : [
+  '-Wl,--wrap=libinput_device_has_capability',
+  '-Wl,--wrap=libinput_device_config_tap_get_finger_count',
+  '-Wl,--wrap=libinput_device_config_accel_is_available',
+  '-Wl,--wrap=libinput_device_config_accel_set_speed',
+  '-Wl,--wrap=libinput_device_config_scroll_has_natural_scroll',
+  '-Wl,--wrap=libinput_device_config_scroll_set_natural_scroll_enabled',
+  '-Wl,--wrap=libinput_device_config_scroll_get_methods',
+  '-Wl,--wrap=libinput_device_config_scroll_set_method',
+  '-Wl,--wrap=libinput_device_get_name',
+  '-Wl,--wrap=libinput_device_get_user_data',
+  '-Wl,--wrap=libinput_event_get_type',
+  '-Wl,--wrap=libinput_event_get_device',
+  '-Wl,--wrap=libinput_event_get_pointer_event',
+  '-Wl,--wrap=libinput_event_pointer_has_axis',
+  '-Wl,--wrap=libinput_event_pointer_get_axis_source',
+  '-Wl,--wrap=libinput_event_pointer_get_axis_value',
+  '-Wl,--wrap=libinput_event_pointer_get_axis_value_discrete',
+  '-Wl,--wrap=libinput_event_pointer_get_time',
+  '-Wl,--wrap=libinput_event_pointer_get_time_usec']
 )
 
 test('elput-suite', elput_suite,

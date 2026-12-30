@@ -757,6 +757,16 @@ elput_input_keyboard_group_set(Elput_Manager *manager, int group)
      _keyboard_group_update(seat);
 }
 
+static Eina_Bool
+_device_is_touchpad(const Elput_Device *edev)
+{
+   if (!libinput_device_has_capability(edev->device,
+                                       LIBINPUT_DEVICE_CAP_POINTER))
+     return EINA_FALSE;
+
+   return libinput_device_config_tap_get_finger_count(edev->device) > 0;
+}
+
 EAPI void
 elput_input_pointer_accel_profile_set(Elput_Manager *manager, const char *seat, uint32_t profile)
 {
@@ -815,6 +825,9 @@ elput_input_pointer_accel_speed_set(Elput_Manager *manager, const char *seat, do
                                                  LIBINPUT_DEVICE_CAP_POINTER))
                continue;
 
+             if (_device_is_touchpad(edev))
+               continue;
+
              if (!libinput_device_config_accel_is_available(edev->device))
                continue;
 
@@ -861,6 +874,116 @@ elput_input_touch_tap_to_click_enabled_set(Elput_Manager *manager, const char *s
                {
                   WRN("Failed to %s tap-to-click on device: %s",
                       enabled ? "enable" : "disable",
+                      libinput_device_get_name(edev->device));
+                  continue;
+               }
+          }
+     }
+}
+
+EAPI void
+elput_input_touch_accel_speed_set(Elput_Manager *manager, const char *seat, double speed)
+{
+   Elput_Seat *eseat;
+   Elput_Device *edev;
+   Eina_List *l, *ll;
+
+   EINA_SAFETY_ON_NULL_RETURN(manager);
+
+   if (!seat) seat = "seat0";
+
+   EINA_LIST_FOREACH(manager->input.seats, l, eseat)
+     {
+        if ((eseat->name) && (strcmp(eseat->name, seat)))
+          continue;
+
+        EINA_LIST_FOREACH(eseat->devices, ll, edev)
+          {
+             if (!_device_is_touchpad(edev))
+               continue;
+
+             if (!libinput_device_config_accel_is_available(edev->device))
+               continue;
+
+             if (libinput_device_config_accel_set_speed(edev->device,
+                                                        speed) !=
+                 LIBINPUT_CONFIG_STATUS_SUCCESS)
+               {
+                  WRN("Failed to set touchpad acceleration speed for device: %s",
+                      libinput_device_get_name(edev->device));
+                  continue;
+               }
+          }
+     }
+}
+
+EAPI void
+elput_input_touch_natural_scroll_set(Elput_Manager *manager, const char *seat, Eina_Bool enabled)
+{
+   Elput_Seat *eseat;
+   Elput_Device *edev;
+   Eina_List *l, *ll;
+
+   EINA_SAFETY_ON_NULL_RETURN(manager);
+
+   if (!seat) seat = "seat0";
+
+   EINA_LIST_FOREACH(manager->input.seats, l, eseat)
+     {
+        if ((eseat->name) && (strcmp(eseat->name, seat)))
+          continue;
+
+        EINA_LIST_FOREACH(eseat->devices, ll, edev)
+          {
+             if (!_device_is_touchpad(edev))
+               continue;
+
+             if (!libinput_device_config_scroll_has_natural_scroll(edev->device))
+               continue;
+
+             if (libinput_device_config_scroll_set_natural_scroll_enabled
+                 (edev->device, enabled) != LIBINPUT_CONFIG_STATUS_SUCCESS)
+               {
+                  WRN("Failed to %s natural scrolling on device: %s",
+                      enabled ? "enable" : "disable",
+                      libinput_device_get_name(edev->device));
+                  continue;
+               }
+          }
+     }
+}
+
+EAPI void
+elput_input_touch_scroll_method_set(Elput_Manager *manager, const char *seat, int method)
+{
+   Elput_Seat *eseat;
+   Elput_Device *edev;
+   Eina_List *l, *ll;
+
+   EINA_SAFETY_ON_NULL_RETURN(manager);
+
+   if (!seat) seat = "seat0";
+
+   EINA_LIST_FOREACH(manager->input.seats, l, eseat)
+     {
+        if ((eseat->name) && (strcmp(eseat->name, seat)))
+          continue;
+
+        EINA_LIST_FOREACH(eseat->devices, ll, edev)
+          {
+             if (!_device_is_touchpad(edev))
+               continue;
+
+             if ((method != LIBINPUT_CONFIG_SCROLL_NO_SCROLL) &&
+                 (!(libinput_device_config_scroll_get_methods(edev->device) &
+                    (uint32_t)method)))
+               continue;
+
+             if (libinput_device_config_scroll_set_method
+                 (edev->device, (enum libinput_config_scroll_method)method) !=
+                 LIBINPUT_CONFIG_STATUS_SUCCESS)
+               {
+                  WRN("Failed to set scroll method on device: %s",
                       libinput_device_get_name(edev->device));
                   continue;
                }
