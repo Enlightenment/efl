@@ -86,6 +86,7 @@ typedef struct {
 
     Node *root;
     Eina_Bool border_elements_changed;
+    Eina_Bool redirect_teardown;
 } Efl_Ui_Focus_Manager_Calc_Data;
 
 static Eina_Mempool *_node_mempool;
@@ -877,7 +878,7 @@ _efl_ui_focus_manager_calc_efl_ui_focus_manager_redirect_set(Eo *obj, Efl_Ui_Foc
 
         n = eina_list_last_data_get(pd->focus_stack);
 
-        if (!pd->redirect && old_manager)
+        if (!pd->redirect && old_manager && !pd->redirect_teardown)
           {
              if (n)
                {
@@ -1580,9 +1581,23 @@ _efl_ui_focus_manager_calc_efl_ui_focus_manager_manager_focus_set(Eo *obj, Efl_U
         while (efl_ui_focus_manager_redirect_get(m))
          {
             Efl_Ui_Focus_Manager *old = m;
+            Efl_Ui_Focus_Manager_Calc_Data *old_pd;
+            Eina_Bool prev_teardown = EINA_FALSE;
 
             m = efl_ui_focus_manager_redirect_get(m);
+            old_pd = efl_data_scope_safe_get(old, MY_CLASS);
+            if (old_pd)
+              {
+                 efl_ref(old);
+                 prev_teardown = old_pd->redirect_teardown;
+                 old_pd->redirect_teardown = EINA_TRUE;
+              }
             efl_ui_focus_manager_redirect_set(old, NULL);
+            if (old_pd)
+              {
+                 old_pd->redirect_teardown = prev_teardown;
+                 efl_unref(old);
+              }
           }
      }
 
