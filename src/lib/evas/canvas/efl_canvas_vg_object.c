@@ -125,6 +125,16 @@ _efl_canvas_vg_object_root_node_get(const Eo *obj, Efl_Canvas_Vg_Object_Data *pd
    return root;
 }
 
+/* The tree may outlive this object or its use by it: it must not keep pointing
+ * to it, unless it was since given to another one. */
+static void
+_efl_canvas_vg_object_root_node_detach(Eo *eo_obj, Efl_VG *root)
+{
+   Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(root, EFL_CANVAS_VG_NODE_CLASS);
+
+   if (nd->vg_obj == eo_obj) efl_canvas_vg_node_vg_obj_set(root, NULL, NULL);
+}
+
 EOLIAN static void
 _efl_canvas_vg_object_root_node_set(Eo *eo_obj, Efl_Canvas_Vg_Object_Data *pd, Efl_VG *root_node)
 {
@@ -146,7 +156,7 @@ _efl_canvas_vg_object_root_node_set(Eo *eo_obj, Efl_Canvas_Vg_Object_Data *pd, E
      {
         // drop any surface cache attached to it.
         ENFN->ector_surface_cache_drop(_evas_engine_context(obj->layer->evas), pd->user_entry->root);
-        efl_canvas_vg_node_vg_obj_set(pd->user_entry->root, NULL, NULL);
+        _efl_canvas_vg_object_root_node_detach(eo_obj, pd->user_entry->root);
         efl_replace(&pd->user_entry->root, NULL);
      }
 
@@ -344,7 +354,11 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
      {
         Vg_User_Entry *user_entry = pd->user_entry;
         ENFN->ector_surface_cache_drop(ENC, user_entry->root);
-        if (pd->user_entry->root) efl_unref(pd->user_entry->root);
+        if (user_entry->root)
+          {
+             _efl_canvas_vg_object_root_node_detach(eo_obj, user_entry->root);
+             efl_unref(user_entry->root);
+          }
         free(pd->user_entry);
      }
    pd->user_entry = NULL;

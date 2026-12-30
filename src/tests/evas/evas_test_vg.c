@@ -1006,6 +1006,92 @@ EFL_END_TEST
 #endif
 #endif
 
+// The tree may outlive the vector object it was set on, and may have been
+// given to a second one in the meantime.
+EFL_START_TEST(evas_vg_tree_outlives_its_object)
+{
+   Ecore_Evas *ee;
+   const unsigned int *pixels;
+   Eo *bg, *first, *second, *root, *shape;
+
+   ee = ecore_evas_buffer_new(128, 128);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+
+   bg = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   root = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(shape, 0, 0, 128, 128, 0, 0);
+   efl_gfx_color_set(shape, 255, 0, 0, 255);
+
+   first = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(first, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(first, EINA_TRUE);
+   efl_canvas_vg_object_root_node_set(first, root);
+   ecore_evas_manual_render(ee);
+
+   second = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(second, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(second, EINA_TRUE);
+   efl_canvas_vg_object_root_node_set(second, root);
+   ecore_evas_manual_render(ee);
+
+   // The first object lets go of a tree which is not its own any more.
+   efl_canvas_vg_object_root_node_set(first, NULL);
+   ecore_evas_manual_render(ee);
+   efl_gfx_color_set(shape, 0, 0, 255, 255);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(64 * 128) + 64], 0xff0000ff);
+
+   efl_canvas_vg_object_root_node_set(first, root);
+   efl_canvas_vg_object_root_node_set(second, NULL);
+   efl_canvas_vg_object_root_node_set(second, root);
+   efl_del(first);
+   efl_gfx_color_set(shape, 0, 255, 0, 255);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(64 * 128) + 64], 0xff00ff00);
+
+   // Nothing left to tell of the changes.
+   // Deleted with its canvas, which frees it for good.
+   ecore_evas_free(ee);
+   efl_gfx_color_set(shape, 0, 0, 255, 255);
+   efl_gfx_color_set(shape, 255, 0, 0, 255);
+
+   efl_unref(root);
+}
+EFL_END_TEST
+
+// A root node need not be a container, and can be replaced or go away with
+// its vector object all the same.
+EFL_START_TEST(evas_vg_shape_as_root_is_released)
+{
+   Ecore_Evas *ee;
+   Eo *vg, *shape, *grad, *other;
+
+   ee = ecore_evas_buffer_new(128, 128);
+   ck_assert_ptr_nonnull(ee);
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+   grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, vg);
+   efl_canvas_vg_shape_fill_set(shape, grad);
+   efl_canvas_vg_object_root_node_set(vg, shape);
+
+   other = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   efl_canvas_vg_object_root_node_set(vg, other);
+   ck_assert_ptr_eq(efl_canvas_vg_object_root_node_get(vg), other);
+   efl_canvas_vg_object_root_node_set(vg, shape);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -1026,6 +1112,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_file_set_drops_content);
    tcase_add_test(tc, evas_vg_unload_releases_mapping);
    tcase_add_test(tc, evas_vg_load_after_unload_draws_again);
+   tcase_add_test(tc, evas_vg_tree_outlives_its_object);
+   tcase_add_test(tc, evas_vg_shape_as_root_is_released);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

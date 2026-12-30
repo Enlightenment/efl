@@ -692,8 +692,9 @@ efl_canvas_vg_node_vg_obj_set(Efl_VG *node, Efl_VG *vg_obj, Efl_Canvas_Vg_Object
    nd->vg_obj = vg_obj;
    nd->vd = vd;
 
-   //root node is always container.
-   efl_canvas_vg_container_vg_obj_update(node, nd);
+   /* A shape can be a root node too. */
+   if (efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS))
+     efl_canvas_vg_container_vg_obj_update(node, nd);
 }
 
 void
