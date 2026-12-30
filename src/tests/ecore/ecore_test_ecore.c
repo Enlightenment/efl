@@ -18,6 +18,7 @@
 
 #ifdef __GLIBC__
 # include <dlfcn.h>
+# include <malloc.h>
 #endif
 
 #ifdef _WIN32
@@ -1463,6 +1464,60 @@ EFL_START_TEST(ecore_test_ecore_thread_failed_start_job_taken)
                                 20.0));
 }
 EFL_END_TEST
+
+/* A worker given back after its job failed to start goes to the recycle list
+ * of Ecore_Thread, not to the allocator. The test allocates the memory of
+ * that worker itself: the allocator would hand it the same block, the
+ * recycle list gives it to the next job instead. */
+static Eina_Bool
+_scenario_failed_start_recycles_worker(void)
+{
+   Ecore_Thread *first, *next;
+   struct rlimit saved;
+   Eina_Bool ok;
+   void *taken;
+   size_t size;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   first = ecore_thread_run(_thread_noop, _thread_count_end,
+                            _thread_count_end, NULL);
+   if (!first || !_jobs_ended_wait(1)) return EINA_FALSE;
+   /* the worker of the job is gone: starting one is what fails below */
+   while (ecore_thread_active_get() > 0)
+     {
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+
+   size = malloc_usable_size(first);
+   if (!_nproc_limit_set(&saved))
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_recycles_worker: "
+                "skipped, RLIMIT_NPROC does not stop this user from starting "
+                "a thread: run it as non-root\n");
+        return EINA_TRUE;
+     }
+   ok = !ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                   _thread_count_cancel, NULL, EINA_FALSE);
+   setrlimit(RLIMIT_NPROC, &saved);
+   ok = ok && (_jobs_cancelled == 1);
+
+   taken = calloc(1, size);
+   ok = ok && (taken != (void *)first);
+   free(taken);
+
+   next = ecore_thread_run(_thread_noop, _thread_count_end,
+                           _thread_count_end, NULL);
+   ok = ok && (next == first);
+   return ok && _jobs_ended_wait(2);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_failed_start_recycles_worker)
+{
+   ck_assert(_scenario_in_child(_scenario_failed_start_recycles_worker, 20.0));
+}
+EFL_END_TEST
 #endif
 #endif
 
@@ -1514,6 +1569,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
 # ifdef __GLIBC__
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_job_taken);
+   tcase_add_test(tc, ecore_test_ecore_thread_failed_start_recycles_worker);
 # endif
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);

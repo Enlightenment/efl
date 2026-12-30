@@ -619,14 +619,14 @@ _ecore_thread_shutdown(void)
      {
         if (work->func_cancel)
           work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-        free(work);
+        _ecore_thread_worker_free(work);
      }
 
    EINA_LIST_FREE(_ecore_pending_job_threads_feedback, work)
      {
         if (work->func_cancel)
           work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-        free(work);
+        _ecore_thread_worker_free(work);
      }
 
    SLKU(_ecore_pending_job_threads_mutex);
@@ -806,7 +806,7 @@ ecore_thread_cancel(Ecore_Thread *thread)
 
                     if (work->func_cancel)
                       work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-                    free(work);
+                    _ecore_thread_worker_free(work);
 
                     return EINA_TRUE;
                  }
@@ -822,7 +822,7 @@ ecore_thread_cancel(Ecore_Thread *thread)
 
                     if (work->func_cancel)
                       work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-                    free(work);
+                    _ecore_thread_worker_free(work);
 
                     return EINA_TRUE;
                  }
@@ -1059,9 +1059,7 @@ on_error:
 
         if (worker)
           {
-             CDD(worker->cond);
-             LKD(worker->mutex);
-             free(worker);
+             _ecore_thread_worker_free(worker);
              worker = NULL;
           }
      }
