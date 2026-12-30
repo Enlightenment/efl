@@ -1285,6 +1285,9 @@ _jobs_ended_wait(int wanted)
 static unsigned int _worker_stall_us = 0;
 static int _worker_stall_armed = 0;
 static int _worker_stalled = 0;
+static int _worker_stall_exited = 0;
+static pthread_key_t _worker_stall_key;
+static Eina_Bool _worker_stall_key_ready = EINA_FALSE;
 static int (*_spin_unlock_real)(pthread_spinlock_t *lock);
 
 /* The worker of Ecore_Thread that finds no job left releases the lock of
@@ -1292,6 +1295,12 @@ static int (*_spin_unlock_real)(pthread_spinlock_t *lock);
  * and after it decided that it leaves. The second release is followed by a
  * pause, which widens the window of its exit without any message of the
  * logs, that a release build does not have. */
+static void
+_worker_stall_exit(void *data EINA_UNUSED)
+{
+   __atomic_store_n(&_worker_stall_exited, 1, __ATOMIC_RELEASE);
+}
+
 static void
 _worker_stall_check(void)
 {
@@ -1302,6 +1311,8 @@ _worker_stall_check(void)
    if (strcmp(name, "Ethread-worker")) return;
    if (++releases != 2) return;
    __atomic_store_n(&_worker_stalled, 1, __ATOMIC_RELEASE);
+   if (_worker_stall_key_ready)
+     pthread_setspecific(_worker_stall_key, &_worker_stall_exited);
    usleep(_worker_stall_us);
 }
 
@@ -1365,6 +1376,291 @@ EFL_START_TEST(ecore_test_ecore_thread_leaving_worker_keeps_job)
    ck_assert(_scenario_in_child(_scenario_leaving_worker_keeps_job, 20.0));
 }
 EFL_END_TEST
+
+/* ecore_shutdown() frees the locks and the calls of the main loop that a
+ * worker still leaving uses: it returns once the thread has ended. */
+static Eina_Bool
+_scenario_shutdown_waits_for_workers(void)
+{
+   int left;
+
+   if (pthread_key_create(&_worker_stall_key, _worker_stall_exit))
+     return EINA_FALSE;
+   _worker_stall_key_ready = EINA_TRUE;
+   _worker_stall_set(300000);
+   if (!ecore_thread_run(_thread_noop, NULL, NULL, NULL))
+     return EINA_FALSE;
+   if (!_worker_stalled_wait()) return EINA_FALSE;
+   do
+     {
+        left = ecore_shutdown();
+     } while (left > 0);
+   return __atomic_load_n(&_worker_stall_exited, __ATOMIC_ACQUIRE);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_waits_for_workers)
+{
+   ck_assert(_scenario_in_child(_scenario_shutdown_waits_for_workers, 20.0));
+}
+EFL_END_TEST
+
+static int _stuck_started = 0;
+static int _stuck_exited = 0;
+static int _stuck_ends = 0;
+static int _stuck_errors = 0;
+static int _stuck_fd[2];
+static int _stuck_notifies = 0;
+static int _stuck_feedback = -1;
+static Eina_Bool _stuck_direct = EINA_FALSE;
+static Eina_Bool _stuck_wake_before_init = EINA_FALSE;
+static pthread_key_t _stuck_key;
+
+static void
+_stuck_exit(void *data EINA_UNUSED)
+{
+   __atomic_store_n(&_stuck_exited, 1, __ATOMIC_RELEASE);
+}
+
+/* A job in a call that nothing wakes up, that does not look at its
+ * cancellation. */
+static void
+_stuck_job(void *data EINA_UNUSED, Ecore_Thread *thread)
+{
+   char c;
+
+   pthread_setspecific(_stuck_key, &_stuck_exited);
+   __atomic_store_n(&_stuck_started, 1, __ATOMIC_RELEASE);
+   if (read(_stuck_fd[0], &c, 1) != 1) return;
+   __atomic_store_n(&_stuck_feedback, !!ecore_thread_feedback(thread, NULL),
+                    __ATOMIC_RELEASE);
+}
+
+static void
+_stuck_notify(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED,
+              void *msg_data EINA_UNUSED)
+{
+   _stuck_notifies++;
+}
+
+static void
+_stuck_end(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _stuck_ends++;
+}
+
+static void
+_log_count_errors(const Eina_Log_Domain *domain EINA_UNUSED,
+                  Eina_Log_Level level, const char *file EINA_UNUSED,
+                  const char *fnc EINA_UNUSED, int line EINA_UNUSED,
+                  const char *fmt EINA_UNUSED, void *data EINA_UNUSED,
+                  va_list args EINA_UNUSED)
+{
+   if (level == EINA_LOG_LEVEL_ERR) _stuck_errors++;
+}
+
+/* The old job wakes up, reports with ecore_thread_feedback() and returns:
+ * the thread ends, nothing it posts is run, and nothing is touched that the
+ * shutdown freed. */
+static Eina_Bool
+_stuck_job_wake(void)
+{
+   char c = 'x';
+   double end;
+   int i;
+
+   if (write(_stuck_fd[1], &c, 1) != 1) return EINA_FALSE;
+   for (i = 0; (i < 4000) && !__atomic_load_n(&_stuck_exited, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(1000);
+     }
+   if (!__atomic_load_n(&_stuck_exited, __ATOMIC_ACQUIRE)) return EINA_FALSE;
+   end = ecore_time_get() + 0.2;
+   while (ecore_time_get() < end)
+     {
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+   if (__atomic_load_n(&_stuck_feedback, __ATOMIC_ACQUIRE) != 0) return EINA_FALSE;
+   return (_stuck_ends == 0) && (_stuck_notifies == 0);
+}
+
+/* ecore_shutdown() does not wait for ever for a job that never returns: it
+ * logs an error and goes on. A later ecore_init() has its own Ecore_Thread,
+ * that the thread of the old job does not touch when the job returns,
+ * whether it returns before or after that ecore_init(). */
+static Eina_Bool
+_scenario_shutdown_leaves_stuck_job(void)
+{
+   double start, end;
+   int i;
+
+   if (pthread_key_create(&_stuck_key, _stuck_exit)) return EINA_FALSE;
+   if (pipe(_stuck_fd)) return EINA_FALSE;
+   eina_log_print_cb_set(_log_count_errors, NULL);
+   /* a feedback job either way: only those reach the check of the feedback */
+   if (!ecore_thread_feedback_run(_stuck_job, _stuck_notify, _stuck_end,
+                                  _stuck_end, NULL, _stuck_direct))
+     return EINA_FALSE;
+   for (i = 0; (i < 4000) && !__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(1000);
+     }
+   if (!__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE)) return EINA_FALSE;
+
+   start = ecore_time_get();
+   if (ecore_shutdown() != 0) return EINA_FALSE;
+   end = ecore_time_get();
+   if ((end - start) > 3.0) return EINA_FALSE;
+   if (_stuck_errors != 1) return EINA_FALSE;
+
+   if (_stuck_wake_before_init && !_stuck_job_wake()) return EINA_FALSE;
+
+   /* a new Ecore_Thread runs jobs while the old thread is stuck */
+   if (ecore_init() < 1) return EINA_FALSE;
+   _jobs_ended = 0;
+   for (i = 0; i < 20; i++)
+     {
+        if (!ecore_thread_run(_thread_noop, _thread_count_end,
+                              _thread_count_end, NULL))
+          return EINA_FALSE;
+     }
+   if (!_jobs_ended_wait(20)) return EINA_FALSE;
+
+   if (!_stuck_wake_before_init && !_stuck_job_wake()) return EINA_FALSE;
+   if (_jobs_ended != 20) return EINA_FALSE;
+   if (ecore_shutdown() != 0) return EINA_FALSE;
+   return _stuck_errors == 1;
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_leaves_stuck_job)
+{
+   _stuck_direct = EINA_FALSE;
+   _stuck_wake_before_init = EINA_FALSE;
+   ck_assert(_scenario_in_child(_scenario_shutdown_leaves_stuck_job, 20.0));
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_leaves_stuck_job_wakes_early)
+{
+   _stuck_direct = EINA_FALSE;
+   _stuck_wake_before_init = EINA_TRUE;
+   ck_assert(_scenario_in_child(_scenario_shutdown_leaves_stuck_job, 20.0));
+}
+EFL_END_TEST
+
+/* The same with a job that has a thread of its own, as the vsync of ecore_x
+ * does. */
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_leaves_stuck_direct_job)
+{
+   _stuck_direct = EINA_TRUE;
+   _stuck_wake_before_init = EINA_FALSE;
+   ck_assert(_scenario_in_child(_scenario_shutdown_leaves_stuck_job, 20.0));
+}
+EFL_END_TEST
+
+/* The job reports with ecore_thread_feedback() after ecore_shutdown() has
+ * returned and Ecore is shut down for good. */
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_leaves_stuck_direct_job_wakes_early)
+{
+   _stuck_direct = EINA_TRUE;
+   _stuck_wake_before_init = EINA_TRUE;
+   ck_assert(_scenario_in_child(_scenario_shutdown_leaves_stuck_job, 20.0));
+}
+EFL_END_TEST
+
+#ifdef __GLIBC__
+static __thread Eina_Bool _post_stall_armed = EINA_FALSE;
+static int _post_stalled = 0;
+static int _post_stall_end = 0;
+static int (*_mutex_unlock_real)(pthread_mutex_t *mutex);
+
+/* Defined for the libraries to find it first. The thread that armed the
+ * stall pauses at the next lock it releases. */
+__attribute__((visibility("default"))) int
+pthread_mutex_unlock(pthread_mutex_t *mutex)
+{
+   int ret;
+
+   if (!_mutex_unlock_real)
+     _mutex_unlock_real = dlsym(RTLD_NEXT, "pthread_mutex_unlock");
+   ret = _mutex_unlock_real(mutex);
+   if (_post_stall_armed)
+     {
+        _post_stall_armed = EINA_FALSE;
+        __atomic_store_n(&_post_stalled, 1, __ATOMIC_RELEASE);
+        while (!__atomic_load_n(&_post_stall_end, __ATOMIC_ACQUIRE))
+          {
+             usleep(1000);
+          }
+     }
+   return ret;
+}
+
+static void
+_post_stalled_job(void *data EINA_UNUSED, Ecore_Thread *thread)
+{
+   _post_stall_armed = EINA_TRUE;
+   ecore_thread_feedback(thread, NULL);
+}
+
+/* A child forked while a thread of the parent posts its feedback does not
+ * wait for that post when it leaves a job behind in ecore_shutdown(). */
+static Eina_Bool
+_scenario_fork_in_feedback_post(void)
+{
+   pid_t pid;
+   int status = -1;
+   int i;
+
+   if (pthread_key_create(&_stuck_key, _stuck_exit)) return EINA_FALSE;
+   if (pipe(_stuck_fd)) return EINA_FALSE;
+   if (!ecore_thread_feedback_run(_post_stalled_job, _stuck_notify, NULL,
+                                  NULL, NULL, EINA_TRUE))
+     return EINA_FALSE;
+   for (i = 0; (i < 4000) && !__atomic_load_n(&_post_stalled, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(1000);
+     }
+   if (!__atomic_load_n(&_post_stalled, __ATOMIC_ACQUIRE)) return EINA_FALSE;
+
+   pid = fork();
+   if (pid < 0) return EINA_FALSE;
+   if (!pid)
+     {
+        ecore_fork_reset();
+        if (!ecore_thread_run(_stuck_job, NULL, NULL, NULL)) _exit(1);
+        for (i = 0;
+             (i < 4000) && !__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE);
+             i++)
+          {
+             usleep(1000);
+          }
+        if (!__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE)) _exit(1);
+        _exit(ecore_shutdown() != 0);
+     }
+   /* the child spins for ever in ecore_shutdown() when it waits for the
+    * post: it is killed, not left behind */
+   for (i = 0; i < 5000; i++)
+     {
+        if (waitpid(pid, &status, WNOHANG) != 0) break;
+        usleep(1000);
+     }
+   if (i == 5000)
+     {
+        kill(pid, SIGKILL);
+        waitpid(pid, &status, 0);
+        status = -1;
+     }
+   __atomic_store_n(&_post_stall_end, 1, __ATOMIC_RELEASE);
+   return WIFEXITED(status) && (WEXITSTATUS(status) == 0);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_fork_in_feedback_post)
+{
+   ck_assert(_scenario_in_child(_scenario_fork_in_feedback_post, 10.0));
+}
+EFL_END_TEST
+#endif
 
 static void *
 _nproc_probe_run(void *data EINA_UNUSED)
@@ -1654,6 +1950,12 @@ void ecore_test_ecore(TCase *tc)
 # ifdef __GLIBC__
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_job_taken);
    tcase_add_test(tc, ecore_test_ecore_thread_leaving_worker_keeps_job);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_waits_for_workers);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_leaves_stuck_job);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_leaves_stuck_direct_job);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_leaves_stuck_job_wakes_early);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_leaves_stuck_direct_job_wakes_early);
+   tcase_add_test(tc, ecore_test_ecore_thread_fork_in_feedback_post);
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_recycles_worker);
 # endif
 #endif

@@ -59,6 +59,24 @@ EAPI int ecore_init(void);
  *
  * Do not call this function from any callback that may be called from the main
  * loop, as the main loop will then fall over and not function properly.
+ *
+ * When this function shuts Ecore down, it asks the jobs still running in
+ * Ecore_Thread to stop as ecore_thread_cancel() does, and waits for their
+ * threads to end. A job that checks ecore_thread_check() ends at once.
+ * A job that does not return within one second, as one blocked in a call
+ * that nothing wakes up, does not hold the shutdown: it logs an error and
+ * leaves the thread of that job running. The state of Ecore_Thread that the
+ * thread uses (its locks, its job lists and its worker, a fixed size for each
+ * job left behind) is not freed, and a later ecore_init() starts with job
+ * lists of its own: the locks stay as they are for the life of the process.
+ * When the job returns, the thread leaves silently and its callbacks are not
+ * called, and ecore_thread_feedback() from that job returns @c EINA_FALSE
+ * and posts nothing. ecore_thread_check() is safe too. No other call into
+ * Ecore from that job is made safe once ecore_shutdown() has returned: the
+ * thread safe calls of the main loop, ecore_thread_main_loop_begin() and the
+ * like reach what the shutdown freed. A child of a fork that did not call
+ * ecore_fork_reset() does not have the threads of its parent and waits 50 ms
+ * at most.
  */
 EAPI int ecore_shutdown(void);
 

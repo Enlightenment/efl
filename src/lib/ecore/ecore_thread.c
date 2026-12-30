@@ -106,6 +106,7 @@ struct _Ecore_Pthread_Worker
    const void          *data;
 
    int                  cancel;
+   unsigned int         generation;
 
    SLK(cancel_mutex);
 
@@ -148,6 +149,19 @@ static void _ecore_thread_handler(void *data);
 
 static int _ecore_thread_count = 0;
 static int _ecore_thread_count_no_queue = 0;
+/* Workers that left the counts above and whose thread the main loop has not
+ * joined yet. */
+static int _ecore_thread_join_pending = 0;
+/* The process Ecore_Thread was initialized in: the workers counted are those
+ * of another process in a fork child that did not reset it. */
+static pid_t _ecore_thread_pid = 0;
+/* Changes when ecore_shutdown() leaves a worker behind in a job that does
+ * not end: the worker finds out that the state it knew is gone, and leaves
+ * without using it. */
+static unsigned int _ecore_thread_generation = 1;
+static Eina_Bool _ecore_thread_left_behind = EINA_FALSE;
+static Eina_Bool _ecore_thread_locks_pinned = EINA_FALSE;
+static int _ecore_thread_notify_posting = 0;
 
 static Eina_List *_ecore_running_job = NULL;
 static Eina_List *_ecore_pending_job_threads = NULL;
@@ -184,6 +198,27 @@ static PH(get_main_loop_thread) (void)
    return main_loop_thread;
 }
 
+/* Time ecore_shutdown() gives to the jobs that do not return after their
+ * cancellation, in iterations of 1 ms. */
+#define ECORE_THREAD_BOUND_ITERATIONS 1000
+
+typedef struct _Ecore_Thread_Leaving Ecore_Thread_Leaving;
+struct _Ecore_Thread_Leaving
+{
+   unsigned int generation;
+   Eina_Bool    counted_out;
+};
+
+/* The cleanups read it with _ecore_running_job_mutex or
+ * _ecore_pending_job_threads_mutex held, as _ecore_thread_shutdown() bumps it
+ * with both: what they do after is ordered with the bump. */
+static Eina_Bool
+_ecore_thread_generation_gone(unsigned int generation)
+{
+   return generation != __atomic_load_n(&_ecore_thread_generation,
+                                        __ATOMIC_SEQ_CST);
+}
+
 static void
 _ecore_thread_worker_free(Ecore_Pthread_Worker *worker)
 {
@@ -216,6 +251,9 @@ _ecore_thread_join(void *data)
    PH(thread) = (uintptr_t)data;
    DBG("joining thread=%" PRIu64, (uint64_t)thread);
    PHJ(thread);
+   SLKL(_ecore_pending_job_threads_mutex);
+   _ecore_thread_join_pending--;
+   SLKU(_ecore_pending_job_threads_mutex);
 }
 
 static void
@@ -338,12 +376,15 @@ _ecore_short_job_cleanup(void *data)
 {
    Ecore_Pthread_Worker *work = data;
 
+   SLKL(_ecore_running_job_mutex);
+   if (_ecore_thread_generation_gone(work->generation))
+     {
+        SLKU(_ecore_running_job_mutex);
+        return;
+     }
    DBG("cleanup work=%p, thread=%" PRIu64, work, (uint64_t)work->self);
 
-   SLKL(_ecore_running_job_mutex);
    _ecore_running_job = eina_list_remove(_ecore_running_job, work);
-   SLKU(_ecore_running_job_mutex);
-
    if (work->reschedule)
      {
         work->reschedule = EINA_FALSE;
@@ -356,6 +397,7 @@ _ecore_short_job_cleanup(void *data)
      {
         ecore_main_loop_thread_safe_call_async(_ecore_thread_handler, work);
      }
+   SLKU(_ecore_running_job_mutex);
 }
 
 static void
@@ -398,12 +440,15 @@ _ecore_feedback_job_cleanup(void *data)
 {
    Ecore_Pthread_Worker *work = data;
 
+   SLKL(_ecore_running_job_mutex);
+   if (_ecore_thread_generation_gone(work->generation))
+     {
+        SLKU(_ecore_running_job_mutex);
+        return;
+     }
    DBG("cleanup work=%p, thread=%" PRIu64, work, (uint64_t)work->self);
 
-   SLKL(_ecore_running_job_mutex);
    _ecore_running_job = eina_list_remove(_ecore_running_job, work);
-   SLKU(_ecore_running_job_mutex);
-
    if (work->reschedule)
      {
         work->reschedule = EINA_FALSE;
@@ -416,6 +461,7 @@ _ecore_feedback_job_cleanup(void *data)
      {
         ecore_main_loop_thread_safe_call_async(_ecore_thread_handler, work);
      }
+   SLKU(_ecore_running_job_mutex);
 }
 
 static void
@@ -457,15 +503,24 @@ _ecore_direct_worker_cleanup(void *data)
 {
    Ecore_Pthread_Worker *work = data;
 
+   SLKL(_ecore_running_job_mutex);
+   if (_ecore_thread_generation_gone(work->generation))
+     {
+        SLKU(_ecore_running_job_mutex);
+        return;
+     }
    DBG("cleanup work=%p, thread=%" PRIu64 " (should join)", work, (uint64_t)work->self);
 
+   _ecore_running_job = eina_list_remove(_ecore_running_job, work);
    SLKL(_ecore_pending_job_threads_mutex);
    _ecore_thread_count_no_queue--;
+   _ecore_thread_join_pending++;
    ecore_main_loop_thread_safe_call_async(_ecore_thread_handler, work);
 
    ecore_main_loop_thread_safe_call_async((Ecore_Cb)_ecore_thread_join,
                                           (void *)(intptr_t)PHS());
    SLKU(_ecore_pending_job_threads_mutex);
+   SLKU(_ecore_running_job_mutex);
 }
 
 static void *
@@ -475,6 +530,10 @@ _ecore_direct_worker(void *data, Eina_Thread t EINA_UNUSED)
    eina_thread_cancellable_set(EINA_FALSE, NULL);
    eina_thread_name_set(eina_thread_self(), "Ethread-feedback");
    work->self = PHS();
+
+   SLKL(_ecore_running_job_mutex);
+   _ecore_running_job = eina_list_append(_ecore_running_job, work);
+   SLKU(_ecore_running_job_mutex);
 
    EINA_THREAD_CLEANUP_PUSH(_ecore_direct_worker_cleanup, work);
    if (work->message_run)
@@ -490,28 +549,41 @@ _ecore_direct_worker(void *data, Eina_Thread t EINA_UNUSED)
 static void
 _ecore_thread_worker_cleanup(void *data)
 {
-   Eina_Bool *counted_out = data;
+   Ecore_Thread_Leaving *leaving = data;
 
-   DBG("cleanup thread=%" PRIuPTR " (should join)", PHS());
    SLKL(_ecore_pending_job_threads_mutex);
-   if (!*counted_out) _ecore_thread_count--;
+   if (_ecore_thread_generation_gone(leaving->generation))
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+        return;
+     }
+   DBG("cleanup thread=%" PRIuPTR " (should join)", PHS());
+   if (!leaving->counted_out)
+     {
+        _ecore_thread_count--;
+        _ecore_thread_join_pending++;
+     }
    ecore_main_loop_thread_safe_call_async((Ecore_Cb)_ecore_thread_join,
                                           (void *)(intptr_t)PHS());
    SLKU(_ecore_pending_job_threads_mutex);
 }
 
 static void *
-_ecore_thread_worker(void *data EINA_UNUSED, Eina_Thread t EINA_UNUSED)
+_ecore_thread_worker(void *data, Eina_Thread t EINA_UNUSED)
 {
-   Eina_Bool counted_out = EINA_FALSE;
+   Ecore_Thread_Leaving leaving;
 
+   leaving.generation = (unsigned int)(uintptr_t)data;
+   leaving.counted_out = EINA_FALSE;
    eina_thread_cancellable_set(EINA_FALSE, NULL);
-   EINA_THREAD_CLEANUP_PUSH(_ecore_thread_worker_cleanup, &counted_out);
+   EINA_THREAD_CLEANUP_PUSH(_ecore_thread_worker_cleanup, &leaving);
 restart:
 
    /* these 2 are cancellation points as user cb may enable */
    _ecore_short_job(PHS());
+   if (_ecore_thread_generation_gone(leaving.generation)) goto leave;
    _ecore_feedback_job(PHS());
+   if (_ecore_thread_generation_gone(leaving.generation)) goto leave;
 
    /* from here on, cancellations are guaranteed to be disabled */
 
@@ -536,15 +608,22 @@ restart:
    /* A job queued from now on is seen by ecore_thread_run() with this worker
     * no more counted, and gets a worker of its own. */
    SLKL(_ecore_pending_job_threads_mutex);
+   if (_ecore_thread_generation_gone(leaving.generation))
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+        goto leave;
+     }
    if (_ecore_pending_job_threads || _ecore_pending_job_threads_feedback)
      {
         SLKU(_ecore_pending_job_threads_mutex);
         goto restart;
      }
    _ecore_thread_count--;
-   counted_out = EINA_TRUE;
+   _ecore_thread_join_pending++;
+   leaving.counted_out = EINA_TRUE;
    SLKU(_ecore_pending_job_threads_mutex);
 
+leave:
    EINA_THREAD_CLEANUP_POP(EINA_TRUE);
 
    return NULL;
@@ -577,6 +656,7 @@ _ecore_thread_worker_new(void)
         memset(result, 0, sizeof(Ecore_Pthread_Worker));
      }
 
+   result->generation = _ecore_thread_generation;
    SLKI(result->cancel_mutex);
    LKI(result->mutex);
    CDI(result->cond, result->mutex);
@@ -590,6 +670,25 @@ _ecore_thread_init(void)
    _ecore_thread_count_max = eina_cpu_count() * 4;
    if (_ecore_thread_count_max <= 0)
      _ecore_thread_count_max = 1;
+   _ecore_thread_pid = getpid();
+
+   if (_ecore_thread_left_behind)
+     {
+        /* what a worker left behind in the last shutdown stays allocated
+         * with the worker: this Ecore_Thread starts with its own state */
+        _ecore_running_job = NULL;
+        _ecore_pending_job_threads = NULL;
+        _ecore_pending_job_threads_feedback = NULL;
+        _ecore_thread_global_hash = NULL;
+        _ecore_thread_count = 0;
+        _ecore_thread_count_no_queue = 0;
+        _ecore_thread_join_pending = 0;
+        _ecore_thread_left_behind = EINA_FALSE;
+     }
+
+   /* The locks a worker left behind may take are never destroyed nor
+    * initialized again: they stay as they are for the life of the process. */
+   if (_ecore_thread_locks_pinned) return;
 
    SLKI(_ecore_pending_job_threads_mutex);
    LRWKI(_ecore_thread_global_hash_lock);
@@ -610,6 +709,9 @@ _ecore_thread_fork_reset(void)
    CDI(_ecore_thread_global_hash_cond, _ecore_thread_global_hash_mutex);
    _ecore_thread_count = 0;
    _ecore_thread_count_no_queue = 0;
+   _ecore_thread_join_pending = 0;
+   _ecore_thread_notify_posting = 0;
+   _ecore_thread_pid = getpid();
 }
 
 void
@@ -618,8 +720,8 @@ _ecore_thread_shutdown(void)
    /* FIXME: If function are still running in the background, should we kill them ? */
    Ecore_Pthread_Worker *work;
    Eina_List *l;
-   Eina_Bool test;
-   int iteration = 0;
+   Eina_Bool forked;
+   int iteration = 0, bounded = 0, jobs, workers, joining, stuck = 0;
 
    SLKL(_ecore_pending_job_threads_mutex);
 
@@ -645,39 +747,70 @@ _ecore_thread_shutdown(void)
 
    SLKU(_ecore_running_job_mutex);
 
-   do
+   /* The workers use the locks, the log domain and the calls of the main
+    * loop freed below. One that has no job to end is waited for as long as
+    * it takes: it leaves at once. A job in user code that did not return
+    * after its cancellation is waited for one second: it may never return,
+    * and the shutdown does not hang for it. Its worker is left behind with
+    * the state it uses, and leaves without touching it if the job ever
+    * returns. A child of a fork that did not reset Ecore_Thread does not
+    * have the workers it counts: it waits for them 50 ms at most. */
+   forked = (getpid() != _ecore_thread_pid);
+   for (;;)
      {
+        Eina_Bool done = EINA_FALSE;
+
+        SLKL(_ecore_running_job_mutex);
         SLKL(_ecore_pending_job_threads_mutex);
-        if (_ecore_thread_count + _ecore_thread_count_no_queue > 0)
+        jobs = eina_list_count(_ecore_running_job);
+        workers = _ecore_thread_count + _ecore_thread_count_no_queue;
+        joining = _ecore_thread_join_pending;
+        if ((workers + joining) == 0)
+          done = EINA_TRUE;
+        else if (forked && (iteration >= 50))
+          done = EINA_TRUE;
+        else if ((joining == 0) && (workers <= jobs) && !forked &&
+                 (++bounded > ECORE_THREAD_BOUND_ITERATIONS))
           {
-             test = EINA_TRUE;
-          }
-        else
-          {
-             test = EINA_FALSE;
+             /* decided and done in one hold of the locks: a job that returns
+              * after it finds the generation gone and ends silently */
+             stuck = workers;
+             __atomic_add_fetch(&_ecore_thread_generation, 1, __ATOMIC_SEQ_CST);
+             _ecore_thread_left_behind = EINA_TRUE;
+             _ecore_thread_locks_pinned = EINA_TRUE;
+             done = EINA_TRUE;
           }
         SLKU(_ecore_pending_job_threads_mutex);
+        SLKU(_ecore_running_job_mutex);
+        if (done) break;
         iteration++;
-        if (test)
-          {
-             _ecore_main_call_flush();
-             usleep(1000);
-          }
-     } while (test == EINA_TRUE && iteration < 50);
-
-   if (iteration == 20 && _ecore_thread_count > 0)
-     {
-        ERR("%i of the child thread are still running after 1s. This can lead to a segv. Sorry.", _ecore_thread_count);
+        _ecore_main_call_flush();
+        usleep(1000);
      }
 
-   if (_ecore_thread_global_hash)
-     eina_hash_free(_ecore_thread_global_hash);
+   if (stuck)
+     {
+        while (__atomic_load_n(&_ecore_thread_notify_posting, __ATOMIC_SEQ_CST))
+          {
+             usleep(100);
+          }
+        ERR("%i jobs of Ecore_Thread did not end a second after the shutdown "
+            "asked them to stop: their workers are left behind, with the "
+            "state they use leaked.", stuck);
+        _ecore_main_call_flush();
+     }
+   else if (_ecore_thread_global_hash)
+     {
+        eina_hash_free(_ecore_thread_global_hash);
+     }
    have_main_loop_thread = 0;
 
    while ((work = eina_trash_pop(&_ecore_thread_worker_trash)))
      {
         free(work);
      }
+
+   if (_ecore_thread_locks_pinned) return;
 
    SLKD(_ecore_pending_job_threads_mutex);
    LRWKD(_ecore_thread_global_hash_lock);
@@ -739,7 +872,8 @@ ecore_thread_run(Ecore_Thread_Cb func_blocking,
    SLKL(_ecore_pending_job_threads_mutex);
 
 retry:
-   if (PHC(thread, _ecore_thread_worker, NULL))
+   if (PHC(thread, _ecore_thread_worker,
+           (void *)(uintptr_t)_ecore_thread_generation))
      {
         _ecore_thread_count++;
         SLKU(_ecore_pending_job_threads_mutex);
@@ -1033,7 +1167,8 @@ retry_direct:
 
    SLKL(_ecore_pending_job_threads_mutex);
 retry:
-   if (PHC(thread, _ecore_thread_worker, NULL))
+   if (PHC(thread, _ecore_thread_worker,
+           (void *)(uintptr_t)_ecore_thread_generation))
      {
         _ecore_thread_count++;
         SLKU(_ecore_pending_job_threads_mutex);
@@ -1076,6 +1211,31 @@ on_error:
    return (Ecore_Thread *)worker;
 }
 
+/* A job left behind by ecore_shutdown() reports to a main loop that is gone
+ * or is another one. The shutdown bumps the generation, then waits for the
+ * posts that began before it saw the bump: a post that began after it is
+ * dropped. No lock is taken, as one held by the job at a fork would stay
+ * held in a child that did not reset Ecore_Thread. */
+static Eina_Bool
+_ecore_thread_notify_post(Ecore_Pthread_Worker *worker, Ecore_Cb handler,
+                          Ecore_Pthread_Notify *notify)
+{
+   Eina_Bool gone;
+
+   __atomic_add_fetch(&_ecore_thread_notify_posting, 1, __ATOMIC_SEQ_CST);
+   gone = _ecore_thread_generation_gone(worker->generation);
+   if (!gone)
+     {
+        if (worker->feedback_run)
+          worker->u.feedback_run.send++;
+        else
+          worker->u.message_run.from.send++;
+        ecore_main_loop_thread_safe_call_async(handler, notify);
+     }
+   __atomic_sub_fetch(&_ecore_thread_notify_posting, 1, __ATOMIC_SEQ_CST);
+   return !gone;
+}
+
 EAPI Eina_Bool
 ecore_thread_feedback(Ecore_Thread *thread,
                       const void *data)
@@ -1095,9 +1255,11 @@ ecore_thread_feedback(Ecore_Thread *thread,
 
         notify->user_data = data;
         notify->work = worker;
-        worker->u.feedback_run.send++;
-
-        ecore_main_loop_thread_safe_call_async(_ecore_notify_handler, notify);
+        if (!_ecore_thread_notify_post(worker, _ecore_notify_handler, notify))
+          {
+             free(notify);
+             return EINA_FALSE;
+          }
      }
    else if (worker->message_run)
      {
@@ -1119,8 +1281,13 @@ ecore_thread_feedback(Ecore_Thread *thread,
         notify->work = worker;
         notify->user_data = msg;
 
-        worker->u.message_run.from.send++;
-        ecore_main_loop_thread_safe_call_async(_ecore_message_notify_handler, notify);
+        if (!_ecore_thread_notify_post(worker, _ecore_message_notify_handler,
+                                       notify))
+          {
+             free(msg);
+             free(notify);
+             return EINA_FALSE;
+          }
      }
    else
      return EINA_FALSE;
