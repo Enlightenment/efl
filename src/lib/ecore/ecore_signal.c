@@ -502,6 +502,8 @@ _ecore_signal_waitpid(Eina_Bool once, siginfo_t info)
 
                   sig_pid_info_list = eina_list_remove_list
                     (sig_pid_info_list, l);
+                  /* its padding goes through the pipe too */
+                  memset(&pinfo, 0, sizeof(pinfo));
                   pinfo.pid = pid;
                   pinfo.info = info;
                   if (WIFEXITED(status))
