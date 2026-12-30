@@ -417,7 +417,7 @@ _logind_control_take(Elput_Manager *em)
 static void
 _logind_control_release(Elput_Manager *em)
 {
-   Eldbus_Message *msg;
+   Eldbus_Message *msg, *reply;
 
    msg = eldbus_proxy_method_call_new(em->dbus.session, "ReleaseControl");
    if (!msg)
@@ -426,13 +426,14 @@ _logind_control_release(Elput_Manager *em)
         return;
      }
 
-   eldbus_proxy_send(em->dbus.session, msg, NULL, NULL, -1);
+   reply = eldbus_proxy_send_and_block(em->dbus.session, msg, -1);
+   if (reply) eldbus_message_unref(reply);
 }
 
 static void
 _logind_device_release(Elput_Manager *em, uint32_t major, uint32_t minor)
 {
-   Eldbus_Message *msg;
+   Eldbus_Message *msg, *reply;
 
    msg = eldbus_proxy_method_call_new(em->dbus.session, "ReleaseDevice");
    if (!msg)
@@ -443,7 +444,8 @@ _logind_device_release(Elput_Manager *em, uint32_t major, uint32_t minor)
 
    eldbus_message_arguments_append(msg, "uu", major, minor);
 
-   eldbus_proxy_send(em->dbus.session, msg, NULL, NULL, -1);
+   reply = eldbus_proxy_send_and_block(em->dbus.session, msg, -1);
+   if (reply) eldbus_message_unref(reply);
 }
 
 static void

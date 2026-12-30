@@ -64,7 +64,9 @@ endif
 ecore_suite_drm2_args = []
 if get_option('drm')
   ecore_suite_deps += [ecore_drm2] + ecore_drm2_deps + ecore_drm2_ext_deps
-  ecore_suite_src += ['ecore_test_ecore_drm2_fb.c', 'ecore_test_ecore_drm2_outputs.c']
+  ecore_suite_src += ['ecore_test_ecore_drm2_fb.c',
+                      'ecore_test_ecore_drm2_outputs.c',
+                      'ecore_test_ecore_drm2_device.c']
   ecore_suite_drm2_args += '-DBUILD_ECORE_DRM2_TESTS'
 endif
 

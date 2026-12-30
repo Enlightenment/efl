@@ -312,6 +312,11 @@ _elput_input_init_cancel(void *data, Ecore_Thread *eth EINA_UNUSED)
 
    manager = data;
    manager->input.thread = NULL;
+   if (manager->input.lib)
+     {
+        libinput_unref(manager->input.lib);
+        manager->input.lib = NULL;
+     }
    if (manager->del)
      elput_manager_disconnect(manager);
 }
@@ -454,14 +459,25 @@ elput_input_shutdown(Elput_Manager *manager)
 
    EINA_SAFETY_ON_NULL_RETURN(manager);
 
-   ecore_main_fd_handler_del(manager->input.hdlr);
+   if (manager->input.thread)
+     {
+        Ecore_Thread *thread = manager->input.thread;
+
+        if ((!ecore_thread_cancel(thread)) &&
+            (!ecore_thread_wait(thread, 1.0)))
+          return;
+     }
+
+   if (manager->input.hdlr)
+     {
+        ecore_main_fd_handler_del(manager->input.hdlr);
+        manager->input.hdlr = NULL;
+     }
 
    EINA_LIST_FOREACH_SAFE(manager->input.seats, l, ll, seat)
      _udev_seat_destroy(seat);
 
-   if (manager->input.thread)
-     ecore_thread_cancel(manager->input.thread);
-   else
+   if (manager->input.lib)
      {
         libinput_unref(manager->input.lib);
         manager->input.lib = NULL;
