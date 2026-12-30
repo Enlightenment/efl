@@ -1274,21 +1274,13 @@ ecore_main_win32_handler_del(Ecore_Win32_Handler *win32_handler EINA_UNUSED)
 }
 #endif
 
-EAPI void
-ecore_main_fd_handler_prepare_callback_set(Ecore_Fd_Handler *fd_handler,
-                                           Ecore_Fd_Prep_Cb  func,
-                                           const void       *data)
+void
+_ecore_main_fd_handler_prepare_callback_set(Ecore_Fd_Handler *fd_handler,
+                                            Ecore_Fd_Prep_Cb  func,
+                                            const void       *data)
 {
-   if (!fd_handler) return;
    Efl_Loop_Data *pd = fd_handler->loop_data;
-   EINA_MAIN_LOOP_CHECK_RETURN;
 
-   if (!ECORE_MAGIC_CHECK(fd_handler, ECORE_MAGIC_FD_HANDLER))
-     {
-        ECORE_MAGIC_FAIL(fd_handler, ECORE_MAGIC_FD_HANDLER,
-                         "ecore_main_fd_handler_prepare_callback_set");
-        return;
-     }
    fd_handler->prep_func = func;
    fd_handler->prep_data = (void *)data;
    if (!func)
@@ -1300,6 +1292,23 @@ ecore_main_fd_handler_prepare_callback_set(Ecore_Fd_Handler *fd_handler,
           (pd->fd_handlers_with_prep, fd_handler);
         fd_handler->with_prep = EINA_TRUE;
      }
+}
+
+EAPI void
+ecore_main_fd_handler_prepare_callback_set(Ecore_Fd_Handler *fd_handler,
+                                           Ecore_Fd_Prep_Cb  func,
+                                           const void       *data)
+{
+   if (!fd_handler) return;
+   EINA_MAIN_LOOP_CHECK_RETURN;
+
+   if (!ECORE_MAGIC_CHECK(fd_handler, ECORE_MAGIC_FD_HANDLER))
+     {
+        ECORE_MAGIC_FAIL(fd_handler, ECORE_MAGIC_FD_HANDLER,
+                         "ecore_main_fd_handler_prepare_callback_set");
+        return;
+     }
+   _ecore_main_fd_handler_prepare_callback_set(fd_handler, func, data);
 }
 
 EAPI int
@@ -1318,12 +1327,22 @@ ecore_main_fd_handler_fd_get(Ecore_Fd_Handler *fd_handler)
    return fd_handler->fd;
 }
 
+Eina_Bool
+_ecore_main_fd_handler_active_get(const Ecore_Fd_Handler *fd_handler,
+                                  Ecore_Fd_Handler_Flags  flags)
+{
+   int ret = EINA_FALSE;
+
+   if ((flags & ECORE_FD_READ) &&  (fd_handler->read_active))  ret = EINA_TRUE;
+   if ((flags & ECORE_FD_WRITE) && (fd_handler->write_active)) ret = EINA_TRUE;
+   if ((flags & ECORE_FD_ERROR) && (fd_handler->error_active)) ret = EINA_TRUE;
+   return ret;
+}
+
 EAPI Eina_Bool
 ecore_main_fd_handler_active_get(Ecore_Fd_Handler      *fd_handler,
                                  Ecore_Fd_Handler_Flags flags)
 {
-   int ret = EINA_FALSE;
-
    EINA_MAIN_LOOP_CHECK_RETURN_VAL(EINA_FALSE);
 
    if (!ECORE_MAGIC_CHECK(fd_handler, ECORE_MAGIC_FD_HANDLER))
@@ -1332,10 +1351,7 @@ ecore_main_fd_handler_active_get(Ecore_Fd_Handler      *fd_handler,
                          "ecore_main_fd_handler_active_get");
         return EINA_FALSE;
      }
-   if ((flags & ECORE_FD_READ) &&  (fd_handler->read_active))  ret = EINA_TRUE;
-   if ((flags & ECORE_FD_WRITE) && (fd_handler->write_active)) ret = EINA_TRUE;
-   if ((flags & ECORE_FD_ERROR) && (fd_handler->error_active)) ret = EINA_TRUE;
-   return ret;
+   return _ecore_main_fd_handler_active_get(fd_handler, flags);
 }
 
 EAPI void

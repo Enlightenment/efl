@@ -358,6 +358,13 @@ Ecore_Fd_Handler *_ecore_main_fd_handler_add(Eo *obj,
 void      *_ecore_main_fd_handler_del(Eo *obj,
                                       Efl_Loop_Data *pd,
                                       Ecore_Fd_Handler *fd_handler);
+/* As the public functions, for the classes of a loop that may run in another
+ * thread than the main loop: fd_handler must be valid. */
+Eina_Bool  _ecore_main_fd_handler_active_get(const Ecore_Fd_Handler *fd_handler,
+                                             Ecore_Fd_Handler_Flags flags);
+void       _ecore_main_fd_handler_prepare_callback_set(Ecore_Fd_Handler *fd_handler,
+                                                       Ecore_Fd_Prep_Cb func,
+                                                       const void *data);
 Ecore_Win32_Handler *
 _ecore_main_win32_handler_add(Eo                    *obj,
                               Efl_Loop_Data         *pd,

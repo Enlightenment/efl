@@ -82,10 +82,10 @@ _handler_active_update(Eo *obj, Efl_Loop_Handler_Data *pd)
 
    ecore_main_fd_handler_active_set(pd->handler_fd, flags);
    if (pd->references.prepare)
-     ecore_main_fd_handler_prepare_callback_set
+     _ecore_main_fd_handler_prepare_callback_set
        (pd->handler_fd, _cb_handler_prepare, obj);
    else
-     ecore_main_fd_handler_prepare_callback_set
+     _ecore_main_fd_handler_prepare_callback_set
        (pd->handler_fd, NULL, NULL);
 }
 
@@ -161,11 +161,11 @@ _cb_handler_fd(void *data, Ecore_Fd_Handler *fd_handler EINA_UNUSED)
    Eo *obj = data;
 
    efl_ref(obj);
-   if (ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_READ))
+   if (_ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_READ))
      efl_event_callback_call(obj, EFL_LOOP_HANDLER_EVENT_READ, NULL);
-   if (ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_WRITE))
+   if (_ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_WRITE))
      efl_event_callback_call(obj, EFL_LOOP_HANDLER_EVENT_WRITE, NULL);
-   if (ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_ERROR))
+   if (_ecore_main_fd_handler_active_get(fd_handler, ECORE_FD_ERROR))
      efl_event_callback_call(obj, EFL_LOOP_HANDLER_EVENT_ERROR, NULL);
    efl_unref(obj);
    return ECORE_CALLBACK_RENEW;
