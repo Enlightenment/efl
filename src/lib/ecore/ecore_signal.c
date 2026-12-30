@@ -44,11 +44,28 @@ static Eina_List *sig_pid_info_list = NULL;
 volatile int pipe_dead = 0;
 volatile int exit_signal_received = 0;
 
+/* The signal handler cannot log, it leaves what it has to tell here. */
+static unsigned int _ecore_signal_lost = 0;
+static int _ecore_signal_lost_errno = 0;
+
 typedef struct _Signal_Data
 {
    int sig;
    siginfo_t info;
 } Signal_Data;
+
+static void
+_ecore_signal_lost_report(void)
+{
+   unsigned int lost;
+   int err;
+
+   lost = __atomic_exchange_n(&_ecore_signal_lost, 0, __ATOMIC_RELAXED);
+   if (!lost) return;
+   err = __atomic_load_n(&_ecore_signal_lost_errno, __ATOMIC_RELAXED);
+   ERR("%u signals lost, write() to the signal pipes failed: %d: %s",
+       lost, err, strerror(err));
+}
 
 static void
 _ecore_signal_pipe_read(Eo *obj)
@@ -147,6 +164,7 @@ _ecore_signal_pipe_read(Eo *obj)
                }
         }
      }
+   _ecore_signal_lost_report();
 }
 
 static void
@@ -166,7 +184,7 @@ _ecore_signal_callback(int sig, siginfo_t *si, void *foo EINA_UNUSED)
    sdata.info = *si;
    if (sdata.sig >= 0)
      {
-        int err;
+        int err = 0;
         if (pipe_dead) return;
         for (unsigned int i = 0; i < NUM_PIPES; i++)
           {
@@ -175,16 +193,15 @@ _ecore_signal_callback(int sig, siginfo_t *si, void *foo EINA_UNUSED)
                   err = 0;
                   const ssize_t bytes = write(sig_pipe[i][1], &sdata, sizeof(sdata));
                   if (EINA_UNLIKELY(bytes != sizeof(sdata)))
-                    {
-                       err = errno;
-                       if (err == EINTR)
-                         DBG("signal pipe %u full", i);
-                       else if (i == NUM_PIPES - 1) //only print errors on last pipe
-                         ERR("write() failed: %d: %s", err, strerror(err));
-                    }
+                    err = errno;
                   /* loop if we got preempted */
                } while (err == EINTR);
              if (!err) break;
+          }
+        if (err)
+          {
+             __atomic_store_n(&_ecore_signal_lost_errno, err, __ATOMIC_RELAXED);
+             __atomic_add_fetch(&_ecore_signal_lost, 1, __ATOMIC_RELAXED);
           }
      }
    switch (sig)
