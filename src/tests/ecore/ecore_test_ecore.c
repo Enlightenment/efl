@@ -1282,6 +1282,90 @@ _jobs_ended_wait(int wanted)
    return _jobs_ended >= wanted;
 }
 
+static unsigned int _worker_stall_us = 0;
+static int _worker_stall_armed = 0;
+static int _worker_stalled = 0;
+static int (*_spin_unlock_real)(pthread_spinlock_t *lock);
+
+/* The worker of Ecore_Thread that finds no job left releases the lock of
+ * its queues twice from the moment it is named: after it looked for a job,
+ * and after it decided that it leaves. The second release is followed by a
+ * pause, which widens the window of its exit without any message of the
+ * logs, that a release build does not have. */
+static void
+_worker_stall_check(void)
+{
+   static __thread int releases = 0;
+   char name[32];
+
+   if (pthread_getname_np(pthread_self(), name, sizeof(name))) return;
+   if (strcmp(name, "Ethread-worker")) return;
+   if (++releases != 2) return;
+   __atomic_store_n(&_worker_stalled, 1, __ATOMIC_RELEASE);
+   usleep(_worker_stall_us);
+}
+
+/* Defined for the libraries to find it first: they take it from the test. */
+__attribute__((visibility("default"))) int
+pthread_spin_unlock(pthread_spinlock_t *lock)
+{
+   int ret;
+
+   if (!_spin_unlock_real)
+     _spin_unlock_real = dlsym(RTLD_NEXT, "pthread_spin_unlock");
+   ret = _spin_unlock_real(lock);
+   if (__atomic_load_n(&_worker_stall_armed, __ATOMIC_ACQUIRE))
+     _worker_stall_check();
+   return ret;
+}
+
+static void
+_worker_stall_set(unsigned int stall_us)
+{
+   _worker_stall_us = stall_us;
+   __atomic_store_n(&_worker_stalled, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_worker_stall_armed, 1, __ATOMIC_RELEASE);
+}
+
+static Eina_Bool
+_worker_stalled_wait(void)
+{
+   double end = ecore_time_get() + 4.0;
+
+   while (!__atomic_load_n(&_worker_stalled, __ATOMIC_ACQUIRE) &&
+          (ecore_time_get() < end))
+     {
+        ecore_main_loop_iterate();
+        usleep(1000);
+     }
+   return __atomic_load_n(&_worker_stalled, __ATOMIC_ACQUIRE);
+}
+
+/* A worker that found no job left and goes away does not leave the next
+ * job without a worker: the job was queued while the worker counted as
+ * running, and the limit of workers was reached. */
+static Eina_Bool
+_scenario_leaving_worker_keeps_job(void)
+{
+   _jobs_ended = 0;
+   _worker_stall_set(300000);
+   ecore_thread_max_set(1);
+   if (!ecore_thread_run(_thread_noop, _thread_count_end,
+                         _thread_count_end, NULL))
+     return EINA_FALSE;
+   if (!_worker_stalled_wait()) return EINA_FALSE;
+   if (!ecore_thread_run(_thread_noop, _thread_count_end,
+                         _thread_count_end, NULL))
+     return EINA_FALSE;
+   return _jobs_ended_wait(2);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_leaving_worker_keeps_job)
+{
+   ck_assert(_scenario_in_child(_scenario_leaving_worker_keeps_job, 20.0));
+}
+EFL_END_TEST
+
 static void *
 _nproc_probe_run(void *data EINA_UNUSED)
 {
@@ -1569,6 +1653,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
 # ifdef __GLIBC__
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_job_taken);
+   tcase_add_test(tc, ecore_test_ecore_thread_leaving_worker_keeps_job);
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_recycles_worker);
 # endif
 #endif

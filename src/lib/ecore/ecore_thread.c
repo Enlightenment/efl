@@ -488,11 +488,13 @@ _ecore_direct_worker(void *data, Eina_Thread t EINA_UNUSED)
 }
 
 static void
-_ecore_thread_worker_cleanup(void *data EINA_UNUSED)
+_ecore_thread_worker_cleanup(void *data)
 {
+   Eina_Bool *counted_out = data;
+
    DBG("cleanup thread=%" PRIuPTR " (should join)", PHS());
    SLKL(_ecore_pending_job_threads_mutex);
-   _ecore_thread_count--;
+   if (!*counted_out) _ecore_thread_count--;
    ecore_main_loop_thread_safe_call_async((Ecore_Cb)_ecore_thread_join,
                                           (void *)(intptr_t)PHS());
    SLKU(_ecore_pending_job_threads_mutex);
@@ -501,8 +503,10 @@ _ecore_thread_worker_cleanup(void *data EINA_UNUSED)
 static void *
 _ecore_thread_worker(void *data EINA_UNUSED, Eina_Thread t EINA_UNUSED)
 {
+   Eina_Bool counted_out = EINA_FALSE;
+
    eina_thread_cancellable_set(EINA_FALSE, NULL);
-   EINA_THREAD_CLEANUP_PUSH(_ecore_thread_worker_cleanup, NULL);
+   EINA_THREAD_CLEANUP_PUSH(_ecore_thread_worker_cleanup, &counted_out);
 restart:
 
    /* these 2 are cancellation points as user cb may enable */
@@ -529,12 +533,16 @@ restart:
    usleep(50);
 #endif
 
+   /* A job queued from now on is seen by ecore_thread_run() with this worker
+    * no more counted, and gets a worker of its own. */
    SLKL(_ecore_pending_job_threads_mutex);
    if (_ecore_pending_job_threads || _ecore_pending_job_threads_feedback)
      {
         SLKU(_ecore_pending_job_threads_mutex);
         goto restart;
      }
+   _ecore_thread_count--;
+   counted_out = EINA_TRUE;
    SLKU(_ecore_pending_job_threads_mutex);
 
    EINA_THREAD_CLEANUP_POP(EINA_TRUE);
