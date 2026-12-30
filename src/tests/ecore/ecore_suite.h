@@ -6,6 +6,9 @@
 
 extern int timeout_reached;
 
+/* Stops the 5 s timer of the suite, for a test that runs longer on purpose. */
+void ecore_suite_timeout_disarm(void);
+
 void ecore_test_ecore(TCase *tc);
 void ecore_test_ecore_idle(TCase *tc);
 void ecore_test_ecore_poller(TCase *tc);

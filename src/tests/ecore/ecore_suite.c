@@ -65,6 +65,13 @@ timeout_cb(void *data EINA_UNUSED)
    return EINA_FALSE;
 }
 
+void
+ecore_suite_timeout_disarm(void)
+{
+   ecore_timer_del(timeout);
+   timeout = NULL;
+}
+
 SUITE_INIT(ecore)
 {
    timeout_reached = 0;
