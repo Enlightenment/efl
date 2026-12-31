@@ -2041,6 +2041,84 @@ EFL_START_TEST(evas_object_map_alpha_on_after_translucent_draw)
 }
 EFL_END_TEST
 
+typedef enum
+{
+   RESTACK_GROUP,         /* a smart object with a mapped member */
+   RESTACK_MAPPED,        /* a mapped object */
+   RESTACK_MAPPED_GROUP   /* a mapped smart object */
+} Restack_Kind;
+
+/* Lowering an object below another one must repaint where they overlap, also
+ * when the other one covers it all: that one did not change, and is opaque. */
+static void
+_restack_check(Restack_Kind kind, Eina_Rect cover)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *red, *top, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 0, 0, 255, 255);
+   evas_object_geometry_set(obj, cover.x, cover.y, cover.w, cover.h);
+   evas_object_show(obj);
+
+   red = evas_object_rectangle_add(e);
+   evas_object_color_set(red, 255, 0, 0, 255);
+   evas_object_move(red, 20, 20);
+   evas_object_resize(red, 40, 40);
+   evas_object_show(red);
+
+   top = red;
+   if (kind != RESTACK_MAPPED)
+     {
+        smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+        group = evas_object_smart_add(e, smart);
+        evas_smart_free(smart);
+        evas_object_move(group, 20, 20);
+        evas_object_resize(group, 40, 40);
+        evas_object_smart_member_add(red, group);
+        evas_object_show(group);
+        top = group;
+     }
+   _surface_map_set((kind == RESTACK_MAPPED_GROUP) ? top : red, 20, 20, 40);
+   ecore_evas_manual_render(ee);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(50 * 100) + 50], 0xffff0000);
+
+   evas_object_stack_below(top, obj);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_msg(pixels[(50 * 100) + 50] == 0xff0000ff,
+                 "kind %d, cover from %d: not repainted, %08x",
+                 kind, cover.x, pixels[(50 * 100) + 50]);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_object_map_restack)
+{
+   Restack_Kind kind;
+
+   for (kind = RESTACK_GROUP; kind <= RESTACK_MAPPED_GROUP; kind++)
+     {
+        _restack_check(kind, EINA_RECT(40, 40, 40, 40));
+        _restack_check(kind, EINA_RECT(10, 10, 80, 80));
+     }
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2072,4 +2150,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_change_while_clipped_out);
    tcase_add_test(tc, evas_object_map_opaque_surface_cleared);
    tcase_add_test(tc, evas_object_map_alpha_on_after_translucent_draw);
+   tcase_add_test(tc, evas_object_map_restack);
 }

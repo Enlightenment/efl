@@ -883,7 +883,12 @@ _evas_render_phase1_object_mapped(Phase1_Context *p1ctx,
    OBJ_ARRAY_PUSH(p1ctx->render_objects, obj);
    _evas_render_prev_cur_clip_cache_add(p1ctx->e, obj);
    obj->render_pre = EINA_TRUE;
-   if (!obj->is_smart) return;
+   if (!obj->is_smart)
+     {
+        if (EINA_UNLIKELY(obj->restack))
+          OBJ_ARRAY_PUSH(p1ctx->restack_objects, obj);
+        return;
+     }
    if (obj_changed) evas_object_smart_render_cache_clear(eo_obj);
    EINA_INLIST_FOREACH(evas_object_smart_members_get_direct(eo_obj), obj2)
      {
@@ -1234,7 +1239,7 @@ _evas_render_phase1_object_process(Phase1_Context *p1ctx,
    can_map = _evas_render_can_map(obj);
    map_not_can_map = map & !can_map;
 
-   if (EINA_UNLIKELY((restack && !map_not_can_map)))
+   if (EINA_UNLIKELY(restack))
      {
         _evas_render_phase1_object_restack_handle(p1ctx, obj, obj_changed);
         obj_changed = EINA_TRUE;
