@@ -134,6 +134,14 @@ _configure_complete(Ecore_Wl2_Window *window)
 
 }
 
+static void
+_ecore_wl2_window_close_request(Ecore_Wl2_Window *win)
+{
+   /* The callback may free the window: do not use it afterwards */
+   if (win->cb_close) win->cb_close(win->cb_close_data, win);
+   else ecore_wl2_window_free(win);
+}
+
 #include "window_v6.x"
 
 static void
@@ -205,12 +213,7 @@ _xdg_toplevel_cb_close(void *data, struct xdg_toplevel *xdg_toplevel EINA_UNUSED
 
    win = data;
    if (!win) return;
-   if (win->cb_close)
-     {
-        win->cb_close(win->cb_close_data, win);
-        win->cb_close = NULL;
-     }
-   ecore_wl2_window_free(win);
+   _ecore_wl2_window_close_request(win);
 }
 
 static const struct xdg_toplevel_listener _xdg_toplevel_listener =

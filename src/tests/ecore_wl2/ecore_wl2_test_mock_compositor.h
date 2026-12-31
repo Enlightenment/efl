@@ -815,6 +815,13 @@ mock_surface_of(Ecore_Wl2_Window *win)
    return NULL;
 }
 
+static inline void
+mock_toplevel_close(Mock_Surface *s)
+{
+   xdg_toplevel_send_close(s->xdg_toplevel);
+   mock_flush();
+}
+
 /* Several motions in one write: the client gets them in one dispatch */
 static inline void
 mock_pointer_motions(const uint32_t *times, unsigned int count)

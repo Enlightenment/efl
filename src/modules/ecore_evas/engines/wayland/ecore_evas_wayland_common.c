@@ -2985,11 +2985,8 @@ static void
 _ecore_evas_wl_common_win_close(void *data, Ecore_Wl2_Window *win EINA_UNUSED)
 {
    Ecore_Evas *ee = data;
-   Ecore_Evas_Engine_Wl_Data *wdata = ee->engine.data;
 
    if (ee->func.fn_delete_request) ee->func.fn_delete_request(ee);
-
-   wdata->win = NULL;
 }
 
 Ecore_Evas *

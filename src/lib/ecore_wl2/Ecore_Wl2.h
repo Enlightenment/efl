@@ -771,7 +771,13 @@ EAPI struct wl_compositor *ecore_wl2_display_compositor_get(Ecore_Wl2_Display *d
 EAPI Ecore_Wl2_Window *ecore_wl2_window_new(Ecore_Wl2_Display *display, Ecore_Wl2_Window *parent, int x, int y, int w, int h);
 
 /**
- * Set a callback to be caleld just before the window is closed and freed
+ * Set a callback to be called when the compositor asks to close the window
+ *
+ * This is only a request. The callback closes the window by freeing it with
+ * ecore_wl2_window_free(), then or later, or keeps it. It is called again
+ * for each new request.
+ *
+ * A window without a callback is freed when the compositor asks to close it.
  *
  * @param window The window to listen to for a xdg toplevel close callback
  * @param cb The callback function to call being passed data and window

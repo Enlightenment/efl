@@ -69,7 +69,7 @@ _zxdg_toplevel_cb_close(void *data, struct zxdg_toplevel_v6 *zxdg_toplevel EINA_
    win = data;
    if (!win) return;
 
-   ecore_wl2_window_free(win);
+   _ecore_wl2_window_close_request(win);
 }
 
 static const struct zxdg_toplevel_v6_listener _zxdg_toplevel_listener =
