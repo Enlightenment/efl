@@ -2862,6 +2862,367 @@ EFL_START_TEST(evas_test_gl_drm_vg_masked_mask)
 }
 EFL_END_TEST
 
+/* The CPU fallback, used without the span shaders, does not combine masks. */
+static Eina_Bool
+_span_path_off(void)
+{
+   const char *tier = getenv("EVAS_GL_SPAN_TIER");
+
+   return tier && (!strcmp(tier, "off"));
+}
+
+/* The masks of a layer the way the JSON loader builds them: the content is
+ * masked by a base group, itself masked by the first mask with its method,
+ * itself masked by the second one with its own, which is inside it. */
+static void
+_vg_mask_stack_add(Evas_Vg_Node *root, Evas_Vg_Node **content,
+                   Evas_Vg_Node **first, Evas_Vg_Node **second,
+                   const Efl_Gfx_Vg_Composite_Method *methods)
+{
+   Evas_Vg_Node *base;
+
+   *content = evas_vg_container_add(root);
+   base = evas_vg_container_add(*content);
+   efl_canvas_vg_node_comp_method_set(*content, base,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   *first = evas_vg_container_add(base);
+   *second = NULL;
+   efl_canvas_vg_node_comp_method_set(base, *first, methods[0]);
+}
+
+static void
+_vg_mask_shape_add(Evas_Vg_Node *mask, int x, int y, int w, int h, int alpha)
+{
+   Evas_Vg_Node *shape = _vg_shape_add(mask, x, y, w, h, 0, 0);
+
+   evas_vg_node_color_set(shape, alpha, alpha, alpha, alpha);
+}
+
+/* What a mask which covers s of a pixel leaves of it, when v was there. */
+static double
+_mask_combine(Efl_Gfx_Vg_Composite_Method method, double v, double s)
+{
+   switch (method)
+     {
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT:
+        return v * (1.0 - s);
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT:
+        return v * s;
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE:
+        return (s * (1.0 - v)) + (v * (1.0 - s));
+      default:
+        return v + (s * (1.0 - v));
+     }
+}
+
+static Eina_Bool
+_mask_starts_full(Efl_Gfx_Vg_Composite_Method method)
+{
+   return ((method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT) ||
+           (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT));
+}
+
+/* Red content of which v is left, over a blue canvas. */
+static Eina_Bool
+_pixel_masked_is(Evas_Engine_GL_Drm_Frame *frame, int x, int y, double v)
+{
+   uint32_t got = _pixel_get(frame, x, y);
+   int r = (got >> 16) & 0xff, g = (got >> 8) & 0xff, b = got & 0xff;
+   int expected = (int)((v * 255.0) + 0.5);
+
+   if ((abs(r - expected) <= 3) && (abs(b - (255 - expected)) <= 3) && (g <= 3))
+     return EINA_TRUE;
+   fprintf(stderr, "pixel %d,%d is %06x, expected %02x00%02x\n",
+           x, y, got, expected, 255 - expected);
+   return EINA_FALSE;
+}
+
+/* One mask or two, with every method: each combines with what the ones before
+ * it left. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_stack)
+{
+   static const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE,
+   };
+   /* in the first mask only, the second only, both and neither */
+   static const int points[][2] = { { 80, 40 }, { 30, 75 }, { 50, 40 }, { 15, 15 } };
+   static const int alphas[] = { 255, 128 };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *content, *first, *second;
+   unsigned int a, i, j, p;
+   int failures = 0;
+
+   READBACK_OR_RETURN();
+   if (_span_path_off()) return;
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+   for (a = 0; a < EINA_C_ARRAY_LENGTH(alphas); a++)
+     for (i = 0; i < EINA_C_ARRAY_LENGTH(methods); i++)
+       for (j = 0; j <= EINA_C_ARRAY_LENGTH(methods); j++)
+         {
+            const Eina_Bool two = j < EINA_C_ARRAY_LENGTH(methods);
+            Efl_Gfx_Vg_Composite_Method used[2] = { methods[i], 0 };
+
+            if (two) used[1] = methods[j];
+            vg = _vg_add(c, &root);
+            _vg_mask_stack_add(root, &content, &first, &second, used);
+            _vg_mask_shape_add(first, 40, 10, 60, 60, alphas[a]);
+            if (two)
+              {
+                 second = evas_vg_container_add(first);
+                 _vg_mask_shape_add(second, 20, 20, 40, 60, alphas[a]);
+                 efl_canvas_vg_node_comp_method_set(first, second, used[1]);
+              }
+            _vg_shape_add(content, 10, 10, 100, 80, RED, 0);
+            _render(c);
+            ck_assert_uint_eq(c->held_count, 1);
+
+            for (p = 0; p < EINA_C_ARRAY_LENGTH(points); p++)
+              {
+                 const int x = points[p][0], y = points[p][1];
+                 double v = _mask_starts_full(used[0]) ? 1.0 : 0.0;
+                 double s;
+
+                 s = ((x >= 40) && (y < 70) && (y >= 10) && (x < 100)) ?
+                     (alphas[a] / 255.0) : 0.0;
+                 v = _mask_combine(used[0], v, s);
+                 if (two)
+                   {
+                      s = ((x >= 20) && (x < 60) && (y >= 20) && (y < 80)) ?
+                          (alphas[a] / 255.0) : 0.0;
+                      v = _mask_combine(used[1], v, s);
+                   }
+                 if (!_pixel_masked_is(c->held[0], x, y, v))
+                   {
+                      fprintf(stderr, "  methods %d %d, alpha %d\n",
+                              used[0], used[1], alphas[a]);
+                      failures++;
+                   }
+              }
+            _held_release_all(c);
+            evas_object_del(vg);
+         }
+   ck_assert_int_eq(failures, 0);
+
+   /* shown through a duplicate, as the loaders do */
+   {
+      const Efl_Gfx_Vg_Composite_Method used[] = {
+         EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+         EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+      };
+      Evas_Vg_Node *dup;
+
+      vg = _vg_add(c, &root);
+      _vg_mask_stack_add(root, &content, &first, &second, used);
+      _vg_mask_shape_add(first, 40, 10, 60, 60, 255);
+      second = evas_vg_container_add(first);
+      _vg_mask_shape_add(second, 20, 20, 40, 60, 255);
+      efl_canvas_vg_node_comp_method_set(first, second, used[1]);
+      _vg_shape_add(content, 10, 10, 100, 80, RED, 0);
+      dup = efl_duplicate(root);
+      evas_object_vg_root_node_set(vg, dup);
+      _render(c);
+      ck_assert_uint_eq(c->held_count, 1);
+      ck_assert(_pixel_masked_is(c->held[0], 80, 40, 1.0));
+      ck_assert(_pixel_masked_is(c->held[0], 50, 40, 0.0));
+      _held_release_all(c);
+      evas_object_del(vg);
+      efl_unref(dup);
+   }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The masks of a stack also combine where they have no span at all: hidden,
+ * outside of the object, or split over several span textures. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_stack_edges)
+{
+   static const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+   };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *content, *first, *second, *shape;
+   int i;
+
+   READBACK_OR_RETURN();
+   if (_span_path_off()) return;
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+   _canvas_resize(c, COMB_W, CANVAS_H);
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+   /* a hidden mask takes nothing away */
+   for (i = 0; i < 2; i++)
+     {
+        vg = _vg_add(c, &root);
+        _vg_mask_stack_add(root, &content, &first, &second, &methods[i]);
+        shape = _vg_shape_add(first, 0, 0, 40, 40, 0x00ffffffu, 0);
+        evas_vg_node_visible_set(shape, EINA_FALSE);
+        _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 20, 20, RED));
+        ck_assert(_pixel_is(c->held[0], 80, 60, RED));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   /* a mask outside of the object covers nothing of it */
+   for (i = 0; i < 2; i++)
+     {
+        const uint32_t rgb = i ? BLUE : RED;
+
+        vg = _vg_add(c, &root);
+        _vg_mask_stack_add(root, &content, &first, &second, &methods[i]);
+        _vg_shape_add(first, c->w + 10, c->h + 10, 40, 40, 0x00ffffffu, 0);
+        _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 20, 20, rgb));
+        ck_assert(_pixel_is(c->held[0], 80, 60, rgb));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   /* a stacked mask which is not a child is not drawn: the first one is not
+    * filled for it to be taken away from */
+   for (i = 0; i < 2; i++)
+     {
+        Evas_Vg_Node *mask, *beside;
+
+        vg = _vg_add(c, &root);
+        content = evas_vg_container_add(root);
+        mask = evas_vg_container_add(root);
+        efl_canvas_vg_node_comp_method_set(content, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _vg_shape_add(mask, 0, 0, 40, c->h, 0x00ffffffu, 0);
+        beside = evas_vg_container_add(root);
+        _vg_shape_add(beside, 20, 0, 40, c->h, 0x00ffffffu, 0);
+        efl_canvas_vg_node_comp_method_set(mask, beside, methods[i]);
+        _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 10, 30, RED));
+        ck_assert(_pixel_is(c->held[0], 80, 30, BLUE));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   /* a stacked mask follows its group when that moves */
+   {
+      const Efl_Gfx_Vg_Composite_Method used[] = {
+         EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+         EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+      };
+      Eina_Matrix3 m;
+
+      vg = _vg_add(c, &root);
+      _vg_mask_stack_add(root, &content, &first, &second, used);
+      second = evas_vg_container_add(first);
+      efl_canvas_vg_node_comp_method_set(first, second, used[1]);
+      _vg_shape_add(second, 0, 0, 40, c->h, 0x00ffffffu, 0);
+      _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+      _render(c);
+      ck_assert_uint_eq(c->held_count, 1);
+      _held_release_all(c);
+      eina_matrix3_identity(&m);
+      eina_matrix3_translate(&m, 60, 0);
+      evas_vg_node_transformation_set(content, &m);
+      _render(c);
+      ck_assert_uint_eq(c->held_count, 1);
+      ck_assert(_pixel_is(c->held[0], 20, 30, BLUE));
+      ck_assert(_pixel_is(c->held[0], 80, 30, RED));
+      _held_release_all(c);
+      evas_object_del(vg);
+   }
+
+   /* a shape with only a stroke, outside of the object */
+   vg = _vg_add(c, &root);
+   _vg_mask_stack_add(root, &content, &first, &second, &methods[1]);
+   shape = _vg_shape_add(first, c->w + 10, c->h + 10, 40, 40, 0,
+                         0x00ffffffu);
+   _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 20, 20, BLUE));
+   _held_release_all(c);
+   evas_object_del(vg);
+
+   /* a shape intersects with its fill and its stroke together */
+   vg = _vg_add(c, &root);
+   _vg_mask_stack_add(root, &content, &first, &second, &methods[1]);
+   _vg_shape_add(first, 10, 10, 40, 40, 0x00ffffffu, 0x00ffffffu);
+   _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 30, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 8, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 12, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 60, 30, BLUE));
+   _held_release_all(c);
+   evas_object_del(vg);
+
+   /* a stroke alone does not intersect along with the fill of another shape */
+   vg = _vg_add(c, &root);
+   _vg_mask_stack_add(root, &content, &first, &second, &methods[1]);
+   _vg_shape_add(first, 10, 10, 40, 40, 0x00ffffffu, 0);
+   _vg_shape_add(first, 40, 10, 40, 40, 0, 0x00ffffffu);
+   _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 40, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 20, 30, BLUE));
+   ck_assert(_pixel_is(c->held[0], 78, 30, BLUE));
+   _held_release_all(c);
+   evas_object_del(vg);
+
+   /* a comb with more spans on a row than one span texture holds */
+   vg = _vg_add(c, &root);
+   _vg_mask_stack_add(root, &content, &first, &second, &methods[1]);
+   shape = evas_vg_shape_add(first);
+   for (i = 0; i < 100; i++)
+     evas_vg_shape_append_rect(shape, TOOTH_X(i), 2, 1, 60, 0, 0);
+   evas_vg_node_color_set(shape, 255, 255, 255, 255);
+   _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   for (i = 0; i < 100; i++)
+     {
+        ck_assert(_pixel_is(c->held[0], TOOTH_X(i), 30, RED));
+        ck_assert(_pixel_is(c->held[0], TOOTH_X(i) + 1, 30, BLUE));
+     }
+   _held_release_all(c);
+   evas_object_del(vg);
+
+   /* a tree larger than the canvas, of which only a part is drawn */
+   vg = _vg_add(c, &root);
+   evas_object_move(vg, -c->w / 2, 0);
+   evas_object_resize(vg, c->w * 2, c->h);
+   _vg_mask_stack_add(root, &content, &first, &second, &methods[1]);
+   _vg_shape_add(first, (c->w / 2) + 20, 0, 40, c->h, 0x00ffffffu, 0);
+   _vg_shape_add(content, 0, 0, c->w * 2, c->h, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 10, 30, BLUE));
+   ck_assert(_pixel_is(c->held[0], 40, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 100, 30, BLUE));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 /* A mask lets through the pixels it covers, not their neighbours. */
 EFL_START_TEST(evas_test_gl_drm_vg_mask_edges)
 {
@@ -3229,6 +3590,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_outlives_object);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_stack);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_stack_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_object_resize);
    tcase_add_test(tc, evas_test_gl_drm_vg_nothing_left);

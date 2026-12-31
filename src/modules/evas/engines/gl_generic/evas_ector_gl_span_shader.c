@@ -1537,6 +1537,14 @@ _span_variant_of(const Span_Pipe_Params *p)
    return (p->mask_tex != 0) ? SPAN_VARIANT_SOLID_MASK : SPAN_VARIANT_SOLID;
 }
 
+/* How a quad combines with what is under it.  The method of a masked quad is
+ * applied by its shader instead. */
+static inline Efl_Gfx_Vg_Composite_Method
+_span_combine_of(const Span_Pipe_Params *q)
+{
+   return q->mask_tex ? EFL_GFX_VG_COMPOSITE_METHOD_NONE : q->comp_method;
+}
+
 // Issue one batch of span quads.  Shared by the pipe path and by the direct
 // VG pass, which cannot use a pipe entry because it renders into its own
 // framebuffer.
@@ -1544,7 +1552,8 @@ static void
 _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
                  const void *vdata, size_t vbytes, int nverts,
                  GLuint fill_tex, GLuint stroke_tex, GLuint atlas_tex,
-                 GLuint mask_tex, float inv_tw, float inv_th)
+                 GLuint mask_tex, Efl_Gfx_Vg_Composite_Method combine,
+                 float inv_tw, float inv_th)
 {
    GLsizei        stride = (GLsizei)span_vertex_size(variant);
    Span_Attr_Desc desc[16];
@@ -1618,10 +1627,27 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
    _span_attr_apply(desc, nattrs, stride);
 
    glEnable(GL_BLEND);
-   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+   // Only the alpha of a mask is used.
+   switch (combine)
+     {
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT:
+        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+        break;
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT:
+        glBlendFunc(GL_ZERO, GL_SRC_ALPHA);
+        break;
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE:
+        glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        break;
+      default:
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        break;
+     }
    glDisable(GL_SCISSOR_TEST);
 
    glDrawArrays(GL_TRIANGLES, 0, nverts);
+   // The other pipes expect this one to be left.
+   if (combine) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
    // Leave no array buffer bound so that the client-side array draws of the
    // image/font pipes are unaffected, and hand back texture unit 0 which
@@ -1688,6 +1714,7 @@ _span_pass_restore(Evas_Engine_GL_Context *gc)
 void
 evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
                        const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
+                       Eina_Bool full,
                        int clear_x, int clear_y, int clear_w, int clear_h)
 {
    int run_start;
@@ -1704,7 +1731,8 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
 
    glEnable(GL_SCISSOR_TEST);
    glScissor(clear_x, clear_y, clear_w, clear_h);
-   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+   if (full) glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+   else glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
    glClear(GL_COLOR_BUFFER_BIT);
    glDisable(GL_SCISSOR_TEST);
    gc->state.current.clip = 0;
@@ -1729,7 +1757,8 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
                (quads[end].fill.tex        == quads[run_start].fill.tex) &&
                (quads[end].stroke.tex      == quads[run_start].stroke.tex) &&
                (quads[end].grad_atlas_tex  == quads[run_start].grad_atlas_tex) &&
-               (quads[end].mask_tex        == quads[run_start].mask_tex))
+               (quads[end].mask_tex        == quads[run_start].mask_tex) &&
+               (_span_combine_of(&quads[end]) == _span_combine_of(&quads[run_start])))
           end++;
 
         vsize = span_vertex_size(variant);
@@ -1747,6 +1776,7 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
         _span_draw_batch(gc, variant, buf, need, 6 * (end - run_start),
                          quads[run_start].fill.tex, quads[run_start].stroke.tex,
                          quads[run_start].grad_atlas_tex, quads[run_start].mask_tex,
+                         _span_combine_of(&quads[run_start]),
                          1.0f / (float)quads[run_start].pool_w,
                          1.0f / (float)quads[run_start].pool_h);
         run_start = end;

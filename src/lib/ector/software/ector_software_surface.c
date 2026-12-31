@@ -302,6 +302,7 @@ ector_software_surface_gl_comp_set(Ector_Surface *obj,
    if (!pd) return;
    pd->gl_comp_surface = gl_surface;
    pd->gl_comp_method  = comp_method;
+   pd->gl_shape_fills  = pd->span_collectors_fill_count;
 }
 
 #include "ector_software_surface.eo.c"

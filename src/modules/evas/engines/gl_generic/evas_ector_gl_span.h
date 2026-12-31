@@ -244,6 +244,7 @@ struct _Span_Collector
    signed char    flush_prev_ti;   // texture index of last flushed row (-1 = none)
    unsigned char  type;            // Span_Data_Type: SPAN_TYPE_SOLID, SPAN_TYPE_LINEAR_GRADIENT, SPAN_TYPE_RADIAL_GRADIENT
    unsigned char  comp_method;     // Efl_Gfx_Vg_Composite_Method (0 = NONE)
+   Eina_Bool      own_fill : 1;    // a stroke whose shape also has a fill
 };
 
 // ------------------------------------------------------------------
@@ -404,12 +405,13 @@ Eina_Bool evas_gl_span_path_usable(void);
 // drawn on its own instead of batching with the rest of the canvas.
 //
 // Clears (@p clear_x, @p clear_y, @p clear_w, @p clear_h) in framebuffer
-// coordinates first, then draws @p n quads, grouping consecutive ones that
-// share a program and bindings into single draws.  The pipe's framebuffer
-// and viewport are restored before returning; its queued contents are left
-// untouched.
+// coordinates first, to opaque white if @p full, to transparent else, then
+// draws @p n quads, grouping consecutive ones that share a program and
+// bindings into single draws.  The pipe's framebuffer and viewport are
+// restored before returning; its queued contents are left untouched.
 void evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
                             const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
+                            Eina_Bool full,
                             int clear_x, int clear_y, int clear_w, int clear_h);
 
 // Debug helper: read a single pixel from a GL texture via a temp FBO.

@@ -186,9 +186,12 @@ struct _Ector_Software_Surface_Data
    // GL composite mask of the shapes drawn next.  Set by _evas_vg_render()
    // before each shape, from the mask that _prepare_comp() rendered into an
    // FBO, and kept by the shape's Span_Collector until eng_ector_end() draws
-   // the pass.  Cleared by eng_ector_end().
+   // the pass.  Cleared by eng_ector_end().  Without a surface, a method is
+   // how the shape combines with what is drawn before it in a mask surface,
+   // and the one left for eng_ector_end() tells what that surface starts from.
    void *gl_comp_surface;            // Evas_GL_Image* of the mask FBO, or NULL
    int   gl_comp_method;             // Efl_Gfx_Vg_Composite_Method, 0 = NONE
+   int   gl_shape_fills;             // fill collectors before the shape drawn next
 };
 
 

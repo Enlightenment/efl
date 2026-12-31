@@ -2854,7 +2854,11 @@ _span_collector_alloc(void *data, int h,
    // mask it was collected under.
    sc->mask_surface = pd->gl_comp_surface;
    sc->comp_method = pd->gl_comp_method;
-   if (is_stroke) sc->fills_before = pd->span_collectors_fill_count;
+   if (is_stroke)
+     {
+        sc->fills_before = pd->span_collectors_fill_count;
+        sc->own_fill = pd->span_collectors_fill_count > pd->gl_shape_fills;
+     }
 
    (*count_ptr)++;
    return (*arr_ptr)[idx];
@@ -3286,6 +3290,15 @@ eng_ector_end(void *engine,
    void **fill_arr   = (espd && fill_count)   ? espd->span_collectors_fill   : NULL;
    void **stroke_arr = (espd && stroke_count) ? espd->span_collectors_stroke : NULL;
 
+   // The canvas draws a stack of masks in one pass: without a surface, the
+   // method of a collector is how its shape combines with what is under it,
+   // and the one left on the surface is that of the first mask of the stack.
+   // A stack starting with a subtraction or an intersection starts from a
+   // full mask.
+   Eina_Bool full = espd && (!espd->gl_comp_surface) &&
+      ((espd->gl_comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT) ||
+       (espd->gl_comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT));
+
    if (glim)
      {
         int w, h;
@@ -3311,7 +3324,15 @@ eng_ector_end(void *engine,
           {
              // Nothing to draw, as when the last shape is hidden or deleted:
              // the surface still has to lose what it showed.
-             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0,
+             for (ci = 0; ci < fill_count; ci++)
+               if (((Span_Collector *)fill_arr[ci])->comp_method ==
+                   EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
+                 full = EINA_FALSE;
+             for (ci = 0; ci < stroke_count; ci++)
+               if (((Span_Collector *)stroke_arr[ci])->comp_method ==
+                   EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
+                 full = EINA_FALSE;
+             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0, full,
                                     glim->tex ? glim->tex->x : 0,
                                     glim->tex ? glim->tex->y : 0,
                                     w, h);
@@ -3382,7 +3403,10 @@ eng_ector_end(void *engine,
         //   splits from overflow spans): each has a quad of its own,
         //   and the later ones would paint over the stroke;
         // - one of the two is masked: a quad has one mask, and the shader
-        //   applies it to the two blended together, not to each of them.
+        //   applies it to the two blended together, not to each of them;
+        // - they subtract from or xor a mask, one after the other.
+        // A shape intersects a mask with all that it paints: its own fill and
+        // stroke are one quad, when each has a single texture.
         //
         // The draw loop is:
         //   outer: fills and strokes in collection order
@@ -3402,13 +3426,37 @@ eng_ector_end(void *engine,
              if ((si < stroke_count) &&
                  (((Span_Collector *)stroke_arr[si])->fills_before == fi) &&
                  ((!sc_fill) ||
-                  ((sc_fill->texture_count == 1) && (!sc_fill->mask_surface) &&
-                   (!((Span_Collector *)stroke_arr[si])->mask_surface))))
+                  ((!sc_fill->mask_surface) &&
+                   (!((Span_Collector *)stroke_arr[si])->mask_surface) &&
+                   (((sc_fill->texture_count == 1) &&
+                     (sc_fill->comp_method <= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)) ||
+                    ((sc_fill->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT) &&
+                     ((Span_Collector *)stroke_arr[si])->own_fill &&
+                     (sc_fill->texture_count <= 1) &&
+                     (((Span_Collector *)stroke_arr[si])->texture_count <= 1))))))
                sc_stroke = (Span_Collector *)stroke_arr[si++];
 
              int fill_tc   = sc_fill   ? sc_fill->texture_count   : 0;
              int stroke_tc = sc_stroke ? sc_stroke->texture_count : 0;
              int max_tc    = (fill_tc > stroke_tc) ? fill_tc : stroke_tc;
+
+             Span_Collector *sc_quad = sc_fill ? sc_fill : sc_stroke;
+             Eina_Bool intersect = (!sc_quad->mask_surface) &&
+                (sc_quad->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+
+             // Nothing intersected with what is under it leaves nothing.  A
+             // stroke drawn after its fill has nothing to add to it.
+             if (intersect &&
+                 ((!sc_fill) || (!sc_fill->actual_max_spans)) &&
+                 ((!sc_stroke) || (!sc_stroke->actual_max_spans)))
+               {
+                  if (sc_fill || (!sc_stroke->own_fill))
+                    {
+                       _pass_n = 0;
+                       full = EINA_FALSE;
+                    }
+                  continue;
+               }
              if (max_tc == 0) continue;
 
              // Per-shape actual_max_spans (used to cap the shader loop).
@@ -3554,7 +3602,7 @@ eng_ector_end(void *engine,
                   // Extract the GL texture name and atlas offsets
                   // so the fragment shader can sample the mask.
                   // A quad with a fill and a stroke has no mask.
-                  Span_Collector *sc_quad = sc_fill ? sc_fill : sc_stroke;
+                  _spp.comp_method = sc_quad->comp_method;
                   if (sc_quad->mask_surface)
                     {
                        Evas_GL_Image *mask_im =
@@ -3562,12 +3610,22 @@ eng_ector_end(void *engine,
                        if (mask_im->tex && mask_im->tex->pt)
                          {
                             _spp.mask_tex     = mask_im->tex->pt->texture;
-                            _spp.comp_method  = sc_quad->comp_method;
                             _spp.mask_w       = (float)mask_im->tex->pt->w;
                             _spp.mask_h       = (float)mask_im->tex->pt->h;
                             _spp.mask_off_x   = (float)(mask_im->tex->x + rx);
                             _spp.mask_off_y   = (float)(mask_im->tex->y + ry);
                          }
+                    }
+
+                  // An intersection also clears what is outside of its
+                  // spans: of a split shape, each quad only the columns its
+                  // texture covers.
+                  if (intersect && (max_tc > 1))
+                    {
+                       const Span_Texture *st = &sc_quad->textures[ti];
+
+                       _spp.x = MIN(st->x_min, w);
+                       _spp.w = MIN(st->x_max + 1, w) - _spp.x;
                     }
 
                   // Pre-convert the canvas-space quad to NDC.
@@ -3625,7 +3683,7 @@ eng_ector_end(void *engine,
           } // draw loop
 
         // Even with no quad left, the surface is cleared.
-        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
+        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n, full,
                                ox, oy, w, h);
         free(_pass_q);
         free(_pass_ndc);

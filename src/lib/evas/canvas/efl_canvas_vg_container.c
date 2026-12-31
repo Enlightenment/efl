@@ -33,10 +33,13 @@ _invalidate_cb(void *data EINA_UNUSED, const Efl_Event *event)
       efl_unref(child);
 }
 
+/* In a GL mask surface, the shapes of a stacked mask are combined by the
+ * engine with what is drawn before them, according to @p combine. */
 static void
 _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
            Ector_Surface *ector, void *engine, void *output,
-           void *context, Efl_Canvas_Vg_Container_Data *masked)
+           void *context, Efl_Canvas_Vg_Container_Data *masked,
+           Efl_Gfx_Vg_Composite_Method combine)
 {
    if (!efl_gfx_entity_visible_get(node)) return;
 
@@ -45,19 +48,23 @@ _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
         Efl_Canvas_Vg_Container_Data *cd =
            efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
 
+        Eina_Bool stack = _evas_vg_mask_is_stack(cd);
+
         masked = _evas_vg_masked_get(cd, masked);
 
         //Draw Composite Image.
         Efl_VG *child;
         Eina_List *l;
         EINA_LIST_FOREACH(cd->children, l, child)
-          _draw_comp(obj, child, ector, engine, output, context, masked);
+          _draw_comp(obj, child, ector, engine, output, context, masked,
+                     (stack && (child == cd->comp_target)) ? cd->comp.method : combine);
      }
    else
      {
         Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
 
-        _evas_vg_gl_mask_set(ector, masked);
+        if (combine) ector_software_surface_gl_comp_set(ector, NULL, combine);
+        else _evas_vg_gl_mask_set(ector, masked);
         ENFN->ector_renderer_draw(engine, output, context, nd->renderer, NULL, EINA_FALSE);
      }
 }
@@ -117,17 +124,28 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    Efl_Canvas_Vg_Object_Data *od =
          efl_data_scope_get(obj->object, EFL_CANVAS_VG_OBJECT_CLASS);
    const Eina_Rect area = od->render_area;
+   const Eina_Matrix3 *passed = ptransform;
+   int passed_opacity = p_opacity;
    Eina_Matrix3 transform;
    Eina_List *stack;
    Efl_VG *stacked;
 
-   if (ptransform) eina_matrix3_copy(&transform, ptransform);
+   // Stacked masks are drawn with what the masked group itself passes down,
+   // and a GL surface keeps them until something here changes.
+   if (ENFN->gl_surface_read_pixels &&
+       (pd->comp.method >= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD))
+     {
+        passed = ctransform;
+        passed_opacity = c_opacity;
+     }
+
+   if (passed) eina_matrix3_copy(&transform, passed);
    else eina_matrix3_identity(&transform);
 
    // A mask is drawn with what the parents of what it masks pass down to it.
    // A change of those does not flag it.
    if ((pd->comp.buffer || pd->comp.gl_surface) &&
-       ((pd->comp.opacity != p_opacity) ||
+       ((pd->comp.opacity != passed_opacity) ||
         (!eina_matrix3_equal(&pd->comp.transform, &transform))))
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
@@ -155,7 +173,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
    _mask_stack_flag(comp_target);
    eina_matrix3_copy(&pd->comp.transform, &transform);
-   pd->comp.opacity = p_opacity;
+   pd->comp.opacity = passed_opacity;
    uint32_t init_buffer = 0x0;
 
    //1. Composite Size
@@ -245,7 +263,15 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 
         if (ENFN->ector_begin(ENC, mask_surface, dc, surface, 0, 0, EINA_FALSE))
           {
-             _draw_comp(obj, comp_target, surface, engine, mask_surface, context, NULL);
+             _draw_comp(obj, comp_target, surface, engine, mask_surface, context,
+                        NULL, EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+             // Without a surface, the method tells what the stack starts from.
+             // Only a stacked mask among the children is drawn: without one,
+             // there is nothing to take away from a full mask.
+             ector_software_surface_gl_comp_set
+               (surface, NULL,
+                (pd->comp_target && (efl_parent_get(pd->comp_target) == comp_target)) ?
+                pd->comp.method : EFL_GFX_VG_COMPOSITE_METHOD_NONE);
              ENFN->image_dirty_region(ENC, mask_surface, 0, 0, size.w, size.h);
              ENFN->ector_end(ENC, mask_surface, dc, surface, EINA_FALSE);
           }
@@ -343,7 +369,8 @@ gl_mask_fallback:
    ector_buffer_pixels_set(surface, pd->comp.pixels, size.w, size.h, pd->comp.stride,
                            EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
    ector_surface_reference_point_set(surface, area.x, area.y);
-   _draw_comp(obj, comp_target, surface, engine, output, context, NULL);
+   _draw_comp(obj, comp_target, surface, engine, output, context, NULL,
+              EFL_GFX_VG_COMPOSITE_METHOD_NONE);
 
    return pd->comp.buffer;
 }
@@ -381,7 +408,13 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
    //FIXME : _prepare_comp() should only work in cases with matte or masking.
    // This condition is valid because the masking use same type as matte.
    method = _evas_vg_mask_method_get(pd);
-   if (pd->comp_target && _comp_method_needs_mask(method))
+
+   // GL draws a whole mask stack in the surface of its first mask: the masks
+   // of the stack have none of their own.
+   Eina_Bool gl_stack = (!comp) && _evas_vg_mask_is_stack(pd) &&
+      vg_pd->layer->evas->engine.func->gl_surface_read_pixels;
+
+   if (pd->comp_target && (!gl_stack) && _comp_method_needs_mask(method))
      {
         comp_method = method;
         comp = _prepare_comp(vg_pd, pd->comp_target,
@@ -443,7 +476,7 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
         // inherit the container's opacity.  In the GL span-buffer path,
         // comp is NULL even when a mask FBO was prepared, so also check for
         // gl_surface on the comp_target's pd.
-        Eina_Bool has_comp = comp != NULL;
+        Eina_Bool has_comp = (comp != NULL) || (gl_stack && pd->comp_target);
         if ((!has_comp) && pd->comp_target)
           {
              Efl_Canvas_Vg_Container_Data *cpd =

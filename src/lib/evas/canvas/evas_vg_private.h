@@ -161,7 +161,9 @@ void *                      evas_cache_vg_surface_key_get(Efl_Canvas_Vg_Node *ro
 // The implementation lives in src/lib/ector/software/ector_software_surface.c.
 // This allows canvas code (which cannot include ector_software_private.h) to
 // set the GL FBO mask surface of the shapes drawn next on the shared ector
-// surface.
+// surface.  It has to be called before each shape.  Without a surface, the
+// method is how the shape combines with what is drawn before it; the last
+// such call of a pass tells what the pass starts from.
 ECTOR_API void ector_software_surface_gl_comp_set(Ector_Surface *obj, void *gl_surface,
                                                   int comp_method);
 
@@ -178,6 +180,15 @@ _evas_vg_mask_method_get(const Efl_Canvas_Vg_Container_Data *cd)
    return cd->comp.method;
 }
 
+/* A mask which is added to, subtracted from, intersected with or xored with
+ * the masks under it, which are stacked as its comp_target chain. */
+static inline Eina_Bool
+_evas_vg_mask_is_stack(const Efl_Canvas_Vg_Container_Data *pd)
+{
+   return (pd->comp.src &&
+           (pd->comp.method >= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD));
+}
+
 /* The group whose GL composite mask applies to the content of cd: cd itself
  * if it has one, else the one inherited from above, which may be NULL. */
 static inline Efl_Canvas_Vg_Container_Data *
@@ -186,11 +197,10 @@ _evas_vg_masked_get(Efl_Canvas_Vg_Container_Data *cd, Efl_Canvas_Vg_Container_Da
    Efl_Canvas_Vg_Container_Data *cpd;
    Efl_Gfx_Vg_Composite_Method method = _evas_vg_mask_method_get(cd);
 
-   // No surface is made to add to a mask or take a difference with it: one
-   // found there was made while cd was not a mask, and is stale.
+   // A mask stack is drawn in the surface of its first mask: a surface found
+   // under one of its masks was made while it was not a mask, and is stale.
    if (!cd->comp_target || (method == EFL_GFX_VG_COMPOSITE_METHOD_NONE) ||
-       (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) ||
-       (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE))
+       _evas_vg_mask_is_stack(cd))
      return masked;
    cpd = efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
    if ((!cpd) || (!cpd->comp.gl_surface)) return masked;
