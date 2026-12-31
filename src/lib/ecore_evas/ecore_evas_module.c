@@ -314,6 +314,7 @@ _ecore_evas_module_engines_add(Eina_List *result, const char *name)
 #endif
 #ifdef BUILD_ECORE_EVAS_GL_DRM
         ADDENG("gl_drm");
+        ADDENG("gl_drm_offscreen");
 #endif
      }
 

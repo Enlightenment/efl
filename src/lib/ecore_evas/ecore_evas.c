@@ -43,6 +43,11 @@
 # define O_BINARY 0
 #endif
 
+/* From drm_fourcc.h, which is not there on every system */
+#ifndef DRM_FORMAT_MOD_INVALID
+# define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
+#endif
+
 #define ECORE_EVAS_CHECK(ee, ...) \
    if (!ECORE_MAGIC_CHECK(ee, ECORE_MAGIC_EVAS)) \
      { \
@@ -947,6 +952,56 @@ _ecore_evas_constructor_opengl_drm(int x, int y, int w, int h, const char *extra
    return ee;
 }
 
+/* The first render node that can be drawn on, in the order of the names. */
+static Ecore_Evas *
+_ecore_evas_gl_drm_offscreen_any_new(int w, int h, const uint64_t *modifiers,
+                                     unsigned int modifier_count)
+{
+   Ecore_Evas *ee = NULL;
+   Eina_List *nodes = NULL;
+   Eina_Iterator *it;
+   const char *node;
+
+   it = eina_file_ls("/dev/dri");
+   if (!it) return NULL;
+
+   EINA_ITERATOR_FOREACH(it, node)
+     {
+        if (strstr(node, "/renderD"))
+          nodes = eina_list_sorted_insert(nodes, EINA_COMPARE_CB(strcmp), node);
+        else
+          eina_stringshare_del(node);
+     }
+   eina_iterator_free(it);
+
+   EINA_LIST_FREE(nodes, node)
+     {
+        if (!ee)
+          ee = ecore_evas_gl_drm_offscreen_new(node, w, h, modifiers, modifier_count);
+        eina_stringshare_del(node);
+     }
+
+   return ee;
+}
+
+static Ecore_Evas *
+_ecore_evas_constructor_opengl_drm_offscreen(int x EINA_UNUSED, int y EINA_UNUSED, int w, int h,
+                                             const char *extra_options)
+{
+   const uint64_t driver_layout = DRM_FORMAT_MOD_INVALID;
+   char *device = NULL;
+   Ecore_Evas *ee;
+
+   _ecore_evas_parse_extra_options_str(extra_options, "device=", &device);
+   if (device)
+     ee = ecore_evas_gl_drm_offscreen_new(device, w, h, &driver_layout, 1);
+   else
+     ee = _ecore_evas_gl_drm_offscreen_any_new(w, h, &driver_layout, 1);
+   free(device);
+
+   return ee;
+}
+
 static Ecore_Evas *
 _ecore_evas_constructor_software_gdi(int x, int y, int w, int h,
 				     const char *extra_options EINA_UNUSED)
@@ -991,6 +1046,8 @@ static const struct ecore_evas_engine _engines[] = {
   {"opengl_sdl", _ecore_evas_constructor_opengl_sdl},
   {"sdl", _ecore_evas_constructor_sdl},
   {"buffer", _ecore_evas_constructor_buffer},
+  /* shown nowhere, so only for who asks: after buffer, which always works */
+  {"gl_drm_offscreen", _ecore_evas_constructor_opengl_drm_offscreen},
   {NULL, NULL}
 };
 

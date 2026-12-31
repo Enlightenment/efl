@@ -1824,6 +1824,11 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * modifier that is, or @c DRM_FORMAT_MOD_INVALID if the driver has none to
  * tell.
  *
+ * That is how ecore_evas_new() makes this canvas, as the engine
+ * @c "gl_drm_offscreen". Its extra option @c "device=" is the render node;
+ * without it, the first one in <tt>/dev/dri</tt> that can be drawn on is
+ * used. ecore_evas_new() never picks this engine by itself.
+ *
  * A driver can allocate a layout at some sizes and not at others. When the
  * canvas is resized to a size where it cannot, it makes linear buffers if
  * linear was in the list, and goes on making them for good, whatever the

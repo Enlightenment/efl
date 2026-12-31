@@ -2642,6 +2642,58 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_driver)
 }
 EFL_END_TEST
 
+/* The same canvas by its engine name, on a given node and on the first that
+ * can be drawn on. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_engine_name)
+{
+   Test_Canvas *probe = _canvas_new();
+   Eina_List *engines, *l;
+   const char *name;
+   char options[PATH_MAX];
+   unsigned int i;
+   Eina_Bool listed = EINA_FALSE, device_listed = EINA_FALSE;
+
+   if (!probe) return;
+
+   engines = ecore_evas_engines_get();
+   EINA_LIST_FOREACH(engines, l, name)
+     {
+        if (!strcmp(name, "gl_drm_offscreen")) listed = EINA_TRUE;
+        else if (!strcmp(name, "gl_drm")) device_listed = EINA_TRUE;
+     }
+   ecore_evas_engines_free(engines);
+   /* The list is of the installed modules, and both are in the same one */
+   ck_assert_int_eq(listed, device_listed);
+
+   snprintf(options, sizeof(options), "device=%s", probe->node);
+   for (i = 0; i < 2; i++)
+     {
+        Test_Canvas *c = calloc(1, sizeof(Test_Canvas));
+
+        ck_assert_ptr_nonnull(c);
+        /* undone by _canvas_nested_free() */
+        ck_assert_int_gt(ecore_evas_init(), 1);
+        c->quit_at = UINT_MAX;
+        c->node = strdup(probe->node);
+        c->ee = ecore_evas_new("gl_drm_offscreen", 0, 0, CANVAS_W, CANVAS_H,
+                               i ? NULL : options);
+        ck_assert_ptr_nonnull(c->ee);
+        ecore_evas_gl_drm_frame_callbacks_set(c->ee, _frame_cb, _buffer_free_cb, c);
+        _scene_build(c);
+        ecore_evas_show(c->ee);
+        _driver_layout_check(c);
+        _canvas_nested_free(c);
+     }
+
+   ck_assert_ptr_null(ecore_evas_new("gl_drm_offscreen", 0, 0, CANVAS_W, CANVAS_H,
+                                     "device=/dev/null"));
+   ck_assert_ptr_nonnull(strstr(_last_log, "not a DRM render node"));
+   _warnings = 0;
+
+   _canvas_free(probe);
+}
+EFL_END_TEST
+
 /* A count and no list is a mistake of the caller. */
 EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_count_without_list)
 {
@@ -5398,6 +5450,7 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_alone);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_and_linear);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_driver);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_engine_name);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_count_without_list);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_animator_source_kept);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_animator_source_with_buffer);
