@@ -4,7 +4,6 @@
 
 #include <stdint.h>
 #include <libgen.h>
-#include <fnmatch.h>
 
 #include <Efl.h>
 #include <Eina.h>
@@ -606,7 +605,7 @@ _efl_io_model_filter_accept(Efl_Io_Model_Filter *filter,
         if (!name) return EINA_FALSE;
 
         EINA_ARRAY_ITER_NEXT(filter->patterns, i, pattern, it)
-          if (fnmatch(pattern, name, 0) == 0)
+          if (eina_fnmatch(pattern, name, 0))
             {
                matched = EINA_TRUE;
                break;
