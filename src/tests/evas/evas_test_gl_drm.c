@@ -2297,6 +2297,166 @@ EFL_START_TEST(evas_test_gl_drm_no_node)
 }
 EFL_END_TEST
 
+static Evas_Vg_Node *
+_vg_shape_add(Evas_Vg_Node *root, int x, int y, int w, int h,
+              unsigned int fill, unsigned int stroke)
+{
+   Evas_Vg_Node *shape = evas_vg_shape_add(root);
+
+   evas_vg_shape_append_rect(shape, x, y, w, h, 0, 0);
+   if (fill)
+     evas_vg_node_color_set(shape, (fill >> 16) & 0xff, (fill >> 8) & 0xff,
+                            fill & 0xff, 255);
+   else
+     evas_vg_node_color_set(shape, 0, 0, 0, 0);
+   if (stroke)
+     {
+        evas_vg_shape_stroke_color_set(shape, (stroke >> 16) & 0xff,
+                                       (stroke >> 8) & 0xff, stroke & 0xff, 255);
+        evas_vg_shape_stroke_width_set(shape, 8);
+     }
+   return shape;
+}
+
+/* Shapes with only a fill, only a stroke or both are painted one over the
+ * other in the order of the tree. */
+EFL_START_TEST(evas_test_gl_drm_vg_fill_stroke_order)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   _vg_shape_add(root, 8, 8, 32, 32, RED, 0);
+   _vg_shape_add(root, 60, 16, 40, 40, BLUE, GREEN);
+   _vg_shape_add(root, 16, 64, 40, 24, 0, YELLOW);
+   _vg_shape_add(root, 8, 70, 24, 10, RED, 0);
+   _vg_shape_add(root, 30, 66, 60, 20, 0, GREEN);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 24, 24, RED));
+   ck_assert(_pixel_is(c->held[0], 80, 36, BLUE));
+   /* the inner half of a stroke covers its own fill */
+   ck_assert(_pixel_is(c->held[0], 62, 36, GREEN));
+   ck_assert(_pixel_is(c->held[0], 52, 76, YELLOW));
+   /* a fill covers the stroke of a shape before it */
+   ck_assert(_pixel_is(c->held[0], 17, 75, RED));
+   /* and a stroke covers the fill of a shape before it */
+   ck_assert(_pixel_is(c->held[0], 28, 75, GREEN));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+static Evas_Object *
+_vg_add(Test_Canvas *c, Evas_Vg_Node **root)
+{
+   Evas_Object *vg = evas_object_vg_add(c->evas);
+
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   *root = evas_vg_container_add(vg);
+   evas_object_vg_root_node_set(vg, *root);
+   return vg;
+}
+
+#define COMB_W 320
+#define TOOTH_X(i) (2 + (3 * (i)))
+
+/* A shape with more spans on a row than one span texture holds is drawn
+ * from several: a stroke above it has to stay above all of them. */
+EFL_START_TEST(evas_test_gl_drm_vg_split_fill_below_stroke)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *comb;
+   int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _canvas_resize(c, COMB_W, CANVAS_H);
+
+   vg = _vg_add(c, &root);
+   _vg_shape_add(root, 2, 2, 4, 4, 0, BLUE);
+   comb = evas_vg_shape_add(root);
+   for (i = 0; i < 99; i++)
+     evas_vg_shape_append_rect(comb, TOOTH_X(i), 16, 1, 64, 0, 0);
+   evas_vg_node_color_set(comb, 255, 0, 0, 255);
+   _vg_shape_add(root, 8, 40, 304, 30, 0, GREEN);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   for (i = 4; i < 99; i++)
+     {
+        ck_assert(_pixel_is(c->held[0], TOOTH_X(i), 24, RED));
+        ck_assert(_pixel_is(c->held[0], TOOTH_X(i), 40, GREEN));
+     }
+   _held_release_all(c);
+   evas_object_del(vg);
+
+   /* The next shapes reuse the collectors of the comb */
+   vg = _vg_add(c, &root);
+   _vg_shape_add(root, 2, 2, 4, 4, 0, BLUE);
+   _vg_shape_add(root, 200, 20, 100, 60, RED, GREEN);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 250, 50, RED));
+   ck_assert(_pixel_is(c->held[0], 202, 50, GREEN));
+   ck_assert(_pixel_is(c->held[0], 297, 50, GREEN));
+   ck_assert(_pixel_is(c->held[0], 250, 22, GREEN));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A mask applies to each shape on its own, not to a shape and the one above
+ * it blended together. */
+EFL_START_TEST(evas_test_gl_drm_vg_half_mask_overlap)
+{
+   Test_Canvas *c;
+   Evas_Vg_Node *root, *masked, *mask;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+
+   _vg_add(c, &root);
+   mask = evas_vg_container_add(root);
+   /* premultiplied white at half opacity */
+   evas_vg_node_color_set(_vg_shape_add(mask, 0, 0, c->w, c->h, 0x00ffffffu, 0),
+                          128, 128, 128, 128);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(masked, 2, 2, 4, 4, 0, BLUE);
+   _vg_shape_add(masked, 20, 20, 60, 50, RED, 0);
+   _vg_shape_add(masked, 50, 30, 60, 30, 0, GREEN);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   /* Half red over the blue background, then half green over that */
+   ck_assert(_pixel_near(c->held[0], 50, 45, 0x003f8040));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static void
 _gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
 {
@@ -2442,6 +2602,9 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);
+   tcase_add_test(tc, evas_test_gl_drm_vg_fill_stroke_order);
+   tcase_add_test(tc, evas_test_gl_drm_vg_split_fill_below_stroke);
+   tcase_add_test(tc, evas_test_gl_drm_vg_half_mask_overlap);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);

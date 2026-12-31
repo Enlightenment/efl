@@ -2858,6 +2858,10 @@ _span_collector_alloc(void *data, int h,
         evas_gl_span_collector_clear(sc);
      }
 
+   if (is_stroke)
+     ((Span_Collector *)(*arr_ptr)[idx])->fills_before =
+       pd->span_collectors_fill_count;
+
    (*count_ptr)++;
    return (*arr_ptr)[idx];
 }
@@ -3357,33 +3361,41 @@ eng_ector_end(void *engine,
         // The clear happens inside evas_gl_span_pass_draw, with the
         // target bound.
 
-        // Per-shape draw loop.
+        // Draw loop.
         //
-        // Each iteration draws ONE fill collector + ONE stroke
-        // collector (either may be NULL/absent for that shape).
-        // Collectors are indexed by shape: fill_arr[shape] and
-        // stroke_arr[shape].  One shape may have no fill (e.g.
-        // stroke-only) or no stroke (fill-only).
+        // Shapes may have only a fill or only a stroke, so the index of
+        // a collector does not tell its shape: fills and strokes are
+        // merged back in the order they were collected in.
         //
-        // Within each shape's collector we still loop over split
-        // textures (spatial x-range splits from overflow spans).
+        // One quad draws a fill and the stroke right after it, which
+        // paints the same as drawing them apart, whichever shape the
+        // stroke belongs to, unless:
+        // - the fill is split over several textures (spatial x-range
+        //   splits from overflow spans): each has a quad of its own,
+        //   and the later ones would paint over the stroke;
+        // - there is a mask: the shader applies it to the two blended
+        //   together, not to each of them.
         //
         // The draw loop is:
-        //   outer: shape index (0 .. max(fill_count, stroke_count)-1)
+        //   outer: fills and strokes in collection order
         //   inner: texture split index within a collector
         Span_Data *_rsd = (espd && espd->rasterizer)
                           ? &espd->rasterizer->fill_data : NULL;
-        int max_shapes = (fill_count > stroke_count)
-                         ? fill_count : stroke_count;
-        int si;
-        for (si = 0; si < max_shapes; si++)
+        int fi = 0, si = 0;
+        while ((fi < fill_count) || (si < stroke_count))
           {
-             Span_Collector *sc_fill   = (si < fill_count)
-                                         ? (Span_Collector *)fill_arr[si]
-                                         : NULL;
-             Span_Collector *sc_stroke = (si < stroke_count)
-                                         ? (Span_Collector *)stroke_arr[si]
-                                         : NULL;
+             Span_Collector *sc_fill = NULL;
+             Span_Collector *sc_stroke = NULL;
+
+             if ((fi < fill_count) &&
+                 ((si >= stroke_count) ||
+                  (((Span_Collector *)stroke_arr[si])->fills_before > fi)))
+               sc_fill = (Span_Collector *)fill_arr[fi++];
+             if ((si < stroke_count) &&
+                 (((Span_Collector *)stroke_arr[si])->fills_before == fi) &&
+                 ((!sc_fill) ||
+                  ((sc_fill->texture_count == 1) && (!espd->gl_comp_surface))))
+               sc_stroke = (Span_Collector *)stroke_arr[si++];
 
              int fill_tc   = sc_fill   ? sc_fill->texture_count   : 0;
              int stroke_tc = sc_stroke ? sc_stroke->texture_count : 0;
@@ -3602,7 +3614,7 @@ eng_ector_end(void *engine,
                   memcpy(_pass_ndc + (_pass_n * 8), _ndc, sizeof(_ndc));
                   _pass_n++;
                }
-          } // per-shape loop
+          } // draw loop
 
         if (_pass_n > 0)
           evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,

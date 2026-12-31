@@ -225,6 +225,10 @@ struct _Span_Collector
    // chunks).  Reset in evas_gl_span_collector_clear.  flush_prev_ti is at the end.
    int            flush_prev_y;    // last row flushed (-1 = none)
 
+   // For a stroke, the fills of the pass collected before it.  Fills and
+   // strokes are kept apart, and this is what orders one against the other.
+   int            fills_before;
+
    // X-coordinates at which the canvas is split into separate textures.
    // split_points[i] is the x_min of texture i+1 (i.e., the exclusive
    // right boundary of texture i).  split_count is the number of splits
