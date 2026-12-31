@@ -712,6 +712,7 @@ _efl_canvas_vg_container_efl_duplicate_duplicate(const Eo *obj,
    Eina_List *l;
    Efl_VG *child;
    Efl_VG *container;
+   Efl_VG *comp_target = NULL;
 
    container = efl_duplicate(efl_super(obj, MY_CLASS));
    efl_event_callback_add(container, EFL_EVENT_INVALIDATE, _invalidate_cb, NULL);
@@ -721,17 +722,24 @@ _efl_canvas_vg_container_efl_duplicate_duplicate(const Eo *obj,
      {
         /* OPTIMIZE: How to skip copying the target
            if this target is linked to multiple sources?? */
-        Eo * comp_target = efl_duplicate(pd->comp_target);
+        comp_target = efl_duplicate(pd->comp_target);
 
+        // A mask among the children takes its place below: the shapes of
+        // stacked masks are combined in the order of the children.
         //FIXME: comp_target parent should be its own parent(duplicated obj this case)
-        efl_parent_set(comp_target, container);
-        efl_canvas_vg_node_comp_method_set(container, comp_target, pd->comp.method);
+        if (efl_parent_get(pd->comp_target) != obj)
+          efl_parent_set(comp_target, container);
      }
 
    //Copy Children
    EINA_LIST_FOREACH(pd->children, l, child)
      {
-        //Skip, We already copied composite target before.
+        if (child == pd->comp_target)
+          {
+             efl_parent_set(comp_target, container);
+             continue;
+          }
+        //Skip, a mask is copied with what it masks.
         if (efl_isa(child, MY_CLASS))
           {
              Efl_Canvas_Vg_Container_Data *pd2 =
@@ -742,6 +750,9 @@ _efl_canvas_vg_container_efl_duplicate_duplicate(const Eo *obj,
         Efl_VG *eo = efl_duplicate(child);
         efl_parent_set(eo, container);
      }
+
+   if (comp_target)
+     efl_canvas_vg_node_comp_method_set(container, comp_target, pd->comp.method);
 
    return container;
 }

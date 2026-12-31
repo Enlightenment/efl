@@ -3285,6 +3285,40 @@ EFL_START_TEST(evas_vg_content_outside_of_object)
 }
 EFL_END_TEST
 
+// The shapes of stacked masks are combined in the order of the children, which
+// a duplicate has to keep: here the first mask adds its shape before the second
+// one, a child of it, subtracts its own.
+EFL_START_TEST(evas_vg_duplicate_keeps_the_mask_order)
+{
+   const Eina_Rect content = EINA_RECT(0, 0, 64, 64);
+   Vg_Scene sc;
+   Eo *group, *base, *first, *second, *dup;
+
+   _vg_scene_new(&sc, 64, 64);
+   group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+   _vg_rect_add(group, content);
+   base = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, group);
+   efl_canvas_vg_node_comp_method_set(group, base,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   first = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, base);
+   _vg_rect_add(first, EINA_RECT(0, 0, 40, 64));
+   efl_canvas_vg_node_comp_method_set(base, first,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD);
+   second = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, first);
+   _vg_rect_add(second, EINA_RECT(20, 0, 44, 64));
+   efl_canvas_vg_node_comp_method_set(first, second,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT);
+
+   dup = efl_duplicate(sc.root);
+   efl_canvas_vg_object_root_node_set(sc.vg, dup);
+   _vg_frame_check(&sc, &content, 1, EINA_RECT(0, 0, 20, 64), EINA_FALSE, 255,
+                   "duplicated add and subtract");
+
+   efl_unref(dup);
+   ecore_evas_free(sc.ee);
+}
+EFL_END_TEST
+
 // An intersect mask which lies outside of the object still hides all of it.
 EFL_START_TEST(evas_vg_intersect_mask_outside_of_object)
 {
@@ -3582,6 +3616,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_method_change_and_removal);
    tcase_add_test(tc, evas_vg_transformed_tree_is_drawn_whole);
    tcase_add_test(tc, evas_vg_content_outside_of_object);
+   tcase_add_test(tc, evas_vg_duplicate_keeps_the_mask_order);
    tcase_add_test(tc, evas_vg_intersect_mask_outside_of_object);
    tcase_add_test(tc, evas_vg_content_slides_into_object);
    tcase_add_test(tc, evas_vg_intersect_mask_of_another_object);
