@@ -948,6 +948,35 @@ _listing_batch(void *data, const Efl_Event *ev)
                     _listing_slice_done, ask, NULL);
 }
 
+/* Whether the directory lists its first two files, named n<number>, in
+ * descending order. The order of a listing is the filesystem's: tmpfs may
+ * list the newest file first, ext4 goes by a hash of the name. */
+static Eina_Bool
+_listed_descending(const char *dirname)
+{
+   Eina_File_Direct_Info *info;
+   Eina_Iterator *it;
+   int first = -1, second = -1;
+
+   it = eina_file_direct_ls(dirname);
+   fail_if(!it);
+   EINA_ITERATOR_FOREACH(it, info)
+     {
+        int n = atoi(info->path + info->name_start + 1);
+
+        if (first >= 0)
+          {
+             second = n;
+             break;
+          }
+        first = n;
+     }
+   eina_iterator_free(it);
+   fail_if(second < 0);
+
+   return first > second;
+}
+
 /* A slice asked for while the listing is out of order is answered with the
  * rows asked for, after the reorder that moved them. */
 EFL_START_TEST(efl_io_model_test_sort_slice_while_listing)
@@ -956,6 +985,7 @@ EFL_START_TEST(efl_io_model_test_sort_slice_while_listing)
    Efl_Io_Model *model;
    Eina_Tmpstr *path;
    unsigned int i;
+   Eina_Bool descending;
 
    test_dirname = get_eio_test_file_tmp_dir();
    fail_if(test_dirname == NULL);
@@ -972,12 +1002,15 @@ EFL_START_TEST(efl_io_model_test_sort_slice_while_listing)
         eina_tmpstr_del(path);
      }
 
+   // The order asked for is not the one the listing arrives in
+   descending = !_listed_descending(test_dirname);
+
    ask.names = calloc(1, sizeof (Names));
    fail_if(!ask.names);
    model = efl_add(EFL_IO_MODEL_CLASS, efl_main_loop_get(),
                    efl_io_model_path_set(efl_added, test_dirname));
    fail_if(!model);
-   efl_sortable_model_sort_key_append(model, "filename", EINA_TRUE, EINA_TRUE);
+   efl_sortable_model_sort_key_append(model, "filename", descending, EINA_TRUE);
    efl_sortable_model_sort_update(model);
    _reorder_watch(model, &ask.heard);
    efl_event_callback_add(model, EFL_MODEL_EVENT_CHILDREN_CHANGED, _listing_batch, &ask);
@@ -998,7 +1031,7 @@ EFL_START_TEST(efl_io_model_test_sort_slice_while_listing)
         {
            char name[32];
 
-           snprintf(name, sizeof(name), "n%u", 39 - i);
+           snprintf(name, sizeof(name), "n%u", descending ? 39 - i : i);
            ck_assert_str_eq(after->name[i], name);
         }
       ck_assert_str_eq(ask.names->name[0], after->name[ask.at[0]]);
