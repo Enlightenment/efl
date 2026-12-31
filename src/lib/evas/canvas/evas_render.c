@@ -358,6 +358,38 @@ _evas_render_prev_cur_clip_cache_add(Evas_Public_Data *evas, Evas_Object_Protect
                                  obj->cur->cache.clip.h);
 }
 
+/* Damage an object which no longer shows as it was last drawn, for changes
+ * which its own rendering would not notice. */
+static void
+_evas_render_shown_recheck(Evas_Public_Data *e, Evas_Object_Protected_Data *obj)
+{
+   Evas_Object_Protected_Data *o;
+   Eina_Bool was_visible, visible, mapped;
+
+   evas_object_clip_recalc(obj);
+   was_visible = obj->prev->visible && obj->prev->cache.clip.visible;
+   visible = evas_object_is_visible(obj);
+   if ((!was_visible) && (!visible)) return;
+
+   mapped = _evas_render_has_map(obj);
+   for (o = obj; (!mapped) && (o->smart.parent); o = o->smart.parent_object_data)
+     {
+        mapped = _evas_render_has_map(o->smart.parent_object_data);
+     }
+   if (was_visible && visible && (!mapped) && (!obj->clip.mask) &&
+       (obj->cur->cache.clip.x == obj->prev->cache.clip.x) &&
+       (obj->cur->cache.clip.y == obj->prev->cache.clip.y) &&
+       (obj->cur->cache.clip.w == obj->prev->cache.clip.w) &&
+       (obj->cur->cache.clip.h == obj->prev->cache.clip.h) &&
+       (obj->cur->cache.clip.r == obj->prev->cache.clip.r) &&
+       (obj->cur->cache.clip.g == obj->prev->cache.clip.g) &&
+       (obj->cur->cache.clip.b == obj->prev->cache.clip.b) &&
+       (obj->cur->cache.clip.a == obj->prev->cache.clip.a))
+     return;
+
+   _evas_render_prev_cur_clip_cache_add(e, obj);
+}
+
 static void
 _evas_render_cur_clip_cache_del(Evas_Public_Data *e, Evas_Object_Protected_Data *obj)
 {
@@ -3480,6 +3512,13 @@ evas_render_updates_internal(Evas *eo_e,
           _evas_render_prev_cur_clip_cache_add(e, obj);
      }
    OBJS_ARRAY_CLEAN(&e->restack_objects);
+   for (i = 0; i < e->pending_objects.count; ++i)
+     {
+        obj = eina_array_data_get(&e->pending_objects, i);
+        if (!obj->recheck_shown) continue;
+        obj->recheck_shown = EINA_FALSE;
+        if (obj->layer) _evas_render_shown_recheck(e, obj);
+     }
    eina_evlog("-render_phase2", eo_e, 0.0, NULL);
 
    /* phase 3. add exposes */

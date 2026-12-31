@@ -798,6 +798,7 @@ struct _Evas_Object_Protected_Data
    Eina_Bool                   is_frame : 1;
    Eina_Bool                   is_frame_top : 1; // this is the frame edje
    Eina_Bool                   child_has_map : 1;
+   Eina_Bool                   recheck_shown : 1; // at the next render
    Eina_Bool                   efl_del_called : 1;
    Eina_Bool                   no_render : 1; // since 1.15
 

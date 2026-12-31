@@ -333,6 +333,27 @@ _efl_canvas_object_has_fixed_size_get(const Eo *eo_obj EINA_UNUSED, Evas_Object_
    return obj->cur->has_fixed_size;
 }
 
+/* A static clipper is not rendered, so a change of its own clipper has to be
+ * redrawn by the objects it clips. The renderer checks whether they still show
+ * the same, which cannot tell one image mask from another: redraw those. */
+static void
+_evas_object_clipees_redraw(Evas_Object_Protected_Data *obj)
+{
+   Evas_Object_Protected_Data *clipee;
+   Eina_List *l;
+
+   EINA_LIST_FOREACH(obj->clip.clipees, l, clipee)
+     {
+        if (clipee->clip.clipees) _evas_object_clipees_redraw(clipee);
+        else
+          {
+             if (clipee->clip.mask) clipee->changed_src_visible = EINA_TRUE;
+             clipee->recheck_shown = EINA_TRUE;
+             evas_object_change(clipee->object, clipee);
+          }
+     }
+}
+
 EOLIAN void
 _efl_canvas_object_clipper_set(Eo *eo_obj, Evas_Object_Protected_Data *obj, Evas_Object *eo_clip)
 {
@@ -407,6 +428,7 @@ _efl_canvas_object_clipper_set(Eo *eo_obj, Evas_Object_Protected_Data *obj, Evas
                                                            NULL);
      }
    evas_object_clip_across_check(eo_obj, obj);
+   if (obj->is_static_clip) _evas_object_clipees_redraw(obj);
 }
 
 EOLIAN Evas_Object *
@@ -441,6 +463,7 @@ _clip_unset(Eo *eo_obj, Evas_Object_Protected_Data *obj)
         obj->smart.smart->smart_class->clip_unset(eo_obj);
      }
    _efl_canvas_object_clipper_unset_common(obj, EINA_FALSE);
+   if (obj->is_static_clip) _evas_object_clipees_redraw(obj);
    evas_object_update_bounding_box(eo_obj, obj, NULL);
    evas_object_change(eo_obj, obj);
    evas_object_clip_dirty(eo_obj, obj);

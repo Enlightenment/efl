@@ -2321,6 +2321,160 @@ EFL_START_TEST(evas_object_map_unset)
 }
 EFL_END_TEST
 
+/* Clipping a clipped smart object must redraw its members. */
+EFL_START_TEST(evas_object_map_smart_clip_set)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *red, *group, *clip;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int mapped, step;
+
+   for (mapped = 0; mapped < 2; mapped++)
+     {
+        ee = ecore_evas_buffer_new(100, 100);
+        fail_if(!ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        ecore_evas_show(ee);
+        e = ecore_evas_get(ee);
+
+        bg = evas_object_rectangle_add(e);
+        evas_object_color_set(bg, 0, 0, 255, 255);
+        evas_object_resize(bg, 100, 100);
+        evas_object_show(bg);
+
+        clip = evas_object_rectangle_add(e);
+        evas_object_resize(clip, 30, 30);
+        evas_object_show(clip);
+
+        smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+        group = evas_object_smart_add(e, smart);
+        evas_smart_free(smart);
+        evas_object_resize(group, 80, 80);
+        evas_object_show(group);
+
+        red = evas_object_rectangle_add(e);
+        evas_object_color_set(red, 255, 0, 0, 255);
+        evas_object_resize(red, 80, 80);
+        evas_object_smart_member_add(red, group);
+        evas_object_show(red);
+        if (mapped) _surface_map_set(red, 0, 0, 80);
+
+        ecore_evas_manual_render(ee);
+        ecore_evas_manual_render(ee);
+
+        for (step = 0; step < 3; step++)
+          {
+             unsigned int want = (step == 1) ? 0xffff0000 : 0xff0000ff;
+
+             if (step == 1) evas_object_clip_unset(group);
+             else evas_object_clip_set(group, clip);
+             ecore_evas_manual_render(ee);
+             pixels = ecore_evas_buffer_pixels_get(ee);
+             ck_assert_msg(pixels[(15 * 100) + 15] == 0xffff0000,
+                           "mapped %d, step %d: clipped out, %08x",
+                           mapped, step, pixels[(15 * 100) + 15]);
+             ck_assert_msg(pixels[(60 * 100) + 60] == want,
+                           "mapped %d, step %d: %08x", mapped, step,
+                           pixels[(60 * 100) + 60]);
+          }
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
+static void
+_redrawn_area_count(void *data, Evas *e EINA_UNUSED, void *event_info)
+{
+   Evas_Event_Render_Post *post = event_info;
+   Eina_Rectangle *r;
+   Eina_List *l;
+   int *area = data;
+
+   if (!post) return;
+   EINA_LIST_FOREACH(post->updated_area, l, r)
+     {
+        *area += r->w * r->h;
+     }
+}
+
+/* Clip changes which leave every member as it was draw nothing again, and one
+ * which takes an image mask away draws what the mask hid. */
+EFL_START_TEST(evas_object_map_smart_clip_unchanged)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *red, *group, *clip, *mask;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   unsigned int data[4] = { 0, 0, 0, 0 };
+   int area = 0;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   clip = evas_object_rectangle_add(e);
+   evas_object_resize(clip, 100, 100);
+   evas_object_show(clip);
+
+   mask = evas_object_image_filled_add(e);
+   evas_object_image_size_set(mask, 2, 2);
+   evas_object_image_data_copy_set(mask, data);
+   evas_object_resize(mask, 100, 100);
+   evas_object_show(mask);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 80, 80);
+   evas_object_show(group);
+
+   red = evas_object_rectangle_add(e);
+   evas_object_color_set(red, 255, 0, 0, 255);
+   evas_object_resize(red, 80, 80);
+   evas_object_smart_member_add(red, group);
+   evas_object_show(red);
+
+   /* a clipper to keep, so that setting another is all which changes */
+   evas_object_clip_set(evas_object_rectangle_add(e), clip);
+   /* and a mask which stays one, so that it does not show up again */
+   evas_object_clip_set(evas_object_rectangle_add(e), mask);
+   ecore_evas_manual_render(ee);
+   ecore_evas_manual_render(ee);
+   evas_event_callback_add(e, EVAS_CALLBACK_RENDER_POST, _redrawn_area_count,
+                           &area);
+
+   evas_object_clip_set(group, clip);
+   evas_object_clip_unset(group);
+   ecore_evas_manual_render(ee);
+   ck_assert_int_eq(area, 0);
+
+   evas_object_clip_set(group, clip);
+   ecore_evas_manual_render(ee);
+   ck_assert_int_eq(area, 0);
+
+   evas_object_clip_set(group, mask);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(40 * 100) + 40], 0xff0000ff);
+
+   evas_object_clip_unset(group);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(40 * 100) + 40], 0xffff0000);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2356,4 +2510,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_clip_set);
    tcase_add_test(tc, evas_object_map_show_member_changed_while_hidden);
    tcase_add_test(tc, evas_object_map_unset);
+   tcase_add_test(tc, evas_object_map_smart_clip_set);
+   tcase_add_test(tc, evas_object_map_smart_clip_unchanged);
 }
