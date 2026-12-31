@@ -866,6 +866,38 @@ _shapes_bounds_add(Efl_VG *node, const Eina_Matrix3 *ptransform,
    eina_rectangle_union(&bounds->rect, &r.rect);
 }
 
+/* Whether an image under @p node is stretched over what is drawn, which is so
+ * without any transformation.  The masks of @p node are looked at too: they
+ * need not be in its tree, and may be shared, @p masks lists those done. */
+static Eina_Bool
+_stretched_image_under(Efl_VG *node, Eina_List **masks)
+{
+   Eina_Bool transformed = !!efl_canvas_vg_node_transformation_get(node);
+
+   if (efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS))
+     {
+        Efl_Canvas_Vg_Container_Data *cd =
+           efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
+        Eina_List *l;
+        Efl_VG *child;
+
+        // The transformation of node does not apply to its mask.
+        if (cd->comp_target && (!eina_list_data_find(*masks, cd->comp_target)))
+          {
+             *masks = eina_list_prepend(*masks, cd->comp_target);
+             if (_stretched_image_under(cd->comp_target, masks))
+               return EINA_TRUE;
+          }
+        if (transformed) return EINA_FALSE;
+        EINA_LIST_FOREACH(cd->children, l, child)
+          {
+             if (_stretched_image_under(child, masks)) return EINA_TRUE;
+          }
+        return EINA_FALSE;
+     }
+   return (!transformed) && efl_isa(node, EFL_CANVAS_VG_IMAGE_CLASS);
+}
+
 static void
 _user_vg_entry_render(Evas_Object_Protected_Data *obj,
                       Efl_Canvas_Vg_Object_Data *pd,
@@ -878,10 +910,15 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
    // Get changed boundary and fit the size.
    if (pd->changed)
      {
+        Eina_List *masks = NULL;
+
         efl_gfx_path_bounds_get(user_entry->root, &user_entry->path_bounds);
         efl_canvas_vg_bounds_transform(efl_canvas_vg_node_transformation_get(user_entry->root),
                                        &user_entry->path_bounds);
         _shapes_bounds_add(user_entry->root, NULL, &user_entry->path_bounds);
+        user_entry->stretched_image =
+           _stretched_image_under(user_entry->root, &masks);
+        eina_list_free(masks);
      }
 
    if (user_entry->path_bounds.w != 0 && user_entry->path_bounds.h != 0)
@@ -893,6 +930,21 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
      }
    // If size of the drawing area is 0, no render.
    else return;
+
+   // Nothing shows outside of the object, do not draw there.
+   if (!user_entry->stretched_image)
+     {
+        Eina_Rect visible = EINA_RECT(0, 0, w, h);
+
+        if (!eina_rectangle_intersection(&render_rect.rect, &visible.rect))
+          {
+             // The cached surface does not show this content.
+             if (user_entry->w)
+               ENFN->ector_surface_cache_drop(engine, user_entry->root);
+             user_entry->w = user_entry->h = 0;
+             return;
+          }
+     }
 
    //if the size doesn't match, drop previous cache surface.
    if ((user_entry->w != render_rect.w ) ||

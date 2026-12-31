@@ -3243,6 +3243,252 @@ EFL_START_TEST(evas_vg_transformed_tree_is_drawn_whole)
 }
 EFL_END_TEST
 
+// Content far outside of the object must not make the drawn area too large to
+// allocate, and what is left out has to show up once the object reaches it.
+EFL_START_TEST(evas_vg_content_outside_of_object)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *shape;
+   unsigned int *frame;
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   shape = _mask_rect_add(root, 40, 40, 10, 10);
+   _mask_rect_add(root, 70000, 70000, 10, 10);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(45 * 128) + 45]));
+   free(frame);
+
+   evas_object_resize(vg, 32, 32);
+   free(_grad_frame(ee));
+   efl_gfx_color_set(shape, 255, 0, 0, 255);
+   free(_grad_frame(ee));
+   evas_object_resize(vg, 64, 64);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(45 * 128) + 45], 0xffff0000);
+   free(frame);
+
+   evas_object_resize(vg, 44, 44);
+   free(_grad_frame(ee));
+   evas_object_resize(vg, 64, 64);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(48 * 128) + 48], 0xffff0000);
+   free(frame);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// An intersect mask which lies outside of the object still hides all of it.
+EFL_START_TEST(evas_vg_intersect_mask_outside_of_object)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *source, *base, *mask;
+   unsigned int *frame;
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   source = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   _mask_rect_add(source, 0, 0, 64, 64);
+   // The masks stacked the way the lottie loader does it.
+   base = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, source);
+   efl_canvas_vg_node_comp_method_set(source, base,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, base);
+   _mask_rect_add(mask, 200, 200, 10, 10);
+   efl_canvas_vg_node_comp_method_set(base, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// Changes of a tree of which nothing was inside of its object are not to be
+// lost when the object is moved, resized or hidden before them.
+typedef enum
+{
+   SLIDE_AFTER_MOVE,
+   SLIDE_AFTER_RESIZE,
+   SLIDE_WHILE_HIDDEN
+} Slide_In;
+
+static void
+_slide_in_check(Slide_In how)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *shape;
+   unsigned int *frame;
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   shape = _mask_rect_add(root, 100, 100, 10, 10);
+   efl_canvas_vg_object_root_node_set(vg, root);
+   free(_grad_frame(ee));
+
+   if (how == SLIDE_AFTER_MOVE) evas_object_move(vg, 1, 0);
+   else if (how == SLIDE_AFTER_RESIZE) evas_object_resize(vg, 60, 60);
+   else evas_object_hide(vg);
+   efl_gfx_path_reset(shape);
+   efl_gfx_path_append_rect(shape, 10, 10, 20, 20, 0, 0);
+   efl_gfx_path_commit(shape);
+   if (how == SLIDE_WHILE_HIDDEN)
+     {
+        free(_grad_frame(ee));
+        evas_object_show(vg);
+     }
+
+   frame = _grad_frame(ee);
+   ck_assert_msg(_mask_white(frame[(20 * 128) + 20]), "change %d is lost", how);
+   free(frame);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_vg_content_slides_into_object)
+{
+   Ecore_Evas *ee;
+   Eo *vg, *root;
+   Eina_Matrix3 m;
+   unsigned int *frame;
+   int i;
+
+   _slide_in_check(SLIDE_AFTER_MOVE);
+   _slide_in_check(SLIDE_AFTER_RESIZE);
+   _slide_in_check(SLIDE_WHILE_HIDDEN);
+
+   // The object and its content both move at every frame.
+   ee = _grad_ecore_evas_new();
+   _black_background_add(ecore_evas_get(ee));
+   vg = evas_object_vg_add(ecore_evas_get(ee));
+   evas_object_geometry_set(vg, 0, 0, 40, 40);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   _mask_rect_add(root, 0, 0, 20, 20);
+   efl_canvas_vg_object_root_node_set(vg, root);
+   for (i = 0; i <= 12; i++)
+     {
+        evas_object_move(vg, i, 0);
+        eina_matrix3_identity(&m);
+        eina_matrix3_translate(&m, 60 - (i * 5), 5);
+        efl_canvas_vg_node_transformation_set(root, &m);
+        free(_grad_frame(ee));
+     }
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(10 * 128) + 20]));
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// The intersect mask of a mask which belongs to another vector object, and
+// lies outside of the one it masks.
+EFL_START_TEST(evas_vg_intersect_mask_of_another_object)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *other, *root, *other_root, *source, *base, *mask;
+   unsigned int *frame;
+
+   _black_background_add(e);
+   // Drawn first: the object which owns the masks has to be.
+   other = evas_object_vg_add(e);
+   evas_object_geometry_set(other, 0, 0, 1, 1);
+   evas_object_show(other);
+   other_root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, other);
+   efl_canvas_vg_object_root_node_set(other, other_root);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   source = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   _mask_rect_add(source, 0, 0, 64, 64);
+   _mask_rect_add(root, 200, 200, 20, 20);
+   base = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, other_root);
+   _mask_rect_add(base, 0, 0, 64, 64);
+   mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, base);
+   _mask_rect_add(mask, 200, 200, 10, 10);
+   efl_canvas_vg_node_comp_method_set(base, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+   efl_canvas_vg_node_comp_method_set(source, base,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// An image without transformation is stretched over what is drawn, also in a
+// mask outside of the tree: that area must then not shrink to the object.
+EFL_START_TEST(evas_vg_stretched_image_in_a_mask)
+{
+   static const unsigned int half[2] = { 0xffffffff, 0x00000000 };
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *first, *rect, *source, *mask, *image;
+   unsigned int *frame;
+   Eina_Matrix3 m;
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   // Ector sizes such an image from the buffer it drew into last: build a mask
+   // ahead of the one which has it.
+   first = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   rect = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   _mask_rect_add(rect, 0, 0, 4, 4);
+   efl_canvas_vg_node_comp_method_set(first, rect,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   source = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   _mask_rect_add(source, 0, 0, 64, 64);
+   _mask_rect_add(root, 190, 190, 10, 10);
+   mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   image = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, mask);
+   efl_canvas_vg_image_data_set(image, (void *)half, EINA_SIZE2D(2, 1));
+   efl_gfx_color_set(image, 255, 255, 255, 255);
+   efl_canvas_vg_node_comp_method_set(source, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   // Over the 200 pixels of the tree, the opaque half covers the object.
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 48]));
+   free(frame);
+
+   // A transformation of what is masked does not apply to its mask.
+   eina_matrix3_identity(&m);
+   eina_matrix3_scale(&m, 2.0, 2.0);
+   efl_canvas_vg_node_transformation_set(source, &m);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 48]));
+   free(frame);
+   efl_unref(mask);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3297,6 +3543,11 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_follows_parent);
    tcase_add_test(tc, evas_vg_mask_method_change_and_removal);
    tcase_add_test(tc, evas_vg_transformed_tree_is_drawn_whole);
+   tcase_add_test(tc, evas_vg_content_outside_of_object);
+   tcase_add_test(tc, evas_vg_intersect_mask_outside_of_object);
+   tcase_add_test(tc, evas_vg_content_slides_into_object);
+   tcase_add_test(tc, evas_vg_intersect_mask_of_another_object);
+   tcase_add_test(tc, evas_vg_stretched_image_in_a_mask);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

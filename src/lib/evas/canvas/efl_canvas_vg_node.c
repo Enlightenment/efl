@@ -47,8 +47,9 @@ _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
 
    if (nd->flags != EFL_GFX_CHANGE_FLAG_NONE)
      {
-       if ((nd->vd && nd->vd->obj) &&
-           (!nd->vd->obj || !nd->vd->obj->changed))
+       // A node which was not drawn keeps its flags: its object may have
+       // changed since for another reason, and does not know about this one.
+       if (nd->vd && nd->vd->obj)
          efl_canvas_vg_object_change(nd->vd);
 
        return;

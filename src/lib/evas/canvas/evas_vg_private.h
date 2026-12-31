@@ -37,6 +37,7 @@ typedef struct _Vg_User_Entry
    int                   h; // current surface height
    Eina_Rect             path_bounds;
    Efl_VG               *root;
+   Eina_Bool             stretched_image : 1; // drawn over all of path_bounds
 } Vg_User_Entry;
 
 struct _Efl_Canvas_Vg_Object_Data
