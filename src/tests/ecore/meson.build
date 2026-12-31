@@ -149,6 +149,25 @@ test('efl-app', efl_app_suite,
   timeout : master_timeout
 )
 
+# needs an ELF system to put a fake libdrm and a fake card under ecore_x
+if efl_opt['x11'] and (host_machine.system() == 'linux')
+  subdir('fake_drm')
+  ecore_x_vsync_suite = executable('ecore_x_vsync_suite',
+    'ecore_x_vsync_suite.c',
+    dependencies: [ecore, ecore_x, fake_drm, dl, check],
+    c_args : [
+    # ecore_x has to see the open() and the stat() of the suite
+    '-fvisibility=default',
+    '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
+    '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
+  )
+
+  test('ecore-x-vsync', ecore_x_vsync_suite,
+    env : test_env,
+    timeout : master_timeout
+  )
+endif
+
 # ecore_app_scope_attach() needs eldbus for a fake user manager, which the
 # ecore suite does not link. Without systemd, it moves nothing
 if get_option('systemd')

@@ -1,0 +1,221 @@
+#ifdef HAVE_CONFIG_H
+# include <config.h>
+#endif
+
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <Ecore.h>
+#include <Ecore_X.h>
+
+#include <check.h>
+#include "../efl_check.h"
+#include "fake_drm.h"
+
+/* The vsync of ecore_x on a card that is not there: ecore_x finds the
+ * libdrm.so.2 this program is linked to, the fake one, already loaded, and
+ * opens the card with the open() and stat() below, as the definitions of an
+ * ELF executable come before those of libc. It needs an X server, a private
+ * Xvfb, and the suite is skipped when that is not installed.
+ *
+ * ecore_x looks for a card once in a process: each test needs its own, so
+ * this suite cannot run with CK_FORK=no. */
+
+#define CARDS "/dev/dri/card"
+
+/* with 64 bit file offsets, glibc's headers turn open() and stat() into
+ * these, in the EFL and in the definitions below */
+#ifdef __GLIBC__
+# define REAL_OPEN "open64"
+# define REAL_STAT "stat64"
+#else
+# define REAL_OPEN "open"
+# define REAL_STAT "stat"
+#endif
+
+static int
+_is_card(const char *path)
+{
+   return !strncmp(path, CARDS, strlen(CARDS));
+}
+
+static int
+_real_open(const char *path, int flags, mode_t mode)
+{
+   static int (*real)(const char *path, int flags, ...) = NULL;
+
+   if (!real) real = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, REAL_OPEN);
+   return real(path, flags, mode);
+}
+
+int
+open(const char *path, int flags, ...)
+{
+   mode_t mode = 0;
+   va_list args;
+
+   if (_is_card(path)) return fake_drm_card_open();
+   if ((flags & O_CREAT) || ((flags & O_TMPFILE) == O_TMPFILE))
+     {
+        va_start(args, flags);
+        mode = va_arg(args, mode_t);
+        va_end(args);
+     }
+   return _real_open(path, flags, mode);
+}
+
+int
+stat(const char *path, struct stat *st)
+{
+   static int (*real)(const char *path, struct stat *st) = NULL;
+
+   if (_is_card(path))
+     {
+        memset(st, 0, sizeof(*st));
+        return 0;
+     }
+   if (!real) real = (int (*)(const char *, struct stat *))dlsym(RTLD_NEXT, REAL_STAT);
+   return real(path, st);
+}
+
+static void
+_vsync_start(void)
+{
+   ck_assert_int_eq(ecore_x_init(NULL), 1);
+   ck_assert(ecore_x_vsync_animator_tick_source_set(ecore_x_window_root_first_get()));
+   ck_assert_int_eq(fake_drm_card_opens(), 1);
+}
+
+/* A display server that is switched away from has dropped master, and takes
+ * it back when it is switched to: it cannot when a client has it. */
+EFL_START_TEST(ecore_x_vsync_leaves_master_to_the_display_server)
+{
+   fake_drm_other_master_set(0);
+   _vsync_start();
+   ck_assert_int_eq(fake_drm_is_ours(), 0);
+   ck_assert_int_gt(fake_drm_vblanks_asked(), 0);
+   ecore_x_shutdown();
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_x_vsync_works_beside_a_master)
+{
+   fake_drm_other_master_set(1);
+   _vsync_start();
+   ck_assert_int_eq(fake_drm_is_ours(), 0);
+   ck_assert_int_gt(fake_drm_vblanks_asked(), 0);
+   ecore_x_shutdown();
+}
+EFL_END_TEST
+
+static void
+ecore_x_vsync_test_master(TCase *tc)
+{
+   tcase_add_test(tc, ecore_x_vsync_leaves_master_to_the_display_server);
+   tcase_add_test(tc, ecore_x_vsync_works_beside_a_master);
+}
+
+static const Efl_Test_Case etc[] = {
+  { "Master", ecore_x_vsync_test_master },
+  { NULL, NULL }
+};
+
+SUITE_INIT(ecore_x_vsync)
+{
+   ck_assert_int_eq(ecore_init(), 1);
+}
+
+SUITE_SHUTDOWN(ecore_x_vsync)
+{
+   ck_assert_int_eq(ecore_shutdown(), 0);
+}
+
+/* returns once the server accepts connections. -1 when it does not start, and
+ * 0 when it is not installed */
+static pid_t
+_xvfb_start(void)
+{
+   char display[16] = ":";
+   int fds[2];
+   ssize_t len;
+   pid_t pid;
+
+   if (pipe(fds) < 0) return -1;
+   pid = fork();
+   if (pid == 0)
+     {
+        char fd[16];
+        int null = open("/dev/null", O_WRONLY);
+
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        close(fds[0]);
+        dup2(null, 2);
+        /* meson has the directory of the fake libdrm in there, and the server
+         * needs the real one */
+        unsetenv("LD_LIBRARY_PATH");
+        snprintf(fd, sizeof(fd), "%i", fds[1]);
+        execlp("Xvfb", "Xvfb", "-displayfd", fd, "-screen", "0", "640x480x24",
+               "-nolisten", "tcp", "-noreset", (char *)NULL);
+        if (write(fds[1], "!", 1) < 0) _exit(1);
+        _exit(127);
+     }
+   close(fds[1]);
+   len = (pid > 0) ? read(fds[0], display + 1, sizeof(display) - 2) : -1;
+   close(fds[0]);
+   if ((len <= 0) || (display[1] == '!'))
+     {
+        if (pid > 0) waitpid(pid, NULL, 0);
+        return (len > 0) ? 0 : -1;
+     }
+   display[strcspn(display, "\n")] = 0;
+   setenv("DISPLAY", display, 1);
+   return pid;
+}
+
+int
+main(int argc, char **argv)
+{
+   int failed_count;
+   pid_t xvfb;
+
+   if (!_efl_test_option_disp(argc, argv, etc))
+     return 0;
+
+#ifdef NEED_RUN_IN_TREE
+   putenv("EFL_RUN_IN_TREE=1");
+#endif
+   /* the fake card has no driver to know */
+   setenv("ECORE_VSYNC_DRM_ALL", "1", 1);
+   unsetenv("ECORE_NO_VSYNC");
+   unsetenv("ECORE_X_VSYNC_PRESENT");
+
+   xvfb = _xvfb_start();
+   if (xvfb < 0)
+     {
+        fprintf(stderr, "Xvfb does not start\n");
+        return 255;
+     }
+   if (xvfb == 0)
+     {
+        printf("SKIP: no Xvfb to run on\n");
+        return 77;
+     }
+   failed_count = _efl_suite_build_and_run(argc - 1, (const char **)argv + 1,
+                                           "Ecore_X_Vsync", etc,
+                                           SUITE_INIT_FN(ecore_x_vsync),
+                                           SUITE_SHUTDOWN_FN(ecore_x_vsync));
+   kill(xvfb, SIGTERM);
+   waitpid(xvfb, NULL, 0);
+
+   return (failed_count == 0) ? 0 : 255;
+}

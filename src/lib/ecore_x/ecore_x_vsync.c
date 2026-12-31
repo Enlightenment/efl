@@ -134,6 +134,7 @@ typedef struct _drmVersion
 } drmVersion;
 
 static int (*sym_drmClose)(int fd) = NULL;
+static int (*sym_drmDropMaster)(int fd) = NULL;
 static int (*sym_drmWaitVBlank)(int fd,
                                 drmVBlank *vbl) = NULL;
 static int (*sym_drmHandleEvent)(int fd,
@@ -616,6 +617,7 @@ _drm_link(void)
           {
              fail = 0;
              SYM(drm_lib, drmClose);
+             SYM(drm_lib, drmDropMaster);
              SYM(drm_lib, drmWaitVBlank);
              SYM(drm_lib, drmHandleEvent);
              SYM(drm_lib, drmGetVersion);
@@ -706,6 +708,11 @@ _drm_init(int *flags)
        drm_fd = open(buf, O_RDWR | O_CLOEXEC);
        if (drm_fd >= 0)
          {
+           // opening a card that has no master makes us its master, as when
+           // the x server is on another vt. waiting for vblanks does not need
+           // it, and the x server cannot come back while we have it. this
+           // fails, with no harm, when we are not the master
+           sym_drmDropMaster(drm_fd);
            res = sym_drmModeGetResources(drm_fd);
            if (res)
              { // this device has mode res - guess it's our display dev
