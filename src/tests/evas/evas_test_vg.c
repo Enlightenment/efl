@@ -1118,6 +1118,68 @@ static const char _svg_b[] =
    "viewBox=\"0 0 200 200\"><rect x=\"0\" y=\"0\" width=\"25\" height=\"25\" "
    "fill=\"#ffffff\"/></svg>";
 
+// An image reaching past the left or the top of what is drawn is clipped, and
+// stays where its node puts it whatever the area being drawn is.
+EFL_START_TEST(evas_vg_image_before_origin_is_clipped)
+{
+   static unsigned int image[64 * 64];
+   Vg_Scene sc;
+   Eina_Matrix3 m;
+   Eo *img;
+   int masked, moved, frame;
+
+   memset(image, 0xff, sizeof(image));
+   for (masked = 0; masked < 2; masked++)
+     for (moved = 0; moved < 2; moved++)
+       {
+          Eo *parent, *mask;
+
+          _vg_scene_new(&sc, 128, 128);
+          // Makes the area being drawn start before the origin of the tree.
+          _vg_rect_add(sc.root, EINA_RECT(-8, 127, 136, 1));
+          parent = sc.root;
+          if (masked)
+            {
+               mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+               _vg_rect_add(mask, EINA_RECT(0, 0, 128, 128));
+               parent = _vg_masked_add(sc.root, mask, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+            }
+          img = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, parent);
+          efl_canvas_vg_image_data_set(img, image, EINA_SIZE2D(64, 64));
+          eina_matrix3_identity(&m);
+          if (moved) efl_gfx_entity_position_set(img, EINA_POSITION2D(-20, -20));
+          // The translation of an image is in the last row, as Lottie has it.
+          else eina_matrix3_values_set(&m, 1, 0, 0, 0, 1, 0, -20, -20, 1);
+          efl_canvas_vg_node_transformation_set(img, &m);
+
+          for (frame = 0; frame < 2; frame++)
+            {
+               const unsigned int *pixels;
+               int x, y;
+
+               ecore_evas_manual_render(sc.ee);
+               pixels = ecore_evas_buffer_pixels_get(sc.ee);
+               for (y = 0; y < 120; y++)
+                 {
+                    for (x = 0; x < 120; x++)
+                      {
+                         int got = pixels[((y + VG_SCENE_AT) * WIN_W) + x + VG_SCENE_AT] & 0xff;
+                         int expected = ((x < 44) && (y < 44)) ? 255 : 0;
+
+                         // The edge itself is rounded either way.
+                         if ((abs(x - 44) < 2) || (abs(y - 44) < 2)) continue;
+                         ck_assert_msg(abs(got - expected) <= 4,
+                                       "masked %d, moved %d, frame %d: %d instead of %d at %d,%d",
+                                       masked, moved, frame, got, expected, x, y);
+                      }
+                 }
+               efl_gfx_color_set(img, 254 + frame, 254 + frame, 254 + frame, 254 + frame);
+            }
+          ecore_evas_free(sc.ee);
+       }
+}
+EFL_END_TEST
+
 // Two different files that carry the same name: only the mapped Eina_File
 // tells them apart.
 EFL_START_TEST(evas_vg_mmap_switch_same_name)
@@ -2681,6 +2743,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_survives_resize_and_growth);
    tcase_add_test(tc, evas_vg_mask_with_group_opacity);
    tcase_add_test(tc, evas_vg_mask_of_masked_mask_past_object);
+   tcase_add_test(tc, evas_vg_image_before_origin_is_clipped);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);

@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <float.h>
+#include <limits.h>
 
 #include <Eina.h>
 #include <Ector.h>
@@ -42,13 +43,11 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
 
    Eina_Matrix3 m;
    double m11, m12, m21, m22, m31, m32;
-   int x = pd->surface->x + (int)pd->base->origin.x;
-   int y = pd->surface->y + (int)pd->base->origin.y;
    int image_w, image_h;
    ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
 
-   double px[4] = {x, x + image_w, x, x + image_w};
-   double py[4] = {y, y, y + image_h, y + image_h};
+   double px[4] = {0, image_w, 0, image_w};
+   double py[4] = {0, 0, image_h, image_h};
 
    //Only use alpha color
    pd->opacity = pd->base->color.a;
@@ -70,9 +69,10 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
                            &m21, &m22, NULL,
                            &m31, &m32, NULL);
    //Calc draw boundbox
-   pd->boundary.x1 = MAX(pd->surface->rasterizer->fill_data.raster_buffer->generic->w , (unsigned int)image_w);
-   pd->boundary.y1 = MAX(pd->surface->rasterizer->fill_data.raster_buffer->generic->h , (unsigned int)image_h);
-   pd->boundary.x2 = 0; pd->boundary.y2 = 0;
+   pd->boundary.x1 = INT_MAX;
+   pd->boundary.y1 = INT_MAX;
+   pd->boundary.x2 = INT_MIN;
+   pd->boundary.y2 = INT_MIN;
    for (int i = 0; i < 4; i++)
      {
         pd->boundary.x1 = MIN(pd->boundary.x1, (int)(((px[i] * m11) + (py[i] * m21) + m31) + 0.5));
@@ -106,9 +106,17 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
    double im11, im12, im21, im22, im31, im32;
    uint32_t *dst_buf, *src_buf;
    int image_w, image_h;
+   int x = 0, y = 0;
 
-   int dst_buf_width = MIN(pd->boundary.x2, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->w);
-   int dst_buf_height = MIN(pd->boundary.y2, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
+   // Without a transformation, the image is stretched over what is drawn.
+   if (pd->base->m)
+     {
+        x = (int)pd->base->origin.x - pd->surface->x;
+        y = (int)pd->base->origin.y - pd->surface->y;
+     }
+
+   int dst_buf_width = MIN(pd->boundary.x2 + x, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->w);
+   int dst_buf_height = MIN(pd->boundary.y2 + y, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
 
    ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
 
@@ -120,14 +128,14 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
                                        &im31, &im32, NULL);
 
    //Draw
-   for (int local_y = pd->boundary.y1; local_y < dst_buf_height; local_y++)
+   for (int local_y = MAX(pd->boundary.y1 + y, 0); local_y < dst_buf_height; local_y++)
      {
-        for (int local_x = pd->boundary.x1; local_x <  dst_buf_width; local_x++)
+        for (int local_x = MAX(pd->boundary.x1 + x, 0); local_x <  dst_buf_width; local_x++)
           {
              uint32_t *dst = dst_buf + ((int)local_x + ((int)local_y * pix_stride));
              int rx, ry;
-             rx = (int)(((double)local_x * im11) + ((double)local_y * im21) + im31 + 0.5);
-             ry = (int)(((double)local_x * im12) + ((double)local_y * im22) + im32 + 0.5);
+             rx = (int)(((double)(local_x - x) * im11) + ((double)(local_y - y) * im21) + im31 + 0.5);
+             ry = (int)(((double)(local_x - x) * im12) + ((double)(local_y - y) * im22) + im32 + 0.5);
              if (rx < 0 || rx >= image_w || ry < 0 || ry >= image_h)
                continue;
              uint32_t *src = src_buf + (rx + (ry * image_w));  //FIXME: use to stride
