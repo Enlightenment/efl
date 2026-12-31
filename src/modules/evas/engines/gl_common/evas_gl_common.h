@@ -238,6 +238,10 @@ struct _Evas_GL_Shared
    Evas_GL_Program    *font_prog;
    Eina_Stringshare   *shaders_checksum;
 
+   /* Texture holding the span rows of the vector pass in flight, NULL until
+    * the first one. */
+   Span_Page          *span_page;
+
 #ifdef GL_GLES
    // FIXME: hack.
    void *eglctxt;
@@ -777,6 +781,9 @@ void              evas_gl_common_shader_program_shutdown(Evas_GL_Shared *shared)
  * what was probed for them: like the programs above, they are gone with the
  * GL contexts they were made in. From the GL thread only. */
 void              evas_gl_span_shader_shutdown(void);
+/* Frees the page of span rows and its texture, which comes from the texture
+ * pools: before those are emptied, from the GL thread. */
+void              evas_gl_span_page_free(Span_Page *page);
 EMODAPI void         evas_gl_common_shaders_flush(Evas_GL_Shared *shared);
 
 Evas_GL_Program  *evas_gl_common_shader_program_get(Evas_Engine_GL_Context *gc,

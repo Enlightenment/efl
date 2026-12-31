@@ -183,7 +183,6 @@ eng_engine_new(void)
 
    // Gradient ramp atlas: NULL return means atlas unavailable - gradient
    // shapes will be skipped per the spec error table (no-op, non-fatal).
-   engine->span_page = evas_gl_span_page_new();
    engine->grad_atlas = evas_gl_span_grad_atlas_new();
    if (engine->grad_atlas)
      evas_gl_span_grad_atlas_flush_cb_set(engine->grad_atlas,
@@ -200,15 +199,6 @@ eng_engine_free(void *engine)
 
    generic_cache_destroy(e->software.surface_cache);
 
-   if (e->span_page)
-     {
-        // The page's texture came from a GL context's texture pool.  Outputs
-        // are gone by the time the engine is freed - the loop below shouts if
-        // they are not - and that pool went with them, taking the texture.
-        evas_gl_span_page_free(e->span_page,
-                               gl_generic_context_find(engine, EINA_FALSE) != NULL);
-        e->span_page = NULL;
-     }
    if (e->grad_atlas) evas_gl_span_grad_atlas_free(e->grad_atlas);
 
    EINA_LIST_FREE(e->software.outputs, output)
@@ -3331,7 +3321,9 @@ eng_ector_end(void *engine,
         // Every collector of this pass shares one page and one
         // upload.  On a tiled GPU the span upload cost is driven by
         // the number of glTexSubImage2D calls, not their size.
-        if (!evas_gl_span_page_upload(gc, ((Render_Engine_GL_Generic *)engine)->span_page,
+        if (!gc->shared->span_page)
+          gc->shared->span_page = evas_gl_span_page_new();
+        if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
                                       fill_arr, fill_count,
                                       stroke_arr, stroke_count))
           goto span_done;
@@ -3480,8 +3472,7 @@ eng_ector_end(void *engine,
                {
                   // Fill and stroke live in the same page; only
                   // their row offsets differ.
-                  Span_Page *_page =
-                     ((Render_Engine_GL_Generic *)engine)->span_page;
+                  Span_Page *_page = gc->shared->span_page;
                   GLuint page_tex = evas_gl_span_page_tex_id(_page);
                   GLuint f_tex = 0, s_tex = 0;
                   int f_tx = 0, f_ty = 0, s_tx = 0, s_ty = 0;

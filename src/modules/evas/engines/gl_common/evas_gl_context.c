@@ -1388,6 +1388,7 @@ evas_gl_common_context_free(Evas_Engine_GL_Context *gc)
 
         evas_gl_common_shader_program_shutdown(gc->shared);
         evas_gl_span_shader_shutdown();
+        evas_gl_span_page_free(gc->shared->span_page);
 
         while (gc->shared->images)
           {
