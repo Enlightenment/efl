@@ -718,6 +718,42 @@ _unexpected_event_cb(void *data EINA_UNUSED, int type EINA_UNUSED, void *event E
    return EINA_TRUE;
 }
 
+#ifdef _WIN32
+static Eina_Bool file_modified_seen = EINA_FALSE;
+
+static Eina_Bool
+_file_modified_seen_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   if (_check_event_path(data, event)) file_modified_seen = EINA_TRUE;
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+/* EIO_MONITOR_FILE_CLOSED is documented as never sent on Windows, which
+ * tells of the changes of a file but not of its end: only the changes are
+ * heard. */
+EFL_START_TEST(eio_test_monitor_file_closed_never_sent)
+{
+   Eina_Tmpstr *dirname = _common_init();
+   Eina_Stringshare *filename;
+
+   filename = eina_stringshare_printf("%s/eio_test_monitor_file_closed_never_sent", dirname);
+   _create_file((void*)filename);
+
+   ck_assert_ptr_ne(eio_monitor_add(dirname), NULL);
+   ecore_event_handler_add(EIO_MONITOR_FILE_MODIFIED, _file_modified_seen_cb, filename);
+   ecore_event_handler_add(EIO_MONITOR_FILE_CLOSED, _unexpected_event_cb, NULL);
+
+   ecore_timer_add(TEST_OPERATION_DELAY, _modify_file, filename);
+   ecore_timer_add(0.3, _test_timeout_expected, NULL);
+
+   ecore_main_loop_begin();
+
+   ck_assert(file_modified_seen);
+   _common_shutdown(dirname);
+}
+EFL_END_TEST
+#endif
+
 EFL_START_TEST(eio_test_monitor_two_monitors_one_removed_no_event)
 {
    Eina_Tmpstr *dirname = _common_init();
@@ -1767,7 +1803,7 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_directory_multi_file_created_notify);
    tcase_add_test(tc, eio_test_monitor_directory_file_deleted_notify);
    tcase_add_test(tc, eio_test_monitor_directory_file_modified_notify);
-#if !defined(__MACH__)
+#if !defined(__MACH__) && !defined(_WIN32)
    tcase_add_test(tc, eio_test_monitor_directory_file_closed_notify);
 #endif
    tcase_add_test(tc, eio_test_monitor_directory_directory_created_notify);
@@ -1779,11 +1815,15 @@ void eio_test_monitor(TCase *tc)
 
    tcase_add_test(tc, eio_test_monitor_file_file_modified_notify);
    tcase_add_test(tc, eio_test_monitor_file_file_attrib_modified_notify);
-#if !defined(__MACH__)
+#if !defined(__MACH__) && !defined(_WIN32)
    tcase_add_test(tc, eio_test_monitor_file_file_closed_notify);
 #endif
 #ifndef __MACH__
    tcase_add_test(tc, eio_test_monitor_file_file_self_deleted_notify);
+#endif
+
+#ifdef _WIN32
+   tcase_add_test(tc, eio_test_monitor_file_closed_never_sent);
 #endif
 
    tcase_add_test(tc, eio_test_monitor_two_monitors_one_event);
