@@ -87,7 +87,7 @@ static inline __m128i
 v4_mul_color_sse2(__m128i x, __m128i y)
 {
    const __m128i zero = _mm_setzero_si128();
-   const __m128i sym4_mask = _mm_set_epi32(0x00FF00FF, 0x000000FF, 0x00FF00FF, 0x000000FF);
+   const __m128i sym4_mask = _mm_set1_epi32(0x00FF00FF);
 
    __m128i x_l = _mm_unpacklo_epi8(x, zero);
    __m128i x_h = _mm_unpackhi_epi8(x, zero);

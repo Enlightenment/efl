@@ -322,7 +322,8 @@ EFL_START_TEST(evas_vg_shape_over_opaque_stays_opaque)
    efl_gfx_gradient_linear_start_set(fade_grad, 8, 0);
    efl_gfx_gradient_linear_end_set(fade_grad, 56, 0);
    fade = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
-   efl_gfx_path_append_rect(fade, 0, 0, 64, 16, 0, 0);
+   // Between pixels, so that its edges multiply the gradient by a coverage.
+   efl_gfx_path_append_rect(fade, 4.5, 4.5, 48, 12, 0, 0);
    efl_canvas_vg_shape_fill_set(fade, fade_grad);
    over_grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
    efl_gfx_gradient_stop_set(over_grad, EINA_SLICE_C_ARRAY(over_stops));
