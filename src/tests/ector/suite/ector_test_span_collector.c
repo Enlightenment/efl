@@ -793,6 +793,56 @@ EFL_START_TEST(span_collector_clear_stale_sentinel)
 EFL_END_TEST
 
 // ------------------------------------------------------------------
+// Test: the splits of one frame do not use up those of the next
+// ------------------------------------------------------------------
+
+// A collector is reused from frame to frame, for whichever shape comes.
+// Every frame has all of its splits at hand: spans placed further right
+// each time, on a canvas which also grows, are all kept.
+EFL_START_TEST(span_collector_clear_splits)
+{
+   Span_Collector *sc;
+   Span_Data       sd;
+   SW_FT_Span      span;
+   int             x[64], len[64];
+   int             frame, i, found;
+
+   sc = evas_gl_span_collector_new(10, 4, SPAN_TYPE_SOLID);
+   ck_assert_ptr_nonnull(sc);
+
+   _sd_init_solid(&sd, sc, 0xFFFF0000);
+
+   for (frame = 0; frame < 6; frame++)
+     {
+        int h = 10 + frame;
+
+        evas_gl_span_collector_resize(sc, h);
+        evas_gl_span_collector_clear(sc);
+
+        for (i = 0; i < 8; i++)
+          {
+             span.x        = (short)((frame * 40) + (i * 5));
+             span.y        = (short)(h - 1);
+             span.len      = 3;
+             span.coverage = 255;
+             evas_gl_span_collect_solid(1, &span, &sd);
+          }
+
+        found = 0;
+        for (i = 0; i < sc->texture_count; i++)
+          {
+             found += _reconstruct_spans(&sc->textures[i], h - 1, sc->stride,
+                                         sc->max_spans, x + found, len + found,
+                                         64 - found);
+          }
+        ck_assert_int_eq(found, 8);
+     }
+
+   evas_gl_span_collector_free(sc);
+}
+EFL_END_TEST
+
+// ------------------------------------------------------------------
 // Registration
 // ------------------------------------------------------------------
 
@@ -811,4 +861,5 @@ ector_test_span_collector(TCase *tc)
    tcase_add_test(tc, span_collector_solid_overflow_drop);
    tcase_add_test(tc, span_collector_solid_row_terminator);
    tcase_add_test(tc, span_collector_clear_stale_sentinel);
+   tcase_add_test(tc, span_collector_clear_splits);
 }

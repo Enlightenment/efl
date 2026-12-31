@@ -239,6 +239,7 @@ struct _Span_Collector
    unsigned short actual_max_spans; // max span_counts[y] seen this frame
 
    unsigned char  texture_count;   // active entries in textures[], at most 1 + MAX_SPLITS
+   unsigned char  texture_alloc;   // entries with buffers: splits of earlier frames are reused
    unsigned char  split_count;
    signed char    flush_prev_ti;   // texture index of last flushed row (-1 = none)
    unsigned char  type;            // Span_Data_Type: SPAN_TYPE_SOLID, SPAN_TYPE_LINEAR_GRADIENT, SPAN_TYPE_RADIAL_GRADIENT

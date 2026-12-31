@@ -120,6 +120,7 @@ evas_gl_span_collector_new(int h, int max_spans, Span_Data_Type type)
      }
 
    sc->texture_count = 1;
+   sc->texture_alloc = 1;
    sc->split_count   = 0;
 
    // Initialize per-collector transform matrix to identity.
@@ -155,7 +156,7 @@ evas_gl_span_collector_resize(Span_Collector *sc, int h)
      return;
 
    // Growth needed: realloc all per-row arrays in each texture slot.
-   for (i = 0; i < sc->texture_count; i++)
+   for (i = 0; i < sc->texture_alloc; i++)
      {
         Span_Texture *tex = &sc->textures[i];
         uint8_t *new_buf;
@@ -201,7 +202,7 @@ evas_gl_span_collector_free(Span_Collector *sc)
 
    // No GL resource is owned here: the rows live in the engine's shared
    // span page, which outlives individual collectors.
-   for (i = 0; i < sc->texture_count; i++)
+   for (i = 0; i < sc->texture_alloc; i++)
      {
         free(sc->textures[i].buffer);
         free(sc->textures[i].span_counts);
@@ -214,7 +215,8 @@ evas_gl_span_collector_free(Span_Collector *sc)
 void
 evas_gl_span_collector_clear(Span_Collector *sc)
 {
-   int i;
+   Span_Texture *tex;
+   int           y;
 
    if (!sc) return;
 
@@ -228,26 +230,27 @@ evas_gl_span_collector_clear(Span_Collector *sc)
    //   here so the shader sees len=0 and stops immediately (the rest of the
    //   buffer may retain stale data, but the shader never reaches it)
    // - clear is always called after resize, which has already set height
-   for (i = 0; i < sc->texture_count; i++)
+   //
+   // The splits belong to the previous shape: start again from one texture.
+   sc->texture_count = 1;
+   sc->split_count = 0;
+   tex = &sc->textures[0];
+   tex->x_max = SPAN_TEXTURE_X_MAX_INITIAL;
+
+   memset(tex->span_counts, 0, sc->h * sizeof(int));
+   memset(tex->last_x_end, 0, sc->h * sizeof(int));
+
+   // Zero byte[1] (len) of entry 0 on every row so that rows
+   // which receive no spans this frame have a valid sentinel.
+   // evas_gl_span_collect_solid memsets the full tail for rows it touches,
+   // so this 4-byte-stride write covers only the uncollected rows.
+   for (y = 0; y < sc->h; y++)
      {
-        Span_Texture *tex = &sc->textures[i];
-        int           y;
-
-        memset(tex->span_counts, 0, sc->h * sizeof(int));
-        memset(tex->last_x_end, 0, sc->h * sizeof(int));
-
-        // Zero byte[1] (len) of entry 0 on every row so that rows
-        // which receive no spans this frame have a valid sentinel.
-        // evas_gl_span_collect_solid memsets the full tail for rows it touches,
-        // so this 4-byte-stride write covers only the uncollected rows.
-        for (y = 0; y < sc->h; y++)
-          {
-             tex->buffer[((size_t)y * sc->stride) + 1] = 0;  // byte[1] = len = 0
-          }
-
-        tex->dirty = EINA_FALSE;
-        tex->rolling_hash = 2166136261u;  // seed
+        tex->buffer[((size_t)y * sc->stride) + 1] = 0;  // byte[1] = len = 0
      }
+
+   tex->dirty = EINA_FALSE;
+   tex->rolling_hash = 2166136261u;  // seed
 
    sc->actual_max_spans = 0;
 
@@ -422,25 +425,33 @@ _do_spatial_split(Span_Collector *sc, int overflow_y)
    // Save x_max before realloc potentially moves the textures array.
    old_x_max = old_tex->x_max;
 
-   // Grow the textures array.  Note: realloc may move it, so re-seat
-   // old_tex after the realloc.
-   resized = realloc(sc->textures,
-                     (size_t)(sc->texture_count + 1) *
-                     sizeof(Span_Texture));
-   if (!resized) return EINA_FALSE;
-   sc->textures = resized;
-
-   // Initialise the new right-half texture slot in place.
-   // Allocate at alloc_h (high-water mark), not the current active
-   // height.  evas_gl_span_collector_clear memsets alloc_h rows on ALL
-   // textures when the active height grows back within alloc_h.
-   if (!_span_texture_init(&sc->textures[sc->texture_count],
-                           sc->alloc_h, sc->stride, split_x, old_x_max))
+   if (sc->texture_count < sc->texture_alloc)
      {
-        // realloc already grew the array; shrink the logical count back down.
-        // The uninitialized slot at sc->texture_count is harmless since
-        // texture_count is not incremented.
-        return EINA_FALSE;
+        // The buffers of an earlier split: every row is rewritten below.
+        new_tex = &sc->textures[sc->texture_count];
+        new_tex->x_min = split_x;
+        new_tex->x_max = old_x_max;
+        new_tex->prev_hash = 0;
+        new_tex->rolling_hash = 0;
+     }
+   else
+     {
+        // Grow the textures array.  Note: realloc may move it, so re-seat
+        // old_tex after the realloc.
+        resized = realloc(sc->textures,
+                          (size_t)(sc->texture_count + 1) *
+                          sizeof(Span_Texture));
+        if (!resized) return EINA_FALSE;
+        sc->textures = resized;
+
+        // Initialise the new right-half texture slot in place.
+        // Allocate at alloc_h (high-water mark), not the current active
+        // height, which may grow back up to alloc_h without a realloc.
+        // On failure the slot stays unused, as texture_alloc does not count it.
+        if (!_span_texture_init(&sc->textures[sc->texture_count],
+                                sc->alloc_h, sc->stride, split_x, old_x_max))
+          return EINA_FALSE;
+        sc->texture_alloc++;
      }
    sc->texture_count++;
 
