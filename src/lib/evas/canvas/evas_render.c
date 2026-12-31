@@ -2162,6 +2162,12 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
              RD(level, "  children redraw\n");
              // FIXME: calculate "changes" within map surface and only clear
              // and re-render those
+             // This happens once for each update rectangle, while the render
+             // thread may still read the surface to draw the previous one, in
+             // which case it holds a reference on it.
+             if ((!ENFN->gl_surface_read_pixels) &&
+                 (((Image_Entry *)obj->map->surface)->references > 1))
+               evas_thread_queue_wait();
              ctx = ENFN->context_new(ENC);
              ENFN->context_color_set(ENC, ctx, 0, 0, 0,
                                      obj->map->cur.map->alpha ? 0 : 255);

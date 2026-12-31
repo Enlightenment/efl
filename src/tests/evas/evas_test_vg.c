@@ -26,6 +26,8 @@
 #include <Ecore_Evas.h>
 
 #include "evas_suite.h"
+// To queue commands on the render thread.
+#include "../../lib/evas/include/evas_common_private.h"
 
 #define WIN_W 256
 #define WIN_H 256
@@ -3624,6 +3626,162 @@ EFL_START_TEST(evas_vg_stretched_image_in_a_mask)
 }
 EFL_END_TEST
 
+static Eo *
+_vg_tree_add(Evas *e, Eina_Rect geometry, Eo **root)
+{
+   Eo *vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+
+   efl_gfx_entity_geometry_set(vg, geometry);
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   *root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   efl_canvas_vg_object_root_node_set(vg, *root);
+   return vg;
+}
+
+static Eo *
+_vg_disc_add(Eo *parent, int x, int y, int radius, int r, int g, int b)
+{
+   Eo *shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, parent);
+
+   efl_gfx_path_append_circle(shape, x, y, radius);
+   efl_gfx_color_set(shape, r, g, b, 255);
+   return shape;
+}
+
+// A map draws the object into a surface of its own first.
+static void
+_flat_map_set(Eo *vg)
+{
+   Evas_Map *map = evas_map_new(4);
+
+   evas_map_util_points_populate_from_object(map, vg);
+   evas_map_smooth_set(map, EINA_FALSE);
+   evas_object_map_set(vg, map);
+   evas_object_map_enable_set(vg, EINA_TRUE);
+   evas_map_free(map);
+}
+
+// A mapped object is drawn into a surface of its own, once for each rectangle to
+// update.  Rendering asynchronously, the render thread may still be reading that
+// surface for the previous rectangle: it must not be drawn again under it.
+EFL_START_TEST(evas_vg_async_map_with_several_updates)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *shape = NULL, *busy, *corner;
+   const unsigned int *pixels;
+   int i, step;
+
+   ecore_evas_resize(ee, 512, 512);
+   busy = evas_object_rectangle_add(e);
+   evas_object_color_set(busy, 0, 0, 0, 255);
+   evas_object_geometry_set(busy, 0, 0, 512, 512);
+   evas_object_show(busy);
+   // Keeps the render thread from reaching the surface too early.
+   for (i = 0; i < 32; i++)
+     {
+        busy = evas_object_rectangle_add(e);
+        evas_object_color_set(busy, 0, 0, 0, 1);
+        evas_object_geometry_set(busy, 0, 0, 512, 512);
+        evas_object_show(busy);
+     }
+   vg = _vg_tree_add(e, EINA_RECT(0, 0, 256, 256), &root);
+   for (i = 0; i < 64; i++)
+     {
+        shape = _vg_disc_add(root, 128, 128, 126, 0, 0, 255);
+     }
+   _flat_map_set(vg);
+   // Changes a corner of the object, which is updated after all of it.
+   corner = evas_object_rectangle_add(e);
+   evas_object_geometry_set(corner, 224, 224, 288, 288);
+   evas_object_show(corner);
+   free(_grad_frame(ee));
+
+   for (step = 0; step < 64; step++)
+     {
+        const int blue = (step % 2) ? 255 : 200;
+
+        efl_gfx_color_set(shape, 0, 0, blue, 255);
+        evas_object_color_set(corner, step, step, step, 255);
+        evas_render_async(e);
+        evas_sync(e);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        for (i = 40; i < 216; i += 4)
+          {
+             ck_assert_uint_eq(pixels[(i * 512) + 128], 0xff000000 | blue);
+             ck_assert_uint_eq(pixels[(128 * 512) + i], 0xff000000 | blue);
+             ck_assert_uint_eq(pixels[(i * 512) + i], 0xff000000 | blue);
+          }
+     }
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// Queued on the render thread, keeps it from reaching the next commands.
+static void
+_render_thread_delay(void *data)
+{
+   usleep((uintptr_t)data);
+}
+
+// A mapped object and a proxy of it.  The proxy draws the map surface of its
+// source synchronously, also within an asynchronous frame.
+static unsigned int *
+_proxy_of_map_frame(Eina_Bool async, unsigned int delay)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   unsigned int *frame;
+   Eo *bg, *vg, *root, *proxy;
+   int i;
+
+   ecore_evas_resize(ee, 256, 256);
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 10, 200, 30, 255);
+   evas_object_geometry_set(bg, 0, 0, 256, 256);
+   evas_object_show(bg);
+   vg = _vg_tree_add(e, EINA_RECT(20, 20, 100, 100), &root);
+   for (i = 0; i < 40; i++)
+     {
+        _vg_disc_add(root, 50, 50, 45, 250, i, 0);
+     }
+   _flat_map_set(vg);
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, vg);
+   evas_object_geometry_set(proxy, 130, 130, 100, 100);
+   evas_object_show(proxy);
+
+   frame = malloc(256 * 256 * 4);
+   ck_assert_ptr_nonnull(frame);
+   if (async)
+     {
+        evas_thread_queue_flush(_render_thread_delay, (void *)(uintptr_t)delay);
+        evas_render_async(e);
+        evas_sync(e);
+     }
+   else ecore_evas_manual_render(ee);
+   memcpy(frame, ecore_evas_buffer_pixels_get(ee), 256 * 256 * 4);
+   ecore_evas_free(ee);
+   return frame;
+}
+
+EFL_START_TEST(evas_vg_async_proxy_of_a_mapped_object)
+{
+   unsigned int *sync = _proxy_of_map_frame(EINA_FALSE, 0);
+   unsigned int *async;
+   int i;
+
+   // The render thread has to come while the surface is drawn for the proxy.
+   for (i = 0; i < 40; i++)
+     {
+        async = _proxy_of_map_frame(EINA_TRUE, i * 250);
+        ck_assert_int_eq(memcmp(sync, async, 256 * 256 * 4), 0);
+        free(async);
+     }
+   free(sync);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3650,6 +3808,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_of_masked_mask_past_object);
    tcase_add_test(tc, evas_vg_image_before_origin_is_clipped);
    tcase_add_test(tc, evas_vg_async_render_keeps_objects_apart);
+   tcase_add_test(tc, evas_vg_async_map_with_several_updates);
+   tcase_add_test(tc, evas_vg_async_proxy_of_a_mapped_object);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);
