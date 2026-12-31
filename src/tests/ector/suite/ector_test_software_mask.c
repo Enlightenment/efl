@@ -309,10 +309,50 @@ EFL_START_TEST(ector_software_image_stays_opaque)
 }
 EFL_END_TEST
 
+// A mask may itself be masked, its shapes are then combined into its buffer.
+// A gradient shape has to combine what it paints.
+EFL_START_TEST(ector_software_mask_of_gradient_shape)
+{
+   static Mask_Scene sc;
+   static uint32_t source[PIXELS], expected[PIXELS];
+   unsigned int m;
+   int i;
+
+   _scene_new(&sc);
+   _fill(sc.pixels, 0);
+   _rect_draw(&sc, 4, 4, 48, 48, 160, EINA_TRUE, EFL_GFX_VG_COMPOSITE_METHOD_NONE,
+              &_everything, 1);
+   memcpy(source, sc.pixels, sizeof(source));
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_mask_methods); m++)
+     {
+        const Eina_Bool intersect =
+          _mask_methods[m] == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT;
+
+        for (i = 0; i < PIXELS; i++)
+          {
+             const Eina_Bool inside = ((i % W) >= 4) && ((i % W) < 52) &&
+                                      ((i / W) >= 4) && ((i / W) < 52);
+
+             sc.mask[i] = (uint32_t)(i % 256) * 0x01010101;
+             // intersect only clears the alpha outside of the shape
+             if (inside)
+               expected[i] = _mask_combine(_mask_methods[m], sc.mask[i], source[i]);
+             else
+               expected[i] = intersect ? sc.mask[i] & 0x00ffffff : sc.mask[i];
+          }
+        _rect_draw(&sc, 4, 4, 48, 48, 160, EINA_TRUE, _mask_methods[m], &_everything, 1);
+        _pixels_check(sc.mask, expected, "gradient", _mask_methods[m]);
+     }
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
 void
 ector_test_software_mask(TCase *tc)
 {
    tcase_add_test(tc, ector_software_matte_opaque_destination_stays_opaque);
    tcase_add_test(tc, ector_software_mask_keeps_opaque_values);
    tcase_add_test(tc, ector_software_image_stays_opaque);
+   tcase_add_test(tc, ector_software_mask_of_gradient_shape);
 }

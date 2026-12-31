@@ -33,6 +33,44 @@ _blend_argb(int count, const SW_FT_Span *spans, void *user_data)
       }
 }
 
+typedef void (*src_fetch) (unsigned int *buffer, Span_Data *data, int y, int x, int length);
+
+// Fills @p dst with what the fill of the shape paints over one span, as drawn
+// on nothing, for the mask blenders to combine with the mask.
+static void
+_span_source_fill(Span_Data *sd, uint32_t *dst, int x, int y, int len, int coverage)
+{
+   src_fetch fetchfunc;
+
+   // Drawn on nothing, every render op leaves the fill scaled by the coverage.
+   if ((sd->type != SPAN_TYPE_LINEAR_GRADIENT) && (sd->type != SPAN_TYPE_RADIAL_GRADIENT))
+     {
+        uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
+
+        if (coverage != 255) color = draw_mul_256(coverage, color);
+        draw_memset32(dst, color, len);
+        return;
+     }
+
+   fetchfunc = (sd->type == SPAN_TYPE_LINEAR_GRADIENT) ?
+     &fetch_linear_gradient : &fetch_radial_gradient;
+   fetchfunc(dst, sd, y, x, len);
+   if (sd->mul_col != 0xffffffff)
+     {
+        for (int i = 0; i < len; i++)
+          {
+             dst[i] = DRAW_MUL4_SYM(dst[i], sd->mul_col);
+          }
+     }
+   if (coverage != 255)
+     {
+        for (int i = 0; i < len; i++)
+          {
+             dst[i] = draw_mul_256(coverage, dst[i]);
+          }
+     }
+}
+
 static void
 _comp_matte_alpha(int count, const SW_FT_Span *spans, void *user_data)
 {
@@ -132,8 +170,6 @@ _comp_mask_add(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
    uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
@@ -142,8 +178,7 @@ _comp_mask_add(int count, const SW_FT_Span *spans, void *user_data)
    while (count--)
      {
         uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
-        memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
-        comp_func(ttarget, spans->len, color, spans->coverage);
+        _span_source_fill(sd, ttarget, spans->x, spans->y, spans->len, spans->coverage);
         for (int i = 0; i < spans->len; i++)
           mtarget[i] = draw_mul_256(256 - (ttarget[i]>>24), mtarget[i]) + ttarget[i];
         ++spans;
@@ -158,8 +193,6 @@ _comp_mask_sub(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
    uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
@@ -168,14 +201,12 @@ _comp_mask_sub(int count, const SW_FT_Span *spans, void *user_data)
    while (count--)
      {
         uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
-        memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
-        comp_func(ttarget, spans->len, color, spans->coverage);
+        _span_source_fill(sd, ttarget, spans->x, spans->y, spans->len, spans->coverage);
         for (int i = 0; i < spans->len; i++)
           mtarget[i] = draw_mul_256(256 - (ttarget[i]>>24), mtarget[i]);
         ++spans;
      }
 }
-
 
 static void
 _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
@@ -185,8 +216,6 @@ _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
    uint32_t *mbuffer = comp->pixels.u32;
 
    int tsize = sd->raster_buffer->generic->w;
@@ -200,9 +229,8 @@ _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
                  y == (unsigned int)(spans->y + sd->offy) &&
                  x + spans->len <= comp->generic->w)
                {
-                  memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
                   uint32_t *mtarget = mbuffer + ((comp_stride * y) + x);
-                  comp_func(ttarget, spans->len, color, spans->coverage);
+                  _span_source_fill(sd, ttarget, spans->x, spans->y, spans->len, spans->coverage);
                   for (int c = 0; c < spans->len; c++)
                     mtarget[c] = draw_mul_256((ttarget[c]>>24) + 1, mtarget[c]);
                   x += spans->len - 1;
@@ -217,7 +245,6 @@ _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
      }
 }
 
-
 static void
 _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
 {
@@ -226,8 +253,6 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
    uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
@@ -235,9 +260,8 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
 
    while (count--)
      {
-        memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
         uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
-        comp_func(ttarget, spans->len, color, spans->coverage);
+        _span_source_fill(sd, ttarget, spans->x, spans->y, spans->len, spans->coverage);
         for (int i = 0; i < spans->len; i++)
           {
              mtarget[i] = draw_mul_256(256 - (mtarget[i]>>24), ttarget[i]) +
@@ -248,8 +272,6 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
 }
 
 #define BLEND_GRADIENT_BUFFER_SIZE 2048
-
-typedef void (*src_fetch) (unsigned int *buffer, Span_Data *data, int y, int x, int length);
 
 static void
 _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
