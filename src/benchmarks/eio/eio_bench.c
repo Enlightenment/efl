@@ -23,8 +23,14 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
+
+#ifdef _WIN32
+# include <windows.h>
+# include <psapi.h>
+#else
+# include <sys/resource.h>
+#endif
 
 #define BENCH_ENTRIES 20000
 #define BENCH_RUNS 4
@@ -68,11 +74,10 @@ static char *
 _directory_make(unsigned int count)
 {
    char tmpl[PATH_MAX];
-   const char *base = getenv("TMPDIR");
    char *dir;
    unsigned int i;
 
-   snprintf(tmpl, sizeof(tmpl), "%s/eio_bench_XXXXXX", base ? base : "/tmp");
+   snprintf(tmpl, sizeof(tmpl), "%s/eio_bench_XXXXXX", eina_environment_tmp_get());
    if (!mkdtemp(tmpl)) return NULL;
    dir = strdup(tmpl);
 
@@ -246,11 +251,27 @@ _list_sorted(const char *dir)
    return listed;
 }
 
+static unsigned long
+_peak_memory_mb_get(void)
+{
+#ifdef _WIN32
+   PROCESS_MEMORY_COUNTERS counters;
+
+   if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+     return 0;
+   return counters.PeakWorkingSetSize / (1024 * 1024);
+#else
+   struct rusage usage;
+
+   getrusage(RUSAGE_SELF, &usage);
+   return usage.ru_maxrss / 1024;
+#endif
+}
+
 static int
 _measure(const char *name, double (*list)(const char *dir), const char *dir,
          unsigned int entries)
 {
-   struct rusage usage;
    double best = -1.0, best_sort = -1.0;
    int run;
 
@@ -271,12 +292,11 @@ _measure(const char *name, double (*list)(const char *dir), const char *dir,
           best_sort = _sort_time;
      }
 
-   getrusage(RUSAGE_SELF, &usage);
    printf("eio_bench: %s, %u entries, burst limit %zu, list %.3fs, ",
           name, entries, eio_memory_burst_limit_get(), best);
    if (best_sort >= 0) printf("sort by name %.3fs, ", best_sort);
    if (_batches) printf("%u batches, ", _batches);
-   printf("peak %ld MB (best of %d)\n", usage.ru_maxrss / 1024, BENCH_RUNS);
+   printf("peak %lu MB (best of %d)\n", _peak_memory_mb_get(), BENCH_RUNS);
    _batches = 0;
 
    return 0;
