@@ -134,6 +134,10 @@ typedef struct _Span_Data
    //     never shares a line with the group above whatever the order.
    Eina_Matrix3     inv;
 
+   // What a shape paints over each pixel of an intersect mask, one byte per
+   // pixel of comp. Only set while such a shape is drawn.
+   uint8_t         *coverage;
+
    // --- cold: set once per shape, never read inside a span callback ---
    SW_FT_SpanFunc   collector_solid;
    SW_FT_SpanFunc   collector_gradient;
@@ -218,6 +222,11 @@ void ector_software_rasterizer_draw_rle_data(Software_Rasterizer *rasterizer,
                                              Efl_Gfx_Vg_Composite_Method comp_method);
 
 void ector_software_rasterizer_destroy_rle_data(Shape_Rle_Data *rle);
+
+// A shape intersects a mask with everything it paints at once, fill and stroke:
+// draw it with the intersect method between these two calls.
+void ector_software_rasterizer_intersect_begin(Software_Rasterizer *rasterizer, Ector_Buffer *comp);
+void ector_software_rasterizer_intersect_end(Software_Rasterizer *rasterizer, Ector_Buffer *comp);
 
 
 // Gradient Api

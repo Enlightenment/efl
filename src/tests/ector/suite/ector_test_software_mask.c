@@ -335,11 +335,8 @@ EFL_START_TEST(ector_software_mask_of_gradient_shape)
                                       ((i / W) >= 4) && ((i / W) < 52);
 
              sc.mask[i] = (uint32_t)(i % 256) * 0x01010101;
-             // intersect only clears the alpha outside of the shape
-             if (inside)
-               expected[i] = _mask_combine(_mask_methods[m], sc.mask[i], source[i]);
-             else
-               expected[i] = intersect ? sc.mask[i] & 0x00ffffff : sc.mask[i];
+             expected[i] = (inside || intersect) ?
+               _mask_combine(_mask_methods[m], sc.mask[i], source[i]) : sc.mask[i];
           }
         _rect_draw(&sc, 4, 4, 48, 48, 160, EINA_TRUE, _mask_methods[m], &_everything, 1);
         _pixels_check(sc.mask, expected, "gradient", _mask_methods[m]);
@@ -401,6 +398,169 @@ EFL_START_TEST(ector_software_matte_gradient_color_multiplier)
 }
 EFL_END_TEST
 
+// Nothing of the mask is left where the shape paints nothing.
+EFL_START_TEST(ector_software_mask_intersect_nothing_painted)
+{
+   static Mask_Scene sc;
+   static uint32_t expected[PIXELS];
+   Ector_Renderer *shape;
+   int gradient;
+
+   _scene_new(&sc);
+   for (gradient = 0; gradient < 2; gradient++)
+     {
+        _fill(sc.mask, 0xffffffff);
+        _rect_draw(&sc, W + 16, 8, 16, 16, 255, gradient,
+                   EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT, &_everything, 1);
+        _pixels_check(sc.mask, expected, "outside of the buffer", gradient);
+     }
+
+   _fill(sc.mask, 0xffffffff);
+   shape = _shape_new(&sc, 255);
+   _shape_draw(&sc, shape, EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT, &_everything, 1);
+   _pixels_check(sc.mask, expected, "empty path", 0);
+   efl_unref(shape);
+
+   _fill(sc.mask, 0xffffffff);
+   shape = _shape_new(&sc, 0);
+   efl_gfx_path_append_rect(shape, 8, 8, 16, 16, 0, 0);
+   _shape_draw(&sc, shape, EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT, &_everything, 1);
+   _pixels_check(sc.mask, expected, "transparent shape", 0);
+   efl_unref(shape);
+
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
+// The mask is intersected with the shape once, fill and stroke together, not
+// with one after the other.
+EFL_START_TEST(ector_software_mask_intersect_fill_and_stroke)
+{
+   static Mask_Scene sc;
+   static uint32_t painted[PIXELS], expected[PIXELS];
+   Ector_Renderer *shape;
+   int i;
+
+   _scene_new(&sc);
+   shape = _shape_new(&sc, 160);
+   efl_gfx_path_append_rect(shape, 16, 16, 32, 32, 0, 0);
+   efl_gfx_shape_stroke_width_set(shape, 8);
+   efl_gfx_shape_stroke_scale_set(shape, 1);
+   efl_gfx_shape_stroke_color_set(shape, 100, 100, 100, 100);
+
+   _fill(sc.pixels, 0);
+   _shape_draw(&sc, shape, EFL_GFX_VG_COMPOSITE_METHOD_NONE, &_everything, 1);
+   memcpy(painted, sc.pixels, sizeof(painted));
+   // fill alone, stroke alone and both
+   ck_assert_uint_eq(painted[(32 * W) + 32] >> 24, 160);
+   ck_assert_uint_eq(painted[(32 * W) + 13] >> 24, 100);
+   ck_assert_uint_gt(painted[(32 * W) + 18] >> 24, 160);
+
+   _fill(sc.mask, 0xffffffff);
+   for (i = 0; i < PIXELS; i++)
+     {
+        expected[i] = _mask_combine(EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+                                    0xffffffff, painted[i]);
+     }
+   _shape_draw(&sc, shape, EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT, &_everything, 1);
+   _pixels_check(sc.mask, expected, "fill and stroke",
+                 EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+
+   efl_unref(shape);
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
+static Eina_Bool
+_rects_contain(const Eina_Rectangle *rects, unsigned int count, int x, int y)
+{
+   unsigned int i;
+
+   for (i = 0; i < count; i++)
+     {
+        if (eina_rectangle_coords_inside(&rects[i], x, y)) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+static void
+_pixels_near_check(const uint32_t *got, const uint32_t *expected, const char *what, int method)
+{
+   int i, shift;
+
+   for (i = 0; i < PIXELS; i++)
+     {
+        for (shift = 0; shift < 32; shift += 8)
+          {
+             const int diff = (int)((got[i] >> shift) & 0xff) -
+                              (int)((expected[i] >> shift) & 0xff);
+
+             ck_assert_msg(abs(diff) <= 1,
+                           "%s, method %d, pixel %d,%d: %08x instead of %08x",
+                           what, method, i % W, i / W, got[i], expected[i]);
+          }
+     }
+}
+
+// Clipped by several rectangles at once, a method has to leave the mask as a
+// single draw would, restricted to what the rectangles cover.
+static void
+_mask_clipped_check(Efl_Gfx_Vg_Composite_Method method, const Eina_Rectangle *clips,
+                    unsigned int clip_count)
+{
+   const Eina_Bool intersect = method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT;
+   static Mask_Scene sc;
+   static uint32_t expected[PIXELS];
+   int gradient, i;
+
+   _scene_new(&sc);
+   for (gradient = 0; gradient < 2; gradient++)
+     {
+        _fill(sc.mask, 0x80808080);
+        _rect_draw(&sc, 4.5, 4.5, 56, 48, 160, gradient, method, &_everything, 1);
+        for (i = 0; i < PIXELS; i++)
+          {
+             // Intersecting keeps nothing where the shape is clipped away.
+             if (_rects_contain(clips, clip_count, i % W, i / W))
+               expected[i] = sc.mask[i];
+             else
+               expected[i] = intersect ? 0 : 0x80808080;
+          }
+
+        _fill(sc.mask, 0x80808080);
+        _rect_draw(&sc, 4.5, 4.5, 56, 48, 160, gradient, method, clips, clip_count);
+        // a gradient steps along its spans, so where clipping makes one start
+        // moves its rounding
+        if (gradient)
+          _pixels_near_check(sc.mask, expected, "gradient", method);
+        else
+          _pixels_check(sc.mask, expected, "solid", method);
+     }
+   _scene_free(&sc);
+}
+
+EFL_START_TEST(ector_software_mask_clipped_by_several_rects)
+{
+   // side by side, one above the other, out of order, one missing the shape
+   static const Eina_Rectangle apart[] = {
+      { 36, 8, 20, 24 }, { 8, 8, 20, 24 }, { 8, 40, 48, 8 }, { 0, 60, 4, 4 }
+   };
+   // over each other in part, nested, and touching
+   static const Eina_Rectangle overlapping[] = {
+      { 24, 2, 30, 30 }, { 2, 8, 30, 40 }, { 8, 12, 8, 8 }, { 54, 2, 8, 30 }
+   };
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_mask_methods); m++)
+     {
+        _mask_clipped_check(_mask_methods[m], apart, EINA_C_ARRAY_LENGTH(apart));
+     }
+   // the other methods apply a shape once per rectangle, as blending does
+   _mask_clipped_check(EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+                       overlapping, EINA_C_ARRAY_LENGTH(overlapping));
+}
+EFL_END_TEST
+
 void
 ector_test_software_mask(TCase *tc)
 {
@@ -410,4 +570,7 @@ ector_test_software_mask(TCase *tc)
    tcase_add_test(tc, ector_software_mask_of_gradient_shape);
    tcase_add_test(tc, ector_software_matte_gradient_edges);
    tcase_add_test(tc, ector_software_matte_gradient_color_multiplier);
+   tcase_add_test(tc, ector_software_mask_intersect_nothing_painted);
+   tcase_add_test(tc, ector_software_mask_intersect_fill_and_stroke);
+   tcase_add_test(tc, ector_software_mask_clipped_by_several_rects);
 }

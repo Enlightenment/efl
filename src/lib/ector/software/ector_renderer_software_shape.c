@@ -645,25 +645,10 @@ _ector_renderer_software_shape_ector_renderer_prepare(Eo *obj,
    return EINA_TRUE;
 }
 
-static Eina_Bool
-_ector_renderer_software_shape_ector_renderer_draw(Eo *obj EINA_UNUSED,
-                                                   Ector_Renderer_Software_Shape_Data *pd,
-                                                   Efl_Gfx_Render_Op op, Eina_Array *clips,
-                                                   unsigned int mul_col)
+static void
+_ector_renderer_software_shape_paint(Ector_Renderer_Software_Shape_Data *pd,
+                                     int x, int y, Efl_Gfx_Render_Op op, unsigned int mul_col)
 {
-   int x, y;
-
-   // check if RLE data are ready
-   Ector_Software_Shape_Task *task = pd->task;
-   if (task) ector_software_wait(_update_rle, _done_rle, task);
-
-   // adjust the offset
-   x = (int)pd->base->origin.x - pd->surface->x;
-   y = (int)pd->base->origin.y - pd->surface->y;
-
-   ector_software_rasterizer_clip_rect_set(pd->surface->rasterizer, clips);
-   ector_software_rasterizer_transform_set(pd->surface->rasterizer, pd->base->m);
-
    // fill the span_data structure - mark fill vs stroke pass for the
    // span collector so it routes spans to the correct texture buffer.
    pd->surface->rasterizer->fill_data.span_is_stroke = EINA_FALSE;
@@ -693,7 +678,7 @@ _ector_renderer_software_shape_ector_renderer_draw(Eo *obj EINA_UNUSED,
           }
      }
 
-   if (!pd->outline_data) return EINA_TRUE;
+   if (!pd->outline_data) return;
 
    pd->surface->rasterizer->fill_data.span_is_stroke = EINA_TRUE;
    if (pd->shape->stroke.fill)
@@ -721,6 +706,34 @@ _ector_renderer_software_shape_ector_renderer_draw(Eo *obj EINA_UNUSED,
                                                      pd->comp_method);
           }
      }
+}
+
+static Eina_Bool
+_ector_renderer_software_shape_ector_renderer_draw(Eo *obj EINA_UNUSED,
+                                                   Ector_Renderer_Software_Shape_Data *pd,
+                                                   Efl_Gfx_Render_Op op, Eina_Array *clips,
+                                                   unsigned int mul_col)
+{
+   Eina_Bool intersect;
+   int x, y;
+
+   // check if RLE data are ready
+   Ector_Software_Shape_Task *task = pd->task;
+   if (task) ector_software_wait(_update_rle, _done_rle, task);
+
+   // adjust the offset
+   x = (int)pd->base->origin.x - pd->surface->x;
+   y = (int)pd->base->origin.y - pd->surface->y;
+
+   ector_software_rasterizer_clip_rect_set(pd->surface->rasterizer, clips);
+   ector_software_rasterizer_transform_set(pd->surface->rasterizer, pd->base->m);
+
+   intersect = pd->comp && (pd->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+   if (intersect)
+     ector_software_rasterizer_intersect_begin(pd->surface->rasterizer, pd->comp);
+   _ector_renderer_software_shape_paint(pd, x, y, op, mul_col);
+   if (intersect)
+     ector_software_rasterizer_intersect_end(pd->surface->rasterizer, pd->comp);
 
    return EINA_TRUE;
 }

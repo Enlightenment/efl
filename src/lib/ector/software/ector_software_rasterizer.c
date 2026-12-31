@@ -198,39 +198,35 @@ _comp_mask_sub(int count, const SW_FT_Span *spans, void *user_data)
      }
 }
 
+// Only records what is painted: ector_software_rasterizer_intersect_end() takes
+// it to the mask, once the whole shape is known.
 static void
 _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
 {
    Span_Data *sd = user_data;
    Ector_Software_Buffer_Base_Data *comp = sd->comp;
-   if (!comp || !comp->pixels.u32) return;
-   const int comp_stride = comp->stride / 4;
+   if (!comp || !sd->coverage) return;
+   const int w = comp->generic->w;
+   const int h = comp->generic->h;
 
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *ttarget = alloca(sizeof(uint32_t) * w);
 
-   int tsize = sd->raster_buffer->generic->w;
-   uint32_t *ttarget = alloca(sizeof(uint32_t) * tsize);
-
-   for(unsigned int y = 0; y < comp->generic->h; y++)
+   for (; count--; ++spans)
      {
-        for(unsigned int x = 0; x < comp->generic->w; x++)
+        const int x = spans->x + sd->offx;
+        const int y = spans->y + sd->offy;
+        const int start = MAX(x, 0);
+        const int len = MIN(x + spans->len, w) - start;
+        uint8_t *coverage;
+
+        if ((y < 0) || (y >= h) || (len <= 0)) continue;
+        coverage = sd->coverage + ((size_t)w * y) + start;
+        _span_source_fill(sd, ttarget, start - sd->offx, spans->y, len, spans->coverage);
+        for (int i = 0; i < len; i++)
           {
-             if (count > 0 && x == (unsigned int)(spans->x + sd->offx) &&
-                 y == (unsigned int)(spans->y + sd->offy) &&
-                 x + spans->len <= comp->generic->w)
-               {
-                  uint32_t *mtarget = mbuffer + ((comp_stride * y) + x);
-                  _span_source_fill(sd, ttarget, spans->x, spans->y, spans->len, spans->coverage);
-                  for (int c = 0; c < spans->len; c++)
-                    mtarget[c] = draw_mul_256((ttarget[c]>>24) + 1, mtarget[c]);
-                  x += spans->len - 1;
-                  ++spans;
-                  --count;
-               }
-             else
-               {
-                  mbuffer[x + (comp_stride * y)] = (0x00FFFFFF & mbuffer[x + (comp_stride * y)]);
-               }
+             const int alpha = ttarget[i] >> 24;
+
+             coverage[i] = alpha + ((coverage[i] * (256 - alpha)) >> 8);
           }
      }
 }
@@ -432,6 +428,69 @@ SW_FT_Span *_intersect_spans_region(const Shape_Rle_Data *clip,
    return spans;
 }
 
+// Gives each pixel of a span to the blender once, however many of the clip
+// rectangles cover it.
+static void
+_span_fill_clipRectUnion(int span_count, const SW_FT_Span *spans, Span_Data *fill_data)
+{
+   const Eina_Array *clips = fill_data->clip.clips;
+   const unsigned int clip_count = eina_array_count(clips);
+   SW_FT_Span *pieces = alloca(sizeof(SW_FT_Span) * clip_count);
+
+   for (; span_count--; ++spans)
+     {
+        const int end = spans->x + spans->len;
+        const int y = spans->y + fill_data->offy;
+        int pos = spans->x;
+        int count = 0;
+
+        while (pos < end)
+          {
+             int start = end, stop = end;
+             Eina_Bool grown;
+             unsigned int i;
+
+             // the leftmost covered run which is left, extended as long as
+             // another rectangle carries it further
+             do
+               {
+                  grown = EINA_FALSE;
+                  for (i = 0; i < clip_count; i++)
+                    {
+                       const Eina_Rectangle *rect = eina_array_data_get(clips, i);
+                       const int left = MAX(rect->x - fill_data->offx, pos);
+                       const int right = MIN(rect->x + rect->w - fill_data->offx, end);
+
+                       if ((y < rect->y) || (y >= (rect->y + rect->h)) || (left >= right))
+                         continue;
+                       if ((left < start) && (right < start))
+                         {
+                            start = left;
+                            stop = right;
+                            grown = EINA_TRUE;
+                         }
+                       else if ((left <= stop) && ((left < start) || (right > stop)))
+                         {
+                            start = MIN(start, left);
+                            stop = MAX(stop, right);
+                            grown = EINA_TRUE;
+                         }
+                    }
+               }
+             while (grown);
+             if (start == end) break;
+
+             pieces[count].x = start;
+             pieces[count].y = spans->y;
+             pieces[count].len = stop - start;
+             pieces[count].coverage = spans->coverage;
+             count++;
+             pos = stop;
+          }
+        if (count) fill_data->unclipped_blend(count, pieces, fill_data);
+     }
+}
+
 static void
 _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
 {
@@ -442,28 +501,21 @@ _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
    SW_FT_Span *clipped;
    Eina_Rectangle *rect;
    Eina_Rectangle tmp_rect;
-   SW_FT_Span *cspans = NULL;
+   SW_FT_Span *cspans;
    const SW_FT_Span *end = spans + span_count;
-   Eina_Bool intersect = EINA_FALSE;
-
-   //Note: Uses same span_count sized heap memory in intersect mask case.
-   if (fill_data->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
-     {
-        intersect = EINA_TRUE;
-        cspans = malloc(sizeof(SW_FT_Span) * (span_count));
-        if (!cspans)
-          {
-             ERR("OOM: Failed malloc()");
-             return ;
-          }
-     }
-   else
-     {
-        cspans = alloca(sizeof(SW_FT_Span) * (NSPANS));
-     }
 
    clip_count = eina_array_count(clip.clips);
 
+   // An intersect mask adds up what each call paints, rectangles that overlap
+   // must not paint twice.
+   if ((clip_count > 1) && fill_data->comp &&
+       (fill_data->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT))
+     {
+        _span_fill_clipRectUnion(span_count, spans, fill_data);
+        return;
+     }
+
+   cspans = alloca(sizeof(SW_FT_Span) * (NSPANS));
    for (i = 0; i < clip_count; i++)
      {
         const SW_FT_Span *cur = spans;
@@ -479,12 +531,11 @@ _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
         while (cur < end)
           {
              clipped = cspans;
-             cur = _intersect_spans_rect(&tmp_rect, cur, end, &clipped, intersect ? span_count : NSPANS);
+             cur = _intersect_spans_rect(&tmp_rect, cur, end, &clipped, NSPANS);
              if (clipped - cspans)
                fill_data->unclipped_blend(clipped - cspans, cspans, fill_data);
           }
      }
-   if (intersect && cspans) free(cspans);
 }
 
 static void
@@ -495,35 +546,17 @@ _span_fill_clipPath(int span_count, const SW_FT_Span *spans, void *user_data)
    Span_Data *fill_data = (Span_Data *) user_data;
    Clip_Data clip = fill_data->clip;
    SW_FT_Span *clipped;
-   SW_FT_Span *cspans = NULL;
-   Eina_Bool intersect = EINA_FALSE;
-
-   //Note: Uses same span_count sized heap memory in intersect mask case.
-   if (fill_data->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
-     {
-        intersect = EINA_TRUE;
-        cspans = malloc(sizeof(SW_FT_Span) * (span_count));
-        if (!cspans)
-          {
-             ERR("OOM: Failed malloc()");
-             return ;
-          }
-     }
-   else
-     {
-        cspans = alloca(sizeof(SW_FT_Span) * (NSPANS));
-     }
+   SW_FT_Span *cspans = alloca(sizeof(SW_FT_Span) * (NSPANS));
 
    // FIXME: Take clip path offset into account.
    const SW_FT_Span *end = spans + span_count;
    while (spans < end)
      {
         clipped = cspans;
-        spans = _intersect_spans_region(clip.path, &current_clip, spans, end, &clipped, intersect ? span_count : NSPANS);
+        spans = _intersect_spans_region(clip.path, &current_clip, spans, end, &clipped, NSPANS);
         if (clipped - cspans)
           fill_data->unclipped_blend(clipped - cspans, cspans, fill_data);
      }
-   if (intersect && cspans) free(cspans);
 }
 
 static void
@@ -831,6 +864,38 @@ ector_software_rasterizer_radial_gradient_set(Software_Rasterizer *rasterizer,
 {
    rasterizer->fill_data.gradient = radial;
    rasterizer->fill_data.type = SPAN_TYPE_RADIAL_GRADIENT;
+}
+
+void
+ector_software_rasterizer_intersect_begin(Software_Rasterizer *rasterizer, Ector_Buffer *comp)
+{
+   Ector_Software_Buffer_Base_Data *bd =
+         efl_data_scope_get(comp, ECTOR_SOFTWARE_BUFFER_BASE_MIXIN);
+
+   if (!bd || !bd->pixels.u32) return;
+   rasterizer->fill_data.coverage = calloc(bd->generic->w, bd->generic->h);
+   if (!rasterizer->fill_data.coverage) ERR("OOM: Failed calloc()");
+}
+
+void
+ector_software_rasterizer_intersect_end(Software_Rasterizer *rasterizer, Ector_Buffer *comp)
+{
+   const uint8_t *coverage = rasterizer->fill_data.coverage;
+   Ector_Software_Buffer_Base_Data *bd;
+
+   if (!coverage) return;
+   bd = efl_data_scope_get(comp, ECTOR_SOFTWARE_BUFFER_BASE_MIXIN);
+   for (unsigned int y = 0; y < bd->generic->h; y++)
+     {
+        uint32_t *mtarget = bd->pixels.u32 + ((size_t)(bd->stride / 4) * y);
+
+        for (unsigned int x = 0; x < bd->generic->w; x++)
+          {
+             mtarget[x] = draw_mul_256(*coverage++ + 1, mtarget[x]);
+          }
+     }
+   free(rasterizer->fill_data.coverage);
+   rasterizer->fill_data.coverage = NULL;
 }
 
 void
