@@ -3,7 +3,8 @@
  *
  * Redraws many small vector objects filled with a linear gradient, the size of
  * buttons: either following a changing width, with the same colors, or with
- * colors that change every frame.
+ * colors that change every frame. The last case follows a changing width too,
+ * in containers that are hidden.
  */
 #ifdef HAVE_CONFIG_H
 # include "config.h"
@@ -60,7 +61,7 @@ _stops_set(Evas_Vg_Gradient *grad, int shade)
 }
 
 static void
-_frames(int frames, Eina_Bool resize, Eina_Bool recolor)
+_frames(int frames, Eina_Bool resize, Eina_Bool recolor, Eina_Bool visible)
 {
    Evas_Vg_Shape *shapes[COLUMNS * ROWS];
    Evas_Vg_Gradient *grads[COLUMNS * ROWS];
@@ -85,6 +86,7 @@ _frames(int frames, Eina_Bool resize, Eina_Bool recolor)
         _stops_set(grads[i], 128);
         evas_vg_gradient_linear_end_set(grads[i], BUTTON_W, 0);
         evas_vg_shape_fill_set(shapes[i], grads[i]);
+        evas_vg_node_visible_set(root, visible);
         evas_object_vg_root_node_set(vg, root);
         evas_object_show(vg);
      }
@@ -110,13 +112,19 @@ _frames(int frames, Eina_Bool resize, Eina_Bool recolor)
 static void
 _resize(int request)
 {
-   _frames(request, EINA_TRUE, EINA_FALSE);
+   _frames(request, EINA_TRUE, EINA_FALSE, EINA_TRUE);
 }
 
 static void
 _recolor(int request)
 {
-   _frames(request, EINA_FALSE, EINA_TRUE);
+   _frames(request, EINA_FALSE, EINA_TRUE, EINA_TRUE);
+}
+
+static void
+_resize_hidden(int request)
+{
+   _frames(request, EINA_TRUE, EINA_FALSE, EINA_FALSE);
 }
 
 void
@@ -124,4 +132,5 @@ evas_bench_vg_gradient(Eina_Benchmark *bench)
 {
    eina_benchmark_register(bench, "resize", EINA_BENCHMARK(_resize), 100, 500, 100);
    eina_benchmark_register(bench, "recolor", EINA_BENCHMARK(_recolor), 100, 500, 100);
+   eina_benchmark_register(bench, "resize-hidden", EINA_BENCHMARK(_resize_hidden), 100, 500, 100);
 }

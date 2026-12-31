@@ -1683,6 +1683,39 @@ EFL_START_TEST(evas_vg_shape_prepared_while_hidden_is_drawn)
 }
 EFL_END_TEST
 
+// What a hidden container holds is not prepared, and has to be when it leaves
+// that container or changes there.
+EFL_START_TEST(evas_vg_shape_leaves_hidden_container_is_drawn)
+{
+   unsigned int *frame;
+   Hidden_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _hidden_scene_build(ecore_evas_get(ee), HIDDEN_FILL, 4, &n);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(40 * 128) + 40], 0xff000000);
+   free(frame);
+
+   _hidden_path_change(&n);
+   free(_grad_frame(ee));
+   efl_parent_set(n.shape, n.root);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(40 * 128) + 40], 0xffff0000);
+   free(frame);
+
+   efl_parent_set(n.shape, n.container);
+   free(_grad_frame(ee));
+   efl_gfx_color_set(n.shape, 0, 0, 255, 255);
+   free(_grad_frame(ee));
+   efl_gfx_entity_visible_set(n.container, EINA_TRUE);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(40 * 128) + 40], 0xff0000ff);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 // A stroke marker is prepared with the shape using it, but never drawn. Mostly
 // a valgrind test: its path must not be freed while it is being rasterized.
 EFL_START_TEST(evas_vg_stroke_marker_change_is_safe)
@@ -2280,6 +2313,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_gradient_shared_and_released);
    tcase_add_test(tc, evas_vg_gradient_change_after_object_is_deleted);
    tcase_add_test(tc, evas_vg_shape_prepared_while_hidden_is_drawn);
+   tcase_add_test(tc, evas_vg_shape_leaves_hidden_container_is_drawn);
    tcase_add_test(tc, evas_vg_stroke_marker_change_is_safe);
    tcase_add_test(tc, evas_vg_node_moved_into_a_drawn_tree_is_drawn);
    tcase_add_test(tc, evas_vg_node_removed_from_a_drawn_tree_is_not_drawn);

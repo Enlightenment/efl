@@ -288,6 +288,9 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
    flag = nd->flags;
    nd->flags = EFL_GFX_CHANGE_FLAG_NONE;
 
+   // The children keep their flags, and are prepared once it is shown.
+   if (!nd->visibility) return;
+
    EFL_CANVAS_VG_COMPUTE_MATRIX(ctransform, ptransform, nd);
    EFL_CANVAS_VG_COMPUTE_ALPHA(c_r, c_g, c_b, c_a, p_opacity, nd);
 
