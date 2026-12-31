@@ -14,6 +14,7 @@ eldbus_suite_src = [
   'eldbus_test_eldbus_signal_handler.c',
   'eldbus_test_eldbus_proxy.c',
   'eldbus_test_eldbus_pending_cancel.c',
+  'eldbus_test_eldbus_fork.c',
   'eldbus_test_fake_server_eldbus_proxy_model.c',
   'eldbus_fake_server.c',
   'eldbus_suite.h'

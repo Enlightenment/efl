@@ -79,6 +79,8 @@ int eldbus_model_log_dom = -1;
  * last - 1 elements */
 static void *shared_connections[ELDBUS_CONNECTION_TYPE_LAST - 1];
 static Eina_Hash *address_connections = NULL;
+/* every connection that is not freed yet, private ones included */
+static Eina_Inlist *connections = NULL;
 
 static void _eldbus_connection_event_callback_call(Eldbus_Connection *conn, Eldbus_Connection_Event_Type type, const void *event_info);
 static void _eldbus_connection_context_event_cb_del(Eldbus_Connection_Context_Event *ce, Eldbus_Connection_Context_Event_Cb *ctx);
@@ -105,21 +107,18 @@ eldbus_fd_handler_del(Eldbus_Handler_Data *hd)
 static void
 _eldbus_fork_reset(void *data EINA_UNUSED)
 {
-   int i;
+   Eldbus_Connection *conn;
 
-   for (i =0; i < ELDBUS_CONNECTION_TYPE_LAST - 1; i++)
+   /* The sockets are the parent's: the child must not read from any. */
+   EINA_INLIST_FOREACH(connections, conn)
      {
-        Eldbus_Connection *conn = shared_connections[i];
-        if (conn)
-          {
-             Eina_Inlist *list;
-             Eldbus_Handler_Data *fd_handler;
+        Eina_Inlist *list;
+        Eldbus_Handler_Data *fd_handler;
 
-             EINA_INLIST_FOREACH_SAFE(conn->fd_handlers, list, fd_handler)
-               dbus_watch_set_data(fd_handler->watch, NULL, NULL);
-          }
-        shared_connections[i] = NULL;
+        EINA_INLIST_FOREACH_SAFE(conn->fd_handlers, list, fd_handler)
+          dbus_watch_set_data(fd_handler->watch, NULL, NULL);
      }
+   memset(shared_connections, 0, sizeof(shared_connections));
    if (address_connections) eina_hash_free(address_connections);
    address_connections = NULL;
 }
@@ -1082,6 +1081,7 @@ _connection_get(Eldbus_Connection_Type type, const char *address, Eina_Bool shar
    EINA_MAGIC_SET(conn, ELDBUS_CONNECTION_MAGIC);
    conn->names = eina_hash_string_superfast_new(NULL);
    eldbus_connection_setup(conn);
+   connections = eina_inlist_append(connections, EINA_INLIST_GET(conn));
 
    eldbus_signal_handler_add(conn, NULL, DBUS_PATH_LOCAL, DBUS_INTERFACE_LOCAL,
                              "Disconnected", _disconnected, conn);
@@ -1299,6 +1299,7 @@ _eldbus_connection_free(Eldbus_Connection *conn)
         else if (shared_connections[conn->type - 1] == (void *) conn)
            shared_connections[conn->type - 1] = NULL;
      }
+   connections = eina_inlist_remove(connections, EINA_INLIST_GET(conn));
 
    free(conn);
 }

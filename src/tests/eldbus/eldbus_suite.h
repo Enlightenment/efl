@@ -16,4 +16,5 @@ void eldbus_test_eldbus_message(TCase *tc);
 void eldbus_test_eldbus_signal_handler(TCase *tc);
 void eldbus_test_eldbus_proxy(TCase *tc);
 void eldbus_test_eldbus_pending_cancel(TCase *tc);
+void eldbus_test_eldbus_fork(TCase *tc);
 #endif
