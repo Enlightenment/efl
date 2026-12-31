@@ -2758,6 +2758,47 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_origin)
 }
 EFL_END_TEST
 
+/* The mask itself does not change when its object grows. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_object_resize)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *shape;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+   c->hold = EINA_TRUE;
+
+   vg = _vg_add(c, &root);
+   evas_object_resize(vg, 40, 40);
+   /* From 5,5 to 65,45 */
+   shape = _vg_shape_add(_vg_masked_add(root, 5, 5, 60, 40),
+                         0, 0, 40, 40, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 30, 30, RED));
+   ck_assert(_pixel_is(c->held[0], 2, 30, BLUE));
+   _held_release_all(c);
+
+   evas_object_resize(vg, 90, 60);
+   _render(c);
+   _held_release_all(c);
+
+   evas_vg_shape_reset(shape);
+   evas_vg_shape_append_rect(shape, 0, 0, 85, 55, 0, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 60, 40, RED));
+   ck_assert(_pixel_is(c->held[0], 70, 30, BLUE));
+   ck_assert(_pixel_is(c->held[0], 30, 50, BLUE));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static Evas_Vg_Node *
 _vg_rect_add(Evas_Vg_Node *root, unsigned int rgb, int x, int y, int w, int h)
 {
@@ -2983,6 +3024,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_object_resize);
    tcase_add_test(tc, evas_test_gl_drm_vg_nothing_left);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);

@@ -88,6 +88,12 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         (pd->comp.size.w != area.w) || (pd->comp.size.h != area.h)))
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
+   // The GL mask surface covers the object.
+   if (pd->comp.gl_surface &&
+       ((pd->comp.size.w != obj->cur->geometry.w) ||
+        (pd->comp.size.h != obj->cur->geometry.h)))
+     nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
    uint32_t init_buffer = 0x0;
 
