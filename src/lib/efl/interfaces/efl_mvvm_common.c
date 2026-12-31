@@ -38,6 +38,11 @@ static const char EFL_PROPERTY_ERROR_INVALID_KEY_STR[]    = "Incorrect key provi
 EAPI int
 efl_model_init(void)
 {
+   /* Registering again would give the errors new ids. The message is only
+    * ours while the registry that has it is alive. */
+   if (eina_error_msg_get(EFL_MODEL_ERROR_UNKNOWN) == EFL_MODEL_ERROR_UNKNOWN_STR)
+     return EINA_TRUE;
+
 #define _ERROR(Name) EFL_MODEL_ERROR_##Name = eina_error_msg_static_register(EFL_MODEL_ERROR_##Name##_STR);
    _ERROR(INCORRECT_VALUE);
    _ERROR(UNKNOWN);

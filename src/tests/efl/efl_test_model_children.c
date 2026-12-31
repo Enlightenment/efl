@@ -442,6 +442,21 @@ EFL_START_TEST(efl_test_model_children_changes_many)
 }
 EFL_END_TEST
 
+/* Several libraries call __efl_internal_init(), and the errors stored before
+ * one of them does must still compare equal to the model errors after. */
+EFL_START_TEST(efl_test_model_errors_registered_once)
+{
+   Eina_Error not_found = EFL_MODEL_ERROR_NOT_FOUND;
+   Eina_Error invalid_key = EFL_PROPERTY_ERROR_INVALID_KEY;
+
+   __efl_internal_init();
+
+   ck_assert_int_eq(EFL_MODEL_ERROR_NOT_FOUND, not_found);
+   ck_assert_int_eq(EFL_PROPERTY_ERROR_INVALID_KEY, invalid_key);
+   ck_assert_str_eq(eina_error_msg_get(EFL_MODEL_ERROR_NOT_FOUND), "Value not found");
+}
+EFL_END_TEST
+
 void
 efl_test_case_model_children(TCase *tc)
 {
@@ -455,4 +470,5 @@ efl_test_case_model_children(TCase *tc)
    tcase_add_test(tc, efl_test_model_children_changes_nested);
    tcase_add_test(tc, efl_test_model_children_changes_count);
    tcase_add_test(tc, efl_test_model_children_changes_many);
+   tcase_add_test(tc, efl_test_model_errors_registered_once);
 }
