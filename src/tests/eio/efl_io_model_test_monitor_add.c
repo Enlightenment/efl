@@ -114,13 +114,13 @@ _give_up_cb(void *data EINA_UNUSED)
    an empty directory reports nothing, and there would be nothing to start
    from. */
 static Eina_Value
-_make_watched_file(Eo *o EINA_UNUSED, void *data EINA_UNUSED, const Eina_Value v)
+_make_watched_file(Eo *o, void *data EINA_UNUSED, const Eina_Value v)
 {
    char templatename[PATH_MAX];
    int fd;
 
    snprintf(templatename, sizeof(templatename), "%s/prefixXXXXXX.ext",
-            (const char *) test_dirname);
+            efl_io_model_path_get(o));
    fd = eina_file_mkstemp(templatename, &temp_filename);
    ck_assert_int_gt(fd, 0);
    close(fd);
@@ -200,11 +200,6 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
    children_deleted = EINA_FALSE;
    temp_filename = NULL;
    watched_file_left = EINA_FALSE;
-   snprintf(keeper_filename, sizeof(keeper_filename), "%s/keeper",
-            (const char *) test_dirname);
-   f = fopen(keeper_filename, "w");
-   fail_if(!f);
-   fclose(f);
 
    filemodel = efl_add(EFL_IO_MODEL_CLASS,
                        efl_main_loop_get(),
@@ -213,6 +208,14 @@ EFL_START_TEST(efl_io_model_test_test_monitor_add)
 #pragma GCC diagnostic ignored "-Wformat-extra-args"
    fail_if(!filemodel, "ERROR: Cannot init model!\n");
 #pragma GCC diagnostic pop
+
+   /* Named as the model names its children: it keeps its path sanitized, and
+      TMPDIR may not be. */
+   snprintf(keeper_filename, sizeof(keeper_filename), "%s/keeper",
+            efl_io_model_path_get(filemodel));
+   f = fopen(keeper_filename, "w");
+   fail_if(!f);
+   fclose(f);
 
    efl_event_callback_add(filemodel, EFL_MODEL_EVENT_CHILDREN_CHANGED, &_children_added_cb, NULL);
    changes_count = 0;

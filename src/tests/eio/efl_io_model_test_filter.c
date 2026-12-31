@@ -434,6 +434,7 @@ EFL_START_TEST(efl_io_model_test_filter_is_construction_only)
 {
    Efl_Io_Model *model;
    Eina_Array *patterns, *other;
+   char *path;
 
    _fixture_build();
    patterns = _patterns("*.txt", NULL);
@@ -469,7 +470,10 @@ EFL_START_TEST(efl_io_model_test_filter_is_construction_only)
    EXPECT_ERROR_START;
    efl_io_model_path_set(model, "/tmp");
    EXPECT_ERROR_END;
-   ck_assert_str_eq(efl_io_model_path_get(model), test_dirname);
+   // The model keeps its path sanitized, and TMPDIR may not be
+   path = eina_file_path_sanitize(test_dirname);
+   ck_assert_str_eq(efl_io_model_path_get(model), path);
+   free(path);
 
    /* And what it was told at construction is what it lists. */
    ck_assert_int_eq(_kept(model), 2);
