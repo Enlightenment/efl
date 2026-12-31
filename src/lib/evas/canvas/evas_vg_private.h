@@ -47,6 +47,7 @@ struct _Efl_Canvas_Vg_Object_Data
    Evas_Object_Protected_Data *obj;
    Eina_Rect                  fill;
    Eina_Rect                  viewbox;
+   Eina_Rect                  render_area; //Part of the vg tree being drawn
    unsigned int               width, height;
    Eina_Array                 cleanup;
    double                     align_x, align_y;
@@ -93,6 +94,7 @@ typedef struct _Vg_Composite
    unsigned int stride;                    //pixel buffer stride
    void *gl_surface;                       //Mask FBO (Evas_GL_Image* on GL, NULL on SW)
    Eina_Size2D size;                       //Composite boundary
+   Eina_Position2D pos;                    //Where the pixel buffer lies in the vg tree
    Eina_List *src;                         //Composite Sources
    Efl_Gfx_Vg_Composite_Method method;     //Composite Method
 } Vg_Comp;

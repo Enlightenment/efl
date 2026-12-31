@@ -49,7 +49,7 @@ _comp_matte_alpha(int count, const SW_FT_Span *spans, void *user_data)
    // move to the offset location
    uint32_t *buffer =
          sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    //Temp buffer for intermediate processing
    int tsize = sd->raster_buffer->generic->w;
@@ -94,7 +94,7 @@ _comp_matte_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
    // move to the offset location
    uint32_t *buffer =
          sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    //Temp buffer for intermediate processing
    int tsize = sd->raster_buffer->generic->w;
@@ -134,7 +134,7 @@ _comp_mask_add(int count, const SW_FT_Span *spans, void *user_data)
 
    uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
    RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
    uint32_t *ttarget = alloca(sizeof(uint32_t) * tsize);
@@ -160,7 +160,7 @@ _comp_mask_sub(int count, const SW_FT_Span *spans, void *user_data)
 
    uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
    RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
    uint32_t *ttarget = alloca(sizeof(uint32_t) * tsize);
@@ -196,11 +196,12 @@ _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
      {
         for(unsigned int x = 0; x < comp->generic->w; x++)
           {
-             if (x == (unsigned int)spans->x && x + spans->len <= comp->generic->w &&
-                 y == (unsigned int)spans->y && count > 0)
+             if (count > 0 && x == (unsigned int)(spans->x + sd->offx) &&
+                 y == (unsigned int)(spans->y + sd->offy) &&
+                 x + spans->len <= comp->generic->w)
                {
                   memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
-                  uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
+                  uint32_t *mtarget = mbuffer + ((comp_stride * y) + x);
                   comp_func(ttarget, spans->len, color, spans->coverage);
                   for (int c = 0; c < spans->len; c++)
                     mtarget[c] = draw_mul_256(ttarget[c]>>24, mtarget[c]);
@@ -227,7 +228,7 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
 
    uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
    RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
-   uint32_t *mbuffer = comp->pixels.u32;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    int tsize = sd->raster_buffer->generic->w;
    uint32_t *ttarget = alloca(sizeof(uint32_t) * tsize);
@@ -301,8 +302,8 @@ _blend_gradient_alpha(int count, const SW_FT_Span *spans, void *user_data)
    if (!fetchfunc) return;
 
    Ector_Software_Buffer_Base_Data *comp = sd->comp;
-   uint32_t *mbuffer = comp->pixels.u32;
    const int comp_stride = comp->stride / 4;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    // move to the offset location
    buffer = sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
@@ -351,8 +352,8 @@ _blend_gradient_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
    if (!fetchfunc) return;
 
    Ector_Software_Buffer_Base_Data *comp = sd->comp;
-   uint32_t *mbuffer = comp->pixels.u32;
    const int comp_stride = comp->stride / 4;
+   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
 
    // move to the offset location
    buffer = sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);

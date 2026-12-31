@@ -840,6 +840,275 @@ EFL_START_TEST(evas_vg_group_opacity_away_from_origin)
 }
 EFL_END_TEST
 
+static void
+_vg_fill_with_gradient(Eo *shape)
+{
+   static const Efl_Gfx_Gradient_Stop white[] = {
+     { 0.0, 255, 255, 255, 255 }, { 1.0, 255, 255, 255, 255 }
+   };
+   Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, shape);
+
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(white));
+   efl_gfx_gradient_linear_start_set(grad, 0, 0);
+   efl_gfx_gradient_linear_end_set(grad, 100, 100);
+   efl_canvas_vg_shape_fill_set(shape, grad);
+}
+
+static Eo *
+_vg_masked_add(Eo *root, Eo *mask, Efl_Gfx_Vg_Composite_Method method)
+{
+   Eo *masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+
+   efl_canvas_vg_node_comp_method_set(masked, mask, method);
+   return masked;
+}
+
+static Eina_Bool
+_vg_method_is_inverse(Efl_Gfx_Vg_Composite_Method method)
+{
+   return ((method == EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE) ||
+           (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT));
+}
+
+static const Efl_Gfx_Vg_Composite_Method _vg_mask_methods[] = {
+   EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA,
+   EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE,
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT
+};
+
+// A mask shape past the edges of the object must not show up inside of it.
+EFL_START_TEST(evas_vg_mask_past_object_stays_outside)
+{
+   const Eina_Rect content = EINA_RECT(0, 0, 128, 128);
+   const Eina_Rect masks[] = {
+     EINA_RECT(72, 8, 48, 16), EINA_RECT(-56, 40, 48, 16), EINA_RECT(48, 56, 32, 64)
+   };
+   unsigned int m, k;
+   int gradient;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     for (k = 0; k < EINA_C_ARRAY_LENGTH(masks); k++)
+       for (gradient = 0; gradient < 2; gradient++)
+         {
+            Vg_Scene sc;
+            Eo *target, *masked, *shape;
+            char what[64];
+
+            snprintf(what, sizeof(what), "method %d, mask %u, gradient %d",
+                     _vg_mask_methods[m], k, gradient);
+            _vg_scene_new(&sc, 64, 64);
+            target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+            shape = _vg_rect_add(target, masks[k]);
+            if (gradient) _vg_fill_with_gradient(shape);
+            masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+            shape = _vg_rect_add(masked, content);
+            if (gradient) _vg_fill_with_gradient(shape);
+
+            _vg_frame_check(&sc, &content, 1, masks[k],
+                            _vg_method_is_inverse(_vg_mask_methods[m]), 255, what);
+            ecore_evas_free(sc.ee);
+         }
+}
+EFL_END_TEST
+
+// Masked content far larger than the object, on every side.
+EFL_START_TEST(evas_vg_mask_content_far_past_object)
+{
+   const Eina_Rect content = EINA_RECT(-600, -600, 1400, 1400);
+   const Eina_Rect mask = EINA_RECT(4, 4, 16, 16);
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        Vg_Scene sc;
+        Eo *target, *masked;
+        char what[32];
+
+        snprintf(what, sizeof(what), "method %d", _vg_mask_methods[m]);
+        _vg_scene_new(&sc, 32, 32);
+        target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        _vg_rect_add(target, mask);
+        masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+        _vg_rect_add(masked, content);
+
+        _vg_frame_check(&sc, &content, 1, mask,
+                        _vg_method_is_inverse(_vg_mask_methods[m]), 255, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
+// Strokes reach past the paths of both the mask and what it masks.
+EFL_START_TEST(evas_vg_mask_stroke_past_object)
+{
+   const Eina_Rect content = EINA_RECT(-8, -8, 80, 80);
+   const Eina_Rect mask = EINA_RECT(60, 0, 56, 48);
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        Vg_Scene sc;
+        Eo *target, *masked, *shape;
+        char what[32];
+
+        snprintf(what, sizeof(what), "method %d", _vg_mask_methods[m]);
+        _vg_scene_new(&sc, 64, 64);
+        target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        shape = _vg_rect_add(target, EINA_RECT(68, 8, 40, 32));
+        efl_gfx_shape_stroke_width_set(shape, 16);
+        efl_gfx_shape_stroke_color_set(shape, 255, 255, 255, 255);
+        masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+        shape = _vg_rect_add(masked, EINA_RECT(0, 0, 64, 64));
+        efl_gfx_shape_stroke_width_set(shape, 16);
+        efl_gfx_shape_stroke_color_set(shape, 255, 255, 255, 255);
+
+        _vg_frame_check(&sc, &content, 1, mask,
+                        _vg_method_is_inverse(_vg_mask_methods[m]), 255, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
+// A node's own position moves it against the mask.
+EFL_START_TEST(evas_vg_mask_follows_node_position)
+{
+   const Eina_Rect content = EINA_RECT(40, 20, 64, 64);
+   const Eina_Rect mask = EINA_RECT(48, 32, 32, 32);
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        Vg_Scene sc;
+        Eo *target, *masked, *shape;
+        char what[32];
+
+        snprintf(what, sizeof(what), "method %d", _vg_mask_methods[m]);
+        _vg_scene_new(&sc, 128, 128);
+        target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        shape = _vg_rect_add(target, EINA_RECT(0, 0, 32, 32));
+        efl_gfx_entity_position_set(shape, EINA_POSITION2D(48, 32));
+        masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+        shape = _vg_rect_add(masked, EINA_RECT(0, 0, 64, 64));
+        efl_gfx_entity_position_set(shape, EINA_POSITION2D(40, 20));
+
+        _vg_frame_check(&sc, &content, 1, mask,
+                        _vg_method_is_inverse(_vg_mask_methods[m]), 255, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
+// The mask buffer outlives a frame: resizing the object, and content growing
+// past what was drawn before, must not leave it at its old place or size.  Two
+// containers share the mask.
+EFL_START_TEST(evas_vg_mask_survives_resize_and_growth)
+{
+   const Eina_Rect mask = EINA_RECT(8, 8, 32, 32);
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        const Eina_Bool inverse = _vg_method_is_inverse(_vg_mask_methods[m]);
+        Eina_Rect content[2] = { EINA_RECT(0, 0, 24, 48), EINA_RECT(24, 0, 24, 48) };
+        Vg_Scene sc;
+        Eo *target, *masked, *shape[2];
+        char what[32];
+        int i;
+
+        snprintf(what, sizeof(what), "method %d", _vg_mask_methods[m]);
+        _vg_scene_new(&sc, 16, 16);
+        target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        _vg_rect_add(target, mask);
+        for (i = 0; i < 2; i++)
+          {
+             masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+             shape[i] = _vg_rect_add(masked, content[i]);
+          }
+        _vg_frame_check(&sc, content, 2, mask, inverse, 255, what);
+
+        efl_gfx_entity_size_set(sc.vg, EINA_SIZE2D(128, 128));
+        _vg_frame_check(&sc, content, 2, mask, inverse, 255, what);
+
+        content[0] = EINA_RECT(-48, -40, 72, 160);
+        efl_gfx_path_reset(shape[0]);
+        efl_gfx_path_append_rect(shape[0], content[0].x, content[0].y,
+                                 content[0].w, content[0].h, 0, 0);
+        efl_gfx_path_commit(shape[0]);
+        _vg_frame_check(&sc, content, 2, mask, inverse, 255, what);
+
+        efl_gfx_entity_size_set(sc.vg, EINA_SIZE2D(8, 8));
+        _vg_frame_check(&sc, content, 2, mask, inverse, 255, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
+// Group opacity draws the masked container into a buffer of its own first.
+EFL_START_TEST(evas_vg_mask_with_group_opacity)
+{
+   const Eina_Rect content = EINA_RECT(40, 48, 64, 64);
+   const Eina_Rect mask = EINA_RECT(56, 64, 64, 24);
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        Vg_Scene sc;
+        Eo *target, *masked;
+        char what[32];
+
+        snprintf(what, sizeof(what), "method %d", _vg_mask_methods[m]);
+        _vg_scene_new(&sc, 160, 160);
+        target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        _vg_rect_add(target, mask);
+        masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+        efl_gfx_color_set(masked, 128, 128, 128, 128);
+        _vg_rect_add(masked, content);
+
+        // With a mask, the opacity applies to the shapes and to the group.
+        _vg_frame_check(&sc, &content, 1, mask,
+                        _vg_method_is_inverse(_vg_mask_methods[m]), 64, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
+// A mask that is itself masked combines its shapes into the mask buffer
+// instead of blending them.  With EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD on the
+// mask, that buffer starts out empty and stays so.
+EFL_START_TEST(evas_vg_mask_of_masked_mask_past_object)
+{
+   const Eina_Rect content = EINA_RECT(-32, -24, 128, 120);
+   const Eina_Rect nothing = EINA_RECT(0, 0, 0, 0);
+   const Efl_Gfx_Vg_Composite_Method methods[] = {
+     EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+     EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT
+   };
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(methods); m++)
+     {
+        Vg_Scene sc;
+        Eo *inner, *target, *masked;
+        char what[32];
+
+        snprintf(what, sizeof(what), "method %d", methods[m]);
+        _vg_scene_new(&sc, 32, 32);
+        inner = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+        _vg_rect_add(inner, EINA_RECT(0, 0, 16, 16));
+        target = _vg_masked_add(sc.root, inner,
+                                EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD);
+        _vg_rect_add(target, EINA_RECT(-16, -16, 96, 96));
+        masked = _vg_masked_add(sc.root, target, methods[m]);
+        _vg_rect_add(masked, content);
+
+        _vg_frame_check(&sc, &content, 1, nothing,
+                        _vg_method_is_inverse(methods[m]), 255, what);
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
 static const char _svg_a[] =
    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"50\" "
    "viewBox=\"0 0 50 50\"><rect x=\"0\" y=\"0\" width=\"25\" height=\"25\" "
@@ -2405,6 +2674,13 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_interpolated_svg_matches_loaded_svg);
    tcase_add_test(tc, evas_vg_empty_container_bounds_are_empty);
    tcase_add_test(tc, evas_vg_group_opacity_away_from_origin);
+   tcase_add_test(tc, evas_vg_mask_past_object_stays_outside);
+   tcase_add_test(tc, evas_vg_mask_content_far_past_object);
+   tcase_add_test(tc, evas_vg_mask_stroke_past_object);
+   tcase_add_test(tc, evas_vg_mask_follows_node_position);
+   tcase_add_test(tc, evas_vg_mask_survives_resize_and_growth);
+   tcase_add_test(tc, evas_vg_mask_with_group_opacity);
+   tcase_add_test(tc, evas_vg_mask_of_masked_mask_past_object);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);

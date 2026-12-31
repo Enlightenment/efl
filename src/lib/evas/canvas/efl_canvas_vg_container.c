@@ -73,6 +73,17 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    Efl_Canvas_Vg_Container_Data *pd = efl_data_scope_get(comp_target, MY_CLASS);
    Efl_Canvas_Vg_Node_Data *nd =
          efl_data_scope_get(comp_target, EFL_CANVAS_VG_NODE_CLASS);
+   Efl_Canvas_Vg_Object_Data *od =
+         efl_data_scope_get(obj->object, EFL_CANVAS_VG_OBJECT_CLASS);
+   const Eina_Rect area = od->render_area;
+
+   // The CPU mask buffer shares the pixel coordinates of the buffer being drawn,
+   // so it has to be built again when that one moves or changes size.
+   if (pd->comp.buffer &&
+       ((pd->comp.pos.x != area.x) || (pd->comp.pos.y != area.y) ||
+        (pd->comp.size.w != area.w) || (pd->comp.size.h != area.h)))
+     nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
    uint32_t init_buffer = 0x0;
 
@@ -176,6 +187,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 gl_mask_fallback:
    // Fallback: original CPU pixel buffer path (software backend or GL surface
    // creation failure).
+   size = area.size;
 
    //2. Reusable ector buffer?
    if (pd->comp.buffer &&
@@ -224,6 +236,7 @@ gl_mask_fallback:
      }
 
    if (!pd->comp.buffer) ERR("Composite Buffer is invalid");
+   pd->comp.pos = area.pos;
 
    //FIXME: This code means that there is another composite container.
    if (pd->comp.method >= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)
@@ -250,7 +263,7 @@ gl_mask_fallback:
    //4. Generating Composite Image.
    ector_buffer_pixels_set(surface, pd->comp.pixels, size.w, size.h, pd->comp.stride,
                            EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
-   ector_surface_reference_point_set(surface, 0, 0);
+   ector_surface_reference_point_set(surface, area.x, area.y);
    _draw_comp(obj, comp_target, surface, engine, output, context);
 
    return pd->comp.buffer;
