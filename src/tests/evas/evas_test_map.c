@@ -2859,6 +2859,64 @@ EFL_START_TEST(evas_object_map_join_idle_empty_smart)
 }
 EFL_END_TEST
 
+/* The internal clipper of a smart object is never drawn, neither on the canvas
+ * nor in a proxy, even once it clips nothing. */
+EFL_START_TEST(evas_object_map_proxy_of_empty_static_clipper)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *clip, *group, *inner, *proxy, *member;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   clip = evas_object_rectangle_add(e);
+   evas_object_resize(clip, 10, 10);
+   evas_object_show(clip);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   inner = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 20, 20);
+   evas_object_show(group);
+   evas_object_show(inner);
+
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, group);
+   evas_object_move(proxy, 50, 50);
+   evas_object_resize(proxy, 40, 40);
+   evas_object_show(proxy);
+   ecore_evas_manual_render(ee);
+
+   /* the internal clipper of group has nothing left to clip */
+   evas_object_smart_member_add(inner, group);
+   evas_object_clip_set(inner, clip);
+   ecore_evas_manual_render(ee);
+
+   member = evas_object_rectangle_add(e);
+   evas_object_resize(member, 1, 1);
+   evas_object_color_set(member, 0, 0, 0, 255);
+   evas_object_smart_member_add(member, inner);
+   evas_object_show(member);
+   ecore_evas_manual_render(ee);
+
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(70 * 100) + 70], 0xff0000ff);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2902,4 +2960,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_join_hidden_smart);
    tcase_add_test(tc, evas_object_map_join_smart_member_area);
    tcase_add_test(tc, evas_object_map_join_idle_empty_smart);
+   tcase_add_test(tc, evas_object_map_proxy_of_empty_static_clipper);
 }

@@ -1945,6 +1945,9 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
    else
      proxy_src_clip = proxy_render_data->source_clip;
 
+   /* never drawn on the canvas, though one left without clippees is visible */
+   if (obj->is_static_clip) return EINA_FALSE;
+
    evas_object_clip_recalc(obj);
    _evas_object_gfx_mapping_update(obj);
 
