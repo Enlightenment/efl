@@ -4,6 +4,9 @@
 
 #include <stdio.h>
 #include <unistd.h>
+#ifdef HAVE_MALLINFO2
+# include <malloc.h>
+#endif
 #ifndef _WIN32
 # include <signal.h>
 # include <fcntl.h>
@@ -121,6 +124,46 @@ EFL_START_TEST(ecore_test_ecore_exe_freed_before_exit_event)
    ck_assert(ex.seen);
    ck_assert_ptr_eq(ex.exe, NULL);
    ecore_event_handler_del(h);
+}
+EFL_END_TEST
+
+#ifdef HAVE_MALLINFO2
+static void
+_exe_kill_churn(Exe_Exit *ex, int count)
+{
+   Ecore_Exe *exe;
+   int i;
+
+   for (i = 0; i < count; i++)
+     {
+        exe = _exe_reaped_run(ex);
+        ck_assert_ptr_ne(exe, NULL);
+        ecore_exe_kill(exe);
+        ecore_exe_free(exe);
+        ecore_main_loop_iterate();
+     }
+}
+#endif
+
+/* A kill in that time deletes the timer that holds the exit event, which is
+ * to go with it. */
+EFL_START_TEST(ecore_test_ecore_exe_killed_before_exit_event)
+{
+#ifdef HAVE_MALLINFO2
+   Exe_Exit ex = { NULL, 0, EINA_FALSE };
+   size_t before, after;
+
+   /* the first rounds fill the caches of eo */
+   _exe_kill_churn(&ex, 100);
+   eina_freeq_clear(eina_freeq_main_get());
+   before = mallinfo2().uordblks;
+   _exe_kill_churn(&ex, 100);
+   eina_freeq_clear(eina_freeq_main_get());
+   after = mallinfo2().uordblks;
+   /* one event lost per round is more than 16 kilobytes */
+   ck_assert_msg(after < before + 8 * 1024, "the heap grew by %zd bytes",
+                 (ssize_t)(after - before));
+#endif
 }
 EFL_END_TEST
 #endif
@@ -1212,6 +1255,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_del_before_delivery);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_exe_freed_before_exit_event);
+   tcase_add_test(tc, ecore_test_ecore_exe_killed_before_exit_event);
 #endif
 #if 0
    tcase_add_test(tc, ecore_test_ecore_main_loop_timer_inner);

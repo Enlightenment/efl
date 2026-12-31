@@ -407,6 +407,14 @@ _ecore_signal_pid_unregister(pid_t pid, int fd)
      }
 }
 
+/* The timer owns the event until it queues it: a kill of the exe, or a loop
+ * that shuts down, deletes the timer first. */
+static void
+_ecore_signal_exe_exit_delay_del(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   free(data);
+}
+
 static void
 _ecore_signal_exe_exit_delay(void *data, const Efl_Event *event)
 {
@@ -418,6 +426,8 @@ _ecore_signal_exe_exit_delay(void *data, const Efl_Event *event)
    _ecore_exe_doomsday_clock_set(e->exe, NULL);
    ecore_event_add(ECORE_EXE_EVENT_DEL, e,
                    _ecore_exe_event_del_free, NULL);
+   efl_event_callback_del(event->object, EFL_EVENT_DEL,
+                          _ecore_signal_exe_exit_delay_del, e);
    efl_del(event->object);
 }
 
@@ -480,7 +490,10 @@ _ecore_signal_waitpid(Eina_Bool once, siginfo_t info)
                             efl_loop_timer_interval_set(efl_added, 0.1),
                             efl_event_callback_add
                             (efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
-                             _ecore_signal_exe_exit_delay, e));
+                             _ecore_signal_exe_exit_delay, e),
+                            efl_event_callback_add
+                            (efl_added, EFL_EVENT_DEL,
+                             _ecore_signal_exe_exit_delay_del, e));
                   _ecore_exe_doomsday_clock_set(e->exe, doomsday_clock);
                }
              else ecore_event_add(ECORE_EXE_EVENT_DEL, e,
