@@ -2758,6 +2758,38 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_surface_failure)
 }
 EFL_END_TEST
 
+/* A mask of its own may be shared by vector objects and outlive them. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_outlives_object)
+{
+   Test_Canvas *c;
+   Evas_Vg_Node *root, *masked, *mask;
+   Evas_Object *vg;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   _vg_shape_add(mask, 0, 0, 30, 40, 0x00ffffffu, 0);
+   vg = _vg_add(c, &root);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(masked, 0, 0, 60, 40, RED, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 16, 20, RED));
+   _held_release_all(c);
+
+   evas_object_del(vg);
+   _render(c);
+   _held_release_all(c);
+   _canvas_free(c);
+   efl_unref(mask);
+}
+EFL_END_TEST
+
 /* A rectangle from x 40 to 100 as a mask, itself under the mask of a
  * rectangle from x 20 to 60. */
 static void
@@ -3194,6 +3226,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_add_difference);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_group_becomes_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_surface_failure);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_outlives_object);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);

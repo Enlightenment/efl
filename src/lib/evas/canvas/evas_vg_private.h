@@ -88,7 +88,7 @@ struct _Efl_Canvas_Vg_Node_Data
 
 typedef struct _Vg_Composite
 {
-   Evas_Object_Protected_Data *vg_pd;      //Vector Object (for accessing backend engine)
+   Evas *canvas;                           //Canvas of gl_surface, a weak reference
    Ector_Buffer *buffer;                   //Composite Ector Buffer
    void *pixels;                           //Composite pixel buffer (actual data)
    unsigned int length;                    //pixel buffer data size

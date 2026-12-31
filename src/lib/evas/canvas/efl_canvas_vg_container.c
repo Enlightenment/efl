@@ -188,7 +188,12 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         pd->comp.gl_surface = mask_surface;
         pd->comp.size.w = size.w;
         pd->comp.size.h = size.h;
-        pd->comp.vg_pd = obj;
+        if (pd->comp.canvas != obj->layer->evas->evas)
+          {
+             if (pd->comp.canvas)
+               efl_wref_del(pd->comp.canvas, &pd->comp.canvas);
+             efl_wref_add(obj->layer->evas->evas, &pd->comp.canvas);
+          }
 
         // Prepare mask shapes via render_pre.
         // The nested composite chain (MASK_ADD) is handled first, exactly as
@@ -267,7 +272,6 @@ gl_mask_fallback:
                                                  ECTOR_BUFFER_FLAG_CPU_WRITABLE);
         pd->comp.size.w = size.w;
         pd->comp.size.h = size.h;
-        pd->comp.vg_pd = obj;
 
         //Map
         pd->comp.pixels = ector_buffer_map(pd->comp.buffer, &pd->comp.length,
@@ -483,23 +487,17 @@ _efl_canvas_vg_container_efl_object_destructor(Eo *obj,
         efl_unref(pd->comp.buffer);
      }
 
-   // Destroy GL FBO mask surface (GL span-buffer path).
-   // pd->comp.gl_surface is an Evas_GL_Image* allocated via
-   // ENFN->ector_surface_create.  We need the engine handle to free it.
-   // Retrieve the engine and output from the VG object's Evas layer if
-   // available.  If the engine context has already been torn down, skip
-   // the free to avoid use-after-free (minor leak on shutdown).
-   if (pd->comp.gl_surface && pd->comp.vg_pd)
+   // The mask may outlive the vector objects which built it and their canvas.
+   // Without the canvas, the surface is leaked: its engine is gone.
+   if (pd->comp.canvas)
      {
-        Evas_Object_Protected_Data *vg_pd = pd->comp.vg_pd;
-        if (vg_pd->layer && vg_pd->layer->evas)
-          {
-             Evas_Public_Data *evas = vg_pd->layer->evas;
-             if (evas->engine.func && evas->engine.func->ector_surface_destroy)
-               evas->engine.func->ector_surface_destroy(_evas_engine_context(evas),
-                                                        pd->comp.gl_surface);
-          }
-        pd->comp.gl_surface = NULL;
+        Evas_Public_Data *evas =
+           efl_data_scope_get(pd->comp.canvas, EVAS_CANVAS_CLASS);
+
+        if (pd->comp.gl_surface)
+          evas->engine.func->ector_surface_destroy(_evas_engine_context(evas),
+                                                   pd->comp.gl_surface);
+        efl_wref_del(pd->comp.canvas, &pd->comp.canvas);
      }
 
    if (pd->comp_target) _mask_user_del(pd->comp_target, obj);
