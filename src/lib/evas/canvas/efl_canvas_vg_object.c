@@ -538,18 +538,16 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
 
              //For recovery context
              //FIXME: It may occur async issue?
-             int px, py, pw, ph, pstride;
+             int pw, ph, pstride;
              void *ppixels = NULL;
              ector_buffer_size_get(ector, &pw, &ph);
              ector_buffer_pixels_get(ector, &ppixels, &pw, &ph, &pstride);
              Efl_Gfx_Colorspace pcspace = ector_buffer_cspace_get(ector);
-             ector_surface_reference_point_get(ector, &px, &py);
 
              // Buffer change
              ector_buffer_pixels_set(ector, cd->blend.pixels,
                                      w, h, cd->blend.stride,
                                      EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
-             ector_surface_reference_point_set(ector, 0,0);
 
              // Draw child node to changed buffer
              EINA_LIST_FOREACH(cd->children, l, child)
@@ -568,7 +566,6 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
 
              // Recover original surface
              ector_buffer_pixels_set(ector, ppixels, pw, ph, pstride, pcspace, EINA_TRUE);
-             ector_surface_reference_point_set(ector, px, py);
 
              // Draw buffer to original surface.(Ector_Surface)
              ector_surface_draw_image(ector, cd->blend.buffer, 0, 0, alpha);

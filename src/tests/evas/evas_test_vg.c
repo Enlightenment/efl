@@ -735,6 +735,111 @@ EFL_START_TEST(evas_vg_empty_container_bounds_are_empty)
 }
 EFL_END_TEST
 
+// Scenes checked pixel by pixel.  The object sits away from the canvas corner,
+// so that drawing outside of it would be seen on every side.
+#define VG_SCENE_AT 64
+
+typedef struct
+{
+   Ecore_Evas *ee;
+   Eo *vg, *root;
+} Vg_Scene;
+
+static void
+_vg_scene_new(Vg_Scene *sc, int w, int h)
+{
+   Evas_Object *bg;
+
+   sc->ee = ecore_evas_buffer_new(WIN_W, WIN_H);
+   ck_assert_ptr_nonnull(sc->ee);
+   ecore_evas_show(sc->ee);
+   ecore_evas_manual_render_set(sc->ee, EINA_TRUE);
+
+   bg = evas_object_rectangle_add(ecore_evas_get(sc->ee));
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, WIN_W, WIN_H);
+   evas_object_show(bg);
+
+   sc->vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(sc->ee));
+   efl_gfx_entity_position_set(sc->vg, EINA_POSITION2D(VG_SCENE_AT, VG_SCENE_AT));
+   efl_gfx_entity_size_set(sc->vg, EINA_SIZE2D(w, h));
+   efl_gfx_entity_visible_set(sc->vg, EINA_TRUE);
+   sc->root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc->vg);
+   efl_canvas_vg_object_root_node_set(sc->vg, sc->root);
+}
+
+static Eo *
+_vg_rect_add(Eo *parent, Eina_Rect r)
+{
+   Eo *shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, parent);
+
+   efl_gfx_path_append_rect(shape, r.x, r.y, r.w, r.h, 0, 0);
+   efl_gfx_color_set(shape, 255, 255, 255, 255);
+   return shape;
+}
+
+static Eina_Bool
+_vg_rect_covers(Eina_Rect r, int x, int y)
+{
+   return (x >= r.x) && (y >= r.y) && (x < r.x + r.w) && (y < r.y + r.h);
+}
+
+// Every pixel of the canvas has to be @p level where one of the @p content
+// rects, given in the coordinates of the vg tree, shows through @p mask inside
+// the object, and black elsewhere.
+static void
+_vg_frame_check(Vg_Scene *sc, const Eina_Rect *content, int content_count,
+                Eina_Rect mask, Eina_Bool inverse, int level, const char *what)
+{
+   const unsigned int *pixels;
+   Eina_Rect object;
+   int x, y, i;
+
+   object.pos = EINA_POSITION2D(0, 0);
+   object.size = efl_gfx_entity_size_get(sc->vg);
+   ecore_evas_manual_render(sc->ee);
+   pixels = ecore_evas_buffer_pixels_get(sc->ee);
+   ck_assert_ptr_nonnull(pixels);
+
+   for (y = 0; y < WIN_H; y++)
+     {
+        for (x = 0; x < WIN_W; x++)
+          {
+             int vx = x - VG_SCENE_AT, vy = y - VG_SCENE_AT;
+             int expected = 0, got = pixels[(y * WIN_W) + x] & 0xff;
+
+             for (i = 0; i < content_count; i++)
+               {
+                  if (_vg_rect_covers(object, vx, vy) &&
+                      _vg_rect_covers(content[i], vx, vy) &&
+                      (_vg_rect_covers(mask, vx, vy) != inverse))
+                    expected = level;
+               }
+             ck_assert_msg(abs(got - expected) <= 2,
+                           "%s: %d instead of %d at %d,%d of the vg tree",
+                           what, got, expected, vx, vy);
+          }
+     }
+}
+
+// Group opacity draws the group into a buffer of its own first, which has to
+// line up with a drawn area that does not start at the origin.
+EFL_START_TEST(evas_vg_group_opacity_away_from_origin)
+{
+   const Eina_Rect content = EINA_RECT(40, 48, 64, 64);
+   const Eina_Rect all = EINA_RECT(0, 0, 160, 160);
+   Vg_Scene sc;
+   Eo *group;
+
+   _vg_scene_new(&sc, 160, 160);
+   group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+   efl_gfx_color_set(group, 128, 128, 128, 128);
+   _vg_rect_add(group, content);
+   _vg_frame_check(&sc, &content, 1, all, EINA_FALSE, 128, "group opacity");
+   ecore_evas_free(sc.ee);
+}
+EFL_END_TEST
+
 static const char _svg_a[] =
    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"50\" "
    "viewBox=\"0 0 50 50\"><rect x=\"0\" y=\"0\" width=\"25\" height=\"25\" "
@@ -2299,6 +2404,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_rotated_shape_is_not_clipped);
    tcase_add_test(tc, evas_vg_interpolated_svg_matches_loaded_svg);
    tcase_add_test(tc, evas_vg_empty_container_bounds_are_empty);
+   tcase_add_test(tc, evas_vg_group_opacity_away_from_origin);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);
