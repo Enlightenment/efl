@@ -1704,7 +1704,7 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
 {
    int run_start;
 
-   if ((!gc) || (!target) || (!target->tex) || (!target->tex->pt) || (n <= 0)) return;
+   if ((!gc) || (!target) || (!target->tex) || (!target->tex->pt)) return;
    if (!evas_gl_span_shader_init()) return;
 
    // Bind directly rather than through evas_gl_common_context_target_surface_set:
@@ -1719,6 +1719,11 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
    glClear(GL_COLOR_BUFFER_BIT);
    glDisable(GL_SCISSOR_TEST);
+   gc->state.current.clip = 0;
+   gc->state.current.cx = 0;
+   gc->state.current.cy = 0;
+   gc->state.current.cw = 0;
+   gc->state.current.ch = 0;
 
    // Walk the quads in runs that share a program and its bindings, so a pass
    // of many shapes costs one draw per distinct binding rather than one per

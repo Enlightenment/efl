@@ -2758,6 +2758,77 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_origin)
 }
 EFL_END_TEST
 
+static Evas_Vg_Node *
+_vg_rect_add(Evas_Vg_Node *root, unsigned int rgb, int x, int y, int w, int h)
+{
+   Evas_Vg_Node *shape = evas_vg_shape_add(root);
+
+   evas_vg_shape_append_rect(shape, x, y, w, h, 0, 0);
+   evas_vg_node_color_set(shape, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255);
+   return shape;
+}
+
+static void
+_frame_pixel_check(Test_Canvas *c, int x, int y, unsigned int rgb)
+{
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], x, y, rgb));
+   _held_release_all(c);
+}
+
+/* A vector object or a mask which is left with nothing to draw does not keep
+ * what it showed before. */
+EFL_START_TEST(evas_test_gl_drm_vg_nothing_left)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *shape, *mask, *content;
+   int deleted;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+   c->hold = EINA_TRUE;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   evas_object_vg_root_node_set(vg, root);
+   shape = _vg_rect_add(root, RED, 20, 20, 60, 50);
+   _frame_pixel_check(c, 40, 40, RED);
+   evas_vg_node_visible_set(shape, EINA_FALSE);
+   _frame_pixel_check(c, 40, 40, BLUE);
+   evas_object_del(vg);
+
+   for (deleted = 0; deleted < 2; deleted++)
+     {
+        vg = evas_object_vg_add(c->evas);
+        evas_object_resize(vg, c->w, c->h);
+        evas_object_show(vg);
+        root = evas_vg_container_add(vg);
+        evas_object_vg_root_node_set(vg, root);
+        mask = evas_vg_container_add(root);
+        shape = _vg_rect_add(mask, GREEN, 20, 20, 60, 50);
+        content = evas_vg_container_add(root);
+        _vg_rect_add(content, RED, 0, 0, c->w, c->h);
+        efl_canvas_vg_node_comp_method_set(content, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _frame_pixel_check(c, 40, 40, RED);
+        if (deleted)
+          efl_del(shape);
+        else
+          evas_vg_node_visible_set(shape, EINA_FALSE);
+        _frame_pixel_check(c, 40, 40, BLUE);
+        evas_object_del(vg);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static void
 _gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
 {
@@ -2912,6 +2983,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);
+   tcase_add_test(tc, evas_test_gl_drm_vg_nothing_left);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);

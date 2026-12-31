@@ -3296,7 +3296,7 @@ eng_ector_end(void *engine,
    void **fill_arr   = (espd && fill_count)   ? espd->span_collectors_fill   : NULL;
    void **stroke_arr = (espd && stroke_count) ? espd->span_collectors_stroke : NULL;
 
-   if (glim && ((fill_count > 0) || (stroke_count > 0)))
+   if (glim)
      {
         int w, h;
         Evas_Engine_GL_Context *gc;
@@ -3317,7 +3317,16 @@ eng_ector_end(void *engine,
           {
              has_data |= (((Span_Collector *)stroke_arr[ci])->actual_max_spans > 0);
           }
-        if (!has_data) goto span_done;
+        if (!has_data)
+          {
+             // Nothing to draw, as when the last shape is hidden or deleted:
+             // the surface still has to lose what it showed.
+             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0,
+                                    glim->tex ? glim->tex->x : 0,
+                                    glim->tex ? glim->tex->y : 0,
+                                    w, h);
+             goto span_done;
+          }
 
         // Every collector of this pass shares one page and one
         // upload.  On a tiled GPU the span upload cost is driven by
@@ -3624,9 +3633,9 @@ eng_ector_end(void *engine,
                }
           } // draw loop
 
-        if (_pass_n > 0)
-          evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
-                                 ox, oy, w, h);
+        // Even with no quad left, the surface is cleared.
+        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
+                               ox, oy, w, h);
         free(_pass_q);
         free(_pass_ndc);
      }
