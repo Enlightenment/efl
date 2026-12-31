@@ -84,10 +84,9 @@ _comp_func_solid_source(uint32_t *dest, int length, uint32_t color, uint32_t con
      }
    else
      {
-        ialpha = 255 - const_alpha;
-        color = DRAW_BYTE_MUL(color, const_alpha);
+        ialpha = 256 - const_alpha;
         for (i = 0; i < length; ++i)
-          dest[i] = color + DRAW_BYTE_MUL(dest[i], ialpha);
+          dest[i] = draw_interpolate_256(color, const_alpha, dest[i], ialpha);
      }
 }
 
@@ -105,7 +104,7 @@ _comp_func_source(uint32_t *dest, const uint32_t *src, int length, uint32_t colo
           }
         else
           {
-             ialpha = 255 - const_alpha;
+             ialpha = 256 - const_alpha;
              for (i = 0; i < length; ++i)
                dest[i] = draw_interpolate_256(src[i], const_alpha, dest[i], ialpha);
           }
@@ -119,7 +118,7 @@ _comp_func_source(uint32_t *dest, const uint32_t *src, int length, uint32_t colo
           }
         else
           {
-             ialpha = 255 - const_alpha;
+             ialpha = 256 - const_alpha;
              for (i = 0; i < length; ++i)
                {
                   src_color = DRAW_MUL4_SYM(src[i], color);
@@ -282,6 +281,16 @@ _ease_linear(double t)
    return t;
 }
 
+/* The blenders need premultiplied colors: a channel above alpha overflows into
+ * the next one. Stops come unchecked from applications, and the SVG loader
+ * can round one just above its alpha. */
+static uint32_t
+_stop_color_get(const Efl_Gfx_Gradient_Stop *stop)
+{
+   return DRAW_ARGB_JOIN(stop->a, MIN(stop->r, stop->a),
+                         MIN(stop->g, stop->a), MIN(stop->b, stop->a));
+}
+
 Eina_Bool
 efl_draw_generate_gradient_color_table(Efl_Gfx_Gradient_Stop *gradient_stops, int stop_count, uint32_t *color_table, int size)
 {
@@ -293,7 +302,7 @@ efl_draw_generate_gradient_color_table(Efl_Gfx_Gradient_Stop *gradient_stops, in
 
    curr = gradient_stops;
    if (curr->a != 255) alpha = EINA_TRUE;
-   current_color = DRAW_ARGB_JOIN(curr->a, curr->r, curr->g, curr->b);
+   current_color = _stop_color_get(curr);
    incr = 1.0 / (double)size;
    fpos = 1.5 * incr;
 
@@ -312,7 +321,7 @@ efl_draw_generate_gradient_color_table(Efl_Gfx_Gradient_Stop *gradient_stops, in
         next = (gradient_stops + i + 1);
         delta = 1/(next->offset - curr->offset);
         if (next->a != 255) alpha = EINA_TRUE;
-        next_color = DRAW_ARGB_JOIN(next->a, next->r, next->g, next->b);
+        next_color = _stop_color_get(next);
         while (fpos < next->offset && pos < size)
           {
              t = _ease_linear((fpos - curr->offset) * delta);

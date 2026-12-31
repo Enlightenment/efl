@@ -30,12 +30,13 @@
 // behaviour setting
 #define RGBA2LUM_WEIGHTED 1
 
-/* 255 - alpha */
+/* What is left of the destination under color, out of 256 as DRAW_BYTE_MUL
+ * divides by it. color + the result can not overflow a channel as long as
+ * color is premultiplied. */
 static inline int
 alpha_inverse(uint32_t color)
 {
-   color = ~color;
-   return A_VAL(&color);
+   return 256 - (color >> 24);
 }
 
 extern RGBA_Comp_Func_Solid func_for_mode_solid[EFL_GFX_RENDER_OP_LAST];

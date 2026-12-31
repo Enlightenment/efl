@@ -146,6 +146,17 @@ foreach cpu_tier : [['evas-map-no-avx2', 'avx2'], ['evas-map-scalar', 'avx2,sse3
   )
 endforeach
 
+# The vector tests again with the C span functions of the draw library.
+vg_scalar_env = environment()
+vg_scalar_env.set('EFL_RUN_IN_TREE', '1')
+vg_scalar_env.set('CK_RUN_CASE', 'VG')
+vg_scalar_env.set('EINA_CPU_DISABLE', 'sse2')
+
+test('evas-vg-scalar', evas_suite,
+  env : vg_scalar_env,
+  timeout : master_timeout
+)
+
 # Renders maps once per CPU tier and requires identical pixels from each.
 if host_machine.system() != 'windows'
   evas_map_simd = executable('evas_map_simd',

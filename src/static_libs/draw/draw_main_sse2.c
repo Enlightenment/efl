@@ -112,7 +112,7 @@ v4_ialpha_sse2(__m128i c)
 {
    __m128i a = _mm_srli_epi32(c, 24);
 
-   return _mm_sub_epi32(_mm_set1_epi32(0xff), a);
+   return _mm_sub_epi32(_mm_set1_epi32(0x100), a);
 }
 
 // dest = color + (dest * alpha)
@@ -148,11 +148,32 @@ comp_func_solid_source_sse2(uint32_t *dest, int length, uint32_t color, uint32_t
      }
    else
      {
-        int ialpha;
+        const __m128i ag_mask = _mm_set1_epi32(0xFF00FF00);
+        const __m128i rb_mask = _mm_set1_epi32(0x00FF00FF);
+        const int ialpha = 256 - const_alpha;
+        const __m128i v_ialpha = _mm_set1_epi16(ialpha);
+        const __m128i v_color_ag =
+          _mm_set1_epi32(((color >> 8) & 0xFF00FF) * const_alpha);
+        const __m128i v_color_rb =
+          _mm_set1_epi32((color & 0xFF00FF) * const_alpha);
 
-        ialpha = 255 - const_alpha;
-        color = DRAW_BYTE_MUL(color, const_alpha);
-        comp_func_helper_sse2(dest, length, color, ialpha);
+        LOOP_ALIGNED_U1_A4(dest, length,
+          { /* UOP */
+             *dest = draw_interpolate_256(color, const_alpha, *dest, ialpha);
+             dest++; length--;
+          },
+          { /* A4OP */
+             __m128i v_dest = _mm_load_si128((__m128i *)dest);
+
+             __m128i v_ag = _mm_mullo_epi16(_mm_srli_epi16(v_dest, 8), v_ialpha);
+             __m128i v_rb = _mm_mullo_epi16(_mm_and_si128(v_dest, rb_mask), v_ialpha);
+
+             v_ag = _mm_and_si128(_mm_add_epi16(v_ag, v_color_ag), ag_mask);
+             v_rb = _mm_srli_epi16(_mm_add_epi16(v_rb, v_color_rb), 8);
+             _mm_store_si128((__m128i *)dest, _mm_or_si128(v_ag, v_rb));
+
+             dest += 4; length -= 4;
+          })
      }
 }
 
@@ -214,7 +235,7 @@ comp_func_source_sse2(uint32_t *dest, const uint32_t *src, int length, uint32_t 
           }
         else
           {
-             ialpha = 255 - const_alpha;
+             ialpha = 256 - const_alpha;
              __m128i v_alpha = _mm_set1_epi32(const_alpha);
 
              LOOP_ALIGNED_U1_A4(dest, length,
@@ -250,7 +271,7 @@ comp_func_source_sse2(uint32_t *dest, const uint32_t *src, int length, uint32_t 
           }
         else
           {
-             ialpha = 255 - const_alpha;
+             ialpha = 256 - const_alpha;
              __m128i v_alpha = _mm_set1_epi32(const_alpha);
 
              LOOP_ALIGNED_U1_A4(dest, length,

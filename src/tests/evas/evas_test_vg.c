@@ -274,6 +274,72 @@ _solid_stops_set(Eo *grad, int r, int g, int b)
    efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(stops));
 }
 
+// A shape blended over an opaque one leaves it opaque, at its edges and
+// where it is fully transparent too.
+EFL_START_TEST(evas_vg_shape_over_opaque_stays_opaque)
+{
+   Ecore_Evas *ee;
+   const unsigned int *pixels;
+   Eo *vg, *root, *back, *circle, *disc, *fade, *solid_grad, *fade_grad;
+   Eo *over, *over_grad;
+   const Efl_Gfx_Gradient_Stop fade_stops[] = {
+      { 0.0, 0, 0, 0, 0 },
+      { 1.0, 255, 255, 255, 255 },
+   };
+   // What the SVG loader makes of a white stop of opacity 0.2 in a fill of
+   // opacity 0.608: rounding leaves the color above its alpha.
+   const Efl_Gfx_Gradient_Stop over_stops[] = {
+      { 0.0, 31, 31, 31, 30 },
+      { 1.0, 31, 31, 31, 30 },
+   };
+   int i;
+
+   ee = ecore_evas_buffer_new(64, 64);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_alpha_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   efl_gfx_entity_size_set(vg, EINA_SIZE2D(64, 64));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   back = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(back, 0, 0, 64, 64, 0, 0);
+   efl_gfx_color_set(back, 255, 255, 255, 255);
+   circle = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_circle(circle, 32, 32, 24);
+   efl_gfx_color_set(circle, 255, 255, 255, 255);
+   // Opaque and transparent gradients are blended by other functions.
+   solid_grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   _solid_stops_set(solid_grad, 255, 255, 255);
+   efl_gfx_gradient_linear_end_set(solid_grad, 64, 0);
+   disc = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_circle(disc, 32, 32, 12);
+   efl_canvas_vg_shape_fill_set(disc, solid_grad);
+   fade_grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   efl_gfx_gradient_stop_set(fade_grad, EINA_SLICE_C_ARRAY(fade_stops));
+   efl_gfx_gradient_linear_start_set(fade_grad, 8, 0);
+   efl_gfx_gradient_linear_end_set(fade_grad, 56, 0);
+   fade = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(fade, 0, 0, 64, 16, 0, 0);
+   efl_canvas_vg_shape_fill_set(fade, fade_grad);
+   over_grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   efl_gfx_gradient_stop_set(over_grad, EINA_SLICE_C_ARRAY(over_stops));
+   efl_gfx_gradient_linear_end_set(over_grad, 64, 0);
+   over = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(over, 0, 48, 64, 16, 0, 0);
+   efl_canvas_vg_shape_fill_set(over, over_grad);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   for (i = 0; i < 64 * 64; i++) ck_assert_uint_eq(pixels[i], 0xffffffff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 static void
 _square_path_reset(Eo *shape)
 {
@@ -1487,6 +1553,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
    tcase_add_test(tc, evas_vg_gradient_changed_while_hidden_is_not_stale);
    tcase_add_test(tc, evas_vg_gradient_without_stops_draws_nothing);
+   tcase_add_test(tc, evas_vg_shape_over_opaque_stays_opaque);
    tcase_add_test(tc, evas_vg_shape_dash_is_released);
    tcase_add_test(tc, evas_vg_dashed_curve_is_drawn);
    tcase_add_test(tc, evas_vg_translated_shape_is_not_clipped);
