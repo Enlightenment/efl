@@ -41,6 +41,7 @@ _sync(Efl_Core_Env *obj, Efl_Core_Proc_Env_Data *pd)
      {
         existing_keys = eina_list_append(existing_keys, key);
      }
+   eina_iterator_free(content);
 
 #if defined (__FreeBSD__) || defined (__OpenBSD__) || defined (__NetBSD__)
    _dl_environ = dlsym(NULL, "environ");
@@ -78,6 +79,7 @@ _sync(Efl_Core_Env *obj, Efl_Core_Proc_Env_Data *pd)
      {
         efl_core_env_unset(obj, key);
      }
+   eina_list_free(existing_keys);
    pd->in_sync = EINA_FALSE;
 }
 

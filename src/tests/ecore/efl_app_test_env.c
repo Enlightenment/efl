@@ -178,6 +178,39 @@ EFL_START_TEST(efl_core_env_test_destroyed_with_values)
 }
 EFL_END_TEST
 
+#ifdef HAVE_MALLINFO2
+/* Variables that come and go behind the back of the process environment. */
+static void
+_proc_env_churn(Efl_Core_Env *env, int count)
+{
+   int i;
+
+   for (i = 0; i < count; i++)
+     {
+        setenv("EFL_TEST_ENV_SYNC", "1", 1);
+        ck_assert_str_eq(efl_core_env_get(env, "EFL_TEST_ENV_SYNC"), "1");
+        unsetenv("EFL_TEST_ENV_SYNC");
+        ck_assert_ptr_eq(efl_core_env_get(env, "EFL_TEST_ENV_SYNC"), NULL);
+     }
+}
+#endif
+
+EFL_START_TEST(efl_core_env_test_process_reads_free_all)
+{
+#ifdef HAVE_MALLINFO2
+   Efl_Core_Env *env = efl_env_self();
+   size_t before, after;
+
+   /* first fills the caches and the free queue of eina */
+   _proc_env_churn(env, 8000);
+   before = mallinfo2().uordblks;
+   _proc_env_churn(env, 2000);
+   after = mallinfo2().uordblks;
+   ck_assert_msg(after < before + 256 * 1024, "the heap grew by %zu bytes", after - before);
+#endif
+}
+EFL_END_TEST
+
 void efl_test_efl_env(TCase *tc)
 {
    tcase_add_test(tc, efl_core_env_test_set_get);
@@ -187,4 +220,5 @@ void efl_test_efl_env(TCase *tc)
    tcase_add_test(tc, efl_core_env_test_process);
    tcase_add_test(tc, efl_core_env_test_undepend_fork);
    tcase_add_test(tc, efl_core_env_test_destroyed_with_values);
+   tcase_add_test(tc, efl_core_env_test_process_reads_free_all);
 }
