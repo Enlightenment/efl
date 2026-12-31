@@ -532,6 +532,27 @@ evas_object_free(Evas_Object_Protected_Data *obj, Eina_Bool clean_layer)
       efl_manual_free_set(eo_obj, EINA_FALSE);
 }
 
+/* A change to a member which is not shown leaves the map surfaces holding it
+ * as they are: walk up to the ancestors, then put their stale flags back. */
+static void
+_evas_object_hidden_member_change(Evas_Object_Protected_Data *ancestor,
+                                  Evas_Object_Protected_Data *parent)
+{
+   Eina_Bool stale;
+
+   if (!ancestor)
+     {
+        evas_object_change(parent->object, parent);
+        return;
+     }
+
+   stale = ancestor->map_surface_stale;
+   _evas_object_hidden_member_change(ancestor->smart.parent ?
+                                     efl_data_scope_get(ancestor->smart.parent, MY_CLASS) : NULL,
+                                     parent);
+   ancestor->map_surface_stale = stale;
+}
+
 void
 evas_object_change(Evas_Object *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *obj)
 {
@@ -578,7 +599,10 @@ evas_object_change(Evas_Object *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *
      {
         Evas_Object_Protected_Data *smart_parent = efl_data_scope_get(obj->smart.parent, MY_CLASS);
         if (!smart_parent) return;
-        evas_object_change(obj->smart.parent, smart_parent);
+        if (!obj->cur->visible && !obj->prev->visible)
+          _evas_object_hidden_member_change(smart_parent, smart_parent);
+        else
+          evas_object_change(obj->smart.parent, smart_parent);
      }
 }
 

@@ -2012,7 +2012,7 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
           }
 
         if (!changed)
-          changed = (!obj->is_smart && obj->map_surface_stale) ||
+          changed = obj->map_surface_stale ||
                     evas_object_smart_changed_get(obj);
 
         /* mark the old map as invalid, so later we don't reuse it as a

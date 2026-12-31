@@ -1478,6 +1478,170 @@ EFL_START_TEST(evas_object_map_mapping_alpha_smooth_change)
 }
 EFL_END_TEST
 
+static void
+_surface_map_set(Evas_Object *obj, int x, int y, int size)
+{
+   Evas_Map *map;
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, x, y, size, size, 0);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+}
+
+/* The map of a member does not follow its smart object: moving the latter moves
+ * the member within the surface of the object, which has to be drawn again. */
+EFL_START_TEST(evas_object_map_smart_move_mapped_member)
+{
+   const unsigned int *pixels;
+   Evas_Object *obj, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 100, 100);
+   evas_object_show(obj);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_move(group, 10, 10);
+   evas_object_resize(group, 90, 90);
+   evas_object_show(group);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_move(obj, 40, 40);
+   evas_object_resize(obj, 30, 30);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+   _surface_map_set(obj, 40, 40, 30);
+   _surface_map_set(group, 0, 0, 90);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   /* 30 pixels into the surface, which starts at the group */
+   ck_assert_uint_eq(pixels[(45 * 100) + 45], 0xffff0000);
+
+   evas_object_move(group, 30, 30);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(45 * 100) + 45], 0xffffffff);
+   ck_assert_uint_eq(pixels[(25 * 100) + 25], 0xffff0000);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+static unsigned int _content_texels[4];
+
+/* An image whose pixels are the ones of _content_texels: writing there changes
+ * the content without telling evas, so it only shows once a surface holding the
+ * image is drawn again. */
+static Evas_Object *
+_content_add(Evas *e)
+{
+   Evas_Object *obj;
+   int i;
+
+   for (i = 0; i < 4; i++)
+     _content_texels[i] = 0xff00ff00;
+   obj = evas_object_image_filled_add(e);
+   evas_object_image_size_set(obj, 2, 2);
+   evas_object_image_data_set(obj, _content_texels);
+   return obj;
+}
+
+static void
+_content_change(void)
+{
+   int i;
+
+   for (i = 0; i < 4; i++)
+     _content_texels[i] = 0xff0000ff;
+}
+
+/* A hidden member shows nowhere: its changes must not have the surface of its
+ * smart object drawn again, however deep it is. */
+static void
+_hidden_member_check(Eina_Bool nested)
+{
+   const unsigned int *pixels;
+   Evas_Object *obj, *group, *parent, *hidden;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_object_resize(group, 90, 90);
+   evas_object_show(group);
+   parent = group;
+   if (nested)
+     {
+        parent = evas_object_smart_add(e, smart);
+        evas_object_resize(parent, 90, 90);
+        evas_object_smart_member_add(parent, group);
+        evas_object_show(parent);
+     }
+   evas_smart_free(smart);
+
+   obj = _content_add(e);
+   evas_object_resize(obj, 40, 40);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   hidden = evas_object_rectangle_add(e);
+   evas_object_resize(hidden, 10, 10);
+   evas_object_smart_member_add(hidden, parent);
+   _surface_map_set(group, 0, 0, 90);
+   ecore_evas_manual_render(ee);
+
+   _content_change();
+   for (i = 1; i <= 3; i++)
+     {
+        evas_object_move(hidden, i, i);
+        evas_damage_rectangle_add(e, 0, 0, 100, 100);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[(20 * 100) + 20], 0xff00ff00);
+     }
+
+   /* a member which is shown does have the surface drawn again */
+   evas_object_show(hidden);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(20 * 100) + 20], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_object_map_hidden_member)
+{
+   _hidden_member_check(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_map_hidden_member_nested)
+{
+   _hidden_member_check(EINA_TRUE);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1500,4 +1664,7 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_opaque_member);
    tcase_add_test(tc, evas_object_map_alpha_smooth_change);
    tcase_add_test(tc, evas_object_map_mapping_alpha_smooth_change);
+   tcase_add_test(tc, evas_object_map_smart_move_mapped_member);
+   tcase_add_test(tc, evas_object_map_hidden_member);
+   tcase_add_test(tc, evas_object_map_hidden_member_nested);
 }
