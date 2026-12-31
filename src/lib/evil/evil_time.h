@@ -38,7 +38,7 @@ struct timezone
  *
  * @since 1.25
  */
-EVIL_API int evil_gettimeofday(struct timeval *tv, struct timezone *tz);
+EVIL_API int evil_gettimeofday(struct timeval *tv, void *tz);
 #ifndef HAVE_GETTIMEOFDAY
 # define HAVE_GETTIMEOFDAY 1
 #endif

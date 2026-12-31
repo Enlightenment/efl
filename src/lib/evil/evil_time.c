@@ -17,8 +17,9 @@
 
 #define FILETIME_1970 116444736000000000ull /* seconds between 1/1/1601 and 1/1/1970 */
 
-int evil_gettimeofday(struct timeval *tv, struct timezone *tz)
+int evil_gettimeofday(struct timeval *tv, void *tz)
 {
+   struct timezone *zone = tz;
    int res = 0;
    union
    {
@@ -33,16 +34,16 @@ int evil_gettimeofday(struct timeval *tv, struct timezone *tz)
         tzi = GetTimeZoneInformation(&time_zone_information);
         if (tzi != TIME_ZONE_ID_INVALID)
           {
-             tz->tz_minuteswest = time_zone_information.Bias;
+             zone->tz_minuteswest = time_zone_information.Bias;
              if (tzi == TIME_ZONE_ID_DAYLIGHT)
-               tz->tz_dsttime = 1;
+               zone->tz_dsttime = 1;
              else
-               tz->tz_dsttime = 0;
+               zone->tz_dsttime = 0;
           }
         else
           {
-             tz->tz_minuteswest = 0;
-             tz->tz_dsttime = 0;
+             zone->tz_minuteswest = 0;
+             zone->tz_dsttime = 0;
           }
      }
 
