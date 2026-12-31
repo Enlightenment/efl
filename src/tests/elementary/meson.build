@@ -115,9 +115,16 @@ elementary_suite_src = [
   'elm_test_widget_basics.c'
 ]
 
+elementary_suite_deps = [check, eina, elementary, elementary_deps, intl]
+
+if get_option('wl')
+  elementary_suite_src += 'elm_test_wl_cursor.c'
+  elementary_suite_deps += [wayland_protocol, dependency('wayland-server'), dependency('xkbcommon')]
+endif
+
 elementary_suite = executable('elementary_suite',
   elementary_suite_src,
-  dependencies: [check, eina, elementary, elementary_deps, intl],
+  dependencies: elementary_suite_deps,
   include_directories : [config_dir] + [elementary_config_dir],
   c_args : [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',

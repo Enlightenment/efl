@@ -89,6 +89,9 @@ static const Efl_Test_Case etc[] = {
   { "elm_view_list", elm_test_view_list},
   { "elm_widget_focus", elm_test_widget_focus},
   { "elm_widget_basics", elm_test_widget_basics},
+#ifdef HAVE_ELEMENTARY_WL2
+  { "elm_wl_cursor", elm_test_wl_cursor},
+#endif
   { NULL, NULL }
 };
 

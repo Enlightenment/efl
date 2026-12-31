@@ -410,6 +410,7 @@ _elm_win_img_callbacks_del(Evas_Object *obj, Evas_Object *imgobj);
 static Eina_Error _elm_win_theme_internal(Eo *obj, Efl_Ui_Win_Data *sd);
 static void _elm_win_frame_add(Efl_Ui_Win_Data *sd, const char *element, const char *style);
 static void _elm_win_frame_style_update(Efl_Ui_Win_Data *sd, Eina_Bool force_emit, Eina_Bool calc);
+static void _elm_win_frame_resize_cursors_set(Efl_Ui_Win_Data *sd);
 static inline void _elm_win_need_frame_adjust(Efl_Ui_Win_Data *sd, const char *engine);
 static void _elm_win_resize_objects_eval(Evas_Object *obj, Eina_Bool force_resize);
 static void _elm_win_frame_obj_update(Efl_Ui_Win_Data *sd, Eina_Bool force);
@@ -1804,6 +1805,7 @@ _win_rotate(Evas_Object *obj, Efl_Ui_Win_Data *sd, int rotation, Eina_Bool resiz
    _elm_win_xwin_update(sd);
 #endif
    _elm_win_frame_obj_update(sd, 0);
+   _elm_win_frame_resize_cursors_set(sd);
    efl_event_callback_call
      (obj, EFL_UI_WIN_EVENT_WIN_ROTATION_CHANGED, &rotation);
    evas_object_smart_callback_call(obj, "rotation,changed", NULL);
@@ -3142,8 +3144,8 @@ _efl_ui_win_efl_canvas_group_group_del(Eo *obj, Efl_Ui_Win_Data *sd)
 #endif
 #ifdef HAVE_ELEMENTARY_WL2
    ecore_event_handler_del(sd->wl.configure_handler);
-   if (sd->pointer.obj) evas_object_del(sd->pointer.obj);
-   if (sd->pointer.ee) ecore_evas_free(sd->pointer.ee);
+   ELM_SAFE_FREE(sd->pointer.obj, evas_object_del);
+   ELM_SAFE_FREE(sd->pointer.ee, ecore_evas_free);
    sd->pointer.surf = NULL;
 #endif
 #ifdef HAVE_ELEMENTARY_WIN32
@@ -3376,12 +3378,36 @@ _elm_win_wlwindow_get(Efl_Ui_Win_Data *sd)
      }
 }
 
+/* @return EINA_TRUE if the compositor draws the cursor on every seat */
+static Eina_Bool
+_elm_win_wl_cursor_shape_set(Efl_Ui_Win_Data *sd, const char *cursor)
+{
+   Eina_Bool set = EINA_FALSE;
+   Ecore_Wl2_Input *input;
+   Eina_Iterator *it;
+
+   if ((!sd->wl.win) || (!sd->pointer.visible)) return EINA_FALSE;
+
+   it = ecore_wl2_display_inputs_get(ecore_wl2_window_display_get(sd->wl.win));
+   EINA_ITERATOR_FOREACH(it, input)
+     {
+        if (!(ecore_wl2_input_seat_capabilities_get(input) &
+              ECORE_WL2_SEAT_CAPABILITIES_POINTER))
+          continue;
+        set = ecore_wl2_input_cursor_from_name_set(input, cursor);
+        if (!set) break;
+     }
+   eina_iterator_free(it);
+   return set;
+}
+
 void
 _elm_win_wl_cursor_set(Evas_Object *obj, const char *cursor)
 {
    ELM_WIN_DATA_GET(obj, sd);
 
    if (!sd) return;
+   if (_elm_win_wl_cursor_shape_set(sd, cursor)) return;
 
    if (sd->pointer.obj)
      {
@@ -3393,7 +3419,7 @@ _elm_win_wl_cursor_set(Evas_Object *obj, const char *cursor)
                                         "cursor", cursor, "default"))
                {
                   elm_widget_theme_object_set(sd->obj, sd->pointer.obj,
-                                        "pointer", "base", "default");
+                                        "pointer", "base", cursor);
                }
           }
         else
@@ -4280,6 +4306,13 @@ _elm_win_frame_obj_resize(void *data,
    _elm_win_frame_obj_update(sd, 0);
 }
 
+/* The window draws its pointer in its own canvas, not in a cursor surface */
+static inline Eina_Bool
+_elm_win_softcursor_get(const Efl_Ui_Win_Data *sd)
+{
+   return (sd->pointer.obj) && (!sd->pointer.ee);
+}
+
 static void
 _elm_win_frame_cb_resize_show(void *data,
                               Evas_Object *obj EINA_UNUSED,
@@ -4292,7 +4325,7 @@ _elm_win_frame_cb_resize_show(void *data,
    if (sd->resizing) return;
 
 #ifdef HAVE_ELEMENTARY_WL2
-   if (sd->pointer.obj)
+   if (_elm_win_softcursor_get(sd))
      {
         Efl_Ui_Win_Move_Resize_Mode mode = _move_resize_mode_get(sd->obj, source);
         const resize_info *ri = _resize_info_get(sd->obj, sd->rot, mode);
@@ -4315,7 +4348,7 @@ _elm_win_frame_cb_resize_hide(void *data,
    if (sd->resizing) return;
 
 #ifdef HAVE_ELEMENTARY_WL2
-   if (sd->pointer.obj)
+   if (_elm_win_softcursor_get(sd))
      elm_widget_theme_object_set(sd->obj, sd->pointer.obj,
                            "pointer", "base", "default");
 #endif
@@ -4589,6 +4622,21 @@ _elm_object_part_cursor_set(Evas_Object *obj, Evas_Object *edj,
    elm_object_sub_cursor_set(sub, obj, cursor);
 }
 
+static void
+_elm_win_frame_resize_cursors_set(Efl_Ui_Win_Data *sd)
+{
+   const resize_info *infos = _resize_infos;
+
+   if ((!sd->frame_obj) || (_elm_win_softcursor_get(sd))) return;
+   if (elm_widget_is_legacy(sd->obj)) infos = _resize_infos_legacy;
+
+   for (size_t k = 0; k < EINA_C_ARRAY_LENGTH(_resize_infos); k++)
+     {
+        const resize_info *ri = _resize_info_get(sd->obj, sd->rot, infos[k].mode);
+        _elm_object_part_cursor_set(sd->obj, sd->frame_obj, infos[k].source, ri->cursor);
+     }
+}
+
 static char *
 _efl_system_theme_path_get(void)
 {
@@ -4780,25 +4828,7 @@ _elm_win_frame_add(Efl_Ui_Win_Data *sd, const char *element, const char *style)
             _elm_win_frame_cb_menu, obj);
      }
 
-   if (!sd->pointer.obj)
-     {
-        if (elm_widget_is_legacy(obj))
-          {
-             for (size_t k = 0; k < EINA_C_ARRAY_LENGTH(_resize_infos_legacy); k++)
-               {
-                  const resize_info *ri = &_resize_infos_legacy[k];
-                  _elm_object_part_cursor_set(obj, sd->frame_obj, ri->source, ri->cursor);
-               }
-          }
-        else
-          {
-             for (size_t k = 0; k < EINA_C_ARRAY_LENGTH(_resize_infos); k++)
-               {
-                  const resize_info *ri = &_resize_infos[k];
-                  _elm_object_part_cursor_set(obj, sd->frame_obj, ri->source, ri->cursor);
-               }
-          }
-     }
+   _elm_win_frame_resize_cursors_set(sd);
 
    if (sd->title)
      {
