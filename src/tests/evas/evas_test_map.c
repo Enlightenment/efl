@@ -2181,6 +2181,72 @@ EFL_START_TEST(evas_object_map_clip_set)
 }
 EFL_END_TEST
 
+/* A member which changed while hidden must still be seen once shown, by the
+ * opaque map surface of its smart object and by the proxies of it. */
+EFL_START_TEST(evas_object_map_show_member_changed_while_hidden)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *group, *proxy;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas_Map *map;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 40, 40);
+   evas_object_show(group);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_resize(obj, 30, 30);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, 0, 0, 40, 40, 0);
+   evas_map_alpha_set(map, EINA_FALSE);
+   evas_object_map_set(group, map);
+   evas_object_map_enable_set(group, EINA_TRUE);
+   evas_map_free(map);
+
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, group);
+   evas_object_move(proxy, 50, 50);
+   evas_object_resize(proxy, 40, 40);
+   evas_object_show(proxy);
+   ecore_evas_manual_render(ee);
+
+   evas_object_hide(obj);
+   ecore_evas_manual_render(ee);
+   evas_object_resize(obj, 20, 20);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(10 * 100) + 10], 0xff000000);
+   ck_assert_uint_eq(pixels[(60 * 100) + 60], 0xff000000);
+
+   evas_object_show(obj);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(10 * 100) + 10], 0xffff0000);
+   ck_assert_uint_eq(pixels[(60 * 100) + 60], 0xffff0000);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2214,4 +2280,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_alpha_on_after_translucent_draw);
    tcase_add_test(tc, evas_object_map_restack);
    tcase_add_test(tc, evas_object_map_clip_set);
+   tcase_add_test(tc, evas_object_map_show_member_changed_while_hidden);
 }

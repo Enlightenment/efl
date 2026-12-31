@@ -1972,6 +1972,11 @@ _show(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj)
    EINA_COW_STATE_WRITE_END(obj, state_write, cur);
 
    evas_object_change(eo_obj, obj);
+   /* A hidden member of a mapped smart object stays marked as changed, as
+    * nothing redraws the surface holding it: the change above then stops at
+    * it, and its parent has to be told here. */
+   if (obj->smart.parent && !obj->prev->visible)
+     evas_object_change(obj->smart.parent, obj->smart.parent_object_data);
    evas_object_clip_dirty(eo_obj, obj);
    if (!(obj->layer->evas->is_frozen))
      {
