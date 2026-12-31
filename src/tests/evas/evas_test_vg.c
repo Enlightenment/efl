@@ -3510,6 +3510,69 @@ EFL_START_TEST(evas_vg_mask_stack_loop)
 }
 EFL_END_TEST
 
+// A mask which contains what it masks means nothing either, and setting it, or
+// moving a group into its mask, has to end as well.
+EFL_START_TEST(evas_vg_mask_contains_what_it_masks)
+{
+   const Efl_Gfx_Vg_Composite_Method matte =
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA;
+   Eo *vg, *root, *group, *mask, *other, *other_mask;
+   unsigned int *frame;
+   Ecore_Evas *ee;
+   int i;
+
+   for (i = 0; i < 4; i++)
+     {
+        ee = _grad_ecore_evas_new();
+        _black_background_add(ecore_evas_get(ee));
+        vg = evas_object_vg_add(ecore_evas_get(ee));
+        evas_object_geometry_set(vg, 0, 0, 128, 128);
+        evas_object_show(vg);
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+        efl_canvas_vg_object_root_node_set(vg, root);
+        _mask_rect_add(root, 100, 100, 20, 20);
+        mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        _mask_rect_add(mask, 0, 0, 40, 64);
+        switch (i)
+          {
+           case 0: // directly
+              group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, mask);
+              efl_canvas_vg_node_comp_method_set(group, mask, matte);
+              break;
+
+           case 1: // two levels down
+              group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, mask);
+              group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, group);
+              efl_canvas_vg_node_comp_method_set(group, mask, matte);
+              break;
+
+           case 2: // once it was drawn
+              group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+              efl_canvas_vg_node_comp_method_set(group, mask, matte);
+              free(_grad_frame(ee));
+              efl_parent_set(group, mask);
+              break;
+
+           default: // through another mask
+              other_mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+              _mask_rect_add(other_mask, 20, 0, 40, 64);
+              group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, mask);
+              other = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, other_mask);
+              _mask_rect_add(other, 0, 0, 64, 64);
+              efl_canvas_vg_node_comp_method_set(group, other_mask, matte);
+              efl_canvas_vg_node_comp_method_set(other, mask, matte);
+              break;
+          }
+        _mask_rect_add(group, 0, 0, 64, 64);
+
+        frame = _grad_frame(ee);
+        ck_assert(_mask_white(frame[(110 * 128) + 110]));
+        free(frame);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 // An image without transformation is stretched over what is drawn, also in a
 // mask outside of the tree: that area must then not shrink to the object.
 EFL_START_TEST(evas_vg_stretched_image_in_a_mask)
@@ -3621,6 +3684,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_content_slides_into_object);
    tcase_add_test(tc, evas_vg_intersect_mask_of_another_object);
    tcase_add_test(tc, evas_vg_mask_stack_loop);
+   tcase_add_test(tc, evas_vg_mask_contains_what_it_masks);
    tcase_add_test(tc, evas_vg_stretched_image_in_a_mask);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);

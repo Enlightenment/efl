@@ -34,7 +34,8 @@ _invalidate_cb(void *data EINA_UNUSED, const Efl_Event *event)
 }
 
 /* In a GL mask surface, the shapes of a stacked mask are combined by the
- * engine with what is drawn before them, according to @p combine. */
+ * engine with what is drawn before them, according to @p combine.  @p masked
+ * is the group whose mask applies to them, if any. */
 static void
 _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
            Ector_Surface *ector, void *engine, void *output,
@@ -63,7 +64,10 @@ _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
      {
         Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
 
-        if (combine) ector_software_surface_gl_comp_set(ector, NULL, combine);
+        // A quad takes a mask or a combination: adding is what it does anyway.
+        if (combine &&
+            !(masked && (combine == EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)))
+          ector_software_surface_gl_comp_set(ector, NULL, combine);
         else _evas_vg_gl_mask_set(ector, masked);
         ENFN->ector_renderer_draw(engine, output, context, nd->renderer, NULL, EINA_FALSE);
      }
@@ -106,6 +110,110 @@ _mask_stack_flag(Efl_VG *mask)
      }
 }
 
+/* A matte, or a method applied to content as one. */
+static inline Eina_Bool
+_method_is_matte(Efl_Gfx_Vg_Composite_Method method)
+{
+   return ((method == EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA) ||
+           (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT));
+}
+
+/* A mask may be shared, be masked by what it masks, or contain it: a walk
+ * through the masks has a number, and enters a container once. */
+static unsigned int _mask_walk = 0;
+
+static inline Eina_Bool
+_mask_walk_enter(Efl_Canvas_Vg_Container_Data *pd, unsigned int walk)
+{
+   if (pd->mask_walk == walk) return EINA_FALSE;
+   pd->mask_walk = walk;
+   return EINA_TRUE;
+}
+
+/* The group whose GL mask also applies to what @p user takes from its mask pd,
+ * which a matte of its own would otherwise replace.  What applies to a mask is
+ * what applies to what it masks, wherever it is in the tree.  A mask shared by
+ * several groups has one surface for all of them, and none. */
+static Efl_Canvas_Vg_Container_Data *
+_outer_masked_get(const Efl_Canvas_Vg_Container_Data *pd, Efl_VG *user)
+{
+   const unsigned int walk = ++_mask_walk;
+   Efl_VG *node = user;
+
+   if (eina_list_count(pd->comp.src) != 1) return NULL;
+   while (node && efl_isa(node, MY_CLASS))
+     {
+        Efl_Canvas_Vg_Container_Data *cd = efl_data_scope_get(node, MY_CLASS);
+
+        if (!_mask_walk_enter(cd, walk)) return NULL;
+        if (cd->comp.src)
+          {
+             if (eina_list_count(cd->comp.src) != 1) return NULL;
+             node = eina_list_data_get(cd->comp.src);
+             cd = efl_data_scope_get(node, MY_CLASS);
+             if (!_method_is_matte(_evas_vg_mask_method_get(cd))) return NULL;
+             continue;
+          }
+        node = efl_parent_get(node);
+        if ((!node) || (!efl_isa(node, MY_CLASS))) break;
+        cd = efl_data_scope_get(node, MY_CLASS);
+        if (_evas_vg_masked_get(cd, NULL)) return cd;
+     }
+   return NULL;
+}
+
+static Eina_Bool _nested_masks_flag(Efl_Canvas_Vg_Container_Data *pd,
+                                    Eina_Bool notify, unsigned int walk);
+
+/* The masks of pd and of what is inside of it carry the masks around them:
+ * flag them to be built again, along with the way down to them.  With
+ * @p notify, outside of a render, their users and parents are told too. */
+static Eina_Bool
+_masks_flag(Efl_VG *node, Eina_Bool notify, unsigned int walk)
+{
+   Efl_Canvas_Vg_Container_Data *cd = efl_data_scope_get(node, MY_CLASS);
+   Efl_Canvas_Vg_Node_Data *nd;
+   Eina_Bool found;
+
+   found = _nested_masks_flag(cd, notify, walk);
+   if (cd->comp_target && (cd->comp.method != EFL_GFX_VG_COMPOSITE_METHOD_NONE))
+     {
+        nd = efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_NODE_CLASS);
+        _nested_masks_flag(efl_data_scope_get(cd->comp_target, MY_CLASS),
+                           notify, walk);
+        if (notify) efl_canvas_vg_node_change(cd->comp_target);
+        else nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+        found = EINA_TRUE;
+     }
+   if (found && (!notify))
+     {
+        nd = efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
+        nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+     }
+   return found;
+}
+
+static Eina_Bool
+_nested_masks_flag(Efl_Canvas_Vg_Container_Data *pd, Eina_Bool notify,
+                   unsigned int walk)
+{
+   Eina_Bool found = EINA_FALSE;
+   Efl_VG *child;
+   Eina_List *l;
+
+   if (!_mask_walk_enter(pd, walk)) return EINA_FALSE;
+   EINA_LIST_FOREACH(pd->children, l, child)
+     {
+        Efl_Canvas_Vg_Container_Data *cd;
+
+        if (!efl_isa(child, MY_CLASS)) continue;
+        cd = efl_data_scope_get(child, MY_CLASS);
+        if (cd->comp.src) continue;
+        if (_masks_flag(child, notify, walk)) found = EINA_TRUE;
+     }
+   return found;
+}
+
 static Ector_Buffer *
 _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
               Efl_Canvas_Vg_Node* comp_target,
@@ -126,6 +234,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    const Eina_Rect area = od->render_area;
    const Eina_Matrix3 *passed = ptransform;
    int passed_opacity = p_opacity;
+   Efl_Canvas_Vg_Container_Data *outer = NULL;
    Eina_Matrix3 transform;
    Eina_List *stack;
    Efl_VG *stacked;
@@ -261,10 +370,14 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         evas_common_draw_context_set_render_op(dc, _EVAS_RENDER_COPY);
         evas_common_draw_context_set_color(dc, 255, 255, 255, 255);
 
+        if (_method_is_matte(comp_method))
+          outer = _outer_masked_get(pd, eina_list_data_get(pd->comp.src));
+
         if (ENFN->ector_begin(ENC, mask_surface, dc, surface, 0, 0, EINA_FALSE))
           {
              _draw_comp(obj, comp_target, surface, engine, mask_surface, context,
-                        NULL, EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+                        outer, EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+             pd->comp.generation++;
              // Without a surface, the method tells what the stack starts from.
              // Only a stacked mask among the children is drawn: without one,
              // there is nothing to take away from a full mask.
@@ -445,6 +558,19 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
      {
         Efl_Canvas_Vg_Object_Data *od = efl_data_scope_get(vg_pd->object, EFL_CANVAS_VG_OBJECT_CLASS);
         od->sync_render = EINA_TRUE;
+     }
+
+   // The masks inside of a masked group are drawn under its mask.
+   if (pd->comp_target)
+     {
+        Efl_Canvas_Vg_Container_Data *mask_pd =
+           efl_data_scope_get(pd->comp_target, MY_CLASS);
+
+        if (pd->comp.mask_generation != mask_pd->comp.generation)
+          {
+             pd->comp.mask_generation = mask_pd->comp.generation;
+             _nested_masks_flag(pd, EINA_FALSE, ++_mask_walk);
+          }
      }
 
    EINA_LIST_FOREACH(pd->children, l, child)
@@ -725,6 +851,7 @@ _efl_canvas_vg_container_efl_canvas_vg_node_comp_method_set(Eo *obj,
    efl_canvas_vg_node_change(obj);
    /* A mask that was drawn before is only built again when flagged. */
    efl_canvas_vg_node_change(target);
+   _masks_flag(obj, EINA_TRUE, ++_mask_walk);
 }
 
 static void
@@ -736,6 +863,9 @@ _efl_canvas_vg_container_efl_object_parent_set(Eo *obj,
 
    Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(obj, EFL_CANVAS_VG_NODE_CLASS);
    efl_canvas_vg_container_vg_obj_update(obj, nd);
+   /* Moved into or out of a masked group. */
+   if (parent && efl_isa(parent, MY_CLASS))
+     _masks_flag(obj, EINA_TRUE, ++_mask_walk);
 }
 
 EOLIAN static Efl_VG *

@@ -3223,6 +3223,234 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_stack_edges)
 }
 EFL_END_TEST
 
+/* A masked group inside of a masked group is under both masks, when its own is
+ * a matte or only adds. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_nested_groups)
+{
+   static const Efl_Gfx_Vg_Composite_Method add =
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD;
+   static const Efl_Gfx_Vg_Composite_Method outers[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA,
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE,
+   };
+   static const int points[][2] = { { 80, 40 }, { 30, 75 }, { 50, 40 }, { 15, 15 } };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *group, *inner, *outer_mask, *mask, *content, *first, *second, *shape;
+   unsigned int i, p;
+   int stack;
+
+   READBACK_OR_RETURN();
+   if (_span_path_off()) return;
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(outers); i++)
+     for (stack = 0; stack < 2; stack++)
+       {
+          vg = _vg_add(c, &root);
+          outer_mask = evas_vg_container_add(root);
+          shape = _vg_shape_add(outer_mask, 40, 10, 60, 60, 0x00ffffffu, 0);
+          group = evas_vg_container_add(root);
+          efl_canvas_vg_node_comp_method_set(group, outer_mask, outers[i]);
+          if (stack)
+            {
+               _vg_mask_stack_add(group, &content, &first, &second, &add);
+               _vg_mask_shape_add(first, 20, 20, 40, 60, 255);
+               inner = content;
+            }
+          else
+            {
+               mask = evas_vg_container_add(group);
+               _vg_mask_shape_add(mask, 20, 20, 40, 60, 255);
+               inner = evas_vg_container_add(group);
+               efl_canvas_vg_node_comp_method_set(inner, mask, outers[0]);
+            }
+          _vg_shape_add(inner, 10, 10, 100, 80, RED, 0);
+          /* then drawn again for a change of the outer mask alone */
+          for (p = 0; p < 2; p++)
+            {
+               const int dx = p * 20;
+               unsigned int q;
+
+               if (p)
+                 {
+                    evas_vg_shape_reset(shape);
+                    evas_vg_shape_append_rect(shape, 40 + dx, 10, 60, 60, 0, 0);
+                 }
+               _render(c);
+               ck_assert_uint_eq(c->held_count, 1);
+               for (q = 0; q < EINA_C_ARRAY_LENGTH(points); q++)
+                 {
+                    const int x = points[q][0], y = points[q][1];
+                    int in_outer = (x >= 40 + dx) && (x < 100 + dx) &&
+                       (y >= 10) && (y < 70);
+                    const int in_inner = (x >= 20) && (x < 60) &&
+                       (y >= 20) && (y < 80);
+
+                    if (i) in_outer = !in_outer;
+                    ck_assert_msg(_pixel_masked_is(c->held[0], x, y,
+                                                   in_outer && in_inner),
+                                  "outer %d, stack %d, moved %d", outers[i], stack, dx);
+                 }
+               _held_release_all(c);
+            }
+          evas_object_del(vg);
+       }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The tree of evas_test_gl_drm_vg_mask_nested_tree: a mask from 0 to 40 around
+ * a group masked from 20 to 64. */
+static void
+_vg_nested_tree_add(Evas_Vg_Node *root, Evas_Vg_Node **outer,
+                    Evas_Vg_Node **inner, Evas_Vg_Node **outer_mask)
+{
+   Evas_Vg_Node *mask;
+
+   *outer_mask = evas_vg_container_add(root);
+   _vg_shape_add(*outer_mask, 0, 0, 40, 64, 0x00ffffffu, 0);
+   *outer = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(*outer, *outer_mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   *inner = evas_vg_container_add(*outer);
+   mask = evas_vg_container_add(*outer);
+   _vg_shape_add(mask, 20, 0, 44, 64, 0x00ffffffu, 0);
+   efl_canvas_vg_node_comp_method_set(*inner, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(*inner, 0, 0, 64, 64, RED, 0);
+}
+
+/* The mask around a nested group is kept by a duplicate of the tree, and no
+ * longer applies once it is removed or the group is moved out of it.  A mask
+ * which is inside of what it masks does not take itself as its outer mask. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_nested_tree)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *outer, *inner, *outer_mask, *dup, *group, *mask,
+      *masked, *inner_mask;
+
+   READBACK_OR_RETURN();
+   if (_span_path_off()) return;
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+#define CHECK_NESTED(a, b, d) \
+   do { \
+      _render(c); \
+      ck_assert_uint_eq(c->held_count, 1); \
+      ck_assert(_pixel_is(c->held[0], 10, 30, a)); \
+      ck_assert(_pixel_is(c->held[0], 30, 30, b)); \
+      ck_assert(_pixel_is(c->held[0], 50, 30, d)); \
+      _held_release_all(c); \
+   } while (0)
+
+   /* A mask inside of its group once duplicated, as the SVG loader shows a
+    * clip path with a clip path */
+   vg = _vg_add(c, &root);
+   group = evas_vg_container_add(root);
+   _vg_shape_add(group, 0, 0, 64, 64, RED, 0);
+   mask = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(group, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   masked = evas_vg_container_add(mask);
+   _vg_shape_add(masked, 0, 0, 40, 64, 0x00ffffffu, 0);
+   inner_mask = evas_vg_container_add(mask);
+   _vg_shape_add(inner_mask, 20, 0, 44, 64, 0x00ffffffu, 0);
+   efl_canvas_vg_node_comp_method_set(masked, inner_mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   dup = efl_duplicate(root);
+   evas_object_vg_root_node_set(vg, dup);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 10, 30, BLUE));
+   ck_assert(_pixel_is(c->held[0], 30, 30, RED));
+   _held_release_all(c);
+   evas_object_del(vg);
+   efl_unref(dup);
+
+   vg = _vg_add(c, &root);
+   _vg_nested_tree_add(root, &outer, &inner, &outer_mask);
+   dup = efl_duplicate(root);
+   evas_object_vg_root_node_set(vg, dup);
+   CHECK_NESTED(BLUE, RED, BLUE);
+   evas_object_del(vg);
+   efl_unref(dup);
+
+   vg = _vg_add(c, &root);
+   _vg_nested_tree_add(root, &outer, &inner, &outer_mask);
+   CHECK_NESTED(BLUE, RED, BLUE);
+   efl_parent_set(inner, root);
+   CHECK_NESTED(BLUE, RED, RED);
+   efl_parent_set(inner, outer);
+   CHECK_NESTED(BLUE, RED, BLUE);
+   /* the mask, not used anymore, is drawn as the rest of the tree */
+   efl_canvas_vg_node_comp_method_set(outer, NULL,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+   efl_gfx_entity_visible_set(outer_mask, EINA_FALSE);
+   CHECK_NESTED(BLUE, RED, RED);
+   evas_object_del(vg);
+
+   /* a masked group in a mask which is inside of its group */
+   vg = _vg_add(c, &root);
+   group = evas_vg_container_add(root);
+   _vg_shape_add(group, 0, 0, 64, 64, RED, 0);
+   mask = evas_vg_container_add(group);
+   efl_canvas_vg_node_comp_method_set(group, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   masked = evas_vg_container_add(mask);
+   _vg_shape_add(masked, 0, 0, 40, 64, 0x00ffffffu, 0);
+   inner_mask = evas_vg_container_add(mask);
+   _vg_shape_add(inner_mask, 20, 0, 44, 64, 0x00ffffffu, 0);
+   efl_canvas_vg_node_comp_method_set(masked, inner_mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 10, 30, BLUE));
+   ck_assert(_pixel_is(c->held[0], 30, 30, RED));
+   _held_release_all(c);
+   evas_object_del(vg);
+
+#undef CHECK_NESTED
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A root masked by its child, which it masks as well, has no outer mask to
+ * find: drawing it has to end. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_loop)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *child;
+
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+   vg = _vg_add(c, &root);
+   child = evas_vg_container_add(root);
+   _vg_shape_add(child, 0, 0, 40, 64, 0x00ffffffu, 0);
+   _vg_shape_add(root, 0, 0, 64, 64, RED, 0);
+   efl_canvas_vg_node_comp_method_set(root, child,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   efl_canvas_vg_node_comp_method_set(child, root,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _render(c);
+   evas_object_del(vg);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 /* A mask lets through the pixels it covers, not their neighbours. */
 EFL_START_TEST(evas_test_gl_drm_vg_mask_edges)
 {
@@ -3592,6 +3820,9 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_stack);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_stack_edges);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_nested_groups);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_nested_tree);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_loop);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_object_resize);
    tcase_add_test(tc, evas_test_gl_drm_vg_nothing_left);

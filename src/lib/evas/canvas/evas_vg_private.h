@@ -100,6 +100,8 @@ typedef struct _Vg_Composite
    Eina_Size2D gl_failed;                  //Object size without a mask surface
    Eina_Matrix3 transform;                 //Passed down by the parents of what was
    Eina_List *src;                         //Composite Sources
+   unsigned int generation;                //Counts the builds of gl_surface
+   unsigned int mask_generation;           //Build of the mask last seen
    Efl_Gfx_Vg_Composite_Method method;     //Composite Method
    int opacity;                            //Passed down like transform
 } Vg_Comp;
@@ -121,6 +123,8 @@ struct _Efl_Canvas_Vg_Container_Data
         unsigned int length;                //blend buffer data size
         unsigned int stride;                //blend buffer stride
    } blend;
+
+   unsigned int mask_walk;          //Last walk through the masks to come here
 };
 
 struct _Efl_Canvas_Vg_Gradient_Data
