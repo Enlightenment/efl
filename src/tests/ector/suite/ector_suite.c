@@ -36,9 +36,6 @@ static const Efl_Test_Case etc[] = {
 
 SUITE_INIT(ector)
 {
-   /* The efl.gfx symbols are weak: without a call into libefl, --as-needed
-    * drops it and they are NULL. */
-   __efl_internal_init();
    ck_assert_int_eq(ector_init(), 1);
 }
 
