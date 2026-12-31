@@ -2475,6 +2475,63 @@ EFL_START_TEST(evas_object_map_smart_clip_unchanged)
 }
 EFL_END_TEST
 
+/* An opaque mapped image only covers what its clipper lets through. */
+EFL_START_TEST(evas_object_map_clipped_opaque_image)
+{
+   const unsigned int *pixels;
+   unsigned int data[16 * 16];
+   Evas_Object *bg, *img, *clip;
+   Ecore_Evas *ee;
+   Evas_Map *map;
+   Evas *e;
+   int i;
+
+   for (i = 0; i < 16 * 16; i++)
+     {
+        data[i] = 0xffff0000;
+     }
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_alpha_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   clip = evas_object_rectangle_add(e);
+   evas_object_resize(clip, 30, 30);
+   evas_object_show(clip);
+
+   img = evas_object_image_filled_add(e);
+   evas_object_image_size_set(img, 16, 16);
+   evas_object_image_alpha_set(img, EINA_FALSE);
+   evas_object_image_data_copy_set(img, data);
+   evas_object_move(img, 10, 10);
+   evas_object_resize(img, 40, 40);
+   evas_object_clip_set(img, clip);
+   evas_object_show(img);
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_object(map, img);
+   evas_object_map_set(img, map);
+   evas_object_map_enable_set(img, EINA_TRUE);
+   evas_map_free(map);
+
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(20 * 100) + 20], 0xffff0000);
+   ck_assert_uint_eq(pixels[(20 * 100) + 40], 0xff0000ff);
+   ck_assert_uint_eq(pixels[(40 * 100) + 20], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2512,4 +2569,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_unset);
    tcase_add_test(tc, evas_object_map_smart_clip_set);
    tcase_add_test(tc, evas_object_map_smart_clip_unchanged);
+   tcase_add_test(tc, evas_object_map_clipped_opaque_image);
 }

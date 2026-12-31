@@ -2817,6 +2817,16 @@ _evas_render_cutout_add(Evas_Public_Data *evas, void *context,
                                      oo->cur->geometry.h);
                   if ((cow <= 0) || (coh <= 0)) return;
                }
+             /* the cached clip of a mapped object leaves its clipper out */
+             if (obj->cur->clipper)
+               {
+                  RECTS_CLIP_TO_RECT(cox, coy, cow, coh,
+                                     obj->cur->clipper->cur->cache.clip.x,
+                                     obj->cur->clipper->cur->cache.clip.y,
+                                     obj->cur->clipper->cur->cache.clip.w,
+                                     obj->cur->clipper->cur->cache.clip.h);
+                  if ((cow <= 0) || (coh <= 0)) return;
+               }
           }
      }
    else if (obj->func->get_opaque_rect)
