@@ -2917,6 +2917,127 @@ EFL_START_TEST(evas_object_map_proxy_of_empty_static_clipper)
 }
 EFL_END_TEST
 
+/* A proxy follows changes of a smart object which no member of it shows:
+ * its size, and a member leaving. */
+EFL_START_TEST(evas_object_map_proxy_of_changing_smart)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *red, *green, *group, *proxy;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 40, 40);
+   evas_object_show(group);
+
+   red = evas_object_rectangle_add(e);
+   evas_object_color_set(red, 255, 0, 0, 255);
+   evas_object_resize(red, 20, 20);
+   evas_object_smart_member_add(red, group);
+   evas_object_show(red);
+
+   green = evas_object_rectangle_add(e);
+   evas_object_color_set(green, 0, 255, 0, 255);
+   evas_object_move(green, 20, 20);
+   evas_object_resize(green, 20, 20);
+   evas_object_smart_member_add(green, group);
+   evas_object_show(green);
+
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, group);
+   evas_object_move(proxy, 50, 50);
+   evas_object_resize(proxy, 40, 40);
+   evas_object_show(proxy);
+   ecore_evas_manual_render(ee);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(55 * 100) + 55], 0xffff0000);
+   ck_assert_uint_eq(pixels[(75 * 100) + 75], 0xff00ff00);
+
+   /* half the width: the red member now fills the proxy across */
+   evas_object_resize(group, 20, 40);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(55 * 100) + 85], 0xffff0000);
+
+   evas_object_smart_member_del(red);
+   evas_object_hide(red);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(55 * 100) + 55], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+/* A hidden member shows nowhere, so changing it leaves a proxy alone, even
+ * when the surface of its mapped smart object is not drawn on screen. */
+EFL_START_TEST(evas_object_map_proxy_of_hidden_member_change)
+{
+   Evas_Object *group, *shown, *hidden, *proxy;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int area = 0, i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_move(group, 200, 0);
+   evas_object_resize(group, 40, 40);
+   evas_object_show(group);
+
+   shown = evas_object_rectangle_add(e);
+   evas_object_move(shown, 200, 0);
+   evas_object_resize(shown, 40, 40);
+   evas_object_smart_member_add(shown, group);
+   evas_object_show(shown);
+
+   hidden = evas_object_rectangle_add(e);
+   evas_object_move(hidden, 200, 0);
+   evas_object_resize(hidden, 10, 10);
+   evas_object_smart_member_add(hidden, group);
+   _surface_map_set(group, 200, 0, 40);
+
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, group);
+   evas_object_resize(proxy, 40, 40);
+   evas_object_show(proxy);
+   for (i = 0; i < 3; i++)
+     ecore_evas_manual_render(ee);
+
+   evas_event_callback_add(e, EVAS_CALLBACK_RENDER_POST, _redrawn_area_count,
+                           &area);
+   for (i = 0; i < 4; i++)
+     {
+        evas_object_color_set(hidden, i, 0, 0, 255);
+        ecore_evas_manual_render(ee);
+     }
+   ck_assert_int_eq(area, 0);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2961,4 +3082,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_join_smart_member_area);
    tcase_add_test(tc, evas_object_map_join_idle_empty_smart);
    tcase_add_test(tc, evas_object_map_proxy_of_empty_static_clipper);
+   tcase_add_test(tc, evas_object_map_proxy_of_changing_smart);
+   tcase_add_test(tc, evas_object_map_proxy_of_hidden_member_change);
 }

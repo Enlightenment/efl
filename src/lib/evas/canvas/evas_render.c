@@ -535,6 +535,23 @@ _evas_render_clippers_pre_render_reset(Evas_Object_Protected_Data *obj)
      }
 }
 
+/* A smart object may change with none of its members doing so, as when it is
+ * resized or one leaves it. The change of a hidden member does not count. */
+static Eina_Bool
+_evas_render_proxy_source_changed(Evas_Object_Protected_Data *obj)
+{
+   Eina_Bool changed;
+
+   if (!obj->smart.smart) return EINA_TRUE;
+   changed = obj->map_surface_stale || obj->changed_map ||
+      memcmp(&obj->cur->geometry, &obj->prev->geometry,
+             sizeof(obj->cur->geometry)) ||
+      evas_object_smart_changed_get(obj);
+   /* without a map to draw, nothing else brings the flag down */
+   if (!_evas_render_has_map(obj)) obj->map_surface_stale = EINA_FALSE;
+   return changed;
+}
+
 static void
 _evas_render_phase1_direct(Evas_Public_Data *e,
                            Eina_Inarray *active_objects,
@@ -583,23 +600,21 @@ _evas_render_phase1_direct(Evas_Public_Data *e,
              if (obj->proxy->redraw || obj->mask->redraw)
                _evas_render_prev_cur_clip_cache_add(e, obj);
 
-             if (!obj->smart.smart || evas_object_smart_changed_get(obj))
+             /* proxy sources */
+             if (obj->proxy->proxies && _evas_render_proxy_source_changed(obj))
                {
-                  /* proxy sources */
-                  if (obj->proxy->proxies)
-                    {
-                       EINA_COW_WRITE_BEGIN(evas_object_proxy_cow, obj->proxy,
-                                            Evas_Object_Proxy_Data, proxy_write)
-                          proxy_write->redraw = EINA_TRUE;
-                       EINA_COW_WRITE_END(evas_object_proxy_cow, obj->proxy,
-                                          proxy_write);
-                       _evas_proxy_redraw_set(e, obj, EINA_TRUE);
-                    }
-
-                  /* clipper objects (image masks) */
-                  if (_evas_render_object_is_mask(obj))
-                    _evas_mask_redraw_set(e, obj);
+                  EINA_COW_WRITE_BEGIN(evas_object_proxy_cow, obj->proxy,
+                                       Evas_Object_Proxy_Data, proxy_write)
+                     proxy_write->redraw = EINA_TRUE;
+                  EINA_COW_WRITE_END(evas_object_proxy_cow, obj->proxy,
+                                     proxy_write);
+                  _evas_proxy_redraw_set(e, obj, EINA_TRUE);
                }
+
+             /* clipper objects (image masks) */
+             if (_evas_render_object_is_mask(obj) &&
+                 (!obj->smart.smart || evas_object_smart_changed_get(obj)))
+               _evas_mask_redraw_set(e, obj);
 
              _evas_object_gfx_mapping_update(obj);
 
@@ -3988,7 +4003,10 @@ evas_render_updates_internal(Evas *eo_e,
 
              smart_parent = efl_data_scope_get(obj->smart.parent,
                                               EFL_CANVAS_OBJECT_CLASS);
-             evas_object_change(obj->smart.parent, smart_parent);
+             if (!obj->cur->visible && !obj->prev->visible)
+               _evas_object_hidden_member_change(smart_parent, smart_parent);
+             else
+               evas_object_change(obj->smart.parent, smart_parent);
              /* render cache must be invalidated to correctly render subobj on next pass */
              evas_object_smart_render_cache_clear(obj->smart.parent);
           }

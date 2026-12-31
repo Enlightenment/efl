@@ -1182,6 +1182,8 @@ void evas_object_update_bounding_box(Evas_Object *obj, Evas_Object_Protected_Dat
 void evas_object_inject(Evas_Object *obj, Evas_Object_Protected_Data *pd, Evas *e);
 void evas_object_release(Evas_Object *obj, Evas_Object_Protected_Data *pd, int clean_layer);
 void evas_object_change(Evas_Object *obj, Evas_Object_Protected_Data *pd);
+void _evas_object_hidden_member_change(Evas_Object_Protected_Data *ancestor,
+                                       Evas_Object_Protected_Data *parent);
 void _evas_input_cause_change(Evas_Public_Data *e);
 void _evas_input_cause_render_take(Evas_Public_Data *e);
 void _evas_input_cause_free(Evas_Public_Data *e);

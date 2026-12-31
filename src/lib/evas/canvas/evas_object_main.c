@@ -534,7 +534,7 @@ evas_object_free(Evas_Object_Protected_Data *obj, Eina_Bool clean_layer)
 
 /* A change to a member which is not shown leaves the map surfaces holding it
  * as they are: walk up to the ancestors, then put their stale flags back. */
-static void
+void
 _evas_object_hidden_member_change(Evas_Object_Protected_Data *ancestor,
                                   Evas_Object_Protected_Data *parent)
 {
