@@ -266,7 +266,7 @@ _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
    Span_Data *sd = (Span_Data *)(user_data);
    src_fetch fetchfunc = NULL;
    unsigned int buffer[BLEND_GRADIENT_BUFFER_SIZE], *target, *destbuffer;
-   int length, l;
+   int length, l, x;
    const int pix_stride = sd->raster_buffer->stride / 4;
 
    // FIXME: Get the proper composition function using ,color, ECTOR_OP etc.
@@ -284,13 +284,14 @@ _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
      {
         target = destbuffer + ((pix_stride * spans->y) + spans->x);
         length = spans->len;
+        x = spans->x;
         while (length)
           {
              l = MIN(length, BLEND_GRADIENT_BUFFER_SIZE);
-             //FIXME: span->x must have adding an offset as much as subtracted length...
-             fetchfunc(buffer, sd, spans->y, spans->x, l);
+             fetchfunc(buffer, sd, spans->y, x, l);
              comp_func(target, buffer, l, sd->mul_col, spans->coverage);
              target += l;
+             x += l;
              length -= l;
           }
         ++spans;

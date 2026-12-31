@@ -590,6 +590,71 @@ EFL_START_TEST(ector_software_gradient_empty_stops)
 }
 EFL_END_TEST
 
+// A span wider than the buffer a gradient is fetched into is fetched in pieces,
+// each of which has to take up where the last one stopped.
+EFL_START_TEST(ector_software_gradient_wide_span)
+{
+   enum { WIDE = 5000, HIGH = 2 };
+   static const Eina_Rectangle whole = { 0, 0, WIDE, HIGH };
+   static const Eina_Rectangle pieces[] = {
+      { 0, 0, 2000, HIGH }, { 2000, 0, 2000, HIGH }, { 4000, 0, 1000, HIGH }
+   };
+   const Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, 255, 0, 0, 255 },
+      { 1.0, 0, 255, 255, 255 }
+   };
+   static uint32_t pixels[WIDE * HIGH], expected[WIDE * HIGH];
+   Ector_Renderer *shape, *fill;
+   Ector_Surface *surface;
+   Eina_Array *clips;
+   unsigned int i;
+   int x, shift;
+
+   surface = efl_add_ref(ECTOR_SOFTWARE_SURFACE_CLASS, NULL);
+   ck_assert(ector_buffer_pixels_set(surface, pixels, WIDE, HIGH, 0,
+                                     EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE));
+   fill = ector_surface_renderer_factory_new(surface, ECTOR_RENDERER_GRADIENT_LINEAR_MIXIN);
+   efl_gfx_gradient_stop_set(fill, EINA_SLICE_C_ARRAY(stops));
+   efl_gfx_gradient_linear_start_set(fill, 0, 0);
+   efl_gfx_gradient_linear_end_set(fill, WIDE, 0);
+   ector_renderer_prepare(fill);
+   shape = ector_surface_renderer_factory_new(surface, ECTOR_RENDERER_SHAPE_MIXIN);
+   efl_gfx_path_append_rect(shape, 0, 0, WIDE, HIGH, 0, 0);
+   ector_renderer_shape_fill_set(shape, fill);
+   ector_renderer_visibility_set(shape, EINA_TRUE);
+   ector_renderer_prepare(shape);
+
+   clips = eina_array_new(4);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(pieces); i++)
+     {
+        eina_array_push(clips, &pieces[i]);
+     }
+   ck_assert(ector_renderer_draw(shape, EFL_GFX_RENDER_OP_BLEND, clips, 0xffffffff));
+   memcpy(expected, pixels, sizeof(pixels));
+
+   memset(pixels, 0, sizeof(pixels));
+   eina_array_clean(clips);
+   eina_array_push(clips, &whole);
+   ck_assert(ector_renderer_draw(shape, EFL_GFX_RENDER_OP_BLEND, clips, 0xffffffff));
+   for (x = 0; x < (WIDE * HIGH); x++)
+     {
+        for (shift = 0; shift < 32; shift += 8)
+          {
+             const int diff = (int)((pixels[x] >> shift) & 0xff) -
+                              (int)((expected[x] >> shift) & 0xff);
+
+             ck_assert_msg(abs(diff) <= 1, "pixel %d,%d: %08x instead of %08x",
+                           x % WIDE, x / WIDE, pixels[x], expected[x]);
+          }
+     }
+
+   eina_array_free(clips);
+   efl_unref(shape);
+   efl_unref(fill);
+   efl_unref(surface);
+}
+EFL_END_TEST
+
 void
 ector_test_software_mask(TCase *tc)
 {
@@ -603,4 +668,5 @@ ector_test_software_mask(TCase *tc)
    tcase_add_test(tc, ector_software_mask_intersect_fill_and_stroke);
    tcase_add_test(tc, ector_software_mask_clipped_by_several_rects);
    tcase_add_test(tc, ector_software_gradient_empty_stops);
+   tcase_add_test(tc, ector_software_gradient_wide_span);
 }
