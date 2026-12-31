@@ -583,6 +583,7 @@ static const struct {
   { "C:\\home\\mydir\\..\\myfile", "C:/home/myfile" },
   { "C:/home/mydir/../myfile", "C:/home/myfile" },
   { "\\home\\mydir\\..\\myfile", "/home/myfile" },
+  { "/home/mydir/../myfile", "/home/myfile" },
 #else
   { "/home/mydir/../myfile", "/home/myfile" }
 #endif

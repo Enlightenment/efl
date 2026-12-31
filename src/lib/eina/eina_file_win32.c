@@ -561,10 +561,10 @@ eina_file_path_relative(const char *path)
     * absolute path if:
     * - is an UNC path (begins with \\)
     * - has a drive letter (C:\). \ is important here, otherwise it is relative
-    * - begins with \
+    * - begins with \ or /, both separate the names of a path
     */
 
-   if (!path || *path == '\\')
+   if (!path || (*path == '\\') || (*path == '/'))
      return EINA_FALSE;
 
    if ((((*path >= 'a') && (*path <= 'z')) ||
