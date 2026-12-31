@@ -16,6 +16,14 @@ _ector_renderer_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
 {
    unsigned int length = EINA_SLICE_COUNT(colors, Efl_Gfx_Gradient_Stop);
 
+   if (!length)
+     {
+        free(pd->colors);
+        pd->colors = NULL;
+        pd->colors_count = 0;
+        return ;
+     }
+
    pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
    if (!pd->colors)
      {

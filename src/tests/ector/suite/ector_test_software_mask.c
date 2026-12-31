@@ -561,6 +561,35 @@ EFL_START_TEST(ector_software_mask_clipped_by_several_rects)
 }
 EFL_END_TEST
 
+EFL_START_TEST(ector_software_gradient_empty_stops)
+{
+   const Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, 255, 0, 0, 255 },
+      { 1.0, 0, 0, 255, 255 }
+   };
+   Ector_Surface *surface;
+   Ector_Renderer *gradient;
+   Eina_Slice got;
+
+   surface = efl_add_ref(ECTOR_SOFTWARE_SURFACE_CLASS, NULL);
+   gradient = ector_surface_renderer_factory_new(surface, ECTOR_RENDERER_GRADIENT_LINEAR_MIXIN);
+
+   efl_gfx_gradient_stop_set(gradient, (Eina_Slice){ 0 });
+   got = efl_gfx_gradient_stop_get(gradient);
+   ck_assert_ptr_null(got.mem);
+   ck_assert_uint_eq(got.len, 0);
+
+   efl_gfx_gradient_stop_set(gradient, EINA_SLICE_C_ARRAY(stops));
+   efl_gfx_gradient_stop_set(gradient, (Eina_Slice){ 0 });
+   got = efl_gfx_gradient_stop_get(gradient);
+   ck_assert_ptr_null(got.mem);
+   ck_assert_uint_eq(got.len, 0);
+
+   efl_unref(gradient);
+   efl_unref(surface);
+}
+EFL_END_TEST
+
 void
 ector_test_software_mask(TCase *tc)
 {
@@ -573,4 +602,5 @@ ector_test_software_mask(TCase *tc)
    tcase_add_test(tc, ector_software_mask_intersect_nothing_painted);
    tcase_add_test(tc, ector_software_mask_intersect_fill_and_stroke);
    tcase_add_test(tc, ector_software_mask_clipped_by_several_rects);
+   tcase_add_test(tc, ector_software_gradient_empty_stops);
 }

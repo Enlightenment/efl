@@ -2859,6 +2859,89 @@ EFL_START_TEST(evas_vg_masked_gradient_edges_are_antialiased)
 }
 EFL_END_TEST
 
+// Interpolating between gradients without stops leaves none, and nothing freed
+// twice when the gradient that had stops goes away.
+EFL_START_TEST(evas_vg_gradient_interpolate_without_stops)
+{
+   const Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, 255, 0, 0, 255 },
+      { 1.0, 0, 0, 255, 255 }
+   };
+   Ecore_Evas *ee;
+   Eo *vg, *root, *from, *to, *grad;
+   Eina_Slice got;
+
+   ee = ecore_evas_buffer_new(32, 32);
+   ck_assert_ptr_nonnull(ee);
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   from = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   to = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(stops));
+
+   ck_assert(efl_gfx_path_interpolate(grad, from, to, 0.5));
+   got = efl_gfx_gradient_stop_get(grad);
+   ck_assert_ptr_null(got.mem);
+   ck_assert_uint_eq(got.len, 0);
+
+   efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(stops));
+   efl_gfx_gradient_stop_set(grad, (Eina_Slice){ 0 });
+   got = efl_gfx_gradient_stop_get(grad);
+   ck_assert_ptr_null(got.mem);
+   ck_assert_uint_eq(got.len, 0);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// Interpolating gives a gradient the stops of the two ends, however many it
+// had itself.
+EFL_START_TEST(evas_vg_gradient_interpolate_changes_stop_count)
+{
+   static const Efl_Gfx_Gradient_Stop many[8] = { { 0.0, 255, 255, 255, 255 } };
+   const Efl_Gfx_Gradient_Stop black[] = {
+      { 0.0, 0, 0, 0, 255 }, { 1.0, 0, 0, 0, 255 }
+   };
+   const Efl_Gfx_Gradient_Stop white[] = {
+      { 0.0, 254, 254, 254, 255 }, { 1.0, 254, 254, 254, 255 }
+   };
+   const unsigned int before[] = { 8, 2, 0 };
+   Ecore_Evas *ee;
+   Eo *vg, *root, *from, *to;
+   unsigned int k, i;
+
+   ee = ecore_evas_buffer_new(32, 32);
+   ck_assert_ptr_nonnull(ee);
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   from = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   efl_gfx_gradient_stop_set(from, EINA_SLICE_C_ARRAY(black));
+   to = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+   efl_gfx_gradient_stop_set(to, EINA_SLICE_C_ARRAY(white));
+
+   for (k = 0; k < EINA_C_ARRAY_LENGTH(before); k++)
+     {
+        Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+        const Efl_Gfx_Gradient_Stop *stops;
+        Eina_Slice got;
+        int sum = 0;
+
+        efl_gfx_gradient_stop_set(grad, EINA_SLICE_N(many, before[k]));
+        ck_assert(efl_gfx_path_interpolate(grad, from, to, 0.5));
+        got = efl_gfx_gradient_stop_get(grad);
+        stops = got.mem;
+        // every stop handed back has to be readable
+        for (i = 0; i < EINA_SLICE_COUNT(got, Efl_Gfx_Gradient_Stop); i++)
+          sum += stops[i].r;
+        ck_assert_uint_eq(EINA_SLICE_COUNT(got, Efl_Gfx_Gradient_Stop), 2);
+        ck_assert_int_eq(sum, 2 * 127);
+     }
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -2916,4 +2999,6 @@ void evas_test_vg(TCase *tc)
 #endif
 #endif
    tcase_add_test(tc, evas_vg_masked_gradient_edges_are_antialiased);
+   tcase_add_test(tc, evas_vg_gradient_interpolate_without_stops);
+   tcase_add_test(tc, evas_vg_gradient_interpolate_changes_stop_count);
 }

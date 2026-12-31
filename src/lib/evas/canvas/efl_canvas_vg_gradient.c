@@ -8,6 +8,14 @@
 #define MY_CLASS EFL_CANVAS_VG_GRADIENT_CLASS
 
 static void
+_efl_canvas_vg_gradient_stops_clear(Efl_Canvas_Vg_Gradient_Data *pd)
+{
+   free(pd->colors);
+   pd->colors = NULL;
+   pd->colors_count = 0;
+}
+
+static void
 _efl_canvas_vg_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
                                                 Efl_Canvas_Vg_Gradient_Data *pd,
                                                 Eina_Slice colors_slice)
@@ -15,13 +23,18 @@ _efl_canvas_vg_gradient_efl_gfx_gradient_stop_set(Eo *obj EINA_UNUSED,
    const Efl_Gfx_Gradient_Stop *colors = colors_slice.mem;
    unsigned int length = EINA_SLICE_COUNT(colors_slice, Efl_Gfx_Gradient_Stop);
 
-   pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
-   if (pd->colors)
+   if (!length)
+     _efl_canvas_vg_gradient_stops_clear(pd);
+   else
      {
-        memcpy(pd->colors, colors, length * sizeof(Efl_Gfx_Gradient_Stop));
-        pd->colors_count = length;
+        pd->colors = realloc(pd->colors, length * sizeof(Efl_Gfx_Gradient_Stop));
+        if (pd->colors)
+          {
+             memcpy(pd->colors, colors, length * sizeof(Efl_Gfx_Gradient_Stop));
+             pd->colors_count = length;
+          }
+        else pd->colors_count = 0;
      }
-   else pd->colors_count = 0;
 
    efl_canvas_vg_node_change(obj);
 }
@@ -70,11 +83,17 @@ _efl_canvas_vg_gradient_efl_gfx_path_interpolate(Eo *obj,
 
    if (!r) return EINA_FALSE;
    if (fromd->colors_count != tod->colors_count) return EINA_FALSE;
+   if (!tod->colors_count)
+     {
+        _efl_canvas_vg_gradient_stops_clear(pd);
+        return EINA_TRUE;
+     }
 
    colors = realloc(pd->colors, sizeof (Efl_Gfx_Gradient_Stop) * tod->colors_count);
    if (!colors) return EINA_FALSE;
 
    pd->colors = colors;
+   pd->colors_count = tod->colors_count;
 
 #define INTP(Pd, From, To, I, Member, From_Map, Pos_Map)                \
    Pd->colors[I].Member = From->colors[I].Member * From_Map + To->colors[I].Member * Pos_Map
