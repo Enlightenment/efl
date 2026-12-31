@@ -852,6 +852,63 @@ EFL_START_TEST(evas_object_map_gl_perspective_outline)
 }
 EFL_END_TEST
 
+/* A pixel of a translucent rectangle in a map put at x. */
+static unsigned int
+_alpha_map_pixel(Ecore_Evas *ee, Evas_Object *obj, Eina_Bool alpha, int x)
+{
+   const unsigned int *pixels;
+   Evas_Map *map;
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, x, 10, 40, 40, 0);
+   evas_map_alpha_set(map, alpha);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   fail_if(!pixels);
+   return pixels[(30 * 100) + x + 20];
+}
+
+static Evas_Object *
+_alpha_map_scene(Ecore_Evas **ee)
+{
+   Evas_Object *obj;
+
+   *ee = ecore_evas_buffer_new(100, 60);
+   fail_if(!*ee);
+   ecore_evas_manual_render_set(*ee, EINA_TRUE);
+   ecore_evas_show(*ee);
+   obj = evas_object_rectangle_add(ecore_evas_get(*ee));
+   evas_object_resize(obj, 100, 60);
+   evas_object_show(obj);
+   obj = evas_object_rectangle_add(ecore_evas_get(*ee));
+   evas_object_color_set(obj, 128, 0, 0, 128);
+   evas_object_resize(obj, 40, 40);
+   evas_object_show(obj);
+   return obj;
+}
+
+EFL_START_TEST(evas_object_map_alpha_switch)
+{
+   unsigned int translucent, opaque;
+   Ecore_Evas *ee;
+   Evas_Object *obj;
+
+   obj = _alpha_map_scene(&ee);
+   opaque = _alpha_map_pixel(ee, obj, EINA_FALSE, 20);
+   ecore_evas_free(ee);
+
+   obj = _alpha_map_scene(&ee);
+   translucent = _alpha_map_pixel(ee, obj, EINA_TRUE, 10);
+   ck_assert_uint_ne(translucent, opaque);
+   ck_assert_uint_eq(_alpha_map_pixel(ee, obj, EINA_FALSE, 20), opaque);
+   ck_assert_uint_eq(_alpha_map_pixel(ee, obj, EINA_TRUE, 30), translucent);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -867,4 +924,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_gl_matches_software);
    tcase_add_test(tc, evas_object_map_gl_perspective);
    tcase_add_test(tc, evas_object_map_gl_perspective_outline);
+   tcase_add_test(tc, evas_object_map_alpha_switch);
 }

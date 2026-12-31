@@ -1981,7 +1981,8 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
         if (obj->map->surface)
           {
              if ((obj->map->surface_w != sw) ||
-                 (obj->map->surface_h != sh))
+                 (obj->map->surface_h != sh) ||
+                 (ENFN->image_alpha_get(ENC, obj->map->surface) != obj->map->cur.map->alpha))
                {
                   RD(level, "  new surf: %ix%i\n", sw, sh);
                   EINA_COW_WRITE_BEGIN(evas_object_map_cow, obj->map, Evas_Object_Map_Data, map_write)
