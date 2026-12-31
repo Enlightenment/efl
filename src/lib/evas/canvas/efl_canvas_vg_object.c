@@ -851,6 +851,16 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
 
    buffer = ENFN->ector_surface_cache_get(engine, user_entry->root);
 
+   /* The renderers point to the mask buffers, which another object sharing a
+    * mask may have replaced: prepare them again before drawing with them. */
+   if (!buffer || pd->changed)
+     {
+        Efl_Canvas_Vg_Node_Data *nd;
+
+        nd = efl_data_scope_get(user_entry->root, EFL_CANVAS_VG_NODE_CLASS);
+        nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+     }
+
    if (!buffer)
      {
         // render to the buffer

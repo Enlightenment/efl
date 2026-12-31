@@ -2944,6 +2944,67 @@ EFL_START_TEST(evas_vg_gradient_interpolate_changes_stop_count)
 }
 EFL_END_TEST
 
+// The mask buffer is built for the area of whoever draws it: an object whose
+// surface is rendered again must not keep the one built for another object.
+EFL_START_TEST(evas_vg_mask_shared_by_two_objects)
+{
+   const char *old_env = getenv("EVAS_SURFACE_CACHE_SIZE");
+   char prev[64] = "";
+   Eo *mask, *vg[2], *shape[2], *bg;
+   unsigned int *frame;
+   Ecore_Evas *ee;
+   int i;
+
+   if (old_env) snprintf(prev, sizeof(prev), "%s", old_env);
+   setenv("EVAS_SURFACE_CACHE_SIZE", "1", 1);
+   ee = _grad_ecore_evas_new();
+   bg = evas_object_rectangle_add(ecore_evas_get(ee));
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   _mask_rect_add(mask, 0, 0, 30, 60);
+   for (i = 0; i < 2; i++)
+     {
+        Eo *root, *masked;
+
+        vg[i] = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, ecore_evas_get(ee));
+        efl_gfx_entity_position_set(vg[i], EINA_POSITION2D(64 * i, 0));
+        efl_gfx_entity_size_set(vg[i], EINA_SIZE2D(60, 60));
+        efl_gfx_entity_visible_set(vg[i], EINA_TRUE);
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg[i]);
+        masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        efl_canvas_vg_node_comp_method_set(masked, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        shape[i] = _mask_rect_add(masked, 0, 0, 60, 60);
+        efl_canvas_vg_object_root_node_set(vg[i], root);
+     }
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 15]));
+   ck_assert_uint_eq(frame[(32 * 128) + 45], 0xff000000);
+   ck_assert(_mask_white(frame[(32 * 128) + 79]));
+   ck_assert_uint_eq(frame[(32 * 128) + 109], 0xff000000);
+   free(frame);
+
+   efl_gfx_path_reset(shape[0]);
+   efl_gfx_path_append_rect(shape[0], 0, 0, 40, 50, 0, 0);
+   efl_gfx_path_commit(shape[0]);
+   free(_grad_frame(ee));
+
+   efl_gfx_entity_position_set(vg[1], EINA_POSITION2D(64, 64));
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(96 * 128) + 79]));
+   ck_assert_uint_eq(frame[(96 * 128) + 109], 0xff000000);
+   free(frame);
+
+   efl_unref(mask);
+   ecore_evas_free(ee);
+   if (prev[0]) setenv("EVAS_SURFACE_CACHE_SIZE", prev, 1);
+   else         unsetenv("EVAS_SURFACE_CACHE_SIZE");
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -2993,6 +3054,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_shared_mask_change_is_drawn);
    tcase_add_test(tc, evas_vg_mask_without_user_is_drawn);
    tcase_add_test(tc, evas_vg_mask_set_after_draw_is_drawn);
+   tcase_add_test(tc, evas_vg_mask_shared_by_two_objects);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
