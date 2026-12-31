@@ -62,22 +62,40 @@ _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
      }
 }
 
+/* The masks stacked under a mask, from the nearest one.  A stack which comes
+ * back to one of its masks ends there. */
+static Eina_List *
+_mask_stack_get(Efl_VG *mask)
+{
+   Efl_Canvas_Vg_Container_Data *pd = efl_data_scope_get(mask, MY_CLASS);
+   Eina_List *stack = NULL;
+   Efl_VG *stacked;
+
+   if (pd->comp.method < EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) return NULL;
+
+   for (stacked = pd->comp_target; stacked; stacked = pd->comp_target)
+     {
+        if ((stacked == mask) || eina_list_data_find(stack, stacked)) break;
+        stack = eina_list_append(stack, stacked);
+        pd = efl_data_scope_get(stacked, MY_CLASS);
+     }
+   return stack;
+}
+
 // The shapes of the masks stacked under a mask are drawn into its buffer: they
 // have to be prepared again for the one being built.
 static void
-_mask_stack_flag(Efl_Canvas_Vg_Container_Data *pd)
+_mask_stack_flag(Efl_VG *mask)
 {
+   Eina_List *stack = _mask_stack_get(mask);
    Efl_VG *stacked;
 
-   if (pd->comp.method < EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) return;
-
-   for (stacked = pd->comp_target; stacked; stacked = pd->comp_target)
+   EINA_LIST_FREE(stack, stacked)
      {
         Efl_Canvas_Vg_Node_Data *nd =
            efl_data_scope_get(stacked, EFL_CANVAS_VG_NODE_CLASS);
 
         nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
-        pd = efl_data_scope_get(stacked, MY_CLASS);
      }
 }
 
@@ -100,6 +118,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
          efl_data_scope_get(obj->object, EFL_CANVAS_VG_OBJECT_CLASS);
    const Eina_Rect area = od->render_area;
    Eina_Matrix3 transform;
+   Eina_List *stack;
+   Efl_VG *stacked;
 
    if (ptransform) eina_matrix3_copy(&transform, ptransform);
    else eina_matrix3_identity(&transform);
@@ -133,7 +153,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
-   _mask_stack_flag(pd);
+   _mask_stack_flag(comp_target);
    eina_matrix3_copy(&pd->comp.transform, &transform);
    pd->comp.opacity = p_opacity;
    uint32_t init_buffer = 0x0;
@@ -199,18 +219,16 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         // The nested composite chain (MASK_ADD) is handled first, exactly as
         // in the CPU path below, but using NULL as the comp buffer since the
         // GL path does not create a CPU comp buffer here.
-        if (pd->comp.method >= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)
+        stack = _mask_stack_get(comp_target);
+        EINA_LIST_FREE(stack, stacked)
           {
-             Efl_Canvas_Vg_Container_Data *target_pd = pd;
-             for (Efl_VG *ct = pd->comp_target; ct; ct = target_pd->comp_target)
-               {
-                  Efl_Canvas_Vg_Container_Data *src_pd = NULL;
-                  target_pd = efl_data_scope_get(ct, MY_CLASS);
-                  src_pd = efl_data_scope_get(eina_list_data_get(target_pd->comp.src), MY_CLASS);
-                  _evas_vg_render_pre(obj, ct,
-                                      engine, output, context, surface,
-                                      ctransform, c_opacity, NULL, src_pd->comp.method);
-               }
+             Efl_Canvas_Vg_Container_Data *target_pd, *src_pd;
+
+             target_pd = efl_data_scope_get(stacked, MY_CLASS);
+             src_pd = efl_data_scope_get(eina_list_data_get(target_pd->comp.src), MY_CLASS);
+             _evas_vg_render_pre(obj, stacked,
+                                 engine, output, context, surface,
+                                 ctransform, c_opacity, NULL, src_pd->comp.method);
           }
 
         _evas_vg_render_pre(obj, comp_target,
@@ -301,14 +319,15 @@ gl_mask_fallback:
    //FIXME: This code means that there is another composite container.
    if (pd->comp.method >= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)
      {
-        Efl_Canvas_Vg_Container_Data *target_pd = pd;
         comp = pd->comp.buffer;
-        for (Efl_VG *comp_target = pd->comp_target; comp_target; comp_target = target_pd->comp_target)
+        stack = _mask_stack_get(comp_target);
+        EINA_LIST_FREE(stack, stacked)
           {
-             Efl_Canvas_Vg_Container_Data *src_pd = NULL;
-             target_pd = efl_data_scope_get(comp_target, MY_CLASS);
+             Efl_Canvas_Vg_Container_Data *target_pd, *src_pd;
+
+             target_pd = efl_data_scope_get(stacked, MY_CLASS);
              src_pd = efl_data_scope_get(eina_list_data_get(target_pd->comp.src), MY_CLASS);
-             _evas_vg_render_pre(obj, comp_target,
+             _evas_vg_render_pre(obj, stacked,
                                  engine, output, context, surface,
                                  ctransform, c_opacity, comp, src_pd->comp.method);
           }

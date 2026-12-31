@@ -3438,6 +3438,44 @@ EFL_START_TEST(evas_vg_intersect_mask_of_another_object)
 }
 EFL_END_TEST
 
+// Masks stacked in a loop mean nothing, but drawing them has to end.
+EFL_START_TEST(evas_vg_mask_stack_loop)
+{
+   const Efl_Gfx_Vg_Composite_Method add = EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD;
+   Eo *vg, *root, *group, *first, *second;
+   unsigned int *frame;
+   Ecore_Evas *ee;
+   int itself;
+
+   for (itself = 0; itself < 2; itself++)
+     {
+        ee = _grad_ecore_evas_new();
+        _black_background_add(ecore_evas_get(ee));
+        vg = evas_object_vg_add(ecore_evas_get(ee));
+        evas_object_geometry_set(vg, 0, 0, 128, 128);
+        evas_object_show(vg);
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+        efl_canvas_vg_object_root_node_set(vg, root);
+        group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        _mask_rect_add(group, 0, 0, 64, 64);
+        first = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        _mask_rect_add(first, 0, 0, 40, 64);
+        second = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        _mask_rect_add(second, 20, 0, 40, 64);
+        _mask_rect_add(root, 100, 100, 20, 20);
+        efl_canvas_vg_node_comp_method_set(group, first,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        efl_canvas_vg_node_comp_method_set(first, itself ? first : second, add);
+        if (!itself) efl_canvas_vg_node_comp_method_set(second, first, add);
+
+        frame = _grad_frame(ee);
+        ck_assert(_mask_white(frame[(110 * 128) + 110]));
+        free(frame);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 // An image without transformation is stretched over what is drawn, also in a
 // mask outside of the tree: that area must then not shrink to the object.
 EFL_START_TEST(evas_vg_stretched_image_in_a_mask)
@@ -3547,6 +3585,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_intersect_mask_outside_of_object);
    tcase_add_test(tc, evas_vg_content_slides_into_object);
    tcase_add_test(tc, evas_vg_intersect_mask_of_another_object);
+   tcase_add_test(tc, evas_vg_mask_stack_loop);
    tcase_add_test(tc, evas_vg_stretched_image_in_a_mask);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
