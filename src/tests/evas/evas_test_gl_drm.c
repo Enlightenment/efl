@@ -1985,8 +1985,9 @@ EFL_START_TEST(evas_test_gl_drm_same_node)
 }
 EFL_END_TEST
 
+/* A new vector object is drawn, and then removed. */
 static void
-_vg_render_check(Test_Canvas *c)
+_vg_render_check(Test_Canvas *c, unsigned int rgb)
 {
    Evas_Object *vg;
    Evas_Vg_Node *root, *shape;
@@ -1997,14 +1998,16 @@ _vg_render_check(Test_Canvas *c)
    root = evas_vg_container_add(vg);
    shape = evas_vg_shape_add(root);
    evas_vg_shape_append_rect(shape, 20, 20, 60, 50, 0, 0);
-   evas_vg_node_color_set(shape, 255, 0, 0, 255);
+   evas_vg_node_color_set(shape, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff,
+                          rgb & 0xff, 255);
    evas_object_vg_root_node_set(vg, root);
 
    c->hold = EINA_TRUE;
    _render(c);
    ck_assert_uint_eq(c->held_count, 1);
-   ck_assert(_pixel_is(c->held[0], 40, 40, RED));
+   ck_assert(_pixel_is(c->held[0], 40, 40, rgb));
    _held_release_all(c);
+   evas_object_del(vg);
 }
 
 /* Vector objects are drawn on a canvas made after the previous one, and
@@ -2019,9 +2022,40 @@ EFL_START_TEST(evas_test_gl_drm_vg_canvas_after_canvas)
      {
         c = _canvas_new();
         if (!c) return;
-        _vg_render_check(c);
+        _vg_render_check(c, RED);
         _canvas_free(c);
      }
+}
+EFL_END_TEST
+
+/* Each canvas has a GL context of its own, and a canvas makes a new one
+ * before freeing the old when its alpha changes. */
+EFL_START_TEST(evas_test_gl_drm_vg_two_contexts)
+{
+   Test_Canvas *first, *second;
+
+   READBACK_OR_RETURN();
+   first = _canvas_new();
+   if (!first) return;
+   _vg_render_check(first, RED);
+
+   /* On the descriptor of the first one, which the second keeps */
+   second = calloc(1, sizeof(Test_Canvas));
+   ck_assert_ptr_nonnull(second);
+   ck_assert(_canvas_open_on(second, first->fd));
+   second->owns_fd = first->owns_fd;
+   first->owns_fd = EINA_FALSE;
+   _vg_render_check(second, GREEN);
+   _vg_render_check(first, YELLOW);
+   _canvas_free(first);
+   _vg_render_check(second, RED);
+
+   second->info->info.destination_alpha = EINA_TRUE;
+   second->info->info.format = DRM_FORMAT_ARGB8888;
+   ck_assert(evas_engine_info_set(second->evas, (Evas_Engine_Info *)second->info));
+   _vg_render_check(second, GREEN);
+
+   _canvas_free(second);
 }
 EFL_END_TEST
 
@@ -2640,6 +2674,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
    tcase_add_test(tc, evas_test_gl_drm_vg_canvas_after_canvas);
+   tcase_add_test(tc, evas_test_gl_drm_vg_two_contexts);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);

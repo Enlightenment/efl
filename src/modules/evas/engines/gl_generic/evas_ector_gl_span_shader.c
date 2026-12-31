@@ -13,14 +13,6 @@
 # include "config.h"
 #endif
 
-#if defined HAVE_DLOPEN && ! defined _WIN32
-# include <dlfcn.h>
-#endif
-
-#ifdef _WIN32
-# include <evil_private.h> /* dlsym */
-#endif
-
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -776,9 +768,9 @@ _span_vs_parts_build(int kind, int mask, int *out_count)
 // ------------------------------------------------------------------
 
 // Bound with glBindAttribLocation before every link so that all twelve
-// programs agree.  Solid and gradient variants reuse 5 and 6 because a VAO
-// is created per variant and no variant declares both sets.  The widest
-// variant (gradient + mask) uses 13 of the 16 GLES2-guaranteed slots.
+// programs agree.  Solid and gradient variants reuse 5 and 6 because no
+// variant declares both sets.  The widest variant (gradient + mask) uses
+// 13 of the 16 GLES2-guaranteed slots.
 #define SPAN_ATTR_POSITION          0
 #define SPAN_ATTR_FBO_FILL_OFF      1
 #define SPAN_ATTR_STROKE_OFF_FLAGS  2
@@ -844,56 +836,15 @@ static Span_Shader_State _span_shader_state = SPAN_SHADER_UNTRIED;
 static GLuint _white_mask_tex = 0;
 
 // ------------------------------------------------------------------
-// Per-draw state: shared VBO, per-variant VAOs, binding cache
+// Per-draw state: shared VBO, binding cache
 // ------------------------------------------------------------------
 
 // One streaming VBO for every span pipe instead of one per pipe entry.
-// A VAO records which buffer each attribute reads from, so sharing a single
-// buffer is what allows the VAO to be per-variant rather than per-pipe.
 static GLuint _span_vbo = 0;
 
-// One VAO per Span_Variant, or 0 when vertex array objects are unavailable.
-// Binding one replaces the ten glVertexAttribPointer + ten
-// glEnableVertexAttribArray calls the flush used to issue per draw.
-static GLuint _span_vao[SPAN_VARIANT_COUNT];
-
-static void (*_gl_gen_vao)(GLsizei, GLuint *)       = NULL;
-static void (*_gl_bind_vao)(GLuint)                 = NULL;
-static void (*_gl_del_vao)(GLsizei, const GLuint *) = NULL;
-static int  _span_vao_probed = 0;
-
-static void
-_span_vao_probe(void)
-{
-   const char *ext;
-
-   if (_span_vao_probed) return;
-   _span_vao_probed = 1;
-
-   ext = (const char *)glGetString(GL_EXTENSIONS);
-   if ((!ext) || (!strstr(ext, "GL_OES_vertex_array_object") &&
-                 !strstr(ext, "GL_ARB_vertex_array_object")))
-     {
-        // GLES 3.0+ and desktop GL 3.0+ have it in core with no extension
-        // string in the (non-indexed) list, so fall through to the dlsym
-        // probe rather than giving up here.
-     }
-
-   _gl_gen_vao  = dlsym(RTLD_DEFAULT, "glGenVertexArrays");
-   _gl_bind_vao = dlsym(RTLD_DEFAULT, "glBindVertexArray");
-   _gl_del_vao  = dlsym(RTLD_DEFAULT, "glDeleteVertexArrays");
-   if ((!_gl_gen_vao) || (!_gl_bind_vao) || (!_gl_del_vao))
-     {
-        _gl_gen_vao  = dlsym(RTLD_DEFAULT, "glGenVertexArraysOES");
-        _gl_bind_vao = dlsym(RTLD_DEFAULT, "glBindVertexArrayOES");
-        _gl_del_vao  = dlsym(RTLD_DEFAULT, "glDeleteVertexArraysOES");
-     }
-   if ((!_gl_gen_vao) || (!_gl_bind_vao) || (!_gl_del_vao))
-     {
-        _gl_gen_vao = NULL; _gl_bind_vao = NULL; _gl_del_vao = NULL;
-        INF("span shader: no vertex array objects, using per-draw attribute setup");
-     }
-}
+// The attribute layout is set for every draw, not kept in vertex array
+// objects: those belong to one GL context, and the canvases and windows of a
+// process each have their own.
 
 // Describe one attribute: location, component count, byte offset.
 typedef struct
@@ -974,31 +925,6 @@ _span_attr_apply(const Span_Attr_Desc *d, int n, GLsizei stride)
      }
 }
 
-// Return the VAO for @p variant, creating it on first use.  0 means the
-// caller must fall back to per-draw attribute setup.
-static GLuint
-_span_vao_get(Span_Variant variant)
-{
-   Span_Attr_Desc desc[16];
-   int n;
-
-   _span_vao_probe();
-   if (!_gl_bind_vao) return 0;
-   if (_span_vao[variant]) return _span_vao[variant];
-
-   _gl_gen_vao(1, &_span_vao[variant]);
-   if (!_span_vao[variant]) return 0;
-
-   _gl_bind_vao(_span_vao[variant]);
-   glBindBuffer(GL_ARRAY_BUFFER, _span_vbo);
-   n = _span_attr_layout(variant, desc);
-   _span_attr_apply(desc, n, (GLsizei)span_vertex_size(variant));
-   _gl_bind_vao(0);
-   glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-   return _span_vao[variant];
-}
-
 // ------------------------------------------------------------------
 // Shader compilation helpers
 // ------------------------------------------------------------------
@@ -1067,13 +993,8 @@ _link_program(Span_Shader *ss,
    glAttachShader(ss->program, fs);
 
    // Bind attribute locations explicitly, before linking, so that every
-   // variant places a given semantic at the same index.  Without this the
-   // linker is free to assign per-program locations, and a vertex array
-   // object - whose state is keyed by location, not by program - could not
-   // be shared between the programs that use the same vertex layout.
-   //
-   // Solid and gradient variants deliberately overlap on 5/6: a VAO is
-   // per-variant, and no variant declares both sets.
+   // variant places a given semantic at the index _span_attr_layout() gives
+   // it.
    glBindAttribLocation(ss->program, SPAN_ATTR_POSITION,         "a_position");
    glBindAttribLocation(ss->program, SPAN_ATTR_FBO_FILL_OFF,     "a_fbo_fill_off");
    glBindAttribLocation(ss->program, SPAN_ATTR_STROKE_OFF_FLAGS, "a_stroke_off_flags");
@@ -1121,8 +1042,7 @@ _link_program(Span_Shader *ss,
 
    // Attribute locations are the constants bound above, not queried: an
    // attribute the linker optimised out would report -1, but enabling an
-   // unused array is harmless and keeping the index fixed is what lets the
-   // per-variant VAO be shared across programs.
+   // unused array is harmless.
 
    return EINA_TRUE;
 }
@@ -1292,18 +1212,6 @@ evas_gl_span_shader_shutdown(void)
         _white_mask_tex = 0;
      }
 
-   if (_gl_del_vao)
-     {
-        int v;
-        for (v = 0; v < SPAN_VARIANT_COUNT; v++)
-          {
-             if (_span_vao[v])
-               {
-                  _gl_del_vao(1, &_span_vao[v]);
-                  _span_vao[v] = 0;
-               }
-          }
-     }
    if (_span_vbo)
      {
         glDeleteBuffers(1, &_span_vbo);
@@ -1650,8 +1558,9 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
                  GLuint fill_tex, GLuint stroke_tex, GLuint atlas_tex,
                  GLuint mask_tex, float inv_tw, float inv_th)
 {
-   GLsizei       stride = (GLsizei)span_vertex_size(variant);
-   GLuint        vao;
+   GLsizei        stride = (GLsizei)span_vertex_size(variant);
+   Span_Attr_Desc desc[16];
+   int            nattrs;
 
    // Determine kind (0=solid, 1=gradient) and bind set from variant + textures.
    int kind     = ((variant == SPAN_VARIANT_GRADIENT) ||
@@ -1711,21 +1620,14 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
    // glBufferData orphans the previous storage, so the driver never has to
    // stall on data the GPU may still be reading.
    if (!_span_vbo) glGenBuffers(1, &_span_vbo);
-   vao = _span_vao_get(variant);
-   if (vao) _gl_bind_vao(vao);
    glBindBuffer(GL_ARRAY_BUFFER, _span_vbo);
 
    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)vbytes, vdata, GL_STREAM_DRAW);
 
-   if (!vao)
-     {
-        // No vertex array objects: respecify the layout for every draw.
-        // Locations left enabled afterwards are benign - image/font shaders
-        // bind their own slots explicitly and never fetch from ours.
-        Span_Attr_Desc desc[16];
-        int n = _span_attr_layout(variant, desc);
-        _span_attr_apply(desc, n, stride);
-     }
+   // Locations left enabled afterwards are benign - image/font shaders
+   // bind their own slots explicitly and never fetch from ours.
+   nattrs = _span_attr_layout(variant, desc);
+   _span_attr_apply(desc, nattrs, stride);
 
    glEnable(GL_BLEND);
    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -1733,10 +1635,9 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
 
    glDrawArrays(GL_TRIANGLES, 0, nverts);
 
-   // Leave the default vertex array and no array buffer bound so that the
-   // client-side array draws of the image/font pipes are unaffected, and
-   // hand back texture unit 0 which those paths bind without selecting.
-   if (vao) _gl_bind_vao(0);
+   // Leave no array buffer bound so that the client-side array draws of the
+   // image/font pipes are unaffected, and hand back texture unit 0 which
+   // those paths bind without selecting.
    glBindBuffer(GL_ARRAY_BUFFER, 0);
    glActiveTexture(GL_TEXTURE0);
 
