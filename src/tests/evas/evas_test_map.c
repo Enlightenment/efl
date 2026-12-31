@@ -1276,6 +1276,80 @@ EFL_START_TEST(evas_object_map_change_then_move)
 }
 EFL_END_TEST
 
+static void
+_member_map_set(Evas_Object *obj, int x, int y, int w, int h, int drop)
+{
+   Evas_Map *map;
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, x, y, w, h, 0);
+   /* a slanted bottom edge */
+   evas_map_point_coord_set(map, 3, x, y + h - drop, 0);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+}
+
+/* An opaque member of a mapped smart object is not drawn where its geometry
+ * says, so it must not keep that area from being redrawn. */
+EFL_START_TEST(evas_object_map_opaque_member)
+{
+   static unsigned int texel = 0xff0000ff;
+   const unsigned int *pixels;
+   Evas_Object *obj, *group, *moving;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(160, 120);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 160, 120);
+   evas_object_color_set(obj, 90, 90, 90, 255);
+   evas_object_show(obj);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_move(group, 10, 10);
+   evas_object_resize(group, 90, 70);
+   evas_object_show(group);
+
+   moving = evas_object_rectangle_add(e);
+   evas_object_move(moving, 15, 15);
+   evas_object_resize(moving, 40, 30);
+   evas_object_color_set(moving, 128, 0, 0, 128);
+   evas_object_smart_member_add(moving, group);
+   evas_object_show(moving);
+
+   obj = evas_object_image_filled_add(e);
+   evas_object_image_size_set(obj, 1, 1);
+   evas_object_image_data_copy_set(obj, &texel);
+   evas_object_move(obj, 40, 30);
+   evas_object_resize(obj, 40, 40);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   ecore_evas_manual_render(ee);
+   _member_map_set(group, 34, 21, 86, 32, 8);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_ne(pixels[(34 * 160) + 45], 0xff5a5a5a);
+
+   /* the member leaves that place, which the image covers by geometry */
+   _member_map_set(moving, 103, 50, 45, 58, 0);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(34 * 160) + 45], 0xff5a5a5a);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1295,4 +1369,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_move_keeps_surface);
    tcase_add_test(tc, evas_object_map_move_then_change);
    tcase_add_test(tc, evas_object_map_change_then_move);
+   tcase_add_test(tc, evas_object_map_opaque_member);
 }

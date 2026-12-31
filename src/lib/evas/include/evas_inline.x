@@ -101,6 +101,9 @@ static inline int
 evas_object_is_opaque(Evas_Object_Protected_Data *obj)
 {
    if (obj->is_smart || obj->no_render) return 0;
+   /* A member shown through a map, its own or a parent's, does not cover its
+    * rectangle. */
+   if (obj->smart.parent && obj->map->cur.map_parent) return 0;
    if (obj->cur->render_op == EVAS_RENDER_COPY)
      return 1;
    /* If clipped: Assume alpha */
