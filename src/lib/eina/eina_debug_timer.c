@@ -58,7 +58,21 @@ static Eina_List *_timers = NULL;
 static Eina_Bool _thread_runs = EINA_FALSE;
 static pthread_t _thread;
 
-static int pipeToThread[2];
+/* -1 when not open: there is no pipe on Windows, and 0 is a valid descriptor
+ * that belongs to somebody else */
+static int pipeToThread[2] = { -1, -1 };
+
+static void
+_pipe_close(void)
+{
+   int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        if (pipeToThread[i] >= 0) close(pipeToThread[i]);
+        pipeToThread[i] = -1;
+     }
+}
 
 static void
 _timer_append(Eina_Debug_Timer *t)
@@ -77,7 +91,7 @@ end:
    t->rel_time = t->timeout - prev_time;
    if (!t2) _timers = eina_list_append(_timers, t);
    else _timers = eina_list_prepend_relative(_timers, t, t2);
-   if (write(pipeToThread[1], &c, 1) != 1)
+   if ((pipeToThread[1] >= 0) && (write(pipeToThread[1], &c, 1) != 1))
      e_debug("EINA DEBUG ERROR: Can't wake up thread for debug timer");
 }
 
@@ -143,8 +157,7 @@ _monitor(void *_data EINA_UNUSED)
      }
 #endif
    _thread_runs = EINA_FALSE;
-   close(pipeToThread[0]);
-   close(pipeToThread[1]);
+   _pipe_close();
    return NULL;
 }
 
@@ -225,8 +238,7 @@ _eina_debug_timer_shutdown(void)
    eina_spinlock_take(&_lock);
    EINA_LIST_FREE(_timers, t)
      free(t);
-   close(pipeToThread[0]);
-   close(pipeToThread[1]);
+   _pipe_close();
    if (_thread_runs)
      pthread_cancel(_thread);
    _thread_runs = 0;

@@ -7,9 +7,36 @@
 #include "eina_suite.h"
 #ifndef _WIN32
 # include <signal.h>
-# include <unistd.h>
 # include <sys/wait.h>
 #endif
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifdef _WIN32
+# define NULL_DEVICE "NUL"
+#else
+# define NULL_DEVICE "/dev/null"
+#endif
+
+/* There is no pipe behind the debug timer on Windows: shutting down must leave
+ * alone descriptor zero, which is the standard input or whatever was opened in
+ * its place. */
+EFL_START_TEST(eina_test_debug_shutdown_keeps_descriptor_zero)
+{
+   struct stat st;
+
+   /* open hands out the lowest descriptor that is free */
+   if (fstat(0, &st) != 0)
+     ck_assert_int_eq(open(NULL_DEVICE, O_RDONLY), 0);
+
+   ck_assert_int_eq(eina_shutdown(), 0);
+   ck_assert_int_eq(eina_init(), 1);
+
+   ck_assert_int_eq(fstat(0, &st), 0);
+}
+EFL_END_TEST
+
 #ifdef SIGPROF
 EFL_START_TEST(eina_test_debug_sighandler)
 {
@@ -85,6 +112,7 @@ EFL_END_TEST
 void
 eina_test_debug(TCase *tc)
 {
+   tcase_add_test(tc, eina_test_debug_shutdown_keeps_descriptor_zero);
 #ifdef SIGPROF
    if (!eina_streq(getenv("CK_FORK"), "no"))
      tcase_add_test_raise_signal(tc, eina_test_debug_sighandler, SIGPROF);
