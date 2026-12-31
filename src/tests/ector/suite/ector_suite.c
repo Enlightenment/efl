@@ -22,17 +22,22 @@
 
 #include "ector_suite.h"
 #include "../efl_check.h"
+#include <Efl.h>
 #include <Ector.h>
 
 static const Efl_Test_Case etc[] = {
   { "init", ector_test_init },
   { "span_collector", ector_test_span_collector },
   { "Grad Atlas", ector_test_grad_atlas },
+  { "Software Clip", ector_test_software_clip },
   { NULL, NULL }
 };
 
 SUITE_INIT(ector)
 {
+   /* The efl.gfx symbols are weak: without a call into libefl, --as-needed
+    * drops it and they are NULL. */
+   __efl_internal_init();
    ck_assert_int_eq(ector_init(), 1);
 }
 

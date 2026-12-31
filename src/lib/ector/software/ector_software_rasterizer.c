@@ -528,6 +528,7 @@ _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
    Eina_Rectangle *rect;
    Eina_Rectangle tmp_rect;
    SW_FT_Span *cspans = NULL;
+   const SW_FT_Span *end = spans + span_count;
    Eina_Bool intersect = EINA_FALSE;
 
    //Note: Uses same span_count sized heap memory in intersect mask case.
@@ -550,6 +551,8 @@ _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
 
    for (i = 0; i < clip_count; i++)
      {
+        const SW_FT_Span *cur = spans;
+
         rect = (Eina_Rectangle *)eina_array_data_get(clip.clips, i);
 
         // invert transform the offset
@@ -557,12 +560,11 @@ _span_fill_clipRect(int span_count, const SW_FT_Span *spans, void *user_data)
         tmp_rect.y = rect->y - fill_data->offy;
         tmp_rect.w = rect->w;
         tmp_rect.h = rect->h;
-        const SW_FT_Span *end = spans + span_count;
 
-        while (spans < end)
+        while (cur < end)
           {
              clipped = cspans;
-             spans = _intersect_spans_rect(&tmp_rect, spans, end, &clipped, intersect ? span_count : NSPANS);
+             cur = _intersect_spans_rect(&tmp_rect, cur, end, &clipped, intersect ? span_count : NSPANS);
              if (clipped - cspans)
                fill_data->unclipped_blend(clipped - cspans, cspans, fill_data);
           }

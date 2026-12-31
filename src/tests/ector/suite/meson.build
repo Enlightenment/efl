@@ -4,6 +4,7 @@ ector_suite_src = [
   'ector_test_init.c',
   'ector_test_span_collector.c',
   'ector_test_grad_atlas.c',
+  'ector_test_software_clip.c',
 ]
 
 # Include directories for the test suite:
@@ -34,7 +35,7 @@ ector_suite_span_src = [
 ector_suite = executable('ector_suite',
   ector_suite_src + ector_suite_span_src,
   include_directories : ector_suite_inc,
-  dependencies: [eo, ector, check],
+  dependencies: [eo, ector, efl, check],
   c_args : [
     '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
     '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"',
