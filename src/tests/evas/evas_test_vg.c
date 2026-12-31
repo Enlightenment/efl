@@ -846,8 +846,10 @@ _vg_fill_with_gradient(Eo *shape)
    static const Efl_Gfx_Gradient_Stop white[] = {
      { 0.0, 255, 255, 255, 255 }, { 1.0, 255, 255, 255, 255 }
    };
-   Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, shape);
+   // vg nodes take no children, the gradient goes next to the shape
+   Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, efl_parent_get(shape));
 
+   ck_assert_ptr_nonnull(grad);
    efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(white));
    efl_gfx_gradient_linear_start_set(grad, 0, 0);
    efl_gfx_gradient_linear_end_set(grad, 100, 100);
