@@ -483,6 +483,19 @@ _evas_render_smart_map_switch_damage_add(Evas_Public_Data *e, Evas_Object_Protec
      }
 }
 
+/* The render_pre of an object runs the one of its clippers, which may be in
+ * none of the lists that are reset after a render. */
+static void
+_evas_render_clippers_pre_render_reset(Evas_Object_Protected_Data *obj)
+{
+   Evas_Object_Protected_Data *clipper;
+
+   for (clipper = obj->cur->clipper; clipper; clipper = clipper->cur->clipper)
+     {
+        clipper->pre_render_done = EINA_FALSE;
+     }
+}
+
 static void
 _evas_render_phase1_direct(Evas_Public_Data *e,
                            Eina_Inarray *active_objects,
@@ -3906,6 +3919,7 @@ evas_render_updates_internal(Evas *eo_e,
         eo_obj = obj->object;
         if (!obj->private_data) continue;
         obj->pre_render_done = EINA_FALSE;
+        _evas_render_clippers_pre_render_reset(obj);
         if ((obj->changed) && (do_draw))
           {
              obj->restack = EINA_FALSE;

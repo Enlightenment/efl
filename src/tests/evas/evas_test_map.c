@@ -1823,6 +1823,63 @@ EFL_START_TEST(evas_object_map_smart_switch_off_updates)
 }
 EFL_END_TEST
 
+EFL_START_TEST(evas_object_map_change_while_clipped_out)
+{
+   const unsigned int *pixels;
+   Evas_Object *obj, *clipper;
+   Ecore_Evas *ee;
+   Evas_Map *map;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 100, 100);
+   evas_object_show(obj);
+
+   clipper = evas_object_rectangle_add(e);
+   evas_object_resize(clipper, 100, 100);
+   evas_object_show(clipper);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_move(obj, 20, 20);
+   evas_object_resize(obj, 50, 50);
+   evas_object_clip_set(obj, clipper);
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_object(map, obj);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+   evas_object_show(obj);
+   ecore_evas_manual_render(ee);
+
+   /* the clipper takes the object out of sight twice: once was enough to
+    * break, the second time checks that nothing is left over */
+   for (i = 0; i < 2; i++)
+     {
+        const int green = (i == 0) ? 255 : 0;
+
+        evas_object_move(clipper, 200, 200);
+        ecore_evas_manual_render(ee);
+        evas_object_color_set(obj, 0, green, 255 - green, 255);
+        ecore_evas_manual_render(ee);
+        evas_object_move(clipper, 0, 0);
+        ecore_evas_manual_render(ee);
+
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[(40 * 100) + 40], (i == 0) ? 0xff00ff00 : 0xff0000ff);
+     }
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1850,4 +1907,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_hidden_member_nested);
    tcase_add_test(tc, evas_object_map_smart_switch);
    tcase_add_test(tc, evas_object_map_smart_switch_off_updates);
+   tcase_add_test(tc, evas_object_map_change_while_clipped_out);
 }
