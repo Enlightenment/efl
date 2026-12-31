@@ -55,6 +55,75 @@ EFL_START_TEST(ecore_test_ecore_main_loop)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+typedef struct _Exe_Exit Exe_Exit;
+struct _Exe_Exit
+{
+   Ecore_Exe *exe;
+   pid_t pid;
+   Eina_Bool seen;
+};
+
+static Eina_Bool
+_exe_exit_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   Ecore_Exe_Event_Del *e = event;
+   Exe_Exit *ex = data;
+
+   if (e->pid != ex->pid) return ECORE_CALLBACK_PASS_ON;
+   ex->exe = e->exe;
+   ex->seen = EINA_TRUE;
+   return ECORE_CALLBACK_DONE;
+}
+
+/* An exe with a pipe, reaped by the loop, whose exit event is still held back
+ * for its last words. NULL when the event could not be caught in that state. */
+static Ecore_Exe *
+_exe_reaped_run(Exe_Exit *ex)
+{
+   Ecore_Exe *exe;
+   int try, i;
+
+   for (try = 0; try < 20; try++)
+     {
+        exe = ecore_exe_pipe_run("true", ECORE_EXE_PIPE_READ, NULL);
+        ck_assert_ptr_ne(exe, NULL);
+        ex->pid = ecore_exe_pid_get(exe);
+        ex->seen = EINA_FALSE;
+        /* a zombie can still be signalled, a reaped child cannot */
+        for (i = 0; (i < 5000) && !ex->seen && !kill(ex->pid, 0); i++)
+          {
+             usleep(1000);
+             ecore_main_loop_iterate();
+          }
+        ck_assert_int_lt(i, 5000);
+        if (!ex->seen) return exe;
+     }
+   return NULL;
+}
+
+EFL_START_TEST(ecore_test_ecore_exe_freed_before_exit_event)
+{
+   Exe_Exit ex = { NULL, 0, EINA_FALSE };
+   Ecore_Event_Handler *h;
+   Ecore_Exe *exe;
+   int i;
+
+   h = ecore_event_handler_add(ECORE_EXE_EVENT_DEL, _exe_exit_cb, &ex);
+   exe = _exe_reaped_run(&ex);
+   ck_assert_ptr_ne(exe, NULL);
+   ecore_exe_free(exe);
+   for (i = 0; (i < 5000) && !ex.seen; i++)
+     {
+        usleep(1000);
+        ecore_main_loop_iterate();
+     }
+   ck_assert(ex.seen);
+   ck_assert_ptr_eq(ex.exe, NULL);
+   ecore_event_handler_del(h);
+}
+EFL_END_TEST
+#endif
 
 // Disabled tests: inner main loops are not supposed to work!
 #if 0
@@ -1141,6 +1210,9 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_event);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_flush_before_delivery);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_del_before_delivery);
+#ifndef _WIN32
+   tcase_add_test(tc, ecore_test_ecore_exe_freed_before_exit_event);
+#endif
 #if 0
    tcase_add_test(tc, ecore_test_ecore_main_loop_timer_inner);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_recursive);

@@ -413,6 +413,8 @@ _ecore_signal_exe_exit_delay(void *data, const Efl_Event *event)
    Ecore_Exe_Event_Del *e = data;
 
    if (!e) return;
+   /* the exe may have been freed while its exit was held back */
+   if (e->exe != _ecore_exe_find(e->pid)) e->exe = NULL;
    _ecore_exe_doomsday_clock_set(e->exe, NULL);
    ecore_event_add(ECORE_EXE_EVENT_DEL, e,
                    _ecore_exe_event_del_free, NULL);
