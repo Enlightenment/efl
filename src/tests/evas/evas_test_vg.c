@@ -1180,6 +1180,93 @@ EFL_START_TEST(evas_vg_image_before_origin_is_clipped)
 }
 EFL_END_TEST
 
+// Objects drawn by the render thread share the ector surface with the masks and
+// the group opacity of the ones after them, which are drawn by the main thread.
+EFL_START_TEST(evas_vg_async_render_keeps_objects_apart)
+{
+   const int shapes = 40, frames = 30;
+   int opacity, frame, i;
+
+   for (opacity = 0; opacity < 2; opacity++)
+     {
+        Vg_Scene sc;
+        Eo *vg, *root, *mask, *group, *small, *large = NULL, *matte = NULL;
+        Evas *e;
+
+        // Enough red shapes to keep the render thread busy with this object
+        // while the main thread prepares the next one.
+        _vg_scene_new(&sc, WIN_W, WIN_H);
+        efl_gfx_entity_position_set(sc.vg, EINA_POSITION2D(0, 0));
+        for (i = 0; i < shapes; i++)
+          {
+             large = _vg_rect_add(sc.root, EINA_RECT(0, 0, WIN_W, WIN_H));
+             efl_gfx_color_set(large, 255, 0, 0, 255);
+          }
+
+        e = ecore_evas_get(sc.ee);
+        vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+        efl_gfx_entity_size_set(vg, EINA_SIZE2D(48, 48));
+        efl_gfx_entity_visible_set(vg, EINA_TRUE);
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+        efl_canvas_vg_object_root_node_set(vg, root);
+        if (opacity)
+          {
+             group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+             efl_gfx_color_set(group, 128, 128, 128, 128);
+          }
+        else
+          {
+             mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+             matte = _vg_rect_add(mask, EINA_RECT(0, 0, 24, 48));
+             group = _vg_masked_add(root, mask, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+          }
+        small = _vg_rect_add(group, EINA_RECT(0, 0, 48, 48));
+
+        for (frame = 0; frame < frames; frame++)
+          {
+             const unsigned int *pixels;
+             int x, y;
+
+             efl_gfx_path_reset(large);
+             efl_gfx_path_append_rect(large, 0, 0, WIN_W, WIN_H - (frame & 1), 0, 0);
+             efl_gfx_path_commit(large);
+             efl_gfx_path_reset(small);
+             efl_gfx_path_append_rect(small, 0, 0, 48, 48 - (frame & 1), 0, 0);
+             efl_gfx_path_commit(small);
+             // A change of the mask has it drawn again.
+             if (matte)
+               {
+                  efl_gfx_path_reset(matte);
+                  efl_gfx_path_append_rect(matte, 0, 0, 24, 48 - (frame & 1), 0, 0);
+                  efl_gfx_path_commit(matte);
+               }
+
+             evas_render_async(e);
+             evas_sync(e);
+             pixels = ecore_evas_buffer_pixels_get(sc.ee);
+             for (y = 0; y < WIN_H; y++)
+               {
+                  // The last row of the small object comes and goes.
+                  if (y == 47) continue;
+                  for (x = 0; x < WIN_W; x++)
+                    {
+                       unsigned int got = pixels[(y * WIN_W) + x];
+                       int red = (got >> 16) & 0xff, blue = got & 0xff;
+                       int expected = 0;
+
+                       if ((x < 48) && (y < 48))
+                         expected = opacity ? 128 : ((x < 24) ? 255 : 0);
+                       ck_assert_msg((red >= 253) && (abs(blue - expected) <= 2),
+                                     "opacity %d, frame %d: %08x instead of blue %d at %d,%d",
+                                     opacity, frame, got, expected, x, y);
+                    }
+               }
+          }
+        ecore_evas_free(sc.ee);
+     }
+}
+EFL_END_TEST
+
 // Two different files that carry the same name: only the mapped Eina_File
 // tells them apart.
 EFL_START_TEST(evas_vg_mmap_switch_same_name)
@@ -2744,6 +2831,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_with_group_opacity);
    tcase_add_test(tc, evas_vg_mask_of_masked_mask_past_object);
    tcase_add_test(tc, evas_vg_image_before_origin_is_clipped);
+   tcase_add_test(tc, evas_vg_async_render_keeps_objects_apart);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);

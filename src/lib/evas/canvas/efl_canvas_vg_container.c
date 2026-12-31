@@ -189,6 +189,10 @@ gl_mask_fallback:
    // creation failure).
    size = area.size;
 
+   // The mask is drawn from here with the ector surface that the render thread
+   // uses for the previous objects, one of which may also read this mask.
+   if (od->async_render) evas_thread_queue_wait();
+
    //2. Reusable ector buffer?
    if (pd->comp.buffer &&
        ((pd->comp.size.w != size.w) ||

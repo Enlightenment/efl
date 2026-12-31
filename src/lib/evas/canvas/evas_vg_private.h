@@ -57,6 +57,7 @@ struct _Efl_Canvas_Vg_Object_Data
 
    Eina_Bool                  changed : 1;
    Eina_Bool                  sync_render : 1;
+   Eina_Bool                  async_render : 1; //The render thread may be using the ector surface
 };
 
 struct _Efl_Canvas_Vg_Node_Data

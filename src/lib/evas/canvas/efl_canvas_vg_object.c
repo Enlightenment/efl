@@ -634,9 +634,15 @@ _render_to_buffer(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd
 
    //ector begin - end for drawing composite images.
    pd->render_area = EINA_RECT(x, y, w, h);
+   pd->async_render = do_async;
    _evas_vg_render_pre(obj, root, engine, buffer, context, ector, NULL, 255, NULL, 0);
 
-   if (pd->sync_render) do_async = EINA_FALSE;
+   if (pd->sync_render && do_async)
+     {
+        // The render thread draws the previous objects with the same surface.
+        evas_thread_queue_wait();
+        do_async = EINA_FALSE;
+     }
 
    //Actual content drawing
    if (!ENFN->ector_begin(engine, buffer, context, ector, x, y, do_async))

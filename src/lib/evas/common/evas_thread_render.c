@@ -23,6 +23,7 @@ static int init_count = 0;
 struct fence_stuff {
    Eina_Lock lock;
    Eina_Condition cond;
+   Eina_Bool done;
 };
 
 static void
@@ -33,6 +34,7 @@ _evas_thread_queue_fence(void *data)
    f = data;
 
    eina_lock_take(&f->lock);
+   f->done = EINA_TRUE;
    eina_condition_signal(&f->cond);
    eina_lock_release(&f->lock);
 }
@@ -52,9 +54,14 @@ evas_thread_queue_wait(void)
         return;
      }
 
+   f.done = EINA_FALSE;
+
    eina_lock_take(&f.lock);
    evas_thread_queue_flush(_evas_thread_queue_fence, &f);
-   eina_condition_wait(&f.cond);
+   while (!f.done)
+     {
+        eina_condition_wait(&f.cond);
+     }
    eina_lock_release(&f.lock);
 
    eina_lock_free(&f.lock);
