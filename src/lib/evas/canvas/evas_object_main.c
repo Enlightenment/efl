@@ -659,6 +659,12 @@ evas_object_render_pre_clipper_change(Eina_Array *rects, Evas_Object *eo_obj)
    if (!obj) return;
    if (obj->is_smart) return;
    if (obj->cur->clipper == obj->prev->clipper) return;
+   /* The geometry of a mapped object does not tell where it shows. */
+   if (_evas_render_has_map(obj) || _evas_render_had_map(obj))
+     {
+        evas_object_render_pre_prev_cur_add(rects, eo_obj, obj);
+        return;
+     }
    if ((obj->cur->clipper) && (obj->prev->clipper))
      {
         /* get difference rects between clippers */

@@ -329,12 +329,6 @@ _evas_render_mask_geometry_get(const Evas_Object_Protected_Data *mask)
 }
 
 static Eina_Bool
-_evas_render_had_map(Evas_Object_Protected_Data *obj)
-{
-   return ((obj->map->prev.map) && (obj->map->prev.usemap));
-}
-
-static Eina_Bool
 _evas_render_is_relevant(Evas_Object_Protected_Data *obj)
 {
    return ((evas_object_is_visible(obj) && (!obj->cur->have_clipees)) ||

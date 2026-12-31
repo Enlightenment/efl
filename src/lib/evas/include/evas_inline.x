@@ -25,6 +25,12 @@ _evas_render_has_map(Evas_Object_Protected_Data *obj)
 }
 
 static inline Eina_Bool
+_evas_render_had_map(Evas_Object_Protected_Data *obj)
+{
+   return (obj->map->prev.map && obj->map->prev.usemap);
+}
+
+static inline Eina_Bool
 _evas_render_can_map(Evas_Object_Protected_Data *obj)
 {
    if (!obj->func->can_map) return EINA_FALSE;

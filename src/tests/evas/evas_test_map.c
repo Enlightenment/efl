@@ -2119,6 +2119,68 @@ EFL_START_TEST(evas_object_map_restack)
 }
 EFL_END_TEST
 
+/* A change of clipper must redraw where a map shows the object, which may be
+ * away from its geometry. */
+EFL_START_TEST(evas_object_map_clip_set)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *clippers[2], *keep;
+   Ecore_Evas *ee;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(200, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_resize(bg, 200, 100);
+   evas_object_show(bg);
+
+   /* one keeps the left part of the object, the other the right one */
+   for (i = 0; i < 2; i++)
+     {
+        clippers[i] = evas_object_rectangle_add(e);
+        evas_object_move(clippers[i], 120 + (i * 20), 0);
+        evas_object_resize(clippers[i], 20, 100);
+        evas_object_show(clippers[i]);
+        /* a clipper which clips nothing is drawn */
+        keep = evas_object_rectangle_add(e);
+        evas_object_color_set(keep, 0, 0, 0, 0);
+        evas_object_clip_set(keep, clippers[i]);
+        evas_object_show(keep);
+     }
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_move(obj, 20, 20);
+   evas_object_resize(obj, 40, 40);
+   evas_object_show(obj);
+   _surface_map_set(obj, 120, 20, 40);
+   ecore_evas_manual_render(ee);
+
+#define CHECK_PARTS(left, right) \
+   do { \
+      ecore_evas_manual_render(ee); \
+      pixels = ecore_evas_buffer_pixels_get(ee); \
+      ck_assert_uint_eq(pixels[(40 * 200) + 130], left); \
+      ck_assert_uint_eq(pixels[(40 * 200) + 150], right); \
+   } while (0)
+
+   evas_object_clip_set(obj, clippers[0]);
+   CHECK_PARTS(0xffff0000, 0xffffffff);
+   evas_object_clip_set(obj, clippers[1]);
+   CHECK_PARTS(0xffffffff, 0xffff0000);
+   evas_object_clip_unset(obj);
+   CHECK_PARTS(0xffff0000, 0xffff0000);
+#undef CHECK_PARTS
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2151,4 +2213,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_opaque_surface_cleared);
    tcase_add_test(tc, evas_object_map_alpha_on_after_translucent_draw);
    tcase_add_test(tc, evas_object_map_restack);
+   tcase_add_test(tc, evas_object_map_clip_set);
 }
