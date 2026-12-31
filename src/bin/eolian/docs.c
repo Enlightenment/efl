@@ -1,5 +1,9 @@
 #include <ctype.h>
 
+#ifdef _WIN32
+# include <evil_private.h> /* strcasestr */
+#endif
+
 #include "docs.h"
 
 static int
