@@ -87,36 +87,18 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
    return EINA_TRUE;
 }
 
-//FIXME: We need to implement that apply op, clips and mul_col.
-static Eina_Bool
-_ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
-                                                   Ector_Renderer_Software_Image_Data *pd,
-                                                   Efl_Gfx_Render_Op op EINA_UNUSED, Eina_Array *clips EINA_UNUSED,
-                                                   unsigned int mul_col EINA_UNUSED)
+// Draws the pixels of @p area, the image being at @p x, @p y.
+static void
+_image_area_draw(Ector_Renderer_Software_Image_Data *pd,
+                 const Eina_Rectangle *area, int x, int y,
+                 unsigned int mul_col)
 {
-   if (!pd->image->buffer || !pd->surface->rasterizer->fill_data.raster_buffer->pixels.u32)
-          return EINA_FALSE;
-
-   if (pd->opacity == 0)
-      return EINA_TRUE;
-
    const int pix_stride = pd->surface->rasterizer->fill_data.raster_buffer->stride / 4;
    Ector_Software_Buffer_Base_Data *comp = pd->comp ? efl_data_scope_get(pd->comp, ECTOR_SOFTWARE_BUFFER_BASE_MIXIN) : NULL;
    Ector_Software_Buffer_Base_Data *bpd = efl_data_scope_get(pd->image->buffer, ECTOR_SOFTWARE_BUFFER_BASE_MIXIN);
    double im11, im12, im21, im22, im31, im32;
    uint32_t *dst_buf, *src_buf;
    int image_w, image_h;
-   int x = 0, y = 0;
-
-   // Without a transformation, the image is stretched over what is drawn.
-   if (pd->base->m)
-     {
-        x = (int)pd->base->origin.x - pd->surface->x;
-        y = (int)pd->base->origin.y - pd->surface->y;
-     }
-
-   int dst_buf_width = MIN(pd->boundary.x2 + x, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->w);
-   int dst_buf_height = MIN(pd->boundary.y2 + y, (int)pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
 
    ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
 
@@ -127,12 +109,11 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
                                        &im21, &im22, NULL,
                                        &im31, &im32, NULL);
 
-   //Draw
-   for (int local_y = MAX(pd->boundary.y1 + y, 0); local_y < dst_buf_height; local_y++)
+   for (int local_y = area->y; local_y < area->y + area->h; local_y++)
      {
-        for (int local_x = MAX(pd->boundary.x1 + x, 0); local_x <  dst_buf_width; local_x++)
+        for (int local_x = area->x; local_x < area->x + area->w; local_x++)
           {
-             uint32_t *dst = dst_buf + ((int)local_x + ((int)local_y * pix_stride));
+             uint32_t *dst = dst_buf + (local_x + (local_y * pix_stride));
              int rx, ry;
              rx = (int)(((double)(local_x - x) * im11) + ((double)(local_y - y) * im21) + im31 + 0.5);
              ry = (int)(((double)(local_x - x) * im12) + ((double)(local_y - y) * im22) + im32 + 0.5);
@@ -142,7 +123,7 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
              uint32_t temp = 0x0;
              if (comp)
                {
-                  uint32_t *m = comp->pixels.u32 + ((int)local_x + ((int)local_y * comp->generic->w));
+                  uint32_t *m = comp->pixels.u32 + (local_x + (local_y * comp->generic->w));
                   //FIXME : This comping can work only matte case.
                   //        We need consider to inverse matte case.
                   temp = draw_mul_256((((*m)>>24) * pd->opacity)>>8, *src);
@@ -151,8 +132,55 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
                {
                   temp = draw_mul_256(pd->opacity + 1, *src);
                }
+             if (mul_col != 0xffffffff) temp = DRAW_MUL4_SYM(temp, mul_col);
              int inv_alpha = 256 - ((temp) >> 24);
              *dst = temp + draw_mul_256(inv_alpha, *dst);
+          }
+     }
+}
+
+//FIXME: We need to implement that apply op.
+static Eina_Bool
+_ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
+                                                   Ector_Renderer_Software_Image_Data *pd,
+                                                   Efl_Gfx_Render_Op op EINA_UNUSED, Eina_Array *clips,
+                                                   unsigned int mul_col)
+{
+   Eina_Rectangle whole, area, *clip, bounds;
+   Eina_Array_Iterator it;
+   unsigned int i;
+   int x = 0, y = 0;
+
+   if (!pd->image->buffer || !pd->surface->rasterizer->fill_data.raster_buffer->pixels.u32)
+     return EINA_FALSE;
+
+   if (pd->opacity == 0)
+     return EINA_TRUE;
+
+   // Without a transformation, the image is stretched over what is drawn.
+   if (pd->base->m)
+     {
+        x = (int)pd->base->origin.x - pd->surface->x;
+        y = (int)pd->base->origin.y - pd->surface->y;
+     }
+
+   EINA_RECTANGLE_SET(&whole, pd->boundary.x1 + x, pd->boundary.y1 + y,
+                      pd->boundary.x2 - pd->boundary.x1,
+                      pd->boundary.y2 - pd->boundary.y1);
+   EINA_RECTANGLE_SET(&bounds, 0, 0,
+                      pd->surface->rasterizer->fill_data.raster_buffer->generic->w,
+                      pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
+   if (!eina_rectangle_intersection(&whole, &bounds)) return EINA_TRUE;
+
+   if (!clips)
+     _image_area_draw(pd, &whole, x, y, mul_col);
+   else
+     {
+        EINA_ARRAY_ITER_NEXT(clips, i, clip, it)
+          {
+             area = *clip;
+             if (eina_rectangle_intersection(&area, &whole))
+               _image_area_draw(pd, &area, x, y, mul_col);
           }
      }
 

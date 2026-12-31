@@ -309,6 +309,54 @@ EFL_START_TEST(ector_software_image_stays_opaque)
 }
 EFL_END_TEST
 
+// A vector tree drawn straight on the canvas needs its images to stay inside
+// the rectangles given, and to take the color which fades the object.
+EFL_START_TEST(ector_software_image_follows_clips_and_color)
+{
+   static const Eina_Rectangle clips[] = {
+      { 4, 4, 8, 8 }, { 32, 16, 16, 8 }
+   };
+   static Mask_Scene sc;
+   static uint32_t image[PIXELS], expected[PIXELS];
+   Ector_Renderer *renderer;
+   Ector_Buffer *buffer;
+   Eina_Array *array;
+   unsigned int c;
+   int i;
+
+   _scene_new(&sc);
+   buffer = efl_add_ref(ECTOR_SOFTWARE_BUFFER_CLASS, NULL);
+   ck_assert(ector_buffer_pixels_set(buffer, image, W, H, 0,
+                                     EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE));
+   renderer = ector_surface_renderer_factory_new(sc.surface, ECTOR_RENDERER_IMAGE_MIXIN);
+   ector_renderer_image_buffer_set(renderer, buffer);
+   ector_renderer_color_set(renderer, 255, 255, 255, 255);
+   ector_renderer_visibility_set(renderer, EINA_TRUE);
+   ck_assert(ector_renderer_prepare(renderer));
+   _fill(image, 0xffffffff);
+
+   _fill(sc.pixels, 0);
+   _fill(expected, 0);
+   array = eina_array_new(4);
+   for (c = 0; c < EINA_C_ARRAY_LENGTH(clips); c++)
+     {
+        eina_array_push(array, &clips[c]);
+        for (i = 0; i < PIXELS; i++)
+          {
+             if (eina_rectangle_coords_inside(&clips[c], i % W, i / W))
+               expected[i] = 0x80808080;
+          }
+     }
+   ck_assert(ector_renderer_draw(renderer, EFL_GFX_RENDER_OP_BLEND, array, 0x80808080));
+   _pixels_check(sc.pixels, expected, "clipped and faded image", 0);
+   eina_array_free(array);
+
+   efl_unref(renderer);
+   efl_unref(buffer);
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
 // A mask may itself be masked, its shapes are then combined into its buffer.
 // A gradient shape has to combine what it paints.
 EFL_START_TEST(ector_software_mask_of_gradient_shape)
@@ -661,6 +709,7 @@ ector_test_software_mask(TCase *tc)
    tcase_add_test(tc, ector_software_matte_opaque_destination_stays_opaque);
    tcase_add_test(tc, ector_software_mask_keeps_opaque_values);
    tcase_add_test(tc, ector_software_image_stays_opaque);
+   tcase_add_test(tc, ector_software_image_follows_clips_and_color);
    tcase_add_test(tc, ector_software_mask_of_gradient_shape);
    tcase_add_test(tc, ector_software_matte_gradient_edges);
    tcase_add_test(tc, ector_software_matte_gradient_color_multiplier);
