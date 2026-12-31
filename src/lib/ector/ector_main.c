@@ -36,6 +36,10 @@ ector_init(void)
    eina_init();
    efl_object_init();
 
+   /* The interfaces of libefl are weak symbols, so without this strong one
+    * --as-needed leaves libefl out and they resolve to NULL. */
+   __efl_internal_init();
+
    _ector_log_dom_global = eina_log_domain_register("ector", ECTOR_DEFAULT_LOG_COLOR);
    if (_ector_log_dom_global < 0)
      {

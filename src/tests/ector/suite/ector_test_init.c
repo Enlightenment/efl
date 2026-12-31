@@ -21,6 +21,7 @@
 #endif
 
 #include <Ector.h>
+#include <software/Ector_Software.h>
 
 #include "ector_suite.h"
 
@@ -29,8 +30,25 @@ EFL_START_TEST(ector_init_simple)
 }
 EFL_END_TEST
 
+/* libector alone must bring in libefl: a shape renderer implements its
+ * interfaces, and this test makes no call of its own into it. */
+EFL_START_TEST(ector_init_shape_renderer)
+{
+   Ector_Surface *surface;
+   Ector_Renderer *shape;
+
+   surface = efl_add_ref(ECTOR_SOFTWARE_SURFACE_CLASS, NULL);
+   shape = ector_surface_renderer_factory_new(surface, ECTOR_RENDERER_SHAPE_MIXIN);
+   ck_assert(shape != NULL);
+
+   efl_unref(shape);
+   efl_unref(surface);
+}
+EFL_END_TEST
+
 void
 ector_test_init(TCase *tc)
 {
    tcase_add_test(tc, ector_init_simple);
+   tcase_add_test(tc, ector_init_shape_renderer);
 }
