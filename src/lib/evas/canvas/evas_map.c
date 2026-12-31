@@ -577,6 +577,7 @@ evas_object_map_set(Evas_Object *eo_obj, const Evas_Map *map)
           }
         if (obj->map->cur.map)
           {
+             if (obj->map->cur.usemap) evas_object_change(eo_obj, obj);
              obj->changed_map = EINA_TRUE;
 
 	     EINA_COW_STATE_WRITE_BEGIN(obj, state_write, prev)

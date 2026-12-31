@@ -2247,6 +2247,80 @@ EFL_START_TEST(evas_object_map_show_member_changed_while_hidden)
 }
 EFL_END_TEST
 
+/* Removing the map of an object draws it where it is, at once. */
+EFL_START_TEST(evas_object_map_unset)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *red, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas_Map *map;
+   Evas *e;
+   int kind;
+
+   for (kind = 0; kind < 3; kind++)
+     {
+        ee = ecore_evas_buffer_new(100, 100);
+        fail_if(!ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        ecore_evas_show(ee);
+        e = ecore_evas_get(ee);
+
+        bg = evas_object_rectangle_add(e);
+        evas_object_color_set(bg, 0, 0, 255, 255);
+        evas_object_resize(bg, 100, 100);
+        evas_object_show(bg);
+
+        red = evas_object_rectangle_add(e);
+        evas_object_color_set(red, 255, 0, 0, 255);
+        evas_object_move(red, 10, 10);
+        evas_object_resize(red, 30, 30);
+        evas_object_show(red);
+        obj = red;
+
+        if (kind)
+          {
+             smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+             group = evas_object_smart_add(e, smart);
+             evas_smart_free(smart);
+             evas_object_move(group, 10, 10);
+             evas_object_resize(group, 30, 30);
+             evas_object_smart_member_add(red, group);
+             evas_object_show(group);
+             obj = group;
+          }
+        /* a member of a mapped smart object */
+        if (kind == 2)
+          {
+             evas_object_resize(group, 90, 90);
+             _surface_map_set(group, 10, 10, 90);
+             obj = red;
+          }
+
+        map = evas_map_new(4);
+        evas_map_util_points_populate_from_geometry(map, 60, 60, 30, 30, 0);
+        evas_object_map_set(obj, map);
+        evas_object_map_enable_set(obj, EINA_TRUE);
+        evas_map_free(map);
+        ecore_evas_manual_render(ee);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_msg(pixels[(75 * 100) + 75] == 0xffff0000,
+                      "kind %d: not mapped", kind);
+
+        evas_object_map_set(obj, NULL);
+        ck_assert_msg(evas_changed_get(e), "kind %d: canvas not changed", kind);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_msg(pixels[(75 * 100) + 75] == 0xff0000ff,
+                      "kind %d: map still shown, %08x", kind, pixels[(75 * 100) + 75]);
+        ck_assert_msg(pixels[(20 * 100) + 20] == 0xffff0000,
+                      "kind %d: not shown, %08x", kind, pixels[(20 * 100) + 20]);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2281,4 +2355,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_restack);
    tcase_add_test(tc, evas_object_map_clip_set);
    tcase_add_test(tc, evas_object_map_show_member_changed_while_hidden);
+   tcase_add_test(tc, evas_object_map_unset);
 }
