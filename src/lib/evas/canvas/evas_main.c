@@ -72,7 +72,12 @@ _efl_gfx_image_load_error_init(void)
      };
    unsigned int i;
 
-   if (EFL_GFX_IMAGE_LOAD_ERROR_GENERIC) return;
+   /* The ids are only good while the registry that gave them is alive: it goes
+    * away with the last user of eina. */
+   if (eina_error_msg_get(EFL_GFX_IMAGE_LOAD_ERROR_GENERIC) ==
+       efl_gfx_image_load_error_msgs[1])
+     return;
+
    /* skip EFL_GFX_IMAGE_LOAD_ERROR_NONE: this should always be 0 */
    for (i = 1; i < NUM_ERRORS; i++)
      *(table[i]) = eina_error_msg_static_register(efl_gfx_image_load_error_msgs[i]);
