@@ -125,7 +125,8 @@ struct _Outbuf
     * freed before their buffers are */
    Eina_List *readback_frames;
    /* What the surface is made with when the consumer chose modifiers, and
-    * NULL when the buffers are made linear with a flag */
+    * NULL when the buffers are made linear with a flag, or in the layout of
+    * the driver */
    uint64_t *modifiers;
 
    struct
@@ -150,6 +151,8 @@ struct _Outbuf
    /* Linear was among the modifiers wanted, and is what is left to make the
     * buffers with if the driver cannot allocate the others at a new size */
    Eina_Bool linear_wanted : 1;
+   /* A canvas without a device whose consumer left the layout to the driver */
+   Eina_Bool driver_layout : 1;
    /* The surface made with modifiers gave no buffer, and it was said */
    Eina_Bool lock_failed : 1;
    /* The render under way, or the last one, produced no frame for the

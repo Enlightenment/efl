@@ -76,8 +76,8 @@ struct _Outbuf_Frame
    /* KMS holds the framebuffer of the buffer: it was flipped and the
     * status handler was not told that it is released */
    Eina_Bool kms_busy : 1;
-   /* Drawn by a canvas with a device: its modifier is the driver's */
-   Eina_Bool device : 1;
+   /* Made with no modifier asked for: its layout is the driver's */
+   Eina_Bool driver_layout : 1;
    /* Given to Evas_Engine_Info_GL_Drm.frame.func at least once */
    Eina_Bool delivered : 1;
    /* Made with GBM_BO_USE_LINEAR and no modifiers, for which gbm has no
@@ -142,7 +142,7 @@ _evas_outbuf_gbm_surface_create(Outbuf *ob, int w, int h)
      }
 
    if (ob->dev) flags |= GBM_BO_USE_SCANOUT;
-   else flags |= GBM_BO_USE_LINEAR;
+   else if (!ob->driver_layout) flags |= GBM_BO_USE_LINEAR;
 
    ob->surface =
      gbm_surface_create(ob->info->info.gbm, w, h, format, flags);
@@ -251,8 +251,8 @@ _evas_outbuf_frame_get(Outbuf *ob, struct gbm_bo *bo)
    frame->surface = ob->surface;
    frame->info = ob->info;
    frame->ob = ob;
-   frame->device = !!ob->dev;
-   frame->made_linear = (!ob->dev) && (!ob->modifiers);
+   frame->driver_layout = (ob->dev) || (ob->driver_layout);
+   frame->made_linear = (!frame->driver_layout) && (!ob->modifiers);
    gbm_bo_set_user_data(bo, frame, _evas_outbuf_frame_bo_destroy);
 
    return frame;
@@ -381,10 +381,10 @@ _evas_outbuf_frame_layout_get(const Outbuf_Frame *frame, uint64_t *modifier,
         return EINA_TRUE;
      }
 
-   if (frame->device)
+   if (frame->driver_layout)
      {
-        /* Made for scanout with no modifiers asked: the driver's own, which
-         * it may have none of */
+        /* No modifiers were asked for: the driver's own, which it may have
+         * none of */
         *modifier = sym_gbm_bo_get_modifier ? sym_gbm_bo_get_modifier(bo) :
           DRM_FORMAT_MOD_INVALID;
         *planes = sym_gbm_bo_get_plane_count ? sym_gbm_bo_get_plane_count(bo) : 1;
@@ -1266,6 +1266,13 @@ _evas_outbuf_modifiers_renderable(EGLDisplay disp, const uint64_t *wanted,
 }
 
 static Eina_Bool
+_evas_outbuf_driver_layout_wanted(const Evas_Engine_Info_GL_Drm *info)
+{
+   return (info->info.modifiers) && (info->info.modifier_count == 1) &&
+          (info->info.modifiers[0] == DRM_FORMAT_MOD_INVALID);
+}
+
+static Eina_Bool
 _evas_outbuf_modifiers_have_linear(const Evas_Engine_Info_GL_Drm *info)
 {
    unsigned int i;
@@ -1304,8 +1311,9 @@ _evas_outbuf_modifiers_allocate(struct gbm_device *gbm, int w, int h,
 }
 
 /* Decides how the surface of a canvas with no device is made. On success,
- * *resolved is NULL for buffers made linear with a flag, and otherwise the
- * modifiers to make them with, to free. Failing leaves nothing behind.
+ * *resolved is NULL for buffers made with none, linear or in the layout of
+ * the driver, and otherwise the modifiers to make them with, to free. Failing
+ * leaves nothing behind.
  *
  * Linear is always possible, with the flag, so a list that has it and
  * nothing the driver can use is not a failure. */
@@ -1329,6 +1337,8 @@ _evas_outbuf_modifiers_resolve(Evas_Engine_Info_GL_Drm *info, int w, int h,
         ERR("%u modifiers wanted, and no list", wanted_count);
         return EINA_FALSE;
      }
+
+   if (_evas_outbuf_driver_layout_wanted(info)) return EINA_TRUE;
 
    linear_wanted = _evas_outbuf_modifiers_have_linear(info);
    if (linear_wanted && (wanted_count == 1)) return EINA_TRUE;
@@ -1650,6 +1660,7 @@ eng_gl_drm_outbuf_new(Evas_Engine_Info_GL_Drm *info, int w, int h, Render_Output
    ob->modifiers = modifiers;
    ob->modifier_count = modifier_count;
    ob->linear_wanted = _evas_outbuf_modifiers_have_linear(info);
+   ob->driver_layout = _evas_outbuf_driver_layout_wanted(info);
 
    ob->w = w;
    ob->h = h;

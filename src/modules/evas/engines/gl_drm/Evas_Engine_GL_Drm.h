@@ -35,8 +35,8 @@ struct _Evas_Engine_GL_Drm_Dmabuf
     * DRM_FORMAT_MOD_LINEAR for a buffer made linear with no modifier to
     * choose from, for which gbm answers DRM_FORMAT_MOD_INVALID and would
     * leave an importer to guess.  Never DRM_FORMAT_MOD_INVALID, but for a
-    * canvas with a device: its buffers are made for scanout, which no
-    * modifier is chosen for, and it is what gbm_bo_get_modifier() answers,
+    * canvas with a device, or one that left the layout to the driver: no
+    * modifier is chosen for its buffers, and it is what gbm_bo_get_modifier() answers,
     * which is DRM_FORMAT_MOD_INVALID when the driver has none to tell.  An
     * importer then takes the layout the driver gives such a buffer, as it
     * does a buffer of a client that gave no modifier. */
@@ -112,7 +112,9 @@ struct _Evas_Engine_Info_GL_Drm
          * when dev is NULL: modifier_count of them, in no order of
          * preference.  NULL and 0, or DRM_FORMAT_MOD_LINEAR alone, make
          * linear frames, which anything can import and which can be mapped
-         * and read row by row.
+         * and read row by row.  DRM_FORMAT_MOD_INVALID alone leaves the
+         * layout to the driver, as for a window: the fastest to draw in,
+         * for a consumer that reads the frames with the GPU or not at all.
          *
          * The engine keeps those that the driver lists for XRGB8888 with
          * EGL_EXT_image_dma_buf_import_modifiers and that are not external

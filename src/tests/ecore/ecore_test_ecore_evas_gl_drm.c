@@ -2309,6 +2309,28 @@ end:
    return count;
 }
 
+/* The modifier of a buffer made to be drawn in, with none asked for. */
+static uint64_t
+_driver_layout_get(const char *node)
+{
+   struct gbm_device *gbm;
+   struct gbm_bo *bo;
+   uint64_t modifier;
+   int fd;
+
+   fd = open(node, O_RDWR | O_CLOEXEC);
+   ck_assert_int_ge(fd, 0);
+   gbm = gbm_create_device(fd);
+   ck_assert_ptr_nonnull(gbm);
+   bo = gbm_bo_create(gbm, CANVAS_W, CANVAS_H, GBM_FORMAT_XRGB8888, GBM_BO_USE_RENDERING);
+   ck_assert_ptr_nonnull(bo);
+   modifier = gbm_bo_get_modifier(bo);
+   gbm_bo_destroy(bo);
+   gbm_device_destroy(gbm);
+   close(fd);
+   return modifier;
+}
+
 /* The canvases of the modifiers tests are made on the node the first one
  * found, and the driver is asked about that node. */
 static unsigned int
@@ -2575,6 +2597,46 @@ EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_and_linear
    ck_assert(dmabuf.modifier == DRM_FORMAT_MOD_LINEAR);
    ck_assert_uint_eq(dmabuf.plane_count, 1);
    _dmabuf_close(&dmabuf);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+static void
+_driver_layout_check(Test_Canvas *c)
+{
+   uint32_t *pixels = _pixels_new(CANVAS_W * CANVAS_H);
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+
+   c->hold = EINA_TRUE;
+   _frames_wait(c, 1);
+   ck_assert(ecore_evas_gl_drm_frame_pixels_read(c->held[0], 0, 0, CANVAS_W, CANVAS_H,
+                                                 pixels, CANVAS_W * 4));
+   _scene_check(c, pixels, CANVAS_W * 4, 0, 0, CANVAS_W, CANVAS_H);
+   free(pixels);
+
+   /* The layout is the one gbm gives a buffer nobody asked a modifier for */
+   _dmabuf_get(c, 0, &dmabuf);
+   ck_assert(dmabuf.modifier == _driver_layout_get(c->node));
+   _dmabuf_planes_check(&dmabuf);
+   _dmabuf_close(&dmabuf);
+}
+
+/* The invalid modifier alone leaves the layout to the driver, at every size. */
+EFL_START_TEST(ecore_test_ecore_evas_gl_drm_offscreen_modifiers_driver)
+{
+   static const uint64_t driver[] = { DRM_FORMAT_MOD_INVALID };
+   Test_Canvas *c = _canvas_new_with(driver, 1);
+
+   if (!c) return;
+
+   _driver_layout_check(c);
+   _held_release_all(c);
+
+   ecore_evas_resize(c->ee, CANVAS_W * 2, CANVAS_H * 2);
+   _frames_wait(c, 1);
+   ck_assert_int_eq(c->frame_w, CANVAS_W * 2);
+   ck_assert_int_eq(c->frame_h, CANVAS_H * 2);
 
    _canvas_free(c);
 }
@@ -5335,6 +5397,7 @@ ecore_test_ecore_evas_gl_drm(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_alone);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_bogus_and_linear);
+   tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_driver);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_modifiers_count_without_list);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_animator_source_kept);
    tcase_add_test(tc, ecore_test_ecore_evas_gl_drm_offscreen_animator_source_with_buffer);

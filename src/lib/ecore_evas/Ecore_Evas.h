@@ -1768,8 +1768,9 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * @param w The width of the canvas, in pixels, at least 1.
  * @param h The height of the canvas, in pixels, at least 1.
  * @param modifiers The DRM format modifiers the consumer can take for the
- *        frames, in no order of preference, or @c NULL for linear. It is
- *        copied.
+ *        frames, in no order of preference, or @c NULL for linear.
+ *        @c DRM_FORMAT_MOD_INVALID alone leaves the layout to the driver. It
+ *        is copied.
  * @param modifier_count The number of modifiers in @p modifiers, 0 for
  *        linear.
  * @return The new canvas, or @c NULL if it could not be made: no node
@@ -1815,6 +1816,13 @@ typedef void (*Ecore_Evas_Gl_Drm_Buffer_Free_Cb)(void *data, uint64_t buffer_id)
  * compressed, and may have several planes. A list with
  * @c DRM_FORMAT_MOD_LINEAR in it always gets a canvas, linear if the
  * driver has nothing else of the list.
+ *
+ * A consumer that only reads the frames with
+ * ecore_evas_gl_drm_frame_pixels_read(), or has no use for them, gives
+ * @c DRM_FORMAT_MOD_INVALID alone: the driver then lays the frames out as it
+ * does those of a window. ecore_evas_gl_drm_frame_dmabuf_get() says which
+ * modifier that is, or @c DRM_FORMAT_MOD_INVALID if the driver has none to
+ * tell.
  *
  * A driver can allocate a layout at some sizes and not at others. When the
  * canvas is resized to a size where it cannot, it makes linear buffers if
