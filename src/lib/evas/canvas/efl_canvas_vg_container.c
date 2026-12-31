@@ -99,6 +99,17 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    Efl_Canvas_Vg_Object_Data *od =
          efl_data_scope_get(obj->object, EFL_CANVAS_VG_OBJECT_CLASS);
    const Eina_Rect area = od->render_area;
+   Eina_Matrix3 transform;
+
+   if (ptransform) eina_matrix3_copy(&transform, ptransform);
+   else eina_matrix3_identity(&transform);
+
+   // A mask is drawn with what the parents of what it masks pass down to it.
+   // A change of those does not flag it.
+   if ((pd->comp.buffer || pd->comp.gl_surface) &&
+       ((pd->comp.opacity != p_opacity) ||
+        (!eina_matrix3_equal(&pd->comp.transform, &transform))))
+     nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
    // The CPU mask buffer shares the pixel coordinates of the buffer being drawn,
    // so it has to be built again when that one moves or changes size.
@@ -115,6 +126,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
    _mask_stack_flag(pd);
+   eina_matrix3_copy(&pd->comp.transform, &transform);
+   pd->comp.opacity = p_opacity;
    uint32_t init_buffer = 0x0;
 
    //1. Composite Size

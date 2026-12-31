@@ -3042,6 +3042,80 @@ EFL_START_TEST(evas_vg_stacked_mask_survives_growth)
 }
 EFL_END_TEST
 
+// A masked group inside another one: what the outer one passes down to it is
+// part of its mask too.
+static void
+_mask_under_parent_build(Evas *e, Mask_Nodes *n)
+{
+   Eo *parent, *outer;
+
+   _mask_nodes_build(e, MASK_BESIDE_SOURCE, n);
+   // Holds the drawn area still while the parent moves.
+   efl_gfx_color_set(_mask_rect_add(n->root, -64, -64, 320, 320), 0, 0, 96, 255);
+   outer = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+   _mask_rect_add(outer, -64, -64, 320, 320);
+   parent = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+   efl_parent_set(n->source, parent);
+   efl_canvas_vg_node_comp_method_set(n->source, n->mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   efl_canvas_vg_node_comp_method_set(parent, outer,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   efl_canvas_vg_object_root_node_set(n->vg, n->root);
+}
+
+static void
+_mask_parent_transformation_change(Mask_Nodes *n)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 40, 24);
+   efl_canvas_vg_node_transformation_set(efl_parent_get(n->source), &m);
+}
+
+static void
+_mask_parent_color_change(Mask_Nodes *n)
+{
+   efl_gfx_color_set(efl_parent_get(n->source), 128, 128, 128, 128);
+}
+
+EFL_START_TEST(evas_vg_mask_follows_parent)
+{
+   const Mask_Change changes[] = {
+      _mask_parent_transformation_change,
+      _mask_parent_color_change
+   };
+   unsigned int *before, *after, *fresh;
+   unsigned int i;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(changes); i++)
+     {
+        ee = _grad_ecore_evas_new();
+        _mask_under_parent_build(ecore_evas_get(ee), &n);
+        before = _grad_frame(ee);
+        changes[i](&n);
+        after = _grad_frame(ee);
+        ecore_evas_free(ee);
+
+        ee = _grad_ecore_evas_new();
+        _mask_under_parent_build(ecore_evas_get(ee), &n);
+        changes[i](&n);
+        fresh = _grad_frame(ee);
+        ecore_evas_free(ee);
+
+        ck_assert_msg(memcmp(before, fresh, 128 * 128 * 4),
+                      "change %u is not visible", i);
+        ck_assert_msg(!memcmp(after, fresh, 128 * 128 * 4),
+                      "change %u is not redrawn", i);
+        free(before);
+        free(after);
+        free(fresh);
+     }
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3093,6 +3167,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_set_after_draw_is_drawn);
    tcase_add_test(tc, evas_vg_mask_shared_by_two_objects);
    tcase_add_test(tc, evas_vg_stacked_mask_survives_growth);
+   tcase_add_test(tc, evas_vg_mask_follows_parent);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
