@@ -359,12 +359,25 @@ _evas_render_prev_cur_clip_cache_add(Evas_Public_Data *evas, Evas_Object_Protect
 }
 
 /* Damage an object which no longer shows as it was last drawn, for changes
- * which its own rendering would not notice. */
+ * which its own rendering would not notice. An object which joins a smart
+ * object may not even be looked at, as when that one is hidden. */
 static void
 _evas_render_shown_recheck(Evas_Public_Data *e, Evas_Object_Protected_Data *obj)
 {
    Evas_Object_Protected_Data *o;
    Eina_Bool was_visible, visible, mapped;
+
+   if (obj->is_smart)
+     {
+        if (!obj->prev->visible) return;
+        EINA_INLIST_FOREACH(evas_object_smart_members_get_direct(obj->object), o)
+          {
+             _evas_render_shown_recheck(e, o);
+          }
+        return;
+     }
+   /* never drawn, what it clips is checked instead */
+   if (obj->is_static_clip) return;
 
    evas_object_clip_recalc(obj);
    was_visible = obj->prev->visible && obj->prev->cache.clip.visible;

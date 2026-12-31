@@ -269,6 +269,7 @@ _efl_canvas_group_group_member_add(Eo *smart_obj, Evas_Smart_Data *o, Evas_Objec
    if (obj->smart.parent == smart_obj) return;
 
    evas_object_async_block(obj);
+   if (obj->prev->visible) obj->recheck_shown = EINA_TRUE;
    if (obj->smart.parent) evas_object_smart_member_del(eo_obj);
 
    if (obj->layer != smart->layer)
@@ -335,6 +336,9 @@ _efl_canvas_group_group_member_add(Eo *smart_obj, Evas_Smart_Data *o, Evas_Objec
      }
 
    evas_object_change(eo_obj, obj);
+   /* an object already changed tells no parent, and the new one may have a
+    * list cached without it */
+   if (obj->cur->visible) evas_object_change(smart_obj, smart);
    evas_object_mapped_clip_across_mark(eo_obj, obj);
    if (smart->smart.smart && smart->smart.smart->smart_class->member_add)
      smart->smart.smart->smart_class->member_add(smart_obj, eo_obj);

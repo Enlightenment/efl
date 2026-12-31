@@ -2642,6 +2642,223 @@ EFL_START_TEST(evas_object_map_leave_hidden_smart)
 }
 EFL_END_TEST
 
+/* An object which joins a smart object must not stay on screen where it was,
+ * and must show where it is. */
+EFL_START_TEST(evas_object_map_join_hidden_smart)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *group, *clip, *inner;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   unsigned int data[4] = { 0xffff0000, 0xffff0000, 0xffff0000, 0xffff0000 };
+   int kind;
+
+   for (kind = 0; kind < 4; kind++)
+     {
+        ee = ecore_evas_buffer_new(100, 100);
+        fail_if(!ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        ecore_evas_show(ee);
+        e = ecore_evas_get(ee);
+
+        bg = evas_object_rectangle_add(e);
+        evas_object_color_set(bg, 0, 0, 255, 255);
+        evas_object_resize(bg, 100, 100);
+        evas_object_show(bg);
+
+        smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+        group = evas_object_smart_add(e, smart);
+        evas_smart_free(smart);
+        evas_object_resize(group, 40, 40);
+        evas_object_smart_member_add(evas_object_rectangle_add(e), group);
+        evas_object_show(group);
+
+        clip = evas_object_rectangle_add(e);
+        evas_object_resize(clip, 100, 100);
+        evas_object_clip_set(evas_object_rectangle_add(e), clip);
+
+        obj = evas_object_image_filled_add(e);
+        evas_object_image_size_set(obj, 2, 2);
+        evas_object_image_data_copy_set(obj, data);
+        evas_object_move(obj, 60, 60);
+        evas_object_resize(obj, 30, 30);
+        evas_object_show(obj);
+        /* a smart object joins, with what it holds */
+        if (kind == 2)
+          {
+             smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+             inner = evas_object_smart_add(e, smart);
+             evas_smart_free(smart);
+             evas_object_smart_member_add(obj, inner);
+             evas_object_show(inner);
+             obj = inner;
+          }
+        evas_object_raise(group);
+        evas_object_raise(obj);
+        evas_object_raise(clip);
+        if (kind == 2) _surface_map_set(group, 0, 0, 40);
+        ecore_evas_manual_render(ee);
+        if ((kind == 0) || (kind == 2)) evas_object_hide(group);
+        ecore_evas_manual_render(ee);
+        if (!kind) evas_object_stack_above(obj, clip);
+        ecore_evas_manual_render(ee);
+
+        /* hidden by the smart object, or by a clipper of its own */
+        if (kind == 1) evas_object_clip_set(obj, clip);
+        /* shown, and larger by the time it joins */
+        if (kind == 3) evas_object_resize(obj, 38, 38);
+        evas_object_smart_member_add(obj, group);
+        if (kind == 1) evas_object_clip_set(obj, clip);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        if (kind < 3)
+          ck_assert_msg(pixels[(70 * 100) + 70] == 0xff0000ff,
+                        "kind %d: still shown, %08x", kind,
+                        pixels[(70 * 100) + 70]);
+        else
+          ck_assert_msg(pixels[(96 * 100) + 96] == 0xffff0000,
+                        "kind %d: not shown, %08x", kind,
+                        pixels[(96 * 100) + 96]);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
+/* A smart object which moves to another smart object, or is clipped as before,
+ * draws nothing but itself: its internal clipper covers far more. */
+EFL_START_TEST(evas_object_map_join_smart_member_area)
+{
+   Evas_Object *groups[3], *clip, *o;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int area = 0;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   clip = evas_object_rectangle_add(e);
+   evas_object_resize(clip, 100, 100);
+   evas_object_show(clip);
+   /* a clipper to keep, so that setting another is all which changes */
+   evas_object_clip_set(evas_object_rectangle_add(e), clip);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   for (i = 0; i < 3; i++)
+     {
+        groups[i] = evas_object_smart_add(e, smart);
+        evas_object_resize(groups[i], 100, 100);
+        evas_object_show(groups[i]);
+
+        o = evas_object_rectangle_add(e);
+        evas_object_move(o, 20 * i, 0);
+        evas_object_resize(o, 10, 10);
+        evas_object_smart_member_add(o, groups[i]);
+        evas_object_show(o);
+     }
+   evas_smart_free(smart);
+   evas_object_smart_member_add(groups[2], groups[0]);
+   ecore_evas_manual_render(ee);
+   ecore_evas_manual_render(ee);
+   evas_event_callback_add(e, EVAS_CALLBACK_RENDER_POST, _redrawn_area_count,
+                           &area);
+
+   evas_object_smart_member_add(groups[2], groups[1]);
+   ecore_evas_manual_render(ee);
+   /* updates are rounded up to tiles */
+   ck_assert_int_le(area, 32 * 32);
+
+   area = 0;
+   evas_object_clip_set(groups[1], clip);
+   evas_object_clip_unset(groups[1]);
+   ecore_evas_manual_render(ee);
+   ck_assert_int_eq(area, 0);
+
+   evas_object_clip_set(groups[1], clip);
+   ecore_evas_manual_render(ee);
+   ck_assert_int_eq(area, 0);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+/* A smart object which was empty has to be told of an object joining it,
+ * even one which already changed in the same frame. */
+EFL_START_TEST(evas_object_map_join_idle_empty_smart)
+{
+   static Evas_Smart_Class sc = EVAS_SMART_CLASS_INIT_NAME_VERSION("empty");
+   const unsigned int *pixels;
+   Evas_Object *bg, *src, *proxy, *other, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   src = evas_object_rectangle_add(e);
+   evas_object_color_set(src, 0, 255, 0, 255);
+   evas_object_move(src, 10, 10);
+   evas_object_resize(src, 30, 30);
+   evas_object_show(src);
+
+   smart = evas_smart_class_new(&sc);
+   group = evas_object_smart_add(e, smart);
+   evas_object_show(group);
+
+   proxy = evas_object_image_filled_add(e);
+   evas_object_image_source_set(proxy, src);
+   evas_object_image_source_visible_set(proxy, EINA_FALSE);
+   evas_object_move(proxy, 60, 60);
+   evas_object_resize(proxy, 30, 30);
+   evas_object_show(proxy);
+
+   other = evas_object_rectangle_add(e);
+   evas_object_move(other, 80, 0);
+   evas_object_resize(other, 5, 5);
+   evas_object_show(other);
+
+   ecore_evas_manual_render(ee);
+   for (i = 0; i < 6; i++)
+     {
+        /* restacking has the render lists rebuilt, without the smart object
+         * changing */
+        evas_object_raise((i & 1) ? src : other);
+        ecore_evas_manual_render(ee);
+     }
+   evas_object_lower(src);
+   evas_object_resize(proxy, 38, 38);
+   evas_object_smart_member_add(proxy, group);
+   ecore_evas_manual_render(ee);
+
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_msg(pixels[(96 * 100) + 96] == 0xff00ff00, "not shown, %08x",
+                 pixels[(96 * 100) + 96]);
+
+   /* and it stays when something has that area drawn again */
+   evas_damage_rectangle_add(e, 0, 0, 100, 100);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_msg(pixels[(96 * 100) + 96] == 0xff00ff00, "lost, %08x",
+                 pixels[(96 * 100) + 96]);
+   ecore_evas_free(ee);
+   evas_smart_free(smart);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2682,4 +2899,7 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_clipped_opaque_image);
    tcase_add_test(tc, evas_object_map_mapping_move_keeps_object_surface);
    tcase_add_test(tc, evas_object_map_leave_hidden_smart);
+   tcase_add_test(tc, evas_object_map_join_hidden_smart);
+   tcase_add_test(tc, evas_object_map_join_smart_member_area);
+   tcase_add_test(tc, evas_object_map_join_idle_empty_smart);
 }
