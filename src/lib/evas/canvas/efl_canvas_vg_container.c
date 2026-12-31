@@ -601,12 +601,7 @@ _efl_canvas_vg_container_efl_canvas_vg_node_comp_method_set(Eo *obj,
 
    EINA_SAFETY_ON_FALSE_RETURN(efl_isa(target, MY_CLASS));
 
-   if (pd->comp_target)
-     {
-        Efl_Canvas_Vg_Container_Data *pd2 =
-              efl_data_scope_get(pd->comp_target, MY_CLASS);
-        pd2->comp.src = eina_list_remove(pd2->comp.src, obj);
-     }
+   if (pd->comp_target) _mask_user_del(pd->comp_target, obj);
 
    if (target)
      {
@@ -617,6 +612,8 @@ _efl_canvas_vg_container_efl_canvas_vg_node_comp_method_set(Eo *obj,
    pd->comp.method = method;
    efl_replace(&pd->comp_target, target);
    efl_canvas_vg_node_change(obj);
+   /* A mask that was drawn before is only built again when flagged. */
+   efl_canvas_vg_node_change(target);
 }
 
 static void

@@ -2041,6 +2041,46 @@ EFL_START_TEST(evas_vg_mask_without_user_is_drawn)
 }
 EFL_END_TEST
 
+// A container already drawn as itself becomes a mask, and is replaced by
+// another one.
+EFL_START_TEST(evas_vg_mask_set_after_draw_is_drawn)
+{
+   unsigned int *frame;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+   Eo *other;
+
+   ee = _grad_ecore_evas_new();
+   _mask_nodes_build(ecore_evas_get(ee), MASK_BESIDE_SOURCE, &n);
+   other = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n.root);
+   efl_gfx_color_set(_mask_rect_add(other, 96, 96, 24, 24), 255, 0, 0, 255);
+   efl_gfx_color_set(n.source, 0, 0, 0, 0);
+   efl_canvas_vg_object_root_node_set(n.vg, n.root);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 32]));
+   ck_assert_uint_eq(frame[(104 * 128) + 104], 0xffff0000);
+   free(frame);
+
+   efl_gfx_color_set(n.source, 255, 255, 255, 255);
+   efl_canvas_vg_node_comp_method_set(n.source, n.mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 32]));
+   ck_assert_uint_eq(frame[(8 * 128) + 8], 0xff000000);
+   free(frame);
+
+   efl_canvas_vg_node_comp_method_set(n.source, other,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(104 * 128) + 104]));
+   // The former mask is drawn as itself again, over the source.
+   ck_assert(_mask_white(frame[(32 * 128) + 32]));
+   ck_assert_uint_eq(frame[(8 * 128) + 8], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -2076,6 +2116,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_stacked_mask_change_is_drawn);
    tcase_add_test(tc, evas_vg_shared_mask_change_is_drawn);
    tcase_add_test(tc, evas_vg_mask_without_user_is_drawn);
+   tcase_add_test(tc, evas_vg_mask_set_after_draw_is_drawn);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
