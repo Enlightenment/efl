@@ -108,6 +108,18 @@ _ecore_wl2_surface_modules_init(void)
                   local_module = NULL;
                   return EINA_FALSE;
                }
+             local_modules = eina_array_new(1);
+             if ((!local_modules) ||
+                 (!eina_array_push(local_modules, local_module)))
+               {
+                  eina_module_free(local_module);
+                  if (local_modules)
+                    {
+                       eina_array_free(local_modules);
+                       local_modules = NULL;
+                    }
+                  return EINA_FALSE;
+               }
              return EINA_TRUE;
           }
      }
@@ -135,17 +147,19 @@ _ecore_wl2_surface_modules_init(void)
 static void
 _ecore_wl2_surface_modules_unload(void)
 {
-#ifdef ECORE_WL2_BUILTIN_MODULES
-   /* the modules found again by the next init are not the ones to keep */
    if (supplied_modules)
      {
         eina_module_list_free(supplied_modules);
         eina_array_free(supplied_modules);
         supplied_modules = NULL;
      }
-#else
-   eina_module_list_unload(supplied_modules);
-   eina_module_list_unload(local_modules);
+#ifndef ECORE_WL2_BUILTIN_MODULES
+   if (local_modules)
+     {
+        eina_module_list_free(local_modules);
+        eina_array_free(local_modules);
+        local_modules = NULL;
+     }
 #endif
 }
 
