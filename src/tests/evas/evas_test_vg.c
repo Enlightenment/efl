@@ -1546,6 +1546,148 @@ EFL_START_TEST(evas_vg_gradient_change_after_object_is_deleted)
 }
 EFL_END_TEST
 
+// Two vector objects side by side, 64x128 each, both drawn once. Each root
+// container holds a small marker so that it has something to draw.
+typedef struct
+{
+   Ecore_Evas *ee;
+   Eo *vg[2], *root[2];
+} Move_Scene;
+
+static Eo *
+_move_square_add(Eo *parent)
+{
+   Eo *shape = parent ? efl_add(EFL_CANVAS_VG_SHAPE_CLASS, parent) :
+                        efl_add_ref(EFL_CANVAS_VG_SHAPE_CLASS, NULL);
+
+   efl_gfx_path_append_rect(shape, 16, 48, 32, 32, 0, 0);
+   efl_gfx_color_set(shape, 255, 0, 0, 255);
+   return shape;
+}
+
+static void
+_move_scene_build(Move_Scene *s)
+{
+   Evas_Object *bg;
+   Eo *marker;
+   Evas *e;
+   int i;
+
+   s->ee = _grad_ecore_evas_new();
+   e = ecore_evas_get(s->ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   for (i = 0; i < 2; i++)
+     {
+        s->vg[i] = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+        efl_gfx_entity_position_set(s->vg[i], EINA_POSITION2D(i * 64, 0));
+        efl_gfx_entity_size_set(s->vg[i], EINA_SIZE2D(64, 128));
+        efl_gfx_entity_visible_set(s->vg[i], EINA_TRUE);
+        s->root[i] = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, s->vg[i]);
+        marker = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, s->root[i]);
+        efl_gfx_path_append_rect(marker, 0, 0, 4, 4, 0, 0);
+        efl_gfx_color_set(marker, 255, 255, 255, 255);
+        efl_canvas_vg_object_root_node_set(s->vg[i], s->root[i]);
+     }
+   ecore_evas_manual_render(s->ee);
+}
+
+// The pixel at the middle of the square, as seen through vector object @p i.
+static unsigned int
+_move_pixel(Move_Scene *s, int i)
+{
+   unsigned int *frame = _grad_frame(s->ee);
+   unsigned int pixel = frame[(64 * 128) + (i * 64) + 32];
+
+   free(frame);
+   return pixel;
+}
+
+#define MOVE_RED   0xffff0000
+#define MOVE_BLUE  0xff0000ff
+#define MOVE_BLACK 0xff000000
+
+// A node can be flagged as changed before it gets its new parent, which then
+// has to be drawn nonetheless.
+EFL_START_TEST(evas_vg_node_moved_into_a_drawn_tree_is_drawn)
+{
+   Move_Scene s;
+   Eo *shape, *container;
+
+   // Never drawn, and not in any tree before.
+   _move_scene_build(&s);
+   shape = _move_square_add(NULL);
+   efl_parent_set(shape, s.root[0]);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+   efl_gfx_color_set(shape, 0, 0, 255, 255);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_BLUE);
+   efl_unref(shape);
+   ecore_evas_free(s.ee);
+
+   // A whole container that was never drawn.
+   _move_scene_build(&s);
+   container = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   _move_square_add(container);
+   efl_parent_set(container, s.root[0]);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+   efl_unref(container);
+   ecore_evas_free(s.ee);
+
+   // Drawn by one object, then changed and moved to another before the next
+   // frame.
+   _move_scene_build(&s);
+   shape = _move_square_add(s.root[0]);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+   efl_gfx_color_set(shape, 0, 0, 255, 255);
+   efl_parent_set(shape, s.root[1]);
+   ck_assert_uint_eq(_move_pixel(&s, 1), MOVE_BLUE);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_BLACK);
+   ecore_evas_free(s.ee);
+
+   // The same, unchanged: moved twice between two frames.
+   _move_scene_build(&s);
+   shape = _move_square_add(s.root[0]);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+   efl_parent_set(shape, s.root[1]);
+   ck_assert_uint_eq(_move_pixel(&s, 1), MOVE_RED);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_BLACK);
+   ecore_evas_free(s.ee);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_node_removed_from_a_drawn_tree_is_not_drawn)
+{
+   Move_Scene s;
+   Eo *shape, *container, *inner;
+   Eina_Matrix3 away;
+
+   _move_scene_build(&s);
+   container = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, s.root[0]);
+   inner = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, s.root[0]);
+   shape = _move_square_add(container);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+
+   // Into a container which pushes it out of sight, then back out of it.
+   eina_matrix3_identity(&away);
+   eina_matrix3_translate(&away, 0, 64);
+   efl_canvas_vg_node_transformation_set(inner, &away);
+   efl_parent_set(shape, inner);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_BLACK);
+
+   efl_parent_set(shape, container);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_RED);
+
+   efl_del(shape);
+   ck_assert_uint_eq(_move_pixel(&s, 0), MOVE_BLACK);
+
+   ecore_evas_free(s.ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -1575,6 +1717,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_gradient_replaced_fill_is_drawn);
    tcase_add_test(tc, evas_vg_gradient_shared_and_released);
    tcase_add_test(tc, evas_vg_gradient_change_after_object_is_deleted);
+   tcase_add_test(tc, evas_vg_node_moved_into_a_drawn_tree_is_drawn);
+   tcase_add_test(tc, evas_vg_node_removed_from_a_drawn_tree_is_not_drawn);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

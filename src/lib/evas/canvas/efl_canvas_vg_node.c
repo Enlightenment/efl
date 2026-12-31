@@ -422,6 +422,9 @@ _efl_canvas_vg_node_efl_object_parent_set(Eo *obj,
              nd->vg_obj = parent_nd->vg_obj;
              nd->vd = parent_nd->vd;
           }
+        /* The node may already be flagged as changed, and would then not
+           flag the parents it just got. */
+        _node_change(parent, parent_nd);
      }
 
    if (parent) _node_change(obj, nd);
