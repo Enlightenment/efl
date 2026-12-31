@@ -1509,17 +1509,25 @@ EAPI void ecore_wl2_input_pointer_set(Ecore_Wl2_Input *input, struct wl_surface 
 /**
  * Set a specific cursor on a given seat
  *
- * @brief This function will try to find a matching cursor inside the existing
- * cursor theme and set the pointer for the specified seat to be
- * the specified cursor
+ * @brief This function asks the compositor to draw the cursor of the given name
+ * from its own cursor theme. That takes a compositor with
+ * wp_cursor_shape_manager_v1, and a name that has a shape in that protocol:
+ * those of CSS ("pointer", "ew-resize") and the usual ones of the X cursor font
+ * ("hand1", "sb_h_double_arrow"). Otherwise the cursor does not change, and the
+ * caller can draw it and use ecore_wl2_input_pointer_set().
+ *
+ * As with ecore_wl2_input_pointer_set(), the cursor has to be set again each
+ * time the pointer enters a window.
  *
  * @param input The seat to set the cursor on
- * @param cursor The name of the cursor to try and set
+ * @param cursor The name of the cursor to set, @c NULL for the default one
+ * @return @c EINA_TRUE if the compositor draws the cursor, @c EINA_FALSE if it
+ * did not change. Nothing was returned before 1.30.
  *
  * @ingroup Ecore_Wl2_Input_Group
  * @since 1.20
  */
-EAPI void ecore_wl2_input_cursor_from_name_set(Ecore_Wl2_Input *input, const char *cursor);
+EAPI Eina_Bool ecore_wl2_input_cursor_from_name_set(Ecore_Wl2_Input *input, const char *cursor);
 
 /**
  * Gets default input of a given display

@@ -1396,6 +1396,14 @@ static const struct wl_data_device_listener _data_listener =
 };
 
 static void
+_ecore_wl2_input_cursor_shape_del(Ecore_Wl2_Input *input)
+{
+   if (!input->wl.cursor_shape) return;
+   wp_cursor_shape_device_v1_destroy(input->wl.cursor_shape);
+   input->wl.cursor_shape = NULL;
+}
+
+static void
 _seat_cb_capabilities(void *data, struct wl_seat *seat, enum wl_seat_capability caps)
 {
    Ecore_Wl2_Event_Seat_Capabilities *ev;
@@ -1412,6 +1420,7 @@ _seat_cb_capabilities(void *data, struct wl_seat *seat, enum wl_seat_capability 
      }
    else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && (input->wl.pointer))
      {
+        _ecore_wl2_input_cursor_shape_del(input);
 #ifdef WL_POINTER_RELEASE_SINCE_VERSION
         if (input->seat_version >= WL_POINTER_RELEASE_SINCE_VERSION)
           wl_pointer_release(input->wl.pointer);
@@ -1508,6 +1517,77 @@ static const struct wl_seat_listener _seat_listener =
    _seat_cb_name,
 };
 
+typedef struct _Cursor_Shape_Name
+{
+   const char *name;
+   enum wp_cursor_shape_device_v1_shape shape;
+} Cursor_Shape_Name;
+
+/* The names of the X cursor font, as ELM_CURSOR_* has them, that have a shape
+ * drawn for the same use, then the names of the shapes themselves, from
+ * https://www.w3.org/TR/css-ui-4/#cursor */
+static const Cursor_Shape_Name _cursor_shape_names[] =
+{
+   { "left_ptr", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT },
+   { "arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT },
+   { "top_left_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT },
+   { "question_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_HELP },
+   { "hand1", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER },
+   { "hand2", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER },
+   { "watch", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT },
+   { "plus", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CELL },
+   { "cross", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR },
+   { "tcross", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR },
+   { "xterm", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT },
+   { "fleur", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE },
+   { "circle", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED },
+   { "top_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE },
+   { "bottom_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE },
+   { "left_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE },
+   { "right_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE },
+   { "top_left_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE },
+   { "top_right_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE },
+   { "bottom_left_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE },
+   { "bottom_right_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE },
+   { "sb_h_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE },
+   { "sb_v_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE },
+   { "double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE },
+   { "default", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT },
+   { "context-menu", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CONTEXT_MENU },
+   { "help", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_HELP },
+   { "pointer", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER },
+   { "progress", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_PROGRESS },
+   { "wait", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT },
+   { "cell", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CELL },
+   { "crosshair", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR },
+   { "text", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT },
+   { "vertical-text", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_VERTICAL_TEXT },
+   { "alias", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALIAS },
+   { "copy", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COPY },
+   { "move", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE },
+   { "no-drop", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NO_DROP },
+   { "not-allowed", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED },
+   { "grab", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB },
+   { "grabbing", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING },
+   { "e-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE },
+   { "n-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE },
+   { "ne-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE },
+   { "nw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE },
+   { "s-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE },
+   { "se-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE },
+   { "sw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE },
+   { "w-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE },
+   { "ew-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE },
+   { "ns-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE },
+   { "nesw-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE },
+   { "nwse-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE },
+   { "col-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COL_RESIZE },
+   { "row-resize", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ROW_RESIZE },
+   { "all-scroll", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALL_SCROLL },
+   { "zoom-in", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ZOOM_IN },
+   { "zoom-out", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ZOOM_OUT },
+};
+
 static void
 _ecore_wl2_input_cursor_setup(Ecore_Wl2_Input *input)
 {
@@ -1516,9 +1596,6 @@ _ecore_wl2_input_cursor_setup(Ecore_Wl2_Input *input)
    input->cursor.size = 32;
    tmp = getenv("ECORE_WL_CURSOR_SIZE");
    if (tmp) input->cursor.size = atoi(tmp);
-
-   if (!input->cursor.name)
-     input->cursor.name = eina_stringshare_add("left_ptr");
 }
 
 Eina_Bool
@@ -1700,8 +1777,6 @@ _ecore_wl2_input_del(Ecore_Wl2_Input *input)
 
    if (input->repeat.timer) ecore_timer_del(input->repeat.timer);
 
-   if (input->cursor.name) eina_stringshare_del(input->cursor.name);
-
    if (input->data.selection.types.data)
      {
         char **t;
@@ -1737,6 +1812,7 @@ _ecore_wl2_input_del(Ecore_Wl2_Input *input)
    if (input->xkb.compose_state)
      xkb_compose_state_unref(input->xkb.compose_state);
 
+   _ecore_wl2_input_cursor_shape_del(input);
    if (input->wl.seat) wl_seat_destroy(input->wl.seat);
 
    ecore_event_handler_del(input->dev_add_handler);
@@ -1752,13 +1828,6 @@ _ecore_wl2_input_del(Ecore_Wl2_Input *input)
 
    eina_stringshare_replace(&input->name, NULL);
    free(input);
-}
-
-void
-_ecore_wl2_input_cursor_set(Ecore_Wl2_Input *input, const char *cursor)
-{
-   eina_stringshare_replace(&input->cursor.name, cursor);
-   if (!cursor) eina_stringshare_replace(&input->cursor.name, "left_ptr");
 }
 
 void
@@ -1877,11 +1946,33 @@ ecore_wl2_input_pointer_set(Ecore_Wl2_Input *input, struct wl_surface *surface, 
    _ecore_wl2_input_cursor_update(input);
 }
 
-EAPI void
+EAPI Eina_Bool
 ecore_wl2_input_cursor_from_name_set(Ecore_Wl2_Input *input, const char *cursor)
 {
-   EINA_SAFETY_ON_NULL_RETURN(input);
-   _ecore_wl2_input_cursor_set(input, cursor);
+   struct wp_cursor_shape_manager_v1 *manager;
+   unsigned int i;
+
+   EINA_SAFETY_ON_NULL_RETURN_VAL(input, EINA_FALSE);
+
+   manager = input->display->wl.cursor_shape_manager;
+   if ((!manager) || (!input->wl.pointer)) return EINA_FALSE;
+   if (!cursor) cursor = "default";
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(_cursor_shape_names); i++)
+     {
+        if (strcmp(_cursor_shape_names[i].name, cursor)) continue;
+
+        if (!input->wl.cursor_shape)
+          input->wl.cursor_shape =
+            wp_cursor_shape_manager_v1_get_pointer(manager, input->wl.pointer);
+        wp_cursor_shape_device_v1_set_shape(input->wl.cursor_shape,
+                                            input->pointer.enter_serial,
+                                            _cursor_shape_names[i].shape);
+        ecore_wl2_display_flush(input->display);
+        return EINA_TRUE;
+     }
+
+   return EINA_FALSE;
 }
 
 EAPI Eina_Bool

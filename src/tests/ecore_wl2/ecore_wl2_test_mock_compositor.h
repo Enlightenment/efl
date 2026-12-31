@@ -4,7 +4,7 @@
 /* A compositor just big enough for an ecore_wl2 client, run in the process
  * of the test and driven by its main loop: wl_compositor, wl_shm, xdg_wm_base,
  * a wl_seat with a pointer, a keyboard and a touch, and optionally
- * efl_input_ack_manager_v1. It never touches the session the test is run
+ * efl_input_ack_manager_v1 and wp_cursor_shape_manager_v1. It never touches the session the test is run
  * from: it listens on its own socket in a private XDG_RUNTIME_DIR.
  *
  * It records what the client says, and lets the test send input.
@@ -20,6 +20,7 @@
 # include <fcntl.h>
 # include <unistd.h>
 
+# include "cursor-shape-v1-server-protocol.h"
 # include "efl-input-ack-server-protocol.h"
 # include "xdg-shell-server-protocol.h"
 
@@ -66,6 +67,7 @@ typedef struct _Mock
    char *old_runtime_dir;
 
    Eina_List *surfaces;
+   struct wl_resource *seat;
    struct wl_resource *pointer;
    struct wl_resource *keyboard;
    struct wl_resource *touch;
@@ -75,6 +77,16 @@ typedef struct _Mock
    int acks_created;
    int acks_destroyed;
    int ack_errors;
+
+   /* The serial of the last enter of the pointer, and the last cursor set
+    * with that serial: a shape, or a surface when the shape is 0. Of the
+    * others, only the count is kept. */
+   uint32_t enter_serial;
+   uint32_t cursor_shape;
+   unsigned int cursor_surface_id;
+   int cursor_hot_x, cursor_hot_y;
+   unsigned int cursor_shapes_set, cursor_surfaces_set, cursors_ignored;
+   int cursor_shape_devices;
    Eina_Bool with_ack;
 } Mock;
 
@@ -515,8 +527,18 @@ _mock_wm_base_bind(struct wl_client *client, void *data EINA_UNUSED, uint32_t ve
 /* wl_seat */
 
 static void
-_mock_pointer_set_cursor(struct wl_client *client EINA_UNUSED, struct wl_resource *res EINA_UNUSED, uint32_t serial EINA_UNUSED, struct wl_resource *surface EINA_UNUSED, int32_t x EINA_UNUSED, int32_t y EINA_UNUSED)
+_mock_pointer_set_cursor(struct wl_client *client EINA_UNUSED, struct wl_resource *res EINA_UNUSED, uint32_t serial, struct wl_resource *surface, int32_t x, int32_t y)
 {
+   if ((!serial) || (serial != mock.enter_serial))
+     {
+        mock.cursors_ignored++;
+        return;
+     }
+   mock.cursor_shape = 0;
+   mock.cursor_surface_id = surface ? wl_resource_get_id(surface) : 0;
+   mock.cursor_hot_x = x;
+   mock.cursor_hot_y = y;
+   mock.cursor_surfaces_set++;
 }
 
 static const struct wl_pointer_interface _mock_pointer_impl =
@@ -534,6 +556,69 @@ static const struct wl_touch_interface _mock_touch_impl =
 {
    _mock_destroy_request,
 };
+
+/* wp_cursor_shape_v1 */
+
+static void
+_mock_cursor_shape_set(struct wl_client *client EINA_UNUSED, struct wl_resource *res, uint32_t serial, uint32_t shape)
+{
+   if ((shape < WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT) ||
+       (shape > WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ZOOM_OUT))
+     {
+        wl_resource_post_error(res, WP_CURSOR_SHAPE_DEVICE_V1_ERROR_INVALID_SHAPE,
+                               "no shape %u", shape);
+        return;
+     }
+   if ((!serial) || (serial != mock.enter_serial))
+     {
+        mock.cursors_ignored++;
+        return;
+     }
+   mock.cursor_shape = shape;
+   mock.cursor_surface_id = 0;
+   mock.cursor_shapes_set++;
+}
+
+static const struct wp_cursor_shape_device_v1_interface _mock_cursor_shape_device_impl =
+{
+   _mock_destroy_request,
+   _mock_cursor_shape_set,
+};
+
+static void
+_mock_cursor_shape_device_destroy(struct wl_resource *res EINA_UNUSED)
+{
+   mock.cursor_shape_devices--;
+}
+
+static void
+_mock_cursor_shape_get_device(struct wl_client *client, struct wl_resource *manager, uint32_t id, struct wl_resource *device EINA_UNUSED)
+{
+   struct wl_resource *res;
+
+   res = wl_resource_create(client, &wp_cursor_shape_device_v1_interface,
+                            wl_resource_get_version(manager), id);
+   wl_resource_set_implementation(res, &_mock_cursor_shape_device_impl, NULL,
+                                  _mock_cursor_shape_device_destroy);
+   mock.cursor_shape_devices++;
+}
+
+static const struct wp_cursor_shape_manager_v1_interface _mock_cursor_shape_manager_impl =
+{
+   _mock_destroy_request,
+   _mock_cursor_shape_get_device,
+   _mock_cursor_shape_get_device,
+};
+
+static void
+_mock_cursor_shape_bind(struct wl_client *client, void *data EINA_UNUSED, uint32_t version, uint32_t id)
+{
+   struct wl_resource *res;
+
+   res = wl_resource_create(client, &wp_cursor_shape_manager_v1_interface,
+                            version, id);
+   wl_resource_set_implementation(res, &_mock_cursor_shape_manager_impl, NULL, NULL);
+}
 
 static void
 _mock_seat_resource_cleared(struct wl_resource *res)
@@ -609,6 +694,7 @@ _mock_seat_bind(struct wl_client *client, void *data EINA_UNUSED, uint32_t versi
 
    res = wl_resource_create(client, &wl_seat_interface, version, id);
    wl_resource_set_implementation(res, &_mock_seat_impl, NULL, NULL);
+   mock.seat = res;
    wl_seat_send_capabilities(res, WL_SEAT_CAPABILITY_POINTER |
                                   WL_SEAT_CAPABILITY_KEYBOARD |
                                   WL_SEAT_CAPABILITY_TOUCH);
@@ -689,6 +775,13 @@ mock_ack_global_add(void)
 }
 
 static inline void
+mock_cursor_shape_global_add(void)
+{
+   wl_global_create(mock.display, &wp_cursor_shape_manager_v1_interface, 1,
+                    NULL, _mock_cursor_shape_bind);
+}
+
+static inline void
 mock_stop(void)
 {
    if (mock.ewd) ecore_wl2_display_destroy(mock.ewd);
@@ -737,8 +830,18 @@ mock_pointer_motions(const uint32_t *times, unsigned int count)
 static inline void
 mock_pointer_enter(Mock_Surface *s)
 {
-   wl_pointer_send_enter(mock.pointer, wl_display_next_serial(mock.display),
-                         s->res, wl_fixed_from_int(10), wl_fixed_from_int(10));
+   mock.enter_serial = wl_display_next_serial(mock.display);
+   wl_pointer_send_enter(mock.pointer, mock.enter_serial, s->res,
+                         wl_fixed_from_int(10), wl_fixed_from_int(10));
+   mock_flush();
+}
+
+static inline void
+mock_pointer_leave(Mock_Surface *s)
+{
+   mock.enter_serial = 0;
+   wl_pointer_send_leave(mock.pointer, wl_display_next_serial(mock.display),
+                         s->res);
    mock_flush();
 }
 

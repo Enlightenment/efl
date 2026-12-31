@@ -1,7 +1,7 @@
 wayland_scanner_bin = find_program('wayland-scanner')
 
 #make it typo proof
-_wayland_protocols = dependency('wayland-protocols')
+_wayland_protocols = dependency('wayland-protocols', version: '>= 1.32')
 wayland_client = dependency('wayland-client')
 
 wl_protocol_local = [
@@ -15,10 +15,16 @@ wl_unstable_protocol_sys = [
   join_paths('xdg-shell', 'xdg-shell-unstable-v6.xml'),
   join_paths('linux-dmabuf', 'linux-dmabuf-unstable-v1.xml'),
   join_paths('text-input', 'text-input-unstable-v1.xml'),
+  # cursor-shape-v1 refers to its zwp_tablet_tool_v2
+  join_paths('tablet', 'tablet-unstable-v2.xml'),
 ]
 
 wl_stable_protocol_sys = [
   join_paths('xdg-shell', 'xdg-shell.xml'),
+]
+
+wl_staging_protocol_sys = [
+  join_paths('cursor-shape', 'cursor-shape-v1.xml'),
 ]
 
 foreach sys_protocol : wl_unstable_protocol_sys
@@ -30,6 +36,12 @@ endforeach
 foreach sys_protocol : wl_stable_protocol_sys
   wl_protocol_local += [
     join_paths(_wayland_protocols.get_pkgconfig_variable('pkgdatadir'), 'stable',
+      sys_protocol)]
+endforeach
+
+foreach sys_protocol : wl_staging_protocol_sys
+  wl_protocol_local += [
+    join_paths(_wayland_protocols.get_pkgconfig_variable('pkgdatadir'), 'staging',
       sys_protocol)]
 endforeach
 

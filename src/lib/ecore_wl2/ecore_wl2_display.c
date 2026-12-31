@@ -411,6 +411,11 @@ _cb_global_add(void *data, struct wl_registry *registry, unsigned int id, const 
         EINA_INLIST_FOREACH(ewd->windows, window)
           _ecore_wl2_window_input_ack_create(window);
      }
+   else if (!strcmp(interface, "wp_cursor_shape_manager_v1"))
+     {
+        ewd->wl.cursor_shape_manager =
+          wl_registry_bind(registry, id, &wp_cursor_shape_manager_v1_interface, 1);
+     }
    else if (!strcmp(interface, "wl_output"))
      _ecore_wl2_output_add(ewd, id);
    else if (!strcmp(interface, "wl_seat"))
@@ -535,6 +540,8 @@ _ecore_wl2_display_globals_cleanup(Ecore_Wl2_Display *ewd)
    if (ewd->wl.efl_hints) efl_hints_destroy(ewd->wl.efl_hints);
    if (ewd->wl.efl_input_ack_manager)
      efl_input_ack_manager_v1_destroy(ewd->wl.efl_input_ack_manager);
+   if (ewd->wl.cursor_shape_manager)
+     wp_cursor_shape_manager_v1_destroy(ewd->wl.cursor_shape_manager);
 
    if (ewd->wl.registry) wl_registry_destroy(ewd->wl.registry);
 }

@@ -13,6 +13,7 @@
 # include "xdg-shell-unstable-v6-client-protocol.h"
 # include "efl-aux-hints-client-protocol.h"
 # include "efl-input-ack-client-protocol.h"
+# include "cursor-shape-v1-client-protocol.h"
 
 extern int _ecore_wl2_log_dom;
 extern Eina_Bool no_session_recovery;
@@ -95,6 +96,7 @@ struct _Ecore_Wl2_Display
         struct efl_hints *efl_hints;
         int compositor_version;
         struct efl_input_ack_manager_v1 *efl_input_ack_manager;
+        struct wp_cursor_shape_manager_v1 *cursor_shape_manager;
      } wl;
 
    /* format/modifier pairs advertised by the compositor's
@@ -460,6 +462,7 @@ struct _Ecore_Wl2_Input
      {
         struct wl_seat *seat;
         struct wl_pointer *pointer;
+        struct wp_cursor_shape_device_v1 *cursor_shape;
         struct wl_keyboard *keyboard;
         struct wl_touch *touch;
      } wl;
@@ -484,7 +487,6 @@ struct _Ecore_Wl2_Input
 
    struct
      {
-        const char *name;
         unsigned int size;
         struct wl_surface *surface;
         int hot_x, hot_y;
@@ -613,7 +615,6 @@ void _ecore_wl2_input_del(Ecore_Wl2_Input *input);
 void _ecore_wl2_input_ungrab(Ecore_Wl2_Input *input);
 void _ecore_wl2_input_grab(Ecore_Wl2_Input *input, Ecore_Wl2_Window *window, unsigned int button);
 
-void _ecore_wl2_input_cursor_set(Ecore_Wl2_Input *input, const char *cursor);
 Eina_Bool _ecore_wl2_input_cursor_update(void *data);
 void _ecore_wl2_input_window_remove(Ecore_Wl2_Input *input, Ecore_Wl2_Window *window);
 
