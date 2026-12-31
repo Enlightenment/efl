@@ -464,10 +464,29 @@ _evas_render_object_is_mask(Evas_Object_Protected_Data *obj)
    return EINA_FALSE;
 }
 
+/* Damages what a smart object shows with a map and without one, which are two
+ * areas unrelated to each other. */
+static void
+_evas_render_smart_map_switch_damage_add(Evas_Public_Data *e, Evas_Object_Protected_Data *obj)
+{
+   Evas_Object_Protected_Data *member;
+
+   _evas_render_prev_cur_clip_cache_add(e, obj);
+   if (!obj->is_smart) return;
+   EINA_INLIST_FOREACH(evas_object_smart_members_get_direct(obj->object), member)
+     {
+        /* what clips others is not drawn */
+        if (member->clip.clipees) continue;
+        if (!evas_object_is_visible(member) && !evas_object_was_visible(member)) continue;
+        evas_object_clip_recalc(member);
+        _evas_render_smart_map_switch_damage_add(e, member);
+     }
+}
+
 static void
 _evas_render_phase1_direct(Evas_Public_Data *e,
                            Eina_Inarray *active_objects,
-                           Eina_Array *restack_objects EINA_UNUSED,
+                           Eina_Array *restack_objects,
                            Eina_Array *delete_objects EINA_UNUSED,
                            Eina_Array *render_objects)
 {
@@ -541,7 +560,14 @@ _evas_render_phase1_direct(Evas_Public_Data *e,
                 obj->map->prev.map, obj->map->prev.usemap,
                 has_map, _evas_render_had_map(obj));
 
-             if ((obj->is_smart) &&
+             /* opaque members would wipe the damage of a switch if it
+              * were added now: phase 2 does it */
+             if ((obj->is_smart) && (has_map != _evas_render_had_map(obj)))
+               {
+                  OBJ_ARRAY_PUSH(restack_objects, obj);
+                  if (!has_map) obj->changed_map = EINA_FALSE;
+               }
+             else if ((obj->is_smart) &&
                  ((has_map && !_evas_render_can_map(obj)) ||
                   obj->changed_src_visible))
                {
@@ -836,7 +862,11 @@ _evas_render_phase1_object_mapped(Phase1_Context *p1ctx,
            (!obj->cur->have_clipees)) ||
           (evas_object_was_visible(obj) &&
            (!obj->prev->have_clipees)))))
-     return;
+     {
+        /* not rendered, but what it showed without a map is still there */
+        if (obj->is_smart && !hmap) OBJ_ARRAY_PUSH(p1ctx->restack_objects, obj);
+        return;
+     }
    OBJ_ARRAY_PUSH(p1ctx->render_objects, obj);
    _evas_render_prev_cur_clip_cache_add(p1ctx->e, obj);
    obj->render_pre = EINA_TRUE;
@@ -1313,8 +1343,11 @@ _evas_render_check_pending_objects(Eina_Array *pending_objects, Evas *eo_e EINA_
         EINA_PREFETCH(&(obj->cur->clipper));
         EINA_PREFETCH(&(obj->cur->cache.clip));
         //If the children are in active objects, They should be cleaned up.
+        /* the lists leave out the members of a mapped smart object, which
+         * have to be drawn again once it is not */
         if (EINA_UNLIKELY((obj->changed_map) &&
-                          (_evas_render_has_map(obj)) &&
+                          (_evas_render_has_map(obj) ||
+                           (obj->is_smart && _evas_render_had_map(obj))) &&
                           (!_evas_render_can_map(obj))))
           goto clean_stuff;
 
@@ -3429,7 +3462,11 @@ evas_render_updates_internal(Evas *eo_e,
         if (_evas_render_object_is_mask(obj))
           _evas_mask_redraw_set(e, obj);
         obj->func->render_pre(obj->object, obj, obj->private_data);
-        _evas_render_prev_cur_clip_cache_add(e, obj);
+        if ((obj->is_smart) &&
+            (_evas_render_has_map(obj) != _evas_render_had_map(obj)))
+          _evas_render_smart_map_switch_damage_add(e, obj);
+        else
+          _evas_render_prev_cur_clip_cache_add(e, obj);
      }
    OBJS_ARRAY_CLEAN(&e->restack_objects);
    eina_evlog("-render_phase2", eo_e, 0.0, NULL);

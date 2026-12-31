@@ -1642,6 +1642,187 @@ EFL_START_TEST(evas_object_map_hidden_member_nested)
 }
 EFL_END_TEST
 
+typedef enum
+{
+   SWITCH_END,
+   SWITCH_RENDER,
+   SWITCH_GROUP_MAP,    /* x, y, w, h */
+   SWITCH_GROUP_UNMAP,
+   SWITCH_MEMBER_MAP    /* x, y, w, h */
+} Switch_Op;
+
+typedef struct
+{
+   Switch_Op op;
+   int x, y, w, h;
+} Switch_Step;
+
+static void
+_switch_map_set(Evas_Object *obj, const Switch_Step *step)
+{
+   Evas_Map *map;
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, step->x, step->y,
+                                               step->w, step->h, 0);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+}
+
+/* Runs the steps on a new canvas and copies what it shows at the end. Without
+ * the renders, the canvas is built in the final state of the steps. */
+static void
+_switch_run(const Switch_Step *steps, Eina_Bool renders, unsigned int *pixels)
+{
+   Evas_Object *obj, *group, *member;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(160, 120);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 160, 120);
+   evas_object_color_set(obj, 90, 90, 90, 255);
+   evas_object_show(obj);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_move(group, 40, 30);
+   evas_object_resize(group, 80, 70);
+   evas_object_show(group);
+
+   member = evas_object_rectangle_add(e);
+   evas_object_move(member, 70, 50);
+   evas_object_resize(member, 40, 40);
+   evas_object_color_set(member, 255, 0, 0, 255);
+   evas_object_smart_member_add(member, group);
+   evas_object_show(member);
+
+   for (; steps->op != SWITCH_END; steps++)
+     {
+        switch (steps->op)
+          {
+           case SWITCH_RENDER:
+             if (renders) ecore_evas_manual_render(ee);
+             break;
+           case SWITCH_GROUP_MAP:
+             _switch_map_set(group, steps);
+             break;
+           case SWITCH_GROUP_UNMAP:
+             evas_object_map_enable_set(group, EINA_FALSE);
+             break;
+           case SWITCH_MEMBER_MAP:
+             _switch_map_set(member, steps);
+             break;
+           case SWITCH_END:
+             break;
+          }
+     }
+   ecore_evas_manual_render(ee);
+   memcpy(pixels, ecore_evas_buffer_pixels_get(ee), 160 * 120 * sizeof(*pixels));
+   ecore_evas_free(ee);
+}
+
+/* What a smart object shows with a map and without one are two unrelated areas:
+ * a switch has to redraw both, and to draw its members again. */
+EFL_START_TEST(evas_object_map_smart_switch)
+{
+   static const Switch_Step switches[][7] =
+   {
+      /* map switched off */
+      {
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_MAP, 0, 60, 60, 60 },
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_UNMAP, 0, 0, 0, 0 }
+      },
+      /* map switched on, taking the object out of the canvas */
+      {
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_MAP, 300, 30, 40, 40 }
+      },
+      /* map switched off out of the canvas */
+      {
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_MAP, 0, 60, 60, 60 },
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_MAP, -300, 60, 60, 60 },
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_UNMAP, 0, 0, 0, 0 }
+      },
+      /* map switched on over a member which has one */
+      {
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_MEMBER_MAP, 50, 60, 90, 40 },
+         { SWITCH_RENDER, 0, 0, 0, 0 }, { SWITCH_GROUP_MAP, 20, 60, 40, 20 }
+      }
+   };
+   static unsigned int got[160 * 120], want[160 * 120];
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(switches); i++)
+     {
+        _switch_run(switches[i], EINA_TRUE, got);
+        _switch_run(switches[i], EINA_FALSE, want);
+        ck_assert_msg(!memcmp(got, want, sizeof(got)),
+                      "switch %u differs from a new canvas", i);
+     }
+}
+EFL_END_TEST
+
+/* Once the switch is drawn, a change in an object whose map was switched off
+ * only redraws what changed. */
+EFL_START_TEST(evas_object_map_smart_switch_off_updates)
+{
+   Evas_Object *obj, *group, *small;
+   Eina_List *updates, *l;
+   Eina_Rectangle *r;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(200, 200);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 160, 160);
+   evas_object_show(group);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 160, 160);
+   /* an opaque one would keep the whole area from being redrawn */
+   evas_object_color_set(obj, 0, 0, 64, 64);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   small = evas_object_rectangle_add(e);
+   evas_object_resize(small, 8, 8);
+   evas_object_smart_member_add(small, group);
+   evas_object_show(small);
+
+   _surface_map_set(group, 20, 20, 160);
+   ecore_evas_manual_render(ee);
+   evas_object_map_enable_set(group, EINA_FALSE);
+   ecore_evas_manual_render(ee);
+
+   evas_object_color_set(small, 255, 0, 0, 255);
+   updates = evas_render_updates(e);
+   ck_assert_ptr_ne(updates, NULL);
+   EINA_LIST_FOREACH(updates, l, r)
+     {
+        ck_assert_int_lt(r->w, 80);
+        ck_assert_int_lt(r->h, 80);
+     }
+   evas_render_updates_free(updates);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1667,4 +1848,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_smart_move_mapped_member);
    tcase_add_test(tc, evas_object_map_hidden_member);
    tcase_add_test(tc, evas_object_map_hidden_member_nested);
+   tcase_add_test(tc, evas_object_map_smart_switch);
+   tcase_add_test(tc, evas_object_map_smart_switch_off_updates);
 }
