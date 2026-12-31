@@ -3116,6 +3116,38 @@ EFL_START_TEST(evas_vg_mask_follows_parent)
 }
 EFL_END_TEST
 
+// The method of a mask can be changed, and the mask removed.
+EFL_START_TEST(evas_vg_mask_method_change_and_removal)
+{
+   Mask_Scene sc = { MASK_BESIDE_SOURCE, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA };
+   unsigned int *frame;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+   free(_grad_frame(ee));
+
+   efl_canvas_vg_node_comp_method_set(n.source, n.mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff000000);
+   ck_assert(_mask_white(frame[(104 * 128) + 104]));
+   free(frame);
+
+   efl_gfx_color_set(n.source, 255, 255, 255, 255);
+   efl_canvas_vg_node_comp_method_set(n.source, NULL,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+   efl_gfx_color_set(n.shape, 0, 255, 0, 255);
+   frame = _grad_frame(ee);
+   // Nothing masks the source, and the former mask is drawn over it again.
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff00ff00);
+   ck_assert(_mask_white(frame[(104 * 128) + 104]));
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3168,6 +3200,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_shared_by_two_objects);
    tcase_add_test(tc, evas_vg_stacked_mask_survives_growth);
    tcase_add_test(tc, evas_vg_mask_follows_parent);
+   tcase_add_test(tc, evas_vg_mask_method_change_and_removal);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

@@ -170,7 +170,8 @@ _evas_vg_masked_get(Efl_Canvas_Vg_Container_Data *cd, Efl_Canvas_Vg_Container_Da
 {
    Efl_Canvas_Vg_Container_Data *cpd;
 
-   if (!cd->comp_target) return masked;
+   if (!cd->comp_target || (cd->comp.method == EFL_GFX_VG_COMPOSITE_METHOD_NONE))
+     return masked;
    cpd = efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
    if ((!cpd) || (!cpd->comp.gl_surface)) return masked;
    return cd;

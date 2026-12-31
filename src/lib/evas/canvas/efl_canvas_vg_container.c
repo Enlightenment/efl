@@ -639,20 +639,27 @@ _efl_canvas_vg_container_efl_canvas_vg_node_comp_method_set(Eo *obj,
                                                             Efl_Canvas_Vg_Node *target,
                                                             Efl_Gfx_Vg_Composite_Method method)
 {
-   if (pd->comp_target == target) return;
+   // The method is also how this container combines the masks stacked under it
+   // when it is one itself: without a mask of its own, it has none.
+   if (!target) method = EFL_GFX_VG_COMPOSITE_METHOD_NONE;
+   if ((pd->comp_target == target) && (pd->comp.method == method)) return;
 
-   EINA_SAFETY_ON_FALSE_RETURN(efl_isa(target, MY_CLASS));
+   EINA_SAFETY_ON_FALSE_RETURN(!target || efl_isa(target, MY_CLASS));
 
-   if (pd->comp_target) _mask_user_del(pd->comp_target, obj);
-
-   if (target)
+   if (pd->comp_target != target)
      {
-        Efl_Canvas_Vg_Container_Data *pd2 = efl_data_scope_get(target, MY_CLASS);
-        pd2->comp.src = eina_list_append(pd2->comp.src, obj);
+        if (pd->comp_target) _mask_user_del(pd->comp_target, obj);
+
+        if (target)
+          {
+             Efl_Canvas_Vg_Container_Data *pd2 =
+                efl_data_scope_get(target, MY_CLASS);
+             pd2->comp.src = eina_list_append(pd2->comp.src, obj);
+          }
+        efl_replace(&pd->comp_target, target);
      }
 
    pd->comp.method = method;
-   efl_replace(&pd->comp_target, target);
    efl_canvas_vg_node_change(obj);
    /* A mask that was drawn before is only built again when flagged. */
    efl_canvas_vg_node_change(target);

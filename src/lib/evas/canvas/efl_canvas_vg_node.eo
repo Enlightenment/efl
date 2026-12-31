@@ -37,12 +37,13 @@ abstract @beta Efl.Canvas.Vg.Node extends Efl.Object
 
            The target is not drawn as an ordinary node while another one uses
            it. It is again once its last user is deleted or takes another
-           target.
+           target. Pass $null to remove the mask.
          ]]
          set {
          }
          values {
-            target: Efl.Canvas.Vg.Node; [[Composite target node]]
+            target: Efl.Canvas.Vg.Node @nullable; [[Composite target node, or
+                                                     $null]]
             method: Efl.Gfx.Vg_Composite_Method; [[Composite Method.]]
          }
       }
