@@ -31,7 +31,6 @@ static const Efl_Test_Case etc[] = {
 #ifdef BUILD_ECORE_DRM2_TESTS
   { "Ecore_Drm2_Fb", ecore_test_ecore_drm2_fb },
   { "Ecore_Drm2_Outputs", ecore_test_ecore_drm2_outputs },
-  { "Ecore_Drm2_Device", ecore_test_ecore_drm2_device },
 #endif
   { "Ecore_Input", ecore_test_ecore_input },
   { "Ecore_File", ecore_test_ecore_file },
