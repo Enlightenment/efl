@@ -532,9 +532,89 @@ EFL_START_TEST(evas_render_buffer_canvas_alive_at_shutdown)
 }
 EFL_END_TEST
 
+#define CTX_THREADS 8
+#define CTX_ROUNDS 100000
+#define CTX_DRAIN 4096
+#define CTX_SPARES 8
+#define CTX_FILL (2 * CTX_DRAIN)
+#define CTX_PROBE 64
+
+static void *
+_draw_context_churn(void *data EINA_UNUSED, Eina_Thread tid EINA_UNUSED)
+{
+   int i;
+
+   for (i = 0; i < CTX_ROUNDS; i++)
+     {
+        RGBA_Draw_Context *dc = evas_common_draw_context_new();
+
+        if (dc) evas_common_draw_context_free(dc);
+     }
+   return NULL;
+}
+
+/* Threads take and give back the few draw contexts kept as spares, then no
+ * more than that may still be kept. */
+EFL_START_TEST(evas_render_draw_context_spares)
+{
+   static RGBA_Draw_Context *dc[CTX_DRAIN];
+   static void *filler[CTX_FILL];
+   RGBA_Draw_Context *probe[CTX_PROBE];
+   Eina_Thread threads[CTX_THREADS];
+   int i, j, kept = 0;
+
+   evas_common_init();
+   for (i = 0; i < CTX_THREADS; i++)
+     {
+        ck_assert(eina_thread_create(&threads[i], EINA_THREAD_NORMAL, -1,
+                                     _draw_context_churn, NULL));
+     }
+   for (i = 0; i < CTX_THREADS; i++)
+     {
+        eina_thread_join(threads[i]);
+     }
+
+   /* empties the spares, the contexts given back then fill them */
+   for (i = 0; i < CTX_DRAIN; i++)
+     {
+        dc[i] = evas_common_draw_context_new();
+     }
+   for (i = 0; i < CTX_DRAIN; i++)
+     {
+        evas_common_draw_context_free(dc[i]);
+     }
+   /* takes back the memory of those not kept, so that only a kept one can be
+    * handed out at its old address again */
+   for (i = 0; i < CTX_FILL; i++)
+     {
+        filler[i] = malloc(sizeof(RGBA_Draw_Context));
+     }
+   for (i = 0; i < CTX_PROBE; i++)
+     {
+        probe[i] = evas_common_draw_context_new();
+        for (j = 0; j < CTX_DRAIN; j++)
+          {
+             if (probe[i] == dc[j]) kept++;
+          }
+     }
+   ck_assert_int_eq(kept, CTX_SPARES);
+
+   for (i = 0; i < CTX_PROBE; i++)
+     {
+        evas_common_draw_context_free(probe[i]);
+     }
+   for (i = 0; i < CTX_FILL; i++)
+     {
+        free(filler[i]);
+     }
+   evas_common_shutdown();
+}
+EFL_END_TEST
+
 void evas_test_render_engines(TCase *tc)
 {
    tcase_add_test(tc, evas_render_engines);
+   tcase_add_test(tc, evas_render_draw_context_spares);
    tcase_add_test(tc, evas_render_output_skipped_update_does_not_eat_next);
    tcase_add_test(tc, evas_render_lookup);
    tcase_add_test(tc, evas_render_lookup_keeps_egl_platform);

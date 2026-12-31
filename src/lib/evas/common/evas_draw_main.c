@@ -65,28 +65,8 @@ static int _ctxt_spares_count = 0;
 static SLK(_ctx_spares_lock);
 
 static void
-_evas_common_draw_context_real_free(RGBA_Draw_Context *dc)
-{
-#ifdef HAVE_PIXMAN
-# if defined(PIXMAN_FONT) || defined(PIXMAN_RECT) || defined(PIXMAN_LINE) || defined(PIXMAN_POLY)
-   if (dc->col.pixman_color_image)
-     pixman_image_unref(dc->col.pixman_color_image);
-# endif
-#endif
-   evas_common_draw_context_apply_clean_cutouts(&dc->cutout);
-   evas_common_draw_context_cutouts_real_free(dc->cache.rects);
-   free(dc);
-}
-
-static void
 _evas_common_draw_context_stash(RGBA_Draw_Context *dc)
 {
-   if (_ctxt_spares_count >= 8)
-     {
-        _evas_common_draw_context_real_free(dc);
-        return ;
-     }
-
 #ifdef HAVE_PIXMAN
 # if defined(PIXMAN_FONT) || defined(PIXMAN_RECT) || defined(PIXMAN_LINE) || defined(PIXMAN_POLY)
    if (dc->col.pixman_color_image)
@@ -99,9 +79,14 @@ _evas_common_draw_context_stash(RGBA_Draw_Context *dc)
    evas_common_draw_context_apply_clean_cutouts(&dc->cutout);
    evas_common_draw_context_cutouts_real_free(dc->cache.rects);
    SLKL(_ctx_spares_lock);
-   eina_trash_push(&_ctxt_spares, dc);
-   _ctxt_spares_count++;
+   if (_ctxt_spares_count < 8)
+     {
+        eina_trash_push(&_ctxt_spares, dc);
+        _ctxt_spares_count++;
+        dc = NULL;
+     }
    SLKU(_ctx_spares_lock);
+   free(dc);
 }
 
 static RGBA_Draw_Context *
@@ -109,13 +94,13 @@ _evas_common_draw_context_find(void)
 {
    RGBA_Draw_Context *dc = NULL;
 
+   SLKL(_ctx_spares_lock);
    if (_ctxt_spares)
      {
-        SLKL(_ctx_spares_lock);
         dc = eina_trash_pop(&_ctxt_spares);
         _ctxt_spares_count--;
-        SLKU(_ctx_spares_lock);
      }
+   SLKU(_ctx_spares_lock);
 
    if (!dc) dc = malloc(sizeof(RGBA_Draw_Context));
 
@@ -156,7 +141,7 @@ evas_common_shutdown(void)
 // just in case any thread is still doing things... don't del this here
 //   RGBA_Draw_Context *dc;
 //   SLKL(_ctx_spares_lock);
-//   EINA_LIST_FREE(_ctxt_spares, dc) _evas_common_draw_context_real_free(dc);
+//   EINA_LIST_FREE(_ctxt_spares, dc) free(dc);
 //   _ctxt_spares_count = 0;
 //   SLKU(_ctx_spares_lock);
 //   SLKD(_ctx_spares_lock);
