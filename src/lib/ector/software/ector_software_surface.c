@@ -275,9 +275,9 @@ _ector_software_surface_ector_surface_draw_image(Eo *obj EINA_UNUSED,
         uint32_t *dst = pd->rasterizer->fill_data.raster_buffer->pixels.u32 + (x + ((local_y + y) * pix_stride));
         for (unsigned int local_x = 0; local_x <  bd->generic->w; local_x++)
           {
-             *src = draw_mul_256(alpha, *src);
-             int inv_alpha = 255 - ((*src) >> 24);
-             *dst = *src + draw_mul_256(inv_alpha, *dst);
+             const uint32_t s = draw_mul_256(alpha + 1, *src);
+             int inv_alpha = 256 - (s >> 24);
+             *dst = s + draw_mul_256(inv_alpha, *dst);
              dst++;
              src++;
           }

@@ -68,7 +68,7 @@ _comp_matte_alpha(int count, const SW_FT_Span *spans, void *user_data)
         for (int i = 0; i < spans->len; i++)
           {
              *temp = draw_mul_256(((*mtarget)>>24), *temp);
-             int alpha = 255 - ((*temp) >> 24);
+             int alpha = 256 - ((*temp) >> 24);
              *target = *temp + draw_mul_256(alpha, *target);
              ++temp;
              ++mtarget;
@@ -114,7 +114,7 @@ _comp_matte_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
           {
              if (*mtarget)
                 *temp = draw_mul_256((255 - ((*mtarget)>>24)), *temp);
-             int alpha = 255 - ((*temp) >> 24);
+             int alpha = 256 - ((*temp) >> 24);
              *target = *temp + draw_mul_256(alpha, *target);
              ++temp;
              ++mtarget;
@@ -145,7 +145,7 @@ _comp_mask_add(int count, const SW_FT_Span *spans, void *user_data)
         memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
         comp_func(ttarget, spans->len, color, spans->coverage);
         for (int i = 0; i < spans->len; i++)
-          mtarget[i] = draw_mul_256(0xFF - (ttarget[i]>>24), mtarget[i]) + ttarget[i];
+          mtarget[i] = draw_mul_256(256 - (ttarget[i]>>24), mtarget[i]) + ttarget[i];
         ++spans;
      }
 }
@@ -171,7 +171,7 @@ _comp_mask_sub(int count, const SW_FT_Span *spans, void *user_data)
         memset(ttarget, 0x00, sizeof(uint32_t) * spans->len);
         comp_func(ttarget, spans->len, color, spans->coverage);
         for (int i = 0; i < spans->len; i++)
-          mtarget[i] = draw_mul_256(0xFF - (ttarget[i]>>24), mtarget[i]);
+          mtarget[i] = draw_mul_256(256 - (ttarget[i]>>24), mtarget[i]);
         ++spans;
      }
 }
@@ -204,7 +204,7 @@ _comp_mask_ins(int count, const SW_FT_Span *spans, void *user_data)
                   uint32_t *mtarget = mbuffer + ((comp_stride * y) + x);
                   comp_func(ttarget, spans->len, color, spans->coverage);
                   for (int c = 0; c < spans->len; c++)
-                    mtarget[c] = draw_mul_256(ttarget[c]>>24, mtarget[c]);
+                    mtarget[c] = draw_mul_256((ttarget[c]>>24) + 1, mtarget[c]);
                   x += spans->len - 1;
                   ++spans;
                   --count;
@@ -239,7 +239,10 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
         uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
         comp_func(ttarget, spans->len, color, spans->coverage);
         for (int i = 0; i < spans->len; i++)
-          mtarget[i] = draw_mul_256(0xFF - (mtarget[i]>>24), ttarget[i]) + draw_mul_256(0xFF - (ttarget[i]>>24), mtarget[i]);
+          {
+             mtarget[i] = draw_mul_256(256 - (mtarget[i]>>24), ttarget[i]) +
+                          draw_mul_256(256 - (ttarget[i]>>24), mtarget[i]);
+          }
         ++spans;
      }
 }
@@ -324,7 +327,7 @@ _blend_gradient_alpha(int count, const SW_FT_Span *spans, void *user_data)
              for (int i = 0; i < l; i++)
                {
                   *temp = draw_mul_256(((*mtarget)>>24), *temp);
-                  int alpha = 255 - ((*temp) >> 24);
+                  int alpha = 256 - ((*temp) >> 24);
                   *target = *temp + draw_mul_256(alpha, *target);
                   ++temp;
                   ++mtarget;
@@ -375,7 +378,7 @@ _blend_gradient_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
                {
                   if (*mtarget)
                     *temp = draw_mul_256((255 - ((*mtarget)>>24)), *temp);
-                  int alpha = 255 - ((*temp) >> 24);
+                  int alpha = 256 - ((*temp) >> 24);
                   *target = *temp + draw_mul_256(alpha, *target);
                   ++temp;
                   ++mtarget;

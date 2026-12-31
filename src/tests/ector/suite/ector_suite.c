@@ -30,6 +30,7 @@ static const Efl_Test_Case etc[] = {
   { "span_collector", ector_test_span_collector },
   { "Grad Atlas", ector_test_grad_atlas },
   { "Software Clip", ector_test_software_clip },
+  { "Software Mask", ector_test_software_mask },
   { NULL, NULL }
 };
 

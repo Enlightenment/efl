@@ -5,6 +5,7 @@ ector_suite_src = [
   'ector_test_span_collector.c',
   'ector_test_grad_atlas.c',
   'ector_test_software_clip.c',
+  'ector_test_software_mask.c',
 ]
 
 # Include directories for the test suite:

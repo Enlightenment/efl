@@ -149,9 +149,9 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
                }
              else
                {
-                  temp = draw_mul_256(pd->opacity, *src);
+                  temp = draw_mul_256(pd->opacity + 1, *src);
                }
-             int inv_alpha = 255 - ((temp) >> 24);
+             int inv_alpha = 256 - ((temp) >> 24);
              *dst = temp + draw_mul_256(inv_alpha, *dst);
           }
      }

@@ -1,0 +1,318 @@
+/* ECTOR - EFL retained mode drawing library
+ * Copyright (C) 2026 Cedric Bail
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library;
+ * if not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
+
+#include <Ector.h>
+#include <software/Ector_Software.h>
+
+#include "ector_suite.h"
+
+#define W 64
+#define H 64
+#define PIXELS (W * H)
+
+typedef struct
+{
+   Ector_Surface *surface;
+   Ector_Buffer *mask_buffer;
+   uint32_t pixels[PIXELS];
+   uint32_t mask[PIXELS];
+   uint32_t mul_col;
+} Mask_Scene;
+
+static const Eina_Rectangle _everything = { 0, 0, W, H };
+
+static const Efl_Gfx_Vg_Composite_Method _mask_methods[] = {
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+   EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE
+};
+
+static const Efl_Gfx_Vg_Composite_Method _matte_methods[] = {
+   EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA,
+   EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE
+};
+
+static void
+_scene_new(Mask_Scene *sc)
+{
+   sc->mul_col = 0xffffffff;
+   sc->surface = efl_add_ref(ECTOR_SOFTWARE_SURFACE_CLASS, NULL);
+   ck_assert(ector_buffer_pixels_set(sc->surface, sc->pixels, W, H, 0,
+                                     EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE));
+   sc->mask_buffer = efl_add_ref(ECTOR_SOFTWARE_BUFFER_CLASS, NULL);
+   ck_assert(ector_buffer_pixels_set(sc->mask_buffer, sc->mask, W, H, 0,
+                                     EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE));
+}
+
+static void
+_scene_free(Mask_Scene *sc)
+{
+   efl_unref(sc->mask_buffer);
+   efl_unref(sc->surface);
+}
+
+static void
+_fill(uint32_t *pixels, uint32_t value)
+{
+   int i;
+
+   for (i = 0; i < PIXELS; i++)
+     {
+        pixels[i] = value;
+     }
+}
+
+static Ector_Renderer *
+_shape_new(Mask_Scene *sc, int alpha)
+{
+   Ector_Renderer *shape;
+
+   shape = ector_surface_renderer_factory_new(sc->surface, ECTOR_RENDERER_SHAPE_MIXIN);
+   ector_renderer_color_set(shape, alpha, alpha, alpha, alpha);
+   ector_renderer_visibility_set(shape, EINA_TRUE);
+   return shape;
+}
+
+static void
+_shape_draw(Mask_Scene *sc, Ector_Renderer *shape, Efl_Gfx_Vg_Composite_Method method,
+            const Eina_Rectangle *clips, unsigned int clip_count)
+{
+   Eina_Array *array;
+   unsigned int i;
+
+   if (method != EFL_GFX_VG_COMPOSITE_METHOD_NONE)
+     ector_renderer_comp_method_set(shape, sc->mask_buffer, method);
+   ector_renderer_prepare(shape);
+
+   array = eina_array_new(4);
+   for (i = 0; i < clip_count; i++)
+     {
+        eina_array_push(array, &clips[i]);
+     }
+   ck_assert(ector_renderer_draw(shape, EFL_GFX_RENDER_OP_BLEND, array, sc->mul_col));
+   eina_array_free(array);
+}
+
+// A rectangle of premultiplied white at @p alpha, or filled by a gradient whose
+// color changes differently along x and along y. The gradient is opaque when
+// @p alpha is 255, and fades with its color otherwise.
+static void
+_rect_draw(Mask_Scene *sc, double x, double y, double w, double h, int alpha,
+           Eina_Bool gradient, Efl_Gfx_Vg_Composite_Method method,
+           const Eina_Rectangle *clips, unsigned int clip_count)
+{
+   const int end = (alpha == 255) ? 255 : alpha / 4;
+   const Efl_Gfx_Gradient_Stop stops[] = {
+      { 0.0, alpha, 0, 0, alpha },
+      { 1.0, 0, end, end, end }
+   };
+   Ector_Renderer *shape, *fill = NULL;
+
+   shape = _shape_new(sc, alpha);
+   efl_gfx_path_append_rect(shape, x, y, w, h, 0, 0);
+   if (gradient)
+     {
+        fill = ector_surface_renderer_factory_new(sc->surface,
+                                                  ECTOR_RENDERER_GRADIENT_LINEAR_MIXIN);
+        efl_gfx_gradient_stop_set(fill, EINA_SLICE_C_ARRAY(stops));
+        efl_gfx_gradient_linear_start_set(fill, 0, 0);
+        efl_gfx_gradient_linear_end_set(fill, W / 2, H);
+        ector_renderer_prepare(fill);
+        ector_renderer_shape_fill_set(shape, fill);
+     }
+   _shape_draw(sc, shape, method, clips, clip_count);
+
+   efl_unref(shape);
+   if (fill) efl_unref(fill);
+}
+
+// Each channel of @p pixel times @p weight out of 256.
+static uint32_t
+_scale(uint32_t pixel, int weight)
+{
+   uint32_t result = 0;
+   int shift;
+
+   for (shift = 0; shift < 32; shift += 8)
+     {
+        result |= ((((pixel >> shift) & 0xff) * weight) >> 8) << shift;
+     }
+   return result;
+}
+
+// What a mask method makes of a mask pixel and what a shape paints over it.
+static uint32_t
+_mask_combine(Efl_Gfx_Vg_Composite_Method method, uint32_t mask, uint32_t source)
+{
+   const int mask_alpha = mask >> 24;
+   const int alpha = source >> 24;
+
+   switch (method)
+     {
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD:
+        return source + _scale(mask, 256 - alpha);
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT:
+        return _scale(mask, 256 - alpha);
+      case EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT:
+        return _scale(mask, alpha + 1);
+      default:
+        return _scale(source, 256 - mask_alpha) + _scale(mask, 256 - alpha);
+     }
+}
+
+static void
+_pixels_check(const uint32_t *got, const uint32_t *expected, const char *what, int method)
+{
+   int i;
+
+   for (i = 0; i < PIXELS; i++)
+     {
+        ck_assert_msg(got[i] == expected[i],
+                      "%s, method %d, pixel %d,%d: %08x instead of %08x",
+                      what, method, i % W, i / W, got[i], expected[i]);
+     }
+}
+
+EFL_START_TEST(ector_software_matte_opaque_destination_stays_opaque)
+{
+   const int mask_alphas[] = { 0, 1, 127, 128, 254, 255 };
+   static Mask_Scene sc;
+   static uint32_t expected[PIXELS];
+   unsigned int m, a;
+   int gradient;
+
+   _scene_new(&sc);
+   _fill(expected, 0xffffffff);
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_matte_methods); m++)
+     {
+        for (a = 0; a < EINA_C_ARRAY_LENGTH(mask_alphas); a++)
+          {
+             for (gradient = 0; gradient < 2; gradient++)
+               {
+                  _fill(sc.pixels, 0xffffffff);
+                  _fill(sc.mask, (uint32_t)mask_alphas[a] * 0x01010101);
+                  _rect_draw(&sc, 4.5, 4.5, 48, 48, 255, gradient, _matte_methods[m],
+                             &_everything, 1);
+                  // the color changes, the alpha stays
+                  if (gradient)
+                    {
+                       int i;
+
+                       for (i = 0; i < PIXELS; i++)
+                         {
+                            ck_assert_uint_eq(sc.pixels[i] >> 24, 0xff);
+                         }
+                    }
+                  else
+                    _pixels_check(sc.pixels, expected, "solid", _matte_methods[m]);
+               }
+          }
+     }
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ector_software_mask_keeps_opaque_values)
+{
+   const int alphas[] = { 1, 128, 254, 255 };
+   static Mask_Scene sc;
+   static uint32_t expected[PIXELS];
+   unsigned int m, a, k;
+
+   _scene_new(&sc);
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_mask_methods); m++)
+     {
+        for (a = 0; a < EINA_C_ARRAY_LENGTH(alphas); a++)
+          {
+             for (k = 0; k < 2; k++)
+               {
+                  const uint32_t mask = k ? 0xffffffff : 0;
+                  const uint32_t source = (uint32_t)alphas[a] * 0x01010101;
+
+                  _fill(sc.mask, mask);
+                  _rect_draw(&sc, 0, 0, W, H, alphas[a], EINA_FALSE, _mask_methods[m],
+                             &_everything, 1);
+                  _fill(expected, _mask_combine(_mask_methods[m], mask, source));
+                  _pixels_check(sc.mask, expected, k ? "opaque mask" : "empty mask",
+                                _mask_methods[m]);
+               }
+          }
+     }
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
+// An image of premultiplied white, half transparent in places, over an opaque
+// destination, and then at full opacity over nothing.
+EFL_START_TEST(ector_software_image_stays_opaque)
+{
+   static Mask_Scene sc;
+   static uint32_t image[PIXELS], original[PIXELS], opaque[PIXELS];
+   Ector_Renderer *renderer;
+   Ector_Buffer *buffer;
+   int i;
+
+   _scene_new(&sc);
+   _fill(opaque, 0xffffffff);
+   buffer = efl_add_ref(ECTOR_SOFTWARE_BUFFER_CLASS, NULL);
+   ck_assert(ector_buffer_pixels_set(buffer, image, W, H, 0,
+                                     EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE));
+
+   renderer = ector_surface_renderer_factory_new(sc.surface, ECTOR_RENDERER_IMAGE_MIXIN);
+   ector_renderer_image_buffer_set(renderer, buffer);
+   ector_renderer_color_set(renderer, 255, 255, 255, 255);
+   ector_renderer_visibility_set(renderer, EINA_TRUE);
+   ck_assert(ector_renderer_prepare(renderer));
+   for (i = 0; i < PIXELS; i++)
+     {
+        image[i] = (uint32_t)(i % 256) * 0x01010101;
+     }
+   memcpy(original, image, sizeof(image));
+
+   _fill(sc.pixels, 0xffffffff);
+   ck_assert(ector_renderer_draw(renderer, EFL_GFX_RENDER_OP_BLEND, NULL, 0xffffffff));
+   _pixels_check(sc.pixels, opaque, "renderer", 0);
+   ck_assert(ector_surface_draw_image(sc.surface, buffer, 0, 0, 128));
+   _pixels_check(sc.pixels, opaque, "draw_image", 0);
+   _pixels_check(image, original, "the image drawn", 0);
+
+   _fill(sc.pixels, 0);
+   ck_assert(ector_renderer_draw(renderer, EFL_GFX_RENDER_OP_BLEND, NULL, 0xffffffff));
+   _pixels_check(sc.pixels, original, "renderer over nothing", 0);
+   _fill(sc.pixels, 0);
+   ck_assert(ector_surface_draw_image(sc.surface, buffer, 0, 0, 255));
+   _pixels_check(sc.pixels, original, "draw_image over nothing", 0);
+
+   efl_unref(renderer);
+   efl_unref(buffer);
+   _scene_free(&sc);
+}
+EFL_END_TEST
+
+void
+ector_test_software_mask(TCase *tc)
+{
+   tcase_add_test(tc, ector_software_matte_opaque_destination_stays_opaque);
+   tcase_add_test(tc, ector_software_mask_keeps_opaque_values);
+   tcase_add_test(tc, ector_software_image_stays_opaque);
+}
