@@ -44,13 +44,47 @@ _cb_open_restricted(const char *path, int flags, void *data)
                                     ELPUT_ASYNC_OPEN_TIMEOUT);
 }
 
+typedef struct _Elput_Async_Close
+{
+   Elput_Manager *manager;
+   int fd;
+} Elput_Async_Close;
+
+static void
+_async_close(void *data)
+{
+   Elput_Async_Close *ac = data;
+
+   elput_manager_close(ac->manager, ac->fd);
+   free(ac);
+}
+
 static void
 _cb_close_restricted(int fd, void *data)
 {
    Elput_Manager *em;
+   Elput_Async_Close *ac;
 
    em = data;
-   elput_manager_close(em, fd);
+   if (eina_main_loop_is())
+     {
+        elput_manager_close(em, fd);
+        return;
+     }
+
+   /* The init thread closes the devices that libinput has no use for, but
+    * eldbus belongs to the main loop. The main loop gets this in order with
+    * the opens and the end of the thread: before the same device is taken
+    * again, and before the manager is freed. */
+   ac = malloc(sizeof(Elput_Async_Close));
+   if (!ac)
+     {
+        close(fd);
+        return;
+     }
+   ac->manager = em;
+   ac->fd = fd;
+   ecore_main_loop_thread_safe_call_async(_async_close, ac);
 }
 
 const struct libinput_interface _input_interface =

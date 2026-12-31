@@ -2,7 +2,9 @@
 # include <config.h>
 #endif
 
+#include <fcntl.h>
 #include <math.h>
+#include <unistd.h>
 #include "elput_private.h"
 #include "elput_suite.h"
 
@@ -165,6 +167,75 @@ uint64_t __wrap_libinput_event_pointer_get_time_usec(struct libinput_event_point
    return _fake_event(event)->time_usec;
 }
 
+extern const struct libinput_interface _input_interface;
+
+/* A session that lends one device, and what was done with it */
+typedef struct
+{
+   int opens, closes, disconnects;
+   Eina_Bool taken : 1;
+   Eina_Bool taken_twice : 1;
+   Eina_Bool taken_at_disconnect : 1;
+   Eina_Bool closed_off_main_loop : 1;
+   Eina_Bool disconnect_at_open : 1;
+} Fake_Session;
+
+static Fake_Session _session;
+static int _probes;
+
+/* libinput opens the devices of the seat, and closes at once those that it
+ * has no use for */
+int __real_libinput_udev_assign_seat(struct libinput *libinput, const char *seat);
+
+int __wrap_libinput_udev_assign_seat(struct libinput *libinput, const char *seat)
+{
+   void *em = libinput_get_user_data(libinput);
+   int i, fd;
+
+   for (i = 0; i < _probes; i++)
+     {
+        fd = _input_interface.open_restricted("/dev/null", O_RDWR, em);
+        if (fd >= 0) _input_interface.close_restricted(fd, em);
+     }
+   return __real_libinput_udev_assign_seat(libinput, seat);
+}
+
+static void
+_fake_session_open_async(Elput_Async_Open *ao)
+{
+   Elput_Manager *em = ao->manager;
+
+   _session.opens++;
+   if (_session.taken) _session.taken_twice = EINA_TRUE;
+   _session.taken = EINA_TRUE;
+   ck_assert(_elput_async_open_reply(ao, open(ao->path, ao->flags)));
+   if (_session.disconnect_at_open) elput_manager_disconnect(em);
+}
+
+static void
+_fake_session_close(Elput_Manager *em EINA_UNUSED, int fd)
+{
+   if (!eina_main_loop_is()) _session.closed_off_main_loop = EINA_TRUE;
+   _session.closes++;
+   _session.taken = EINA_FALSE;
+   ck_assert_int_eq(close(fd), 0);
+}
+
+static void
+_fake_session_disconnect(Elput_Manager *em)
+{
+   _session.disconnects++;
+   _session.taken_at_disconnect = _session.taken;
+   free(em);
+}
+
+static Elput_Interface _fake_session_interface =
+{
+   .disconnect = _fake_session_disconnect,
+   .open_async = _fake_session_open_async,
+   .close = _fake_session_close,
+};
+
 static Elput_Manager *
 _test_manager_input_init(void)
 {
@@ -173,6 +244,7 @@ _test_manager_input_init(void)
    em = calloc(1, sizeof(Elput_Manager));
    ck_assert_ptr_nonnull(em);
    em->seat = TEST_SEAT;
+   em->interface = &_fake_session_interface;
    ck_assert(elput_input_init(em));
    return em;
 }
@@ -218,6 +290,38 @@ EFL_START_TEST(elput_test_input_disable_during_init)
    _elput_input_enable(em);
    ck_assert(!em->input.suspended);
    _test_manager_free(em);
+}
+EFL_END_TEST
+
+/* The session is driven over D-Bus, that only the main loop may use. It
+ * gets a device back before it is asked for the same one again. */
+EFL_START_TEST(elput_test_input_close_during_init)
+{
+   Elput_Manager *em;
+
+   _probes = 20;
+   em = _test_manager_input_init();
+   _test_manager_input_init_wait(em);
+   ck_assert_int_eq(_session.opens, 20);
+   ck_assert_int_eq(_session.closes, 20);
+   ck_assert(!_session.closed_off_main_loop);
+   ck_assert(!_session.taken_twice);
+   _test_manager_free(em);
+}
+EFL_END_TEST
+
+/* The manager lives until the devices closed during the init are given back */
+EFL_START_TEST(elput_test_input_close_during_init_then_disconnect)
+{
+   _probes = 1;
+   _session.disconnect_at_open = EINA_TRUE;
+   _test_manager_input_init();
+   while (!_session.disconnects)
+     ecore_main_loop_iterate_may_block(EINA_TRUE);
+   ck_assert_int_eq(_session.opens, 1);
+   ck_assert_int_eq(_session.closes, 1);
+   ck_assert(!_session.closed_off_main_loop);
+   ck_assert(!_session.taken_at_disconnect);
 }
 EFL_END_TEST
 
@@ -424,6 +528,8 @@ elput_test_input(TCase *tc)
 {
    tcase_add_test(tc, elput_test_input_enable_during_init);
    tcase_add_test(tc, elput_test_input_disable_during_init);
+   tcase_add_test(tc, elput_test_input_close_during_init);
+   tcase_add_test(tc, elput_test_input_close_during_init_then_disconnect);
    tcase_add_test(tc, elput_test_input_touch_settings);
    tcase_add_test(tc, elput_test_input_axis);
 }
