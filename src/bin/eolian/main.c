@@ -76,6 +76,21 @@ _print_version(FILE *outf)
    fprintf(outf, "Eolian C generator version: " PACKAGE_VERSION "\n");
 }
 
+/* C:/path is a base name and not an output of type C. D is also a type, but
+ * D:/path is far more likely to be on that drive; D:path and D:C:/path remain
+ * outputs of type D. */
+static Eina_Bool
+_starts_with_drive(const char *path)
+{
+#ifdef _WIN32
+   return (path[0] >= 'A') && (path[0] <= 'Z') && (path[1] == ':') &&
+          ((path[2] == '/') || (path[2] == '\\'));
+#else
+   (void)path;
+   return EINA_FALSE;
+#endif
+}
+
 static Eina_Bool
 _try_set_out(char t, char **outs, const char *val, int *what)
 {
@@ -623,7 +638,7 @@ main(int argc, char **argv)
               }
           break;
         case 'o':
-          if (strchr(optarg, ':'))
+          if (strchr(optarg, ':') && !_starts_with_drive(optarg))
             {
                const char *abeg = optarg;
                const char *cpos = strchr(abeg, ':');
