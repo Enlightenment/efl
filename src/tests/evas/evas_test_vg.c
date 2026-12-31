@@ -3924,6 +3924,157 @@ EFL_START_TEST(evas_vg_async_release_during_a_frame)
 }
 EFL_END_TEST
 
+typedef enum
+{
+   FLAT_OBJECT_ALPHA,
+   FLAT_CLIPPER_ALPHA,
+   FLAT_GROUP_ALPHA,
+   FLAT_GROUP_AND_OBJECT_ALPHA,
+   FLAT_ADD,
+   FLAT_COPY,
+   FLAT_MASK,
+   FLAT_CASES
+} Flat_Case;
+
+// Two shapes that overlap: faded one by one, the second shows the first.
+static Eo *
+_overlap_add(Evas *e, Flat_Case what)
+{
+   Evas_Object *clip;
+   Eo *vg, *root, *shape;
+
+   vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_geometry_set(vg, EINA_RECT(16, 16, 96, 96));
+   efl_gfx_entity_visible_set(vg, EINA_TRUE);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_rect(shape, 0, 0, 64, 64, 8, 8);
+   efl_gfx_color_set(shape, 255, 0, 0, 255);
+   shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+   efl_gfx_path_append_circle(shape, 56, 56, 32);
+   efl_gfx_color_set(shape, 0, 0, 255, 255);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   if ((what == FLAT_GROUP_ALPHA) || (what == FLAT_GROUP_AND_OBJECT_ALPHA))
+     efl_gfx_color_set(root, 128, 128, 128, 128);
+   if ((what == FLAT_OBJECT_ALPHA) || (what == FLAT_GROUP_AND_OBJECT_ALPHA))
+     evas_object_color_set(vg, 128, 128, 128, 128);
+   if (what == FLAT_ADD) evas_object_render_op_set(vg, EVAS_RENDER_ADD);
+   if (what == FLAT_COPY) evas_object_render_op_set(vg, EVAS_RENDER_COPY);
+   if (what == FLAT_CLIPPER_ALPHA)
+     {
+        clip = evas_object_rectangle_add(e);
+        evas_object_color_set(clip, 128, 128, 128, 128);
+        evas_object_geometry_set(clip, 0, 0, 128, 128);
+        evas_object_show(clip);
+        evas_object_clip_set(vg, clip);
+     }
+   if (what == FLAT_MASK)
+     {
+        unsigned int *data;
+        int i;
+
+        clip = evas_object_image_filled_add(e);
+        evas_object_image_size_set(clip, 128, 128);
+        evas_object_image_alpha_set(clip, EINA_TRUE);
+        data = evas_object_image_data_get(clip, EINA_TRUE);
+        for (i = 0; i < 128 * 128; i++)
+          {
+             data[i] = ((i % 128) * 2) * 0x01010101u;
+          }
+        evas_object_image_data_set(clip, data);
+        evas_object_geometry_set(clip, 0, 0, 128, 128);
+        evas_object_show(clip);
+        evas_object_clip_set(vg, clip);
+     }
+   return vg;
+}
+
+// Copying through a map also erases what is around the shapes, as the map
+// covers the whole object. Copied shapes are compared with the same shapes
+// drawn on nothing instead, and only within the square which holds them.
+static unsigned int *
+_overlap_alone_frame(void)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   unsigned int *frame;
+
+   ecore_evas_alpha_set(ee, EINA_TRUE);
+   _overlap_add(ecore_evas_get(ee), FLAT_CASES);
+   frame = _grad_frame(ee);
+   ecore_evas_free(ee);
+   return frame;
+}
+
+static void
+_outside_of_rect_clear(unsigned int *frame, Eina_Rectangle kept)
+{
+   int x, y;
+
+   for (y = 0; y < 128; y++)
+     {
+        for (x = 0; x < 128; x++)
+          {
+             if (!eina_rectangle_coords_inside(&kept, x, y))
+               frame[(y * 128) + x] = 0;
+          }
+     }
+}
+
+static int
+_channels_worst_diff(const unsigned int *a, const unsigned int *b, int count)
+{
+   int i, shift, diff, worst = 0;
+
+   for (i = 0; i < count; i++)
+     {
+        for (shift = 0; shift < 32; shift += 8)
+          {
+             diff = abs((int)((a[i] >> shift) & 0xff) -
+                        (int)((b[i] >> shift) & 0xff));
+             if (diff > worst) worst = diff;
+          }
+     }
+   return worst;
+}
+
+EFL_START_TEST(evas_vg_overlap_is_flattened)
+{
+   unsigned int *plain, *flat;
+   Evas_Object *bg;
+   Ecore_Evas *ee;
+   Eo *vg;
+   int what, worst;
+
+   for (what = 0; what < FLAT_CASES; what++)
+     {
+        ee = _grad_ecore_evas_new();
+        bg = evas_object_rectangle_add(ecore_evas_get(ee));
+        evas_object_color_set(bg, 40, 90, 60, 255);
+        evas_object_geometry_set(bg, 0, 0, 128, 128);
+        evas_object_show(bg);
+        vg = _overlap_add(ecore_evas_get(ee), what);
+        plain = _grad_frame(ee);
+        if (what == FLAT_COPY)
+          {
+             flat = _overlap_alone_frame();
+             _outside_of_rect_clear(flat, (Eina_Rectangle){ 16, 16, 88, 88 });
+             _outside_of_rect_clear(plain, (Eina_Rectangle){ 16, 16, 88, 88 });
+          }
+        else
+          {
+             _flat_map_set(vg);
+             flat = _grad_frame(ee);
+          }
+        worst = _channels_worst_diff(plain, flat, 128 * 128);
+        ck_assert_msg(worst <= 1, "case %d is not flattened: %d", what, worst);
+        free(plain);
+        free(flat);
+        ecore_evas_free(ee);
+     }
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3954,6 +4105,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_async_proxy_of_a_mapped_object);
    tcase_add_test(tc, evas_vg_async_release_during_a_frame);
    tcase_add_test(tc, evas_vg_async_delete_frees_renderers);
+   tcase_add_test(tc, evas_vg_overlap_is_flattened);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);
