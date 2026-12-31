@@ -3005,6 +3005,43 @@ EFL_START_TEST(evas_vg_mask_shared_by_two_objects)
 }
 EFL_END_TEST
 
+// A mask with a mask of its own is built from both. Its buffer is made again
+// when the drawn area changes, and the shapes of the second mask go into the
+// new one.
+EFL_START_TEST(evas_vg_stacked_mask_survives_growth)
+{
+   Mask_Scene sc = { MASK_BESIDE_SOURCE, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA };
+   unsigned int *after, *fresh;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+   Eo *shape, *grow;
+   int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        ee = _grad_ecore_evas_new();
+        _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+        _mask_stack_build(&n, n.mask, EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+                          &shape);
+        grow = _mask_rect_add(n.source, 0, 0, i ? 200 : 128, i ? 200 : 128);
+        if (!i)
+          {
+             free(_grad_frame(ee));
+             efl_gfx_path_reset(grow);
+             efl_gfx_path_append_rect(grow, 0, 0, 200, 200, 0, 0);
+             efl_gfx_path_commit(grow);
+             after = _grad_frame(ee);
+          }
+        else
+          fresh = _grad_frame(ee);
+        ecore_evas_free(ee);
+     }
+   ck_assert(!memcmp(after, fresh, 128 * 128 * 4));
+   free(after);
+   free(fresh);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3055,6 +3092,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_without_user_is_drawn);
    tcase_add_test(tc, evas_vg_mask_set_after_draw_is_drawn);
    tcase_add_test(tc, evas_vg_mask_shared_by_two_objects);
+   tcase_add_test(tc, evas_vg_stacked_mask_survives_growth);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

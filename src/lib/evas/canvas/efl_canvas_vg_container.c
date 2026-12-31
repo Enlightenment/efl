@@ -62,6 +62,25 @@ _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
      }
 }
 
+// The shapes of the masks stacked under a mask are drawn into its buffer: they
+// have to be prepared again for the one being built.
+static void
+_mask_stack_flag(Efl_Canvas_Vg_Container_Data *pd)
+{
+   Efl_VG *stacked;
+
+   if (pd->comp.method < EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) return;
+
+   for (stacked = pd->comp_target; stacked; stacked = pd->comp_target)
+     {
+        Efl_Canvas_Vg_Node_Data *nd =
+           efl_data_scope_get(stacked, EFL_CANVAS_VG_NODE_CLASS);
+
+        nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+        pd = efl_data_scope_get(stacked, MY_CLASS);
+     }
+}
+
 static Ector_Buffer *
 _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
               Efl_Canvas_Vg_Node* comp_target,
@@ -95,6 +114,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
+   _mask_stack_flag(pd);
    uint32_t init_buffer = 0x0;
 
    //1. Composite Size
