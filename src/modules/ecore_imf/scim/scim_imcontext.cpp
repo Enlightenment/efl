@@ -1695,6 +1695,9 @@ panel_initialize(void)
 {
    SCIM_DEBUG_FRONTEND(1) << __func__ << "...\n";
 
+#ifdef HAVE_SCIM_1_5
+   if (_panel_client.open_connection(_config->get_name()) >= 0)
+#else
    String display_name;
      {
         const char *p = getenv("DISPLAY");
@@ -1702,6 +1705,7 @@ panel_initialize(void)
      }
 
    if (_panel_client.open_connection(_config->get_name(), display_name) >= 0)
+#endif
      {
         int fd = _panel_client.get_connection_number();
 
