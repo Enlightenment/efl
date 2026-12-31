@@ -2806,6 +2806,59 @@ EFL_START_TEST(evas_vg_mask_set_after_draw_is_drawn)
 }
 EFL_END_TEST
 
+// The edges of a masked gradient shape are antialiased as those of a solid one.
+EFL_START_TEST(evas_vg_masked_gradient_edges_are_antialiased)
+{
+   unsigned int m;
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_vg_mask_methods); m++)
+     {
+        static unsigned int solid[WIN_W * WIN_H];
+        const unsigned int *pixels;
+        int gradient, i;
+
+        for (gradient = 0; gradient < 2; gradient++)
+          {
+             Vg_Scene sc;
+             Eo *target, *masked, *shape;
+
+             _vg_scene_new(&sc, 64, 64);
+             target = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root);
+             // a mask that lets the whole content through
+             _vg_rect_add(target, _vg_method_is_inverse(_vg_mask_methods[m]) ?
+                          EINA_RECT(80, 80, 8, 8) : EINA_RECT(0, 0, 64, 64));
+             masked = _vg_masked_add(sc.root, target, _vg_mask_methods[m]);
+             shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, masked);
+             efl_gfx_path_append_rect(shape, 4.5, 4.25, 47.25, 48, 0, 0);
+             efl_gfx_color_set(shape, 255, 255, 255, 255);
+             if (gradient)
+               {
+                  static const Efl_Gfx_Gradient_Stop white[] = {
+                     { 0.0, 255, 255, 255, 255 }, { 1.0, 255, 255, 255, 255 }
+                  };
+                  Eo *grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, masked);
+
+                  efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(white));
+                  efl_gfx_gradient_linear_end_set(grad, 64, 64);
+                  efl_canvas_vg_shape_fill_set(shape, grad);
+               }
+
+             ecore_evas_manual_render(sc.ee);
+             pixels = ecore_evas_buffer_pixels_get(sc.ee);
+             ck_assert_ptr_nonnull(pixels);
+             if (!gradient)
+               memcpy(solid, pixels, sizeof(solid));
+             else
+               for (i = 0; i < WIN_W * WIN_H; i++)
+                 ck_assert_msg(abs((int)(pixels[i] & 0xff) - (int)(solid[i] & 0xff)) <= 1,
+                               "method %d: %08x instead of %08x at %d,%d",
+                               _vg_mask_methods[m], pixels[i], solid[i], i % WIN_W, i / WIN_W);
+             ecore_evas_free(sc.ee);
+          }
+     }
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -2862,4 +2915,5 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_json_virtual_file_is_read_within_bounds);
 #endif
 #endif
+   tcase_add_test(tc, evas_vg_masked_gradient_edges_are_antialiased);
 }

@@ -348,6 +348,59 @@ EFL_START_TEST(ector_software_mask_of_gradient_shape)
 }
 EFL_END_TEST
 
+// A masked gradient shape paints what it paints unmasked, edges included,
+// scaled by the mask.
+static void
+_matte_gradient_check(uint32_t mul_col)
+{
+   static Mask_Scene sc;
+   static uint32_t source[PIXELS], expected[PIXELS];
+   unsigned int m;
+   int i;
+
+   _scene_new(&sc);
+   sc.mul_col = mul_col;
+   _fill(sc.pixels, 0);
+   _rect_draw(&sc, 4.5, 4.25, 47.25, 48, 255, EINA_TRUE, EFL_GFX_VG_COMPOSITE_METHOD_NONE,
+              &_everything, 1);
+   memcpy(source, sc.pixels, sizeof(source));
+
+   for (m = 0; m < EINA_C_ARRAY_LENGTH(_matte_methods); m++)
+     {
+        const Eina_Bool inverse =
+          _matte_methods[m] == EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE;
+
+        for (i = 0; i < PIXELS; i++)
+          {
+             const int mask = i % 256;
+
+             sc.mask[i] = (uint32_t)mask * 0x01010101;
+             // an empty mask hides nothing of an inverse matte
+             if (inverse)
+               expected[i] = _scale(source[i], mask ? 255 - mask : 256);
+             else
+               expected[i] = _scale(source[i], mask);
+          }
+        _fill(sc.pixels, 0);
+        _rect_draw(&sc, 4.5, 4.25, 47.25, 48, 255, EINA_TRUE, _matte_methods[m],
+                   &_everything, 1);
+        _pixels_check(sc.pixels, expected, "gradient", _matte_methods[m]);
+     }
+   _scene_free(&sc);
+}
+
+EFL_START_TEST(ector_software_matte_gradient_edges)
+{
+   _matte_gradient_check(0xffffffff);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ector_software_matte_gradient_color_multiplier)
+{
+   _matte_gradient_check(0xff804020);
+}
+EFL_END_TEST
+
 void
 ector_test_software_mask(TCase *tc)
 {
@@ -355,4 +408,6 @@ ector_test_software_mask(TCase *tc)
    tcase_add_test(tc, ector_software_mask_keeps_opaque_values);
    tcase_add_test(tc, ector_software_image_stays_opaque);
    tcase_add_test(tc, ector_software_mask_of_gradient_shape);
+   tcase_add_test(tc, ector_software_matte_gradient_edges);
+   tcase_add_test(tc, ector_software_matte_gradient_color_multiplier);
 }

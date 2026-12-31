@@ -36,7 +36,7 @@ _blend_argb(int count, const SW_FT_Span *spans, void *user_data)
 typedef void (*src_fetch) (unsigned int *buffer, Span_Data *data, int y, int x, int length);
 
 // Fills @p dst with what the fill of the shape paints over one span, as drawn
-// on nothing, for the mask blenders to combine with the mask.
+// on nothing, for the mask and matte blenders to combine with the mask.
 static void
 _span_source_fill(Span_Data *sd, uint32_t *dst, int x, int y, int len, int coverage)
 {
@@ -80,10 +80,6 @@ _comp_matte_alpha(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   // multiply the color with mul_col if any
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
-
    // move to the offset location
    uint32_t *buffer =
          sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
@@ -99,8 +95,7 @@ _comp_matte_alpha(int count, const SW_FT_Span *spans, void *user_data)
         uint32_t *mtarget =
               mbuffer + ((comp_stride * spans->y) + spans->x);
         uint32_t *temp = tbuffer;
-        memset(temp, 0x00, sizeof(uint32_t) * spans->len);
-        comp_func(temp, spans->len, color, spans->coverage);
+        _span_source_fill(sd, temp, spans->x, spans->y, spans->len, spans->coverage);
 
         //composite
         for (int i = 0; i < spans->len; i++)
@@ -125,10 +120,6 @@ _comp_matte_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
    if (!comp || !comp->pixels.u32) return;
    const int comp_stride = comp->stride / 4;
 
-   // multiply the color with mul_col if any
-   uint32_t color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
-   RGBA_Comp_Func_Solid comp_func = efl_draw_func_solid_span_get(sd->op, color);
-
    // move to the offset location
    uint32_t *buffer =
          sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
@@ -144,8 +135,7 @@ _comp_matte_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
         uint32_t *mtarget =
               mbuffer + ((comp_stride * spans->y) + spans->x);
         uint32_t *temp = tbuffer;
-        memset(temp, 0x00, sizeof(uint32_t) * spans->len);
-        comp_func(temp, spans->len, color, spans->coverage);
+        _span_source_fill(sd, temp, spans->x, spans->y, spans->len, spans->coverage);
 
         //composite
         for (int i = 0; i < spans->len; i++)
@@ -305,107 +295,6 @@ _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
              fetchfunc(buffer, sd, spans->y, spans->x, l);
              comp_func(target, buffer, l, sd->mul_col, spans->coverage);
              target += l;
-             length -= l;
-          }
-        ++spans;
-     }
-}
-
-static void
-_blend_gradient_alpha(int count, const SW_FT_Span *spans, void *user_data)
-{
-   Span_Data *sd = (Span_Data *)(user_data);
-   src_fetch fetchfunc = NULL;
-   uint32_t *buffer;
-   const int pix_stride = sd->raster_buffer->stride / 4;
-   uint32_t gbuffer[BLEND_GRADIENT_BUFFER_SIZE];  //gradient buffer
-
-   // FIXME: Get the proper composition function using ,color, ECTOR_OP etc.
-   if (sd->type == SPAN_TYPE_LINEAR_GRADIENT) fetchfunc = &fetch_linear_gradient;
-   if (sd->type == SPAN_TYPE_RADIAL_GRADIENT) fetchfunc = &fetch_radial_gradient;
-
-   if (!fetchfunc) return;
-
-   Ector_Software_Buffer_Base_Data *comp = sd->comp;
-   const int comp_stride = comp->stride / 4;
-   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
-
-   // move to the offset location
-   buffer = sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
-
-   while (count--)
-     {
-        uint32_t *target = buffer + ((pix_stride * spans->y) + spans->x);
-        uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
-        int length = spans->len;
-
-        while (length)
-          {
-             int l = MIN(length, BLEND_GRADIENT_BUFFER_SIZE);
-             //FIXME: span->x must have adding an offset as much as subtracted length...
-             fetchfunc(gbuffer, sd, spans->y, spans->x, l);
-             uint32_t *temp = gbuffer;
-
-             for (int i = 0; i < l; i++)
-               {
-                  *temp = draw_mul_256(((*mtarget)>>24), *temp);
-                  int alpha = 256 - ((*temp) >> 24);
-                  *target = *temp + draw_mul_256(alpha, *target);
-                  ++temp;
-                  ++mtarget;
-                  ++target;
-               }
-             length -= l;
-          }
-        ++spans;
-     }
-}
-
-static void
-_blend_gradient_alpha_inv(int count, const SW_FT_Span *spans, void *user_data)
-{
-   Span_Data *sd = (Span_Data *)(user_data);
-   src_fetch fetchfunc = NULL;
-   uint32_t *buffer;
-   const int pix_stride = sd->raster_buffer->stride / 4;
-   uint32_t gbuffer[BLEND_GRADIENT_BUFFER_SIZE];  //gradient buffer
-
-   // FIXME: Get the proper composition function using ,color, ECTOR_OP etc.
-   if (sd->type == SPAN_TYPE_LINEAR_GRADIENT) fetchfunc = &fetch_linear_gradient;
-   if (sd->type == SPAN_TYPE_RADIAL_GRADIENT) fetchfunc = &fetch_radial_gradient;
-
-   if (!fetchfunc) return;
-
-   Ector_Software_Buffer_Base_Data *comp = sd->comp;
-   const int comp_stride = comp->stride / 4;
-   uint32_t *mbuffer = comp->pixels.u32 + ((comp_stride * sd->offy) + sd->offx);
-
-   // move to the offset location
-   buffer = sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
-
-   while (count--)
-     {
-        uint32_t *target = buffer + ((pix_stride * spans->y) + spans->x);
-        uint32_t *mtarget = mbuffer + ((comp_stride * spans->y) + spans->x);
-        int length = spans->len;
-
-        while (length)
-          {
-             int l = MIN(length, BLEND_GRADIENT_BUFFER_SIZE);
-             //FIXME: span->x must have adding an offset as much as subtracted length...
-             fetchfunc(gbuffer, sd, spans->y, spans->x, l);
-             uint32_t *temp = gbuffer;
-
-             for (int i = 0; i < l; i++)
-               {
-                  if (*mtarget)
-                    *temp = draw_mul_256((255 - ((*mtarget)>>24)), *temp);
-                  int alpha = 256 - ((*temp) >> 24);
-                  *target = *temp + draw_mul_256(alpha, *target);
-                  ++temp;
-                  ++mtarget;
-                  ++target;
-               }
              length -= l;
           }
         ++spans;
@@ -647,19 +536,15 @@ _adjust_span_fill_methods(Span_Data *spdata)
           {
            default:
            case EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA:
-              if (spdata->type == SPAN_TYPE_SOLID)
+              if (spdata->type != SPAN_TYPE_NONE)
                 spdata->unclipped_blend = &_comp_matte_alpha;
-              else if (spdata->type == SPAN_TYPE_LINEAR_GRADIENT || spdata->type == SPAN_TYPE_RADIAL_GRADIENT)
-                spdata->unclipped_blend = &_blend_gradient_alpha;
-              else //SPAN_TYPE_NONE
+              else
                 spdata->unclipped_blend = NULL;
               break;
            case EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE:
-              if (spdata->type == SPAN_TYPE_SOLID)
+              if (spdata->type != SPAN_TYPE_NONE)
                 spdata->unclipped_blend = &_comp_matte_alpha_inv;
-              else if (spdata->type == SPAN_TYPE_LINEAR_GRADIENT || spdata->type == SPAN_TYPE_RADIAL_GRADIENT)
-                spdata->unclipped_blend = &_blend_gradient_alpha_inv;
-              else //SPAN_TYPE_NONE
+              else
                 spdata->unclipped_blend = NULL;
               break;
            case EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD:
