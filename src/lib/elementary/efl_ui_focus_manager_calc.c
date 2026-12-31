@@ -86,7 +86,7 @@ typedef struct {
 
     Node *root;
     Eina_Bool border_elements_changed;
-    Eina_Bool redirect_teardown;
+    Eina_Bool redirect_teardown : 1; //set while manager_focus_set replaces the redirect, the focus is not restored then
 } Efl_Ui_Focus_Manager_Calc_Data;
 
 static Eina_Mempool *_node_mempool;
@@ -1498,6 +1498,7 @@ _efl_ui_focus_manager_calc_efl_ui_focus_manager_manager_focus_set(Eo *obj, Efl_U
    Efl_Ui_Focus_Object *last_focusable = NULL, *new_focusable;
    Efl_Ui_Focus_Manager *redirect_manager;
    Node_Type node_type;
+   Eina_Bool redirect_switched = EINA_FALSE;
    Eina_Array *old_chain = eina_array_new(5), *chain = eina_array_new(5);
 
    EINA_SAFETY_ON_NULL_GOTO(focus, end);
@@ -1576,29 +1577,19 @@ _efl_ui_focus_manager_calc_efl_ui_focus_manager_manager_focus_set(Eo *obj, Efl_U
    if (pd->redirect && pd->redirect != redirect_manager)
      {
         Efl_Ui_Focus_Manager *m = obj;
+        Eina_Bool prev_teardown = pd->redirect_teardown;
 
+        pd->redirect_teardown = EINA_TRUE;
         //completely unset the current redirect chain
         while (efl_ui_focus_manager_redirect_get(m))
          {
             Efl_Ui_Focus_Manager *old = m;
-            Efl_Ui_Focus_Manager_Calc_Data *old_pd;
-            Eina_Bool prev_teardown = EINA_FALSE;
 
             m = efl_ui_focus_manager_redirect_get(m);
-            old_pd = efl_data_scope_safe_get(old, MY_CLASS);
-            if (old_pd)
-              {
-                 efl_ref(old);
-                 prev_teardown = old_pd->redirect_teardown;
-                 old_pd->redirect_teardown = EINA_TRUE;
-              }
             efl_ui_focus_manager_redirect_set(old, NULL);
-            if (old_pd)
-              {
-                 old_pd->redirect_teardown = prev_teardown;
-                 efl_unref(old);
-              }
           }
+        pd->redirect_teardown = prev_teardown;
+        redirect_switched = !!redirect_manager;
      }
 
    //now check if this is also a listener object
@@ -1620,6 +1611,11 @@ _efl_ui_focus_manager_calc_efl_ui_focus_manager_manager_focus_set(Eo *obj, Efl_U
         if (new_focusable)
           efl_ui_focus_object_focus_set(new_focusable, EINA_TRUE);
         efl_event_callback_call(obj, EFL_UI_FOCUS_MANAGER_EVENT_MANAGER_FOCUS_CHANGED, last_focusable);
+     }
+   else if (redirect_switched)
+     {
+        //no object of this manager had the focus, it was in the previous redirect
+        efl_event_callback_call(obj, EFL_UI_FOCUS_MANAGER_EVENT_MANAGER_FOCUS_CHANGED, NULL);
      }
 
     _current_focused_parent_to_array(obj, pd, chain);

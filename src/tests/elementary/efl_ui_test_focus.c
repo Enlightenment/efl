@@ -1152,6 +1152,123 @@ EFL_START_TEST(redirect_switch_no_sibling_focus)
 }
 EFL_END_TEST
 
+EFL_START_TEST(redirect_switch_keeps_history_unfocused)
+{
+   Efl_Ui_Focus_Manager *m, *m2, *m3;
+   Efl_Ui_Focus_Object *root, *root2, *root3;
+   int sibling_focus_true_count = 0;
+
+   TEST_OBJ_NEW(first, 0, 0, 20, 20);
+   TEST_OBJ_NEW(sibling, 20, 0, 20, 20);
+   TEST_OBJ_NEW(child2, 0, 20, 20, 20);
+   TEST_OBJ_NEW(child3, 0, 40, 20, 20);
+
+   m = focus_test_manager_new(&root, EINA_TRUE);
+   m2 = focus_test_manager_new(&root2, EINA_FALSE);
+   m3 = focus_test_manager_new(&root3, EINA_FALSE);
+   focus_test_manager_set(root2, m);
+   focus_test_manager_set(root3, m);
+
+   efl_ui_focus_manager_calc_register(m, first, root, NULL);
+   efl_ui_focus_manager_calc_register(m, sibling, root, NULL);
+   efl_ui_focus_manager_calc_register_logical(m, root2, root, m2);
+   efl_ui_focus_manager_calc_register_logical(m, root3, root, m3);
+   efl_ui_focus_manager_calc_register(m2, child2, root2, NULL);
+   efl_ui_focus_manager_calc_register(m3, child3, root3, NULL);
+
+   efl_ui_focus_manager_focus_set(m, sibling);
+   efl_event_callback_add(sibling, EFL_UI_FOCUS_OBJECT_EVENT_FOCUS_CHANGED,
+                          _sibling_focus_changed, &sibling_focus_true_count);
+
+   efl_ui_focus_manager_focus_set(m, root2);
+   efl_ui_focus_manager_focus_set(m, root3);
+   ck_assert_ptr_eq(efl_ui_focus_manager_redirect_get(m), m3);
+   ck_assert_int_eq(efl_ui_focus_object_focus_get(child3), EINA_TRUE);
+   ck_assert_int_eq(efl_ui_focus_object_focus_get(sibling), EINA_FALSE);
+   ck_assert_int_eq(sibling_focus_true_count, 0);
+
+   /* The history survives the switch: sibling gets the focus back, not first. */
+   efl_ui_focus_manager_redirect_set(m, NULL);
+   ck_assert_int_eq(efl_ui_focus_object_focus_get(sibling), EINA_TRUE);
+   ck_assert_int_eq(sibling_focus_true_count, 1);
+
+   efl_unref(m);
+   efl_unref(m2);
+   efl_unref(m3);
+   efl_unref(first);
+   efl_unref(sibling);
+   efl_unref(child2);
+   efl_unref(child3);
+}
+EFL_END_TEST
+
+static void
+_manager_focus_changed(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+EFL_START_TEST(redirect_switch_nested_chain)
+{
+   Efl_Ui_Focus_Manager *m, *m2, *m3, *m4;
+   Efl_Ui_Focus_Object *root, *root2, *root3, *root4;
+   int sibling_focus_true_count = 0, nested_focus_true_count = 0;
+   int manager_focus_changed_count = 0;
+
+   TEST_OBJ_NEW(sibling, 0, 0, 20, 20);
+   TEST_OBJ_NEW(nested_sibling, 0, 20, 20, 20);
+   TEST_OBJ_NEW(child3, 0, 40, 20, 20);
+   TEST_OBJ_NEW(child4, 0, 60, 20, 20);
+
+   m = focus_test_manager_new(&root, EINA_TRUE);
+   m2 = focus_test_manager_new(&root2, EINA_FALSE);
+   m3 = focus_test_manager_new(&root3, EINA_FALSE);
+   m4 = focus_test_manager_new(&root4, EINA_FALSE);
+   focus_test_manager_set(root2, m);
+   focus_test_manager_set(root3, m);
+   focus_test_manager_set(root4, m2);
+
+   efl_ui_focus_manager_calc_register(m, sibling, root, NULL);
+   efl_ui_focus_manager_calc_register_logical(m, root2, root, m2);
+   efl_ui_focus_manager_calc_register_logical(m, root3, root, m3);
+   efl_ui_focus_manager_calc_register(m2, nested_sibling, root2, NULL);
+   efl_ui_focus_manager_calc_register_logical(m2, root4, root2, m4);
+   efl_ui_focus_manager_calc_register(m3, child3, root3, NULL);
+   efl_ui_focus_manager_calc_register(m4, child4, root4, NULL);
+
+   efl_ui_focus_manager_focus_set(m2, root4);
+   ck_assert_ptr_eq(efl_ui_focus_manager_redirect_get(m), m2);
+   ck_assert_ptr_eq(efl_ui_focus_manager_redirect_get(m2), m4);
+
+   efl_event_callback_add(sibling, EFL_UI_FOCUS_OBJECT_EVENT_FOCUS_CHANGED,
+                          _sibling_focus_changed, &sibling_focus_true_count);
+   efl_event_callback_add(nested_sibling, EFL_UI_FOCUS_OBJECT_EVENT_FOCUS_CHANGED,
+                          _sibling_focus_changed, &nested_focus_true_count);
+   efl_event_callback_add(m, EFL_UI_FOCUS_MANAGER_EVENT_MANAGER_FOCUS_CHANGED,
+                          _manager_focus_changed, &manager_focus_changed_count);
+
+   efl_ui_focus_manager_focus_set(m, root3);
+   ck_assert_ptr_eq(efl_ui_focus_manager_redirect_get(m), m3);
+   ck_assert_ptr_eq(efl_ui_focus_manager_redirect_get(m2), NULL);
+   ck_assert_int_eq(efl_ui_focus_object_focus_get(child3), EINA_TRUE);
+   ck_assert_int_eq(efl_ui_focus_object_focus_get(child4), EINA_FALSE);
+   ck_assert_int_eq(sibling_focus_true_count, 0);
+   ck_assert_int_eq(nested_focus_true_count, 0);
+   ck_assert_int_eq(manager_focus_changed_count, 1);
+
+   efl_unref(m);
+   efl_unref(m2);
+   efl_unref(m3);
+   efl_unref(m4);
+   efl_unref(sibling);
+   efl_unref(nested_sibling);
+   efl_unref(child3);
+   efl_unref(child4);
+}
+EFL_END_TEST
+
 void efl_ui_test_focus(TCase *tc)
 {
     tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
@@ -1186,4 +1303,6 @@ void efl_ui_test_focus(TCase *tc)
     tcase_add_test(tc, test_events_child_focus);
     tcase_add_test(tc, viewport_check);
     tcase_add_test(tc, redirect_switch_no_sibling_focus);
+    tcase_add_test(tc, redirect_switch_keeps_history_unfocused);
+    tcase_add_test(tc, redirect_switch_nested_chain);
 }

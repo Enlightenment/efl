@@ -194,6 +194,82 @@ EFL_START_TEST(elm_naviframe_test_behavior)
 }
 EFL_END_TEST
 
+static void
+_event_count(void *data, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+static Evas_Object *
+_scroller_with_button_add(Evas_Object *parent, Evas_Object *box)
+{
+   Evas_Object *scroller, *content;
+
+   scroller = elm_scroller_add(parent);
+   content = elm_button_add(parent);
+   evas_object_show(content);
+   elm_object_content_set(scroller, content);
+   evas_object_show(scroller);
+   elm_box_pack_end(box, scroller);
+
+   return scroller;
+}
+
+EFL_START_TEST(elm_naviframe_test_unfocused_on_redirect_switch)
+{
+   Evas_Object *win, *box, *sibling, *naviframe, *page, *page_button, *page_scroller, *outside;
+   int focused = 0, unfocused = 0;
+
+   win = win_add_focused(NULL, "naviframe", ELM_WIN_BASIC);
+   evas_object_resize(win, 400, 400);
+   box = elm_box_add(win);
+   evas_object_show(box);
+   elm_win_resize_object_add(win, box);
+
+   sibling = elm_button_add(win);
+   evas_object_show(sibling);
+   elm_box_pack_end(box, sibling);
+
+   naviframe = elm_naviframe_add(win);
+   evas_object_show(naviframe);
+   elm_box_pack_end(box, naviframe);
+   outside = _scroller_with_button_add(win, box);
+
+   page = elm_box_add(naviframe);
+   evas_object_show(page);
+   page_button = elm_button_add(naviframe);
+   evas_object_show(page_button);
+   elm_box_pack_end(page, page_button);
+   page_scroller = _scroller_with_button_add(naviframe, page);
+   elm_naviframe_item_push(naviframe, "Page", NULL, NULL, page, NULL);
+
+   evas_object_show(win);
+   get_me_to_those_events(win);
+
+   elm_object_focus_set(sibling, EINA_TRUE);
+   ck_assert_int_eq(elm_object_focus_get(naviframe), EINA_FALSE);
+   evas_object_smart_callback_add(naviframe, "focused", _event_count, &focused);
+   evas_object_smart_callback_add(naviframe, "unfocused", _event_count, &unfocused);
+
+   elm_object_focus_set(page_button, EINA_TRUE);
+   ck_assert_int_eq(focused, 1);
+
+   elm_object_focus_set(page_scroller, EINA_TRUE);
+   ck_assert_int_eq(elm_object_focus_get(naviframe), EINA_TRUE);
+   ck_assert_int_eq(unfocused, 0);
+
+   elm_object_focus_set(outside, EINA_TRUE);
+   ck_assert_int_eq(elm_object_focus_get(naviframe), EINA_FALSE);
+   ck_assert_int_eq(unfocused, 1);
+
+   elm_object_focus_set(page_scroller, EINA_TRUE);
+   ck_assert_int_eq(elm_object_focus_get(naviframe), EINA_TRUE);
+   ck_assert_int_eq(focused, 2);
+}
+EFL_END_TEST
+
 void elm_test_naviframe(TCase *tc)
 {
    tcase_add_test(tc, elm_naviframe_test_part_geometry);
@@ -202,4 +278,5 @@ void elm_test_naviframe(TCase *tc)
 
    tcase_add_test(tc, elm_naviframe_test_content_preserve_on_pop);
    tcase_add_test(tc, elm_naviframe_test_behavior);
+   tcase_add_test(tc, elm_naviframe_test_unfocused_on_redirect_switch);
 }
