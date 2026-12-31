@@ -448,7 +448,7 @@ EFL_START_TEST(eet_test_image_small)
    image[2] = IM2;
    image[3] = IM3;
 
-   fail_if(-1 == (tmpfd = eina_file_mkstemp("/tmp/eet_suite_testXXXXXX", &tmpf)));
+   fail_if(-1 == (tmpfd = eina_file_mkstemp("eet_suite_testXXXXXX", &tmpf)));
    fail_if(!!close(tmpfd));
 
    ef = eet_open(tmpf, EET_FILE_MODE_WRITE);
