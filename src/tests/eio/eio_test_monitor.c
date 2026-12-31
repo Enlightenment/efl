@@ -140,7 +140,14 @@ _modify_file(void *data)
 static Eina_Bool
 _modify_attrib_file(void *data)
 {
-   int ret = chmod((const char*)data, 0666);
+   int ret;
+
+#ifdef _WIN32
+   /* only the read-only attribute follows the mode, and nothing is reported
+    * when it stays as it was: set it before it is cleared */
+   ck_assert_int_eq(chmod((const char*)data, 0444), 0);
+#endif
+   ret = chmod((const char*)data, 0666);
    ck_assert_int_eq(ret, 0);
    _test_timeout_restart();
    return ECORE_CALLBACK_CANCEL;
