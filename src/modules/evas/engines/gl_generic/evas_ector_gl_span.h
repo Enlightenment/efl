@@ -164,7 +164,7 @@ struct _Span_Texture
    int          *span_counts; // per-row count of packed spans, height ints
    int          *last_x_end;  // per-row: x coord where last span ended (for gap calc)
    uint32_t      prev_hash;   // hash of buffer content at last upload, for change detection
-   uint32_t      rolling_hash;  // accumulated during span collection
+   uint32_t      rolling_hash;  // of the spans and their rows, accumulated during collection
    int           x_min;       // inclusive left edge of the x-range covered
    int           x_max;       // inclusive right edge of the x-range covered
    int           page_x;      // texel offset of these rows inside the shared page

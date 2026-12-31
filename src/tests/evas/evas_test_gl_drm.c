@@ -2362,6 +2362,47 @@ EFL_START_TEST(evas_test_gl_drm_gradient_stops_change)
 }
 EFL_END_TEST
 
+/* The spans of a shape that only moves down stay the same: the rows they are
+ * on have to reach the texture too. */
+EFL_START_TEST(evas_test_gl_drm_shape_moves_down)
+{
+   static const int rows[] = { 16, 48, 16, 64 };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *back, *shape;
+   unsigned int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   back = evas_vg_shape_add(root);
+   evas_vg_node_color_set(back, 255, 0, 0, 255);
+   evas_vg_shape_append_rect(back, 0, 0, c->w, c->h, 0, 0);
+   shape = evas_vg_shape_add(root);
+   evas_vg_node_color_set(shape, 0, 0, 255, 255);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(rows); i++)
+     {
+        evas_vg_shape_reset(shape);
+        evas_vg_shape_append_rect(shape, 8, rows[i], 16, 16, 0, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 16, rows[i] + 8, BLUE));
+        if (i > 0) ck_assert(_pixel_is(c->held[0], 16, rows[i - 1] + 8, RED));
+        _held_release_all(c);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm(TCase *tc)
 {
@@ -2402,5 +2443,6 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
+   tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
 }

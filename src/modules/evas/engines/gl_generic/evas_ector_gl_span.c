@@ -761,6 +761,7 @@ evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data)
         cur_x = sx;
 
         tex->dirty = EINA_TRUE;
+        if (!idx) tex->rolling_hash = (tex->rolling_hash * 31) + y;
 
         if (gap < 0) gap = 0;
 
