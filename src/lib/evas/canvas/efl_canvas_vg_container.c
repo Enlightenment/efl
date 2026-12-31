@@ -402,6 +402,20 @@ _efl_canvas_vg_container_efl_object_constructor(Eo *obj,
 }
 
 static void
+_mask_user_del(Efl_VG *mask, Efl_VG *user)
+{
+   Efl_Canvas_Vg_Container_Data *mask_pd = efl_data_scope_get(mask, MY_CLASS);
+   Eo *parent = efl_parent_get(mask);
+
+   mask_pd->comp.src = eina_list_remove(mask_pd->comp.src, user);
+   efl_canvas_vg_node_change(mask);
+   /* Without a user to draw it the mask may have stayed flagged, and would
+    * then not flag the parent that now has to draw it. */
+   if (parent && efl_isa(parent, EFL_CANVAS_VG_NODE_CLASS))
+     efl_canvas_vg_node_change(parent);
+}
+
+static void
 _efl_canvas_vg_container_efl_object_destructor(Eo *obj,
                                                Efl_Canvas_Vg_Container_Data *pd)
 {
@@ -434,6 +448,7 @@ _efl_canvas_vg_container_efl_object_destructor(Eo *obj,
         pd->comp.gl_surface = NULL;
      }
 
+   if (pd->comp_target) _mask_user_del(pd->comp_target, obj);
    efl_unref(pd->comp_target);
    eina_list_free(pd->comp.src);
    eina_hash_free(pd->names);

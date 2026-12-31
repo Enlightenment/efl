@@ -1688,6 +1688,359 @@ EFL_START_TEST(evas_vg_node_removed_from_a_drawn_tree_is_not_drawn)
 }
 EFL_END_TEST
 
+// A container used as a mask is drawn by the containers it masks, wherever it
+// sits in the tree, so a change within it has to reach them.
+typedef enum
+{
+   MASK_BESIDE_SOURCE,
+   MASK_CHILD_OF_SOURCE,
+   MASK_UNPARENTED,
+   MASK_PLACES
+} Mask_Place;
+
+typedef struct
+{
+   Eo *vg, *root, *source, *mask, *shape, *grad;
+} Mask_Nodes;
+
+typedef struct
+{
+   Mask_Place place;
+   Efl_Gfx_Vg_Composite_Method method;
+} Mask_Scene;
+
+typedef void (*Mask_Change)(Mask_Nodes *n);
+
+static Eo *
+_mask_rect_add(Eo *parent, int x, int y, int w, int h)
+{
+   Eo *shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, parent);
+
+   efl_gfx_path_append_rect(shape, x, y, w, h, 0, 0);
+   efl_gfx_color_set(shape, 255, 255, 255, 255);
+   return shape;
+}
+
+// White seen through an opaque mask loses a rounding step or two.
+static Eina_Bool
+_mask_white(unsigned int pixel)
+{
+   return ((pixel & 0xff) >= 0xfa) && (((pixel >> 16) & 0xff) >= 0xfa);
+}
+
+// Nodes of a scene, without the mask relation between them yet.
+static void
+_mask_nodes_build(Evas *e, Mask_Place place, Mask_Nodes *n)
+{
+   Eo *bg;
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   n->vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(n->vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(n->vg, EINA_TRUE);
+   n->root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->vg);
+   n->source = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+   _mask_rect_add(n->source, 0, 0, 128, 128);
+
+   switch (place)
+     {
+      case MASK_BESIDE_SOURCE:
+        n->mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+        break;
+      case MASK_CHILD_OF_SOURCE:
+        n->mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->source);
+        break;
+      default:
+        n->mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+        break;
+     }
+   n->shape = _mask_rect_add(n->mask, 16, 16, 64, 64);
+   n->grad = NULL;
+}
+
+static void
+_mask_scene_build(Evas *e, const Mask_Scene *sc, Mask_Nodes *n)
+{
+   _mask_nodes_build(e, sc->place, n);
+   efl_canvas_vg_node_comp_method_set(n->source, n->mask, sc->method);
+   efl_canvas_vg_object_root_node_set(n->vg, n->root);
+}
+
+static void
+_mask_scene_release(const Mask_Scene *sc, Mask_Nodes *n)
+{
+   if (sc->place == MASK_UNPARENTED) efl_unref(n->mask);
+}
+
+static void
+_mask_color_change(Mask_Nodes *n)
+{
+   efl_gfx_color_set(n->shape, 128, 128, 128, 128);
+}
+
+static void
+_mask_path_change(Mask_Nodes *n)
+{
+   efl_gfx_path_reset(n->shape);
+   efl_gfx_path_append_rect(n->shape, 48, 48, 64, 64, 0, 0);
+   efl_gfx_path_commit(n->shape);
+}
+
+static void
+_mask_shape_transformation_change(Mask_Nodes *n)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 32, 32);
+   efl_canvas_vg_node_transformation_set(n->shape, &m);
+}
+
+static void
+_mask_transformation_change(Mask_Nodes *n)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 32, 32);
+   efl_canvas_vg_node_transformation_set(n->mask, &m);
+}
+
+static void
+_mask_child_add(Mask_Nodes *n)
+{
+   _mask_rect_add(n->mask, 96, 96, 24, 24);
+}
+
+static void
+_mask_child_del(Mask_Nodes *n)
+{
+   efl_del(n->shape);
+}
+
+static void
+_mask_child_hide(Mask_Nodes *n)
+{
+   efl_gfx_entity_visible_set(n->shape, EINA_FALSE);
+}
+
+static void
+_mask_gradient_change(Mask_Nodes *n)
+{
+   static const Efl_Gfx_Gradient_Stop faded[] = {
+      { 0.0, 64, 64, 64, 64 },
+      { 1.0, 64, 64, 64, 64 },
+   };
+
+   efl_gfx_gradient_stop_set(n->grad, EINA_SLICE_C_ARRAY(faded));
+}
+
+static void
+_mask_gradient_add(Mask_Nodes *n)
+{
+   static const Efl_Gfx_Gradient_Stop opaque[] = {
+      { 0.0, 255, 255, 255, 255 },
+      { 1.0, 255, 255, 255, 255 },
+   };
+
+   n->grad = _grad_add(n->mask, EINA_FALSE, opaque);
+   efl_canvas_vg_shape_fill_set(n->shape, n->grad);
+}
+
+// Draw, apply @p change, draw again: the result has to be what a scene that
+// had the change before its first frame looks like.
+static void
+_assert_mask_change_is_drawn(const Mask_Scene *sc, Mask_Change setup,
+                             Mask_Change change, const char *what)
+{
+   unsigned int *before, *after, *fresh;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), sc, &n);
+   if (setup) setup(&n);
+   before = _grad_frame(ee);
+   change(&n);
+   after = _grad_frame(ee);
+   _mask_scene_release(sc, &n);
+   ecore_evas_free(ee);
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), sc, &n);
+   if (setup) setup(&n);
+   change(&n);
+   fresh = _grad_frame(ee);
+   _mask_scene_release(sc, &n);
+   ecore_evas_free(ee);
+
+   ck_assert_msg(memcmp(before, fresh, 128 * 128 * 4),
+                 "%s: place %d method %d: the change is not visible",
+                 what, sc->place, sc->method);
+   ck_assert_msg(!memcmp(after, fresh, 128 * 128 * 4),
+                 "%s: place %d method %d: not redrawn",
+                 what, sc->place, sc->method);
+   free(before);
+   free(after);
+   free(fresh);
+}
+
+EFL_START_TEST(evas_vg_mask_change_is_drawn)
+{
+   static const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA,
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+   };
+   Mask_Scene sc;
+   unsigned int i;
+   int place;
+
+   for (place = 0; place < MASK_PLACES; place++)
+     for (i = 0; i < EINA_C_ARRAY_LENGTH(methods); i++)
+       {
+          sc.place = place;
+          sc.method = methods[i];
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_color_change, "color");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_path_change, "path");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_shape_transformation_change,
+                                       "shape transformation");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_transformation_change,
+                                       "mask transformation");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_child_add, "child added");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_child_del, "child deleted");
+          _assert_mask_change_is_drawn(&sc, NULL, _mask_child_hide, "child hidden");
+          _assert_mask_change_is_drawn(&sc, _mask_gradient_add,
+                                       _mask_gradient_change, "gradient");
+       }
+}
+EFL_END_TEST
+
+// The masks of masks may sit anywhere too: inside the one they stack on, as
+// the loaders do, or beside it.
+static void
+_mask_stack_build(Mask_Nodes *n, Eo *parent, Efl_Gfx_Vg_Composite_Method method,
+                  Eo **shape)
+{
+   Eo *stacked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, parent);
+
+   *shape = _mask_rect_add(stacked, 16, 16, 32, 32);
+   efl_canvas_vg_node_comp_method_set(n->mask, stacked, method);
+}
+
+static void
+_assert_stacked_mask_change_is_drawn(Eina_Bool beside,
+                                     Efl_Gfx_Vg_Composite_Method method)
+{
+   Mask_Scene sc = { MASK_BESIDE_SOURCE, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA };
+   unsigned int *before, *after, *fresh;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+   Eo *shape;
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+   _mask_stack_build(&n, beside ? n.root : n.mask, method, &shape);
+   before = _grad_frame(ee);
+   efl_gfx_color_set(shape, 0, 0, 0, 0);
+   after = _grad_frame(ee);
+   ecore_evas_free(ee);
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+   _mask_stack_build(&n, beside ? n.root : n.mask, method, &shape);
+   efl_gfx_color_set(shape, 0, 0, 0, 0);
+   fresh = _grad_frame(ee);
+   ecore_evas_free(ee);
+
+   ck_assert_msg(memcmp(before, fresh, 128 * 128 * 4),
+                 "beside %d method %d: the change is not visible", beside, method);
+   ck_assert_msg(!memcmp(after, fresh, 128 * 128 * 4),
+                 "beside %d method %d: not redrawn", beside, method);
+   free(before);
+   free(after);
+   free(fresh);
+}
+
+EFL_START_TEST(evas_vg_stacked_mask_change_is_drawn)
+{
+   _assert_stacked_mask_change_is_drawn(EINA_FALSE,
+                                        EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD);
+   _assert_stacked_mask_change_is_drawn(EINA_TRUE,
+                                        EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+}
+EFL_END_TEST
+
+// Two containers share a mask, then one of them goes away and the mask still
+// changes. Mostly a valgrind test for what the mask remembers of its users.
+EFL_START_TEST(evas_vg_shared_mask_change_is_drawn)
+{
+   Mask_Scene sc = { MASK_BESIDE_SOURCE, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA };
+   unsigned int *frame;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+   Eo *second;
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+   second = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n.root);
+   _mask_rect_add(second, 0, 0, 128, 128);
+   efl_canvas_vg_node_comp_method_set(second, n.mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(32 * 128) + 32]));
+   ck_assert(_mask_white(frame[(104 * 128) + 104]));
+   free(frame);
+
+   _mask_path_change(&n);
+   frame = _grad_frame(ee);
+   ck_assert(_mask_white(frame[(104 * 128) + 104]));
+   ck_assert(_mask_white(frame[(32 * 128) + 32]));
+   free(frame);
+
+   efl_del(second);
+   _mask_color_change(&n);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff000000);
+   ck_assert_uint_eq(frame[(104 * 128) + 104] & 0xf0f0f0f0, 0xf0707070);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// A mask is an ordinary container again once nothing uses it, and is drawn
+// with what changed in the meantime.
+EFL_START_TEST(evas_vg_mask_without_user_is_drawn)
+{
+   Mask_Scene sc = { MASK_BESIDE_SOURCE, EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA };
+   unsigned int *frame;
+   Mask_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _mask_scene_build(ecore_evas_get(ee), &sc, &n);
+   free(_grad_frame(ee));
+
+   // The source is out of the tree, and nobody draws the mask when it changes.
+   efl_ref(n.source);
+   efl_parent_set(n.source, NULL);
+   efl_gfx_color_set(n.shape, 0, 255, 0, 255);
+   free(_grad_frame(ee));
+
+   efl_unref(n.source);
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(32 * 128) + 32], 0xff00ff00);
+   ck_assert_uint_eq(frame[(104 * 128) + 104], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -1719,6 +2072,10 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_gradient_change_after_object_is_deleted);
    tcase_add_test(tc, evas_vg_node_moved_into_a_drawn_tree_is_drawn);
    tcase_add_test(tc, evas_vg_node_removed_from_a_drawn_tree_is_not_drawn);
+   tcase_add_test(tc, evas_vg_mask_change_is_drawn);
+   tcase_add_test(tc, evas_vg_stacked_mask_change_is_drawn);
+   tcase_add_test(tc, evas_vg_shared_mask_change_is_drawn);
+   tcase_add_test(tc, evas_vg_mask_without_user_is_drawn);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

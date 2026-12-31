@@ -33,7 +33,12 @@ abstract @beta Efl.Canvas.Vg.Node extends Efl.Object
          }
       }
       @property comp_method {
-         [[Set a composite target node to this node object.]]
+         [[Set a composite target node to this node object.
+
+           The target is not drawn as an ordinary node while another one uses
+           it. It is again once its last user is deleted or takes another
+           target.
+         ]]
          set {
          }
          values {

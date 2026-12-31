@@ -17,6 +17,23 @@ static const Efl_Canvas_Vg_Interpolation interpolation_identity = {
 };
 
 static void
+_node_flag(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
+{
+   Efl_Canvas_Vg_Container_Data *cd;
+   Eina_List *l;
+   Efl_VG *source;
+
+   nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+   if (!efl_isa(obj, EFL_CANVAS_VG_CONTAINER_CLASS)) return;
+
+   /* A mask is drawn by the containers it masks, which need not be anywhere
+    * near it in the tree. */
+   cd = efl_data_scope_get(obj, EFL_CANVAS_VG_CONTAINER_CLASS);
+   EINA_LIST_FOREACH(cd->comp.src, l, source)
+     efl_canvas_vg_node_change(source);
+}
+
+static void
 _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
 {
    Eina_List *l;
@@ -36,7 +53,7 @@ _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
 
        return;
      }
-   nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+   _node_flag(obj, nd);
 
    Eo *p = obj;
    while ((p = efl_parent_get(p)))
@@ -44,7 +61,7 @@ _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
         if (!efl_isa(p, MY_CLASS)) break;
         Efl_Canvas_Vg_Node_Data *pnd = efl_data_scope_get(p, MY_CLASS);
         if (pnd->flags != EFL_GFX_CHANGE_FLAG_NONE) break;
-        pnd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+        _node_flag(p, pnd);
      }
    if (!nd->vg_obj || efl_invalidated_get(nd->vg_obj)) return;
    efl_canvas_vg_object_change(nd->vd);
