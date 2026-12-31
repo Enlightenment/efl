@@ -156,26 +156,36 @@ void *                      evas_cache_vg_surface_key_get(Efl_Canvas_Vg_Node *ro
 // Forward declaration for the ector software surface GL composite accessor.
 // The implementation lives in src/lib/ector/software/ector_software_surface.c.
 // This allows canvas code (which cannot include ector_software_private.h) to
-// store the GL FBO mask surface reference on the shared ector
-// surface during render_pre, so that eng_ector_end() can find it.
+// set the GL FBO mask surface of the shapes drawn next on the shared ector
+// surface.
 ECTOR_API void ector_software_surface_gl_comp_set(Ector_Surface *obj, void *gl_surface,
                                                   int comp_method);
 
-// Set the GL composite surface on @p ector if @p target_cd holds a valid
-// gl_surface reference.  No-op when @p target_cd is NULL or has no
-// gl_surface (software render path, or mask not yet rendered).
-//
-// @param ector     Shared ector surface for this VG render pass.
-// @param target_cd Container data of the composite target node.
-// @param method    Composite method to propagate.
-static inline void
-_maybe_set_gl_comp(Ector_Surface *ector,
-                   Efl_Canvas_Vg_Container_Data *target_cd,
-                   Efl_Gfx_Vg_Composite_Method method)
+/* The group whose GL composite mask applies to the content of cd: cd itself
+ * if it has one, else the one inherited from above, which may be NULL. */
+static inline Efl_Canvas_Vg_Container_Data *
+_evas_vg_masked_get(Efl_Canvas_Vg_Container_Data *cd, Efl_Canvas_Vg_Container_Data *masked)
 {
-   if (target_cd && target_cd->comp.gl_surface)
-     ector_software_surface_gl_comp_set(ector, target_cd->comp.gl_surface,
-                                        (int)method);
+   Efl_Canvas_Vg_Container_Data *cpd;
+
+   if (!cd->comp_target) return masked;
+   cpd = efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
+   if ((!cpd) || (!cpd->comp.gl_surface)) return masked;
+   return cd;
+}
+
+static inline void
+_evas_vg_gl_mask_set(Ector_Surface *ector, Efl_Canvas_Vg_Container_Data *masked)
+{
+   Efl_Canvas_Vg_Container_Data *cpd;
+
+   if (!masked)
+     {
+        ector_software_surface_gl_comp_set(ector, NULL, 0);
+        return;
+     }
+   cpd = efl_data_scope_get(masked->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
+   ector_software_surface_gl_comp_set(ector, cpd->comp.gl_surface, masked->comp.method);
 }
 
 void                        efl_canvas_vg_node_vg_obj_set(Efl_VG *node, Efl_VG *vg_obj, Efl_Canvas_Vg_Object_Data *vd);

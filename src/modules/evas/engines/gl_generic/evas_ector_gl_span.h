@@ -198,9 +198,9 @@ struct _Span_Collector
    // Used by eng_ector_end() to upload the color ramp and compute t-coefficients.
    void          *gradient_data;   // Ector_Renderer_Software_Gradient_Data* or NULL
 
-   // Composite/mask parameters set by evas_gl_span_collect_composite() when a shape
-   // has an active composite mask.  Both default to 0/NULL for non-masked
-   // shapes; comp_method is at the end of the struct.
+   // Composite/mask parameters of the shape, taken from the ector surface when
+   // the collector is allocated.  Both are 0/NULL for non-masked shapes;
+   // comp_method is at the end of the struct.
    void          *mask_surface;    // Evas_GL_Image* for the mask FBO (NULL = no mask)
 
    // Per-shape inverse transform matrix captured during gradient/composite collection.

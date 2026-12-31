@@ -2531,6 +2531,136 @@ EFL_START_TEST(evas_test_gl_drm_vg_half_mask_overlap)
 }
 EFL_END_TEST
 
+/* A group under an opaque mask that only lets the given rectangle through. */
+static Evas_Vg_Node *
+_vg_masked_add(Evas_Vg_Node *root, int x, int y, int w, int h)
+{
+   Evas_Vg_Node *mask, *masked;
+
+   mask = evas_vg_container_add(root);
+   _vg_shape_add(mask, x, y, w, h, 0x00ffffffu, 0);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   return masked;
+}
+
+/* A mask is for the group that has it, not for the whole vector object. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_per_group)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root;
+   int masked_first;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   for (masked_first = 0; masked_first < 2; masked_first++)
+     {
+        vg = _vg_add(c, &root);
+        if (!masked_first) _vg_shape_add(root, 60, 50, 40, 30, GREEN, 0);
+        _vg_shape_add(_vg_masked_add(root, 0, 0, 30, 40), 0, 0, 60, 40, RED, 0);
+        if (masked_first) _vg_shape_add(root, 60, 50, 40, 30, GREEN, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 16, 20, RED));
+        ck_assert(_pixel_is(c->held[0], 45, 20, BLUE));
+        ck_assert(_pixel_is(c->held[0], 80, 65, GREEN));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   _vg_add(c, &root);
+   _vg_shape_add(_vg_masked_add(root, 0, 0, 30, c->h), 0, 0, c->w, 40, RED, 0);
+   _vg_shape_add(_vg_masked_add(root, 90, 0, 30, c->h),
+                 0, 50, c->w, 40, YELLOW, 0);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 16, 20, RED));
+   ck_assert(_pixel_is(c->held[0], 100, 20, BLUE));
+   ck_assert(_pixel_is(c->held[0], 16, 70, BLUE));
+   ck_assert(_pixel_is(c->held[0], 100, 70, YELLOW));
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A rectangle from x 40 to 100 as a mask, itself under the mask of a
+ * rectangle from x 20 to 60. */
+static void
+_vg_nested_mask_add(Evas_Vg_Node *root, Evas_Vg_Node *content,
+                    Efl_Gfx_Vg_Composite_Method method, Eina_Bool inside)
+{
+   Evas_Vg_Node *mask, *outer, *shape;
+
+   mask = evas_vg_container_add(root);
+   outer = evas_vg_container_add(inside ? mask : root);
+   _vg_shape_add(outer, 20, 20, 40, 60, 0x00ffffffu, 0);
+   if (inside)
+     {
+        Evas_Vg_Node *group = evas_vg_container_add(mask);
+
+        shape = group;
+        _vg_shape_add(group, 40, 10, 60, 60, 0x00ffffffu, 0);
+     }
+   else
+     {
+        _vg_shape_add(mask, 40, 10, 60, 60, 0x00ffffffu, 0);
+        shape = mask;
+     }
+   efl_canvas_vg_node_comp_method_set(shape, outer, method);
+   efl_canvas_vg_node_comp_method_set(content, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+}
+
+/* The shapes of a mask are under the masks of their own groups. */
+EFL_START_TEST(evas_test_gl_drm_vg_masked_mask)
+{
+   static const struct {
+      Efl_Gfx_Vg_Composite_Method method;
+      Eina_Bool inside;
+      /* at x 30, 50 and 90 */
+      unsigned int rgb[3];
+   } scenes[] = {
+      { EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA, EINA_FALSE, { BLUE, RED, BLUE } },
+      { EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA, EINA_TRUE, { RED, RED, BLUE } },
+      { EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE, EINA_FALSE, { BLUE, BLUE, RED } }
+   };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *content;
+   unsigned int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+   c->hold = EINA_TRUE;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(scenes); i++)
+     {
+        vg = _vg_add(c, &root);
+        /* The masks are built before the content that they are for */
+        content = evas_vg_container_add(root);
+        _vg_shape_add(content, 0, 0, c->w, c->h, RED, 0);
+        _vg_nested_mask_add(root, content, scenes[i].method, scenes[i].inside);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 30, 40, scenes[i].rgb[0]));
+        ck_assert(_pixel_is(c->held[0], 50, 40, scenes[i].rgb[1]));
+        ck_assert(_pixel_is(c->held[0], 90, 40, scenes[i].rgb[2]));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static void
 _gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
 {
@@ -2681,6 +2811,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_fill_stroke_order);
    tcase_add_test(tc, evas_test_gl_drm_vg_split_fill_below_stroke);
    tcase_add_test(tc, evas_test_gl_drm_vg_half_mask_overlap);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_per_group);
+   tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);

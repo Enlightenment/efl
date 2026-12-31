@@ -179,11 +179,10 @@ struct _Ector_Software_Surface_Data
    void  *span_pixels;
    size_t span_pixels_alloc;
 
-   // GL composite mask for the current eng_ector_begin/end window.
-   // Set by _efl_canvas_vg_container_render_pre() when a container has a
-   // composite target whose mask was rendered into an FBO via _prepare_comp().
-   // Read by eng_ector_end() to fill Span_Pipe_Params.mask_tex for each shape.
-   // Cleared to NULL by eng_ector_end() after the draw loop completes.
+   // GL composite mask of the shapes drawn next.  Set by _evas_vg_render()
+   // before each shape, from the mask that _prepare_comp() rendered into an
+   // FBO, and kept by the shape's Span_Collector until eng_ector_end() draws
+   // the pass.  Cleared by eng_ector_end().
    void *gl_comp_surface;            // Evas_GL_Image* of the mask FBO, or NULL
    int   gl_comp_method;             // Efl_Gfx_Vg_Composite_Method, 0 = NONE
 };

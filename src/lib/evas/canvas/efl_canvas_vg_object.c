@@ -421,7 +421,8 @@ _efl_canvas_vg_object_efl_object_finalize(Eo *obj, Efl_Canvas_Vg_Object_Data *pd
 static void
 _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                 void *engine, void *output, void *context, Efl_VG *node,
-                Eina_Array *clips, int w, int h, Ector_Surface *ector, Eina_Bool do_async)
+                Eina_Array *clips, int w, int h, Ector_Surface *ector,
+                Efl_Canvas_Vg_Container_Data *masked, Eina_Bool do_async)
 {
    if (!efl_gfx_entity_visible_get(node)) return;
 
@@ -433,16 +434,7 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
 
         if (cd->comp.src) return;   //Don't draw composite target itself.
 
-        // GL composite mask: propagate the mask FBO to the shared ector
-        // surface every frame.  render_pre only runs on changes, but the
-        // draw phase runs every frame.  eng_ector_end clears gl_comp_surface
-        // after use, so it must be re-set here.
-        if (cd->comp_target)
-          {
-             Efl_Canvas_Vg_Container_Data *cpd =
-                efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
-             _maybe_set_gl_comp(ector, cpd, cd->comp.method);
-          }
+        masked = _evas_vg_masked_get(cd, masked);
 
         int alpha = 255;
         efl_gfx_color_get(node, NULL, NULL, NULL, &alpha);
@@ -491,7 +483,7 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                   if (cd->comp_target && efl_isa(child, EFL_CANVAS_VG_GRADIENT_CLASS))
                     continue;
                   _evas_vg_render(obj, pd, engine, output, context, child,
-                                  clips, w, h, ector, do_async);
+                                  clips, w, h, ector, masked, do_async);
                }
 
              if (had_mul)
@@ -561,7 +553,7 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                   if (cd->comp_target && efl_isa(child, EFL_CANVAS_VG_GRADIENT_CLASS))
                     continue;
                   _evas_vg_render(obj, pd, engine, output, context, child,
-                                  clips, w, h, ector, do_async);
+                                  clips, w, h, ector, masked, do_async);
                }
 
              // Recover original surface
@@ -593,13 +585,15 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                   if (cd->comp_target && efl_isa(child, EFL_CANVAS_VG_GRADIENT_CLASS))
                     continue;
                   _evas_vg_render(obj, pd, engine, output, context, child,
-                                  clips, w, h, ector, do_async);
+                                  clips, w, h, ector, masked, do_async);
                }
           }
      }
    else
      {
         Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
+
+        _evas_vg_gl_mask_set(ector, masked);
         ENFN->ector_renderer_draw(engine, output, context, nd->renderer, clips, do_async);
         if (do_async) eina_array_push(&pd->cleanup, efl_ref(nd->renderer));
      }
@@ -657,7 +651,7 @@ _render_to_buffer(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd
                    context, root,
                    NULL,
                    w, h, ector,
-                   do_async);
+                   NULL, do_async);
 
    ENFN->image_dirty_region(engine, buffer, 0, 0, w, h);
    ENFN->ector_end(engine, buffer, context, ector, do_async);

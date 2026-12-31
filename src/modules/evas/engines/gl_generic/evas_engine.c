@@ -2813,6 +2813,7 @@ _span_collector_alloc(void *data, int h,
    void ***arr_ptr;
    int    *count_ptr, *alloc_ptr;
    int     idx;
+   Span_Collector *sc;
 
    if (!pd) return NULL;
 
@@ -2844,23 +2845,26 @@ _span_collector_alloc(void *data, int h,
      }
 
    // Create collector for an empty slot; reuse+clear an existing one.
-   if (!(*arr_ptr)[idx])
+   sc = (Span_Collector *)(*arr_ptr)[idx];
+   if (!sc)
      {
-        (*arr_ptr)[idx] = evas_gl_span_collector_new(h,
-                                                     SPAN_COLLECTOR_DEFAULT_MAX_SPANS,
-                                                     type);
-        if (!(*arr_ptr)[idx]) return NULL;
+        sc = evas_gl_span_collector_new(h,
+                                        SPAN_COLLECTOR_DEFAULT_MAX_SPANS,
+                                        type);
+        if (!sc) return NULL;
+        (*arr_ptr)[idx] = sc;
      }
    else
      {
-        Span_Collector *sc = (Span_Collector *)(*arr_ptr)[idx];
         evas_gl_span_collector_resize(sc, h);
         evas_gl_span_collector_clear(sc);
      }
 
-   if (is_stroke)
-     ((Span_Collector *)(*arr_ptr)[idx])->fills_before =
-       pd->span_collectors_fill_count;
+   // The pass is drawn once all its shapes are collected: each keeps the
+   // mask it was collected under.
+   sc->mask_surface = pd->gl_comp_surface;
+   sc->comp_method = pd->gl_comp_method;
+   if (is_stroke) sc->fills_before = pd->span_collectors_fill_count;
 
    (*count_ptr)++;
    return (*arr_ptr)[idx];
@@ -3373,8 +3377,8 @@ eng_ector_end(void *engine,
         // - the fill is split over several textures (spatial x-range
         //   splits from overflow spans): each has a quad of its own,
         //   and the later ones would paint over the stroke;
-        // - there is a mask: the shader applies it to the two blended
-        //   together, not to each of them.
+        // - one of the two is masked: a quad has one mask, and the shader
+        //   applies it to the two blended together, not to each of them.
         //
         // The draw loop is:
         //   outer: fills and strokes in collection order
@@ -3394,7 +3398,8 @@ eng_ector_end(void *engine,
              if ((si < stroke_count) &&
                  (((Span_Collector *)stroke_arr[si])->fills_before == fi) &&
                  ((!sc_fill) ||
-                  ((sc_fill->texture_count == 1) && (!espd->gl_comp_surface))))
+                  ((sc_fill->texture_count == 1) && (!sc_fill->mask_surface) &&
+                   (!((Span_Collector *)stroke_arr[si])->mask_surface))))
                sc_stroke = (Span_Collector *)stroke_arr[si++];
 
              int fill_tc   = sc_fill   ? sc_fill->texture_count   : 0;
@@ -3541,20 +3546,20 @@ eng_ector_end(void *engine,
                   _spp.stroke.grad_rdx   = stroke_grdx;
                   _spp.stroke.grad_rdy   = stroke_grdy;
 
-                  // GL composite mask: if a mask FBO was rendered
-                  // during render_pre for this VG container, its
-                  // Evas_GL_Image* was stored on espd->gl_comp_surface
-                  // by ector_software_surface_gl_comp_set().
+                  // GL composite mask: the mask FBO rendered during
+                  // render_pre for the VG container of this collector.
                   // Extract the GL texture name and atlas offsets
                   // so the fragment shader can sample the mask.
-                  if (espd->gl_comp_surface)
+                  // A quad with a fill and a stroke has no mask.
+                  Span_Collector *sc_quad = sc_fill ? sc_fill : sc_stroke;
+                  if (sc_quad->mask_surface)
                     {
                        Evas_GL_Image *mask_im =
-                          (Evas_GL_Image *)espd->gl_comp_surface;
+                          (Evas_GL_Image *)sc_quad->mask_surface;
                        if (mask_im->tex && mask_im->tex->pt)
                          {
                             _spp.mask_tex     = mask_im->tex->pt->texture;
-                            _spp.comp_method  = espd->gl_comp_method;
+                            _spp.comp_method  = sc_quad->comp_method;
                             _spp.mask_w       = (float)mask_im->tex->pt->w;
                             _spp.mask_h       = (float)mask_im->tex->pt->h;
                             _spp.mask_off_x   = (float)mask_im->tex->x;
@@ -3629,9 +3634,8 @@ span_done:
    // and must persist across begin/end cycles within the same frame
    // (VG objects may be rendered multiple times per frame).
 
-   // Clear the GL composite mask reference after use.  It is re-set
-   // every frame by _evas_vg_render (the draw phase, which always runs)
-   // rather than render_pre (which only runs on changes).
+   // The next pass starts without a mask. Those drawing vector objects and
+   // their masks set the one of each shape.
    if (espd)
      {
         espd->gl_comp_surface = NULL;

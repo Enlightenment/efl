@@ -36,7 +36,7 @@ _invalidate_cb(void *data EINA_UNUSED, const Efl_Event *event)
 static void
 _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
            Ector_Surface *ector, void *engine, void *output,
-           void *context)
+           void *context, Efl_Canvas_Vg_Container_Data *masked)
 {
    if (!efl_gfx_entity_visible_get(node)) return;
 
@@ -45,15 +45,19 @@ _draw_comp(Evas_Object_Protected_Data *obj, Efl_VG *node,
         Efl_Canvas_Vg_Container_Data *cd =
            efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
 
+        masked = _evas_vg_masked_get(cd, masked);
+
         //Draw Composite Image.
         Efl_VG *child;
         Eina_List *l;
         EINA_LIST_FOREACH(cd->children, l, child)
-          _draw_comp(obj, child, ector, engine, output, context);
+          _draw_comp(obj, child, ector, engine, output, context, masked);
      }
    else
      {
         Efl_Canvas_Vg_Node_Data *nd = efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
+
+        _evas_vg_gl_mask_set(ector, masked);
         ENFN->ector_renderer_draw(engine, output, context, nd->renderer, NULL, EINA_FALSE);
      }
 }
@@ -104,9 +108,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    // any outer begin/end for the main VG render.
    //
    // The mask FBO surface is kept alive on pd->comp.gl_surface across frames
-   // and reused when the size matches.  eng_ector_end() of the main VG object
-   // reads espd->gl_comp_surface (set by render_pre after we return) to fill
-   // the mask texture params on each shape's Span_Pipe_Params.
+   // and reused when the size matches.  The draw phase of the main VG object
+   // hands it to each shape it masks.
    if (ENFN->gl_surface_read_pixels)  // GL engine only - SW engine sets this to NULL
      {
         int err = 0;
@@ -171,7 +174,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 
         if (ENFN->ector_begin(ENC, mask_surface, dc, surface, 0, 0, EINA_FALSE))
           {
-             _draw_comp(obj, comp_target, surface, engine, output, context);
+             _draw_comp(obj, comp_target, surface, engine, output, context, NULL);
              ENFN->image_dirty_region(ENC, mask_surface, 0, 0, size.w, size.h);
              ENFN->ector_end(ENC, mask_surface, dc, surface, EINA_FALSE);
           }
@@ -179,8 +182,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         evas_common_draw_context_free(dc);
 
         // Signal to the caller that there is no CPU comp buffer.
-        // The mask FBO reference lives on pd->comp.gl_surface; render_pre
-        // propagates it to the ector surface data for eng_ector_end to pick up.
+        // The mask FBO reference lives on pd->comp.gl_surface, where
+        // _evas_vg_gl_mask_set() picks it up.
         return NULL;
      }
 
@@ -268,7 +271,7 @@ gl_mask_fallback:
    ector_buffer_pixels_set(surface, pd->comp.pixels, size.w, size.h, pd->comp.stride,
                            EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
    ector_surface_reference_point_set(surface, area.x, area.y);
-   _draw_comp(obj, comp_target, surface, engine, output, context);
+   _draw_comp(obj, comp_target, surface, engine, output, context, NULL);
 
    return pd->comp.buffer;
 }
@@ -289,16 +292,6 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
    Eina_List *l;
    Efl_VG *child;
    Efl_Gfx_Change_Flag flag;
-
-   // Even when the container's flags are NONE (nothing changed), we must
-   // still propagate the GL composite mask reference to the ector surface
-   // every frame - eng_ector_end clears it after use.
-   if (pd->comp_target && _comp_method_needs_mask(pd->comp.method))
-     {
-        Efl_Canvas_Vg_Container_Data *cpd =
-           efl_data_scope_get(pd->comp_target, MY_CLASS);
-        _maybe_set_gl_comp(surface, cpd, pd->comp.method);
-     }
 
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return;
 
@@ -337,16 +330,6 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
           comp_method = EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA;
         else if (comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT)
           comp_method = EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE;
-
-        // GL span-buffer path: _prepare_comp returns NULL but stores the
-        // mask FBO on pd->comp.gl_surface.  Propagate it to the shared ector
-        // surface so eng_ector_end() can find it when building pipe params.
-        if ((!comp) && pd->comp_target)
-          {
-             Efl_Canvas_Vg_Container_Data *cpd =
-                efl_data_scope_get(pd->comp_target, MY_CLASS);
-             _maybe_set_gl_comp(surface, cpd, pd->comp.method);
-          }
      }
 
    //If the container has transparency, it internally alpha blends with ector buffer.
