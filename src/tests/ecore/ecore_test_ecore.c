@@ -1079,6 +1079,42 @@ EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
    ck_assert_msg(round == 10, "child %d failed", round);
 }
 EFL_END_TEST
+
+static int _late_resets;
+
+static void
+_late_reset_cb(void *data EINA_UNUSED)
+{
+   _late_resets++;
+}
+
+static void
+_adding_reset_cb(void *data EINA_UNUSED)
+{
+   ecore_fork_reset_callback_add(_late_reset_cb, NULL);
+}
+
+/* A callback that a reset callback adds is for what was made after the fork:
+ * that reset does not call it. */
+EFL_START_TEST(ecore_test_ecore_fork_reset_callback_added_by_one)
+{
+   int status = -1;
+   pid_t child;
+
+   ck_assert(ecore_fork_reset_callback_add(_adding_reset_cb, NULL));
+   child = fork();
+   ck_assert_int_ge(child, 0);
+   if (!child)
+     {
+        ecore_fork_reset();
+        _exit(_late_resets);
+     }
+   ck_assert_int_eq(waitpid(child, &status, 0), child);
+   ck_assert(WIFEXITED(status));
+   ck_assert_int_eq(WEXITSTATUS(status), 0);
+   ecore_fork_reset_callback_del(_adding_reset_cb, NULL);
+}
+EFL_END_TEST
 #endif
 
 void ecore_test_ecore(TCase *tc)
@@ -1087,6 +1123,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_signal_handlers_onstack);
    tcase_add_test(tc, ecore_test_ecore_thread_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_thread_safe_call_sync_fork_reset);
+   tcase_add_test(tc, ecore_test_ecore_fork_reset_callback_added_by_one);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

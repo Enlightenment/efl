@@ -368,6 +368,8 @@ typedef void *(*Ecore_Data_Cb)(void *data);
  * This queues @p func to be called (and passed @p data as its argument) when
  * ecore_fork_reset() is called. This allows other libraries and subsystems
  * to also reset their internal state after a fork.
+ * A function added by one of these callbacks is not called by the reset that
+ * is running.
  *
  * @return @c EINA_TRUE on success, else @c EINA_FALSE.
  * @since 1.7

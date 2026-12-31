@@ -573,7 +573,7 @@ ecore_fork_reset_callback_del(Ecore_Cb func, const void *data)
 EAPI void
 ecore_fork_reset(void)
 {
-   Eina_List *l, *ln;
+   Eina_List *l, *ln, *last;
    Ecore_Fork_Cb *fcb;
 
    eina_debug_fork_reset();
@@ -615,9 +615,13 @@ ecore_fork_reset(void)
 
    // should this be done withing the eina lock stuff?
    fork_cbs_walking++;
+   last = eina_list_last(fork_cbs);
    EINA_LIST_FOREACH(fork_cbs, l, fcb)
      {
         fcb->func(fcb->data);
+        /* What a callback adds is for what it has just made in this process,
+         * which a reset would break. */
+        if (l == last) break;
      }
    fork_cbs_walking--;
 

@@ -190,12 +190,53 @@ EFL_START_TEST(eldbus_fork_reset_leaves_messages_to_the_parent)
    efl_test_dbus_stop();
 }
 EFL_END_TEST
+
+static Eldbus_Connection *_child_conn;
+
+/* What the reset of a service does when it is the only user of eldbus: it
+ * shuts eldbus down and starts it again. */
+static void
+_restart_reset(void *data EINA_UNUSED)
+{
+   if (eldbus_shutdown() != 0) _exit(3);
+   if (eldbus_init() != 1) _exit(4);
+   _child_conn = eldbus_address_connection_get(efl_test_dbus_address);
+}
+
+/* A connection made by a fork reset callback works in the child. */
+EFL_START_TEST(eldbus_fork_reset_keeps_the_connections_of_the_child)
+{
+   pid_t pid;
+   int status;
+
+   DAEMON_OR_SKIP();
+   /* The program holds Ecore, as a service that restarts eldbus does. */
+   ck_assert(ecore_init());
+   ck_assert(ecore_fork_reset_callback_add(_restart_reset, NULL));
+   pid = fork();
+   ck_assert_int_ge(pid, 0);
+   if (!pid)
+     {
+        ecore_fork_reset();
+        if (!_child_conn) _exit(5);
+        _exit(_round_trip(_child_conn) ? 0 : 6);
+     }
+   status = _child_status(pid);
+   ck_assert_msg(WIFEXITED(status) && !WEXITSTATUS(status),
+                 "child ended with status %#x", status);
+   ecore_fork_reset_callback_del(_restart_reset, NULL);
+   ecore_shutdown();
+   efl_test_dbus_stop();
+}
+EFL_END_TEST
+
 #endif
 
 void eldbus_test_eldbus_fork(TCase *tc)
 {
 #ifdef HAVE_FORK
    tcase_add_test(tc, eldbus_fork_reset_leaves_messages_to_the_parent);
+   tcase_add_test(tc, eldbus_fork_reset_keeps_the_connections_of_the_child);
 #else
    (void)tc;
 #endif
