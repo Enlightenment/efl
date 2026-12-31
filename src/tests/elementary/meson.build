@@ -112,7 +112,8 @@ elementary_suite_src = [
   'elm_code_test_widget_undo.c',
   'elm_test_view_list.c',
   'elm_test_widget_focus.c',
-  'elm_test_widget_basics.c'
+  'elm_test_widget_basics.c',
+  'elm_test_store.c'
 ]
 
 elementary_suite_deps = [check, eina, elementary, elementary_deps, intl]

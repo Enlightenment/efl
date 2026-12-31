@@ -29,6 +29,7 @@ struct _Elm_Store
    Eina_List     *realized;
    int            realized_count;
    int            cache_max;
+   int            jobs; /* list jobs, and freed items whose fetch job runs */
    struct
      {
         struct
@@ -49,6 +50,7 @@ struct _Elm_Store
      } cb;
    Eina_Bool sorted : 1;
    Eina_Bool fetch_thread : 1;
+   Eina_Bool deleted : 1;
 };
 
 struct _Elm_Store_Item
@@ -62,6 +64,8 @@ struct _Elm_Store_Item
    const Elm_Store_Item_Mapping *mapping;
    void                         *data;
    Eina_Lock                     lock;
+   unsigned short                jobs; /* fetch jobs not ended yet */
+   Eina_Bool                     orphaned; /* under lock: workers read it */
    Eina_Bool                     live : 1;
    Eina_Bool                     was_live : 1;
    Eina_Bool                     realized : 1;
@@ -114,31 +118,78 @@ _store_cache_trim(Elm_Store *st)
      }
 }
 
+/* A store lives as long as a job of its own or of one of its items. */
 static void
-_store_genlist_del(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED, void *event_info EINA_UNUSED)
+_store_release(Elm_Store *st)
+{
+   if (st->jobs || !st->deleted) return;
+   if (st->free) st->free(st);
+   free(st);
+}
+
+static void _store_genlist_item_realized(void *data, const Efl_Event *event);
+static void _store_genlist_item_unrealized(void *data, const Efl_Event *event);
+
+static void
+_store_item_release(Elm_Store_Item *sti)
+{
+   eina_lock_free(&sti->lock);
+   free(sti);
+}
+
+/* A fetch job of @p sti ended. EINA_TRUE if the item was only waiting for it,
+ * and is not to be used any more. */
+static Eina_Bool
+_store_item_job_end(Elm_Store_Item *sti)
+{
+   Elm_Store *st = sti->store;
+
+   sti->jobs--;
+   if (!sti->orphaned) return EINA_FALSE;
+   if (!sti->jobs)
+     {
+        _store_item_release(sti);
+        st->jobs--;
+        _store_release(st);
+     }
+   return EINA_TRUE;
+}
+
+/* A fetch job that a worker has in hand can not be stopped: the memory of the
+ * item is then kept until that job ends. */
+static void
+_store_item_free(Elm_Store *st, Elm_Store_Item *sti)
+{
+   ELM_SAFE_FREE(sti->eval_job, ecore_job_del);
+   ELM_SAFE_FREE(sti->fetch_th, ecore_thread_cancel);
+   /* waits for a fetch callback that runs, and none runs after */
+   eina_lock_take(&sti->lock);
+   sti->orphaned = EINA_TRUE;
+   if (st->item.free) st->item.free(sti);
+   if (sti->data)
+     {
+        if (st->cb.unfetch.func)
+          st->cb.unfetch.func(st->cb.unfetch.data, sti);
+        sti->data = NULL;
+     }
+   eina_lock_release(&sti->lock);
+   st->items = eina_inlist_remove(st->items, EINA_INLIST_GET(sti));
+   if (sti->jobs) st->jobs++;
+   else _store_item_release(sti);
+}
+
+static void
+_store_genlist_del(void *data, Evas *e EINA_UNUSED, Evas_Object *obj, void *event_info EINA_UNUSED)
 {
    Elm_Store *st = data;
    st->genlist = NULL;
+   /* the genlist unrealizes its items after this, and they are freed here */
+   efl_event_callback_del(obj, ELM_GENLIST_EVENT_REALIZED, _store_genlist_item_realized, st);
+   efl_event_callback_del(obj, ELM_GENLIST_EVENT_UNREALIZED, _store_genlist_item_unrealized, st);
    ELM_SAFE_FREE(st->list_th, ecore_thread_cancel);
    st->realized = eina_list_free(st->realized);
    while (st->items)
-     {
-        Elm_Store_Item *sti = (Elm_Store_Item *)st->items;
-        ELM_SAFE_FREE(sti->eval_job, ecore_job_del);
-        ELM_SAFE_FREE(sti->fetch_th, ecore_thread_cancel);
-        if (sti->store->item.free) sti->store->item.free(sti);
-        eina_lock_take(&sti->lock);
-        if (sti->data)
-          {
-             if (st->cb.unfetch.func)
-               st->cb.unfetch.func(st->cb.unfetch.data, sti);
-             sti->data = NULL;
-          }
-        eina_lock_release(&sti->lock);
-        eina_lock_free(&sti->lock);
-        st->items = eina_inlist_remove(st->items, EINA_INLIST_GET(sti));
-        free(sti);
-     }
+     _store_item_free(st, (Elm_Store_Item *)st->items);
    // FIXME: kill threads and more
 }
 
@@ -151,7 +202,7 @@ _store_filesystem_fetch_do(void *data, Ecore_Thread *th EINA_UNUSED)
 {
    Elm_Store_Item *sti = data;
    eina_lock_take(&sti->lock);
-   if (sti->data)
+   if (sti->orphaned || sti->data)
      {
         eina_lock_release(&sti->lock);
         return;
@@ -175,6 +226,8 @@ static void
 _store_filesystem_fetch_end(void *data, Ecore_Thread *th)
 {
    Elm_Store_Item *sti = data;
+   /* no thread: called by _store_item_eval() itself */
+   if (th && _store_item_job_end(sti)) return;
    eina_lock_take(&sti->lock);
    if (sti->data) elm_genlist_item_update(sti->item);
    eina_lock_release(&sti->lock);
@@ -186,6 +239,7 @@ static void
 _store_filesystem_fetch_cancel(void *data, Ecore_Thread *th)
 {
    Elm_Store_Item *sti = data;
+   if (_store_item_job_end(sti)) return;
    eina_lock_take(&sti->lock);
    if (th == sti->fetch_th) sti->fetch_th = NULL;
    if (sti->data) elm_genlist_item_update(sti->item);
@@ -207,10 +261,13 @@ _store_item_eval(void *data)
         sti->store->realized = eina_list_append(sti->store->realized, sti);
         sti->realized = EINA_TRUE;
         if ((sti->store->fetch_thread) && (!sti->fetch_th))
-          sti->fetch_th = ecore_thread_run(_store_filesystem_fetch_do,
-                                           _store_filesystem_fetch_end,
-                                           _store_filesystem_fetch_cancel,
-                                           sti);
+          {
+             sti->jobs++;
+             sti->fetch_th = ecore_thread_run(_store_filesystem_fetch_do,
+                                              _store_filesystem_fetch_end,
+                                              _store_filesystem_fetch_cancel,
+                                              sti);
+          }
         else if ((!sti->store->fetch_thread))
           {
              _store_filesystem_fetch_do(sti, NULL);
@@ -424,13 +481,14 @@ _store_filesystem_list_end(void *data, Ecore_Thread *th)
 {
    Elm_Store *st = data;
    if (th == st->list_th) st->list_th = NULL;
+   st->jobs--;
+   _store_release(st);
 }
 
 static void
 _store_filesystem_list_cancel(void *data, Ecore_Thread *th)
 {
-   Elm_Store *st = data;
-   if (th == st->list_th) st->list_th = NULL;
+   _store_filesystem_list_end(data, th);
 }
 
 static void
@@ -441,6 +499,7 @@ _store_filesystem_list_update(void *data, Ecore_Thread *th EINA_UNUSED, void *ms
    Elm_Genlist_Item_Class *itc;
    Elm_Store_Item_Info_Filesystem *info = msg;
 
+   if (st->deleted) goto done;
    sti = calloc(1, sizeof(Elm_Store_Item_Filesystem));
    if (!sti) goto done;
    eina_lock_new(&sti->base.lock);
@@ -529,29 +588,11 @@ elm_store_filesystem_new(void)
 EAPI void
 elm_store_free(Elm_Store *st)
 {
-   void (*item_free)(Elm_Store_Item *);
    if (!EINA_MAGIC_CHECK(st, ELM_STORE_MAGIC)) return;
    ELM_SAFE_FREE(st->list_th, ecore_thread_cancel);
    st->realized = eina_list_free(st->realized);
-   item_free = st->item.free;
    while (st->items)
-     {
-        Elm_Store_Item *sti = (Elm_Store_Item *)st->items;
-        ELM_SAFE_FREE(sti->eval_job, ecore_job_del);
-        ELM_SAFE_FREE(sti->fetch_th, ecore_thread_cancel);
-        if (item_free) item_free(sti);
-        eina_lock_take(&sti->lock);
-        if (sti->data)
-          {
-             if (st->cb.unfetch.func)
-               st->cb.unfetch.func(st->cb.unfetch.data, sti);
-             sti->data = NULL;
-          }
-        eina_lock_release(&sti->lock);
-        eina_lock_free(&sti->lock);
-        st->items = eina_inlist_remove(st->items, EINA_INLIST_GET(sti));
-        free(sti);
-     }
+     _store_item_free(st, (Elm_Store_Item *)st->items);
    if (st->genlist)
      {
         evas_object_event_callback_del_full(st->genlist, EVAS_CALLBACK_DEL, _store_genlist_del, st);
@@ -560,8 +601,8 @@ elm_store_free(Elm_Store *st)
         elm_genlist_clear(st->genlist);
         st->genlist = NULL;
      }
-   if (st->free) st->free(st);
-   free(st);
+   st->deleted = EINA_TRUE;
+   _store_release(st);
 }
 
 EAPI void
@@ -592,6 +633,7 @@ elm_store_filesystem_directory_set(Elm_Store *store, const char *dir)
    if (!EINA_MAGIC_CHECK(st, ELM_STORE_FILESYSTEM_MAGIC)) return;
    ELM_SAFE_FREE(store->list_th, ecore_thread_cancel);
    if (!eina_stringshare_replace(&st->dir, dir)) return;
+   store->jobs++;
    store->list_th = ecore_thread_feedback_run(_store_filesystem_list_do,
                                               _store_filesystem_list_update,
                                               _store_filesystem_list_end,

@@ -85,6 +85,7 @@ void elm_test_panel(TCase *tc);
 void elm_test_panes(TCase *tc);
 void elm_test_slideshow(TCase *tc);
 void elm_test_spinner(TCase *tc);
+void elm_test_store(TCase *tc);
 void elm_test_plug(TCase *tc);
 void elm_test_widget_focus(TCase *tc);
 void elm_test_widget_basics(TCase *tc);
