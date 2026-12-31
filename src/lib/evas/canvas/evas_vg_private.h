@@ -163,14 +163,32 @@ void *                      evas_cache_vg_surface_key_get(Efl_Canvas_Vg_Node *ro
 ECTOR_API void ector_software_surface_gl_comp_set(Ector_Surface *obj, void *gl_surface,
                                                   int comp_method);
 
+/* The method the mask of cd applies to its content with.  ADD and DIFFERENCE
+ * combine a mask with the ones stacked under it: a container which is not a
+ * mask itself starts from none, where both amount to a matte. */
+static inline Efl_Gfx_Vg_Composite_Method
+_evas_vg_mask_method_get(const Efl_Canvas_Vg_Container_Data *cd)
+{
+   if ((!cd->comp.src) &&
+       ((cd->comp.method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) ||
+        (cd->comp.method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE)))
+     return EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA;
+   return cd->comp.method;
+}
+
 /* The group whose GL composite mask applies to the content of cd: cd itself
  * if it has one, else the one inherited from above, which may be NULL. */
 static inline Efl_Canvas_Vg_Container_Data *
 _evas_vg_masked_get(Efl_Canvas_Vg_Container_Data *cd, Efl_Canvas_Vg_Container_Data *masked)
 {
    Efl_Canvas_Vg_Container_Data *cpd;
+   Efl_Gfx_Vg_Composite_Method method = _evas_vg_mask_method_get(cd);
 
-   if (!cd->comp_target || (cd->comp.method == EFL_GFX_VG_COMPOSITE_METHOD_NONE))
+   // No surface is made to add to a mask or take a difference with it: one
+   // found there was made while cd was not a mask, and is stale.
+   if (!cd->comp_target || (method == EFL_GFX_VG_COMPOSITE_METHOD_NONE) ||
+       (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD) ||
+       (method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE))
      return masked;
    cpd = efl_data_scope_get(cd->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
    if ((!cpd) || (!cpd->comp.gl_surface)) return masked;
@@ -188,7 +206,8 @@ _evas_vg_gl_mask_set(Ector_Surface *ector, Efl_Canvas_Vg_Container_Data *masked)
         return;
      }
    cpd = efl_data_scope_get(masked->comp_target, EFL_CANVAS_VG_CONTAINER_CLASS);
-   ector_software_surface_gl_comp_set(ector, cpd->comp.gl_surface, masked->comp.method);
+   ector_software_surface_gl_comp_set(ector, cpd->comp.gl_surface,
+                                      _evas_vg_mask_method_get(masked));
 }
 
 void                        efl_canvas_vg_node_vg_obj_set(Efl_VG *node, Efl_VG *vg_obj, Efl_Canvas_Vg_Object_Data *vd);

@@ -2630,6 +2630,95 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_removed)
 }
 EFL_END_TEST
 
+/* A group which is not a mask itself starts from none, so adding one to it or
+ * taking the difference with it leaves what the mask covers. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_add_difference)
+{
+   const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE
+   };
+   Test_Canvas *c;
+   Evas_Vg_Node *root, *masked, *mask;
+   Evas_Object *vg;
+   unsigned int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(methods); i++)
+     {
+        vg = _vg_add(c, &root);
+        mask = evas_vg_container_add(root);
+        _vg_shape_add(mask, 0, 0, 30, 40, 0x00ffffffu, 0);
+        masked = evas_vg_container_add(root);
+        efl_canvas_vg_node_comp_method_set(masked, mask, methods[i]);
+        _vg_shape_add(masked, 0, 0, 60, 40, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 16, 20, RED));
+        ck_assert(_pixel_is(c->held[0], 45, 20, BLUE));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A container which was drawn under its own mask may then become a mask
+ * itself: the surface made for that drawing must not mask it anymore. */
+EFL_START_TEST(evas_test_gl_drm_vg_masked_group_becomes_mask)
+{
+   const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE
+   };
+   Test_Canvas *c;
+   Evas_Vg_Node *root, *masked, *mask, *stacked;
+   Evas_Object *vg;
+   unsigned int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(methods); i++)
+     {
+        vg = _vg_add(c, &root);
+        stacked = evas_vg_container_add(root);
+        _vg_shape_add(stacked, 0, 0, 20, 40, 0x00ffffffu, 0);
+        mask = evas_vg_container_add(root);
+        efl_canvas_vg_node_comp_method_set(mask, stacked, methods[i]);
+        /* translucent, for adding or taking the difference to show */
+        efl_gfx_color_set(_vg_shape_add(mask, 0, 0, 30, 40, 0x00ffffffu, 0),
+                          128, 128, 128, 128);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        _held_release_all(c);
+
+        masked = evas_vg_container_add(root);
+        efl_canvas_vg_node_comp_method_set(masked, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _vg_shape_add(masked, 0, 0, 60, 40, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        /* the mask is the same on both sides of where the stacked one ends */
+        ck_assert_uint_ne(_pixel_get(c->held[0], 25, 35), BLUE);
+        ck_assert_uint_eq(_pixel_get(c->held[0], 10, 35),
+                          _pixel_get(c->held[0], 25, 35));
+        ck_assert(_pixel_is(c->held[0], 45, 35, BLUE));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 /* A rectangle from x 40 to 100 as a mask, itself under the mask of a
  * rectangle from x 20 to 60. */
 static void
@@ -3063,6 +3152,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_half_mask_overlap);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_per_group);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_removed);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_add_difference);
+   tcase_add_test(tc, evas_test_gl_drm_vg_masked_group_becomes_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);

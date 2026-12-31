@@ -331,6 +331,7 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
    Eina_List *l;
    Efl_VG *child;
    Efl_Gfx_Change_Flag flag;
+   Efl_Gfx_Vg_Composite_Method method;
 
    if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return;
 
@@ -346,9 +347,10 @@ _efl_canvas_vg_container_render_pre(Evas_Object_Protected_Data *vg_pd,
    //Container may have composite target.
    //FIXME : _prepare_comp() should only work in cases with matte or masking.
    // This condition is valid because the masking use same type as matte.
-   if (pd->comp_target && _comp_method_needs_mask(pd->comp.method))
+   method = _evas_vg_mask_method_get(pd);
+   if (pd->comp_target && _comp_method_needs_mask(method))
      {
-        comp_method = pd->comp.method;
+        comp_method = method;
         comp = _prepare_comp(vg_pd, pd->comp_target,
                              engine, output, context, surface,
                              ptransform, ctransform, p_opacity, c_a, comp, comp_method);
