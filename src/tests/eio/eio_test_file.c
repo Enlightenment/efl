@@ -151,8 +151,8 @@ EFL_START_TEST(eio_file_test_ls)
 
    number_of_listed_files = 0;
 #ifdef _WIN32
-   eio_dir_direct_ls(test_dirname, _direct_filter_cb, _direct_main_cb, _done_cb,
-                   _error_cb, &number_of_listed_files);
+   eio_dir_direct_ls(test_dirname, (Eio_Filter_Dir_Cb)_direct_filter_cb,
+                     _direct_main_cb, _done_cb, _error_cb, &number_of_listed_files);
 #else
    eio_dir_stat_ls(test_dirname, _direct_filter_cb, _direct_main_cb, _done_cb,
                    _error_cb, &number_of_listed_files);

@@ -11,6 +11,10 @@
 #include <unistd.h>
 #include <stdarg.h>
 
+#ifdef _WIN32
+# include <evil_private.h> /* mkdir */
+#endif
+
 #include "eio_suite.h"
 #include "eio_test_common.h"
 

@@ -13,8 +13,16 @@
 #include <unistd.h>
 #include <utime.h>
 
+#ifdef _WIN32
+# include <evil_private.h> /* mkdir */
+#endif
+
 #include "eio_suite.h"
 #include "eio_test_common.h"
+
+#ifndef NAME_MAX
+# define NAME_MAX 255
+#endif
 
 /* Efl.Io.Model as an Efl.Sortable_Model: it puts its own listing in order,
  * and answers every key it can out of what the listing already read.
@@ -368,6 +376,7 @@ EFL_START_TEST(efl_io_model_test_sort_by_size)
 }
 EFL_END_TEST
 
+#ifndef _WIN32 /* symlink */
 /* The size of a link is the one of the link, as ls shows it, and not of the
  * file it points to: a walk that followed it would put it with the file. */
 EFL_START_TEST(efl_io_model_test_sort_link_is_not_followed)
@@ -514,6 +523,7 @@ EFL_START_TEST(efl_io_model_test_sort_link_to_directory)
    test_dirname = NULL;
 }
 EFL_END_TEST
+#endif
 
 EFL_START_TEST(efl_io_model_test_sort_by_mtime)
 {
@@ -1084,8 +1094,10 @@ efl_io_model_test_sort(TCase *tc)
    tcase_add_test(tc, efl_io_model_test_sort_directories_first);
    tcase_add_test(tc, efl_io_model_test_sort_by_extension);
    tcase_add_test(tc, efl_io_model_test_sort_by_size);
+#ifndef _WIN32
    tcase_add_test(tc, efl_io_model_test_sort_link_is_not_followed);
    tcase_add_test(tc, efl_io_model_test_sort_link_to_directory);
+#endif
    tcase_add_test(tc, efl_io_model_test_sort_by_mtime);
    tcase_add_test(tc, efl_io_model_test_sort_keys_describe_until_update);
    tcase_add_test(tc, efl_io_model_test_sort_clear_keeps_the_order);
