@@ -648,8 +648,8 @@ static const char _glsl_main_end[] =
 // v_mask_comp_inv.y: mask_inv (0=normal, 1=invert, multiply path only).
 static const char _glsl_mask_epilogue[] =
    "\n"
-   "   vec2 mask_uv = vec2((px + v_mask_off_size.x + 0.5) / v_mask_off_size.z,\n"
-   "                       (py + v_mask_off_size.y + 0.5) / v_mask_off_size.w);\n"
+   "   vec2 mask_uv = vec2((px + v_mask_off_size.x) / v_mask_off_size.z,\n"
+   "                       (py + v_mask_off_size.y) / v_mask_off_size.w);\n"
    "   float mask_a = texture2D(u_mask_tex, mask_uv).a;\n"
    "   float mop = v_mask_comp_inv.x;\n"
    "   float mvi = v_mask_comp_inv.y;\n"

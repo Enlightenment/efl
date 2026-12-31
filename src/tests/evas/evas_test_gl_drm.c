@@ -2661,6 +2661,60 @@ EFL_START_TEST(evas_test_gl_drm_vg_masked_mask)
 }
 EFL_END_TEST
 
+/* A mask lets through the pixels it covers, not their neighbours. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_edges)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *mask, *content, *shape;
+   int x, y;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   mask = evas_vg_container_add(root);
+   shape = evas_vg_shape_add(mask);
+   evas_vg_shape_append_rect(shape, 20, 20, 60, 50, 0, 0);
+   evas_vg_node_color_set(shape, 255, 255, 255, 255);
+   content = evas_vg_container_add(root);
+   shape = evas_vg_shape_add(content);
+   evas_vg_shape_append_rect(shape, 0, 0, c->w, c->h, 0, 0);
+   evas_vg_node_color_set(shape, 255, 0, 0, 255);
+   efl_canvas_vg_node_comp_method_set(content, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   for (x = 19; x <= 80; x++)
+     {
+        unsigned int rgb = ((x >= 20) && (x < 80)) ? RED : BLUE;
+
+        ck_assert(_pixel_is(c->held[0], x, 19, BLUE));
+        ck_assert(_pixel_is(c->held[0], x, 20, rgb));
+        ck_assert(_pixel_is(c->held[0], x, 69, rgb));
+        ck_assert(_pixel_is(c->held[0], x, 70, BLUE));
+     }
+   for (y = 20; y < 70; y++)
+     {
+        ck_assert(_pixel_is(c->held[0], 19, y, BLUE));
+        ck_assert(_pixel_is(c->held[0], 20, y, RED));
+        ck_assert(_pixel_is(c->held[0], 79, y, RED));
+        ck_assert(_pixel_is(c->held[0], 80, y, BLUE));
+     }
+   _held_release_all(c);
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static void
 _gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
 {
@@ -2813,6 +2867,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_half_mask_overlap);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_per_group);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
