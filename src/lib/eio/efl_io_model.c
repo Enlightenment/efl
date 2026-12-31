@@ -628,6 +628,12 @@ _efl_io_model_listing_filter(void *data, Eina_File_Direct_Info *info)
 {
    Efl_Io_Model_Filter *filter = data;
 
+#ifdef _WIN32
+   /* eina joins the name with a backslash. The model tells its children apart
+    * by path, so this has to be the path the monitor reports for the file. */
+   info->path[info->name_start - 1] = '/';
+#endif
+
    return _efl_io_model_filter_accept(filter, info->path,
                                       info->path + info->name_start,
                                       _efl_io_model_entry_type(info->type));
