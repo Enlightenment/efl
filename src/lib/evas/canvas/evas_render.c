@@ -831,6 +831,7 @@ _evas_render_phase1_object_ctx_render_cache_append(Phase1_Context *ctx,
    for (i = 0; i < c; i++)
      {
         ent = eina_inarray_nth(rc->active_objects, i);
+        ent->obj->list_generation = ctx->e->list_generation;
         eina_inarray_push(ctx->active_objects, ent);
      }
 
@@ -1237,6 +1238,7 @@ _evas_render_phase1_object_process(Phase1_Context *p1ctx,
           }
 #endif
         ent.obj = obj;
+        obj->list_generation = p1ctx->e->list_generation;
         eina_inarray_push(p1ctx->active_objects, &ent);
      }
    if (is_active && obj->cur->snapshot && !obj->delete_me &&
@@ -1352,6 +1354,7 @@ _evas_render_phase1_process(Phase1_Context *p1ctx)
    Eina_Bool clean_them = EINA_FALSE;
 
    RD(0, "  [--- PHASE 1\n");
+   p1ctx->e->list_generation++;
    EINA_INLIST_FOREACH(p1ctx->e->layers, lay)
      {
         Evas_Object_Protected_Data *obj;
@@ -1365,6 +1368,23 @@ _evas_render_phase1_process(Phase1_Context *p1ctx)
      }
    RD(0, "  ---]\n");
    return clean_them;
+}
+
+/* The reused lists do not hold what was under a hidden smart object when
+ * they were built, so it would not be drawn if it has left it since. */
+static Eina_Bool
+_evas_render_object_left_out(Evas_Public_Data *e, Evas_Object_Protected_Data *obj)
+{
+   if (obj->list_generation == e->list_generation) return EINA_FALSE;
+   /* never listed */
+   if (obj->no_render || obj->is_static_clip || evas_object_is_on_plane(obj))
+     return EINA_FALSE;
+   while (obj->smart.parent)
+     {
+        obj = obj->smart.parent_object_data;
+        if (_evas_render_has_map(obj)) return EINA_FALSE;
+     }
+   return EINA_TRUE;
 }
 
 static void
@@ -1418,7 +1438,8 @@ _evas_render_check_pending_objects(Eina_Array *pending_objects, Evas *eo_e EINA_
                         (_evas_render_can_render(obj) ||
                          (evas_object_was_visible(obj) && (!obj->prev->have_clipees))))
                       {
-                         if (!obj->render_pre && !obj->rect_del && !obj->delete_me)
+                         if (!obj->render_pre && !obj->rect_del && !obj->delete_me &&
+                             !_evas_render_object_left_out(e, obj))
                            ok = EINA_TRUE;
                       }
                     else

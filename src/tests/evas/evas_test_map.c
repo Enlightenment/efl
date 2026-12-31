@@ -2580,6 +2580,68 @@ EFL_START_TEST(evas_object_map_mapping_move_keeps_object_surface)
 }
 EFL_END_TEST
 
+/* An object taken out of a hidden smart object has to be looked at again. */
+EFL_START_TEST(evas_object_map_leave_hidden_smart)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *other, *mapped, *obj, *inner, *outer;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   other = evas_object_rectangle_add(e);
+   evas_object_move(other, 80, 80);
+   evas_object_resize(other, 10, 10);
+   evas_object_show(other);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 0, 255, 0, 255);
+   evas_object_move(obj, 10, 10);
+   evas_object_resize(obj, 30, 30);
+   evas_object_show(obj);
+
+   /* the lists are only reused on a canvas with a map */
+   mapped = evas_object_rectangle_add(e);
+   evas_object_move(mapped, 60, 10);
+   evas_object_resize(mapped, 20, 20);
+   evas_object_show(mapped);
+   _surface_map_set(mapped, 60, 10, 20);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   inner = evas_object_smart_add(e, smart);
+   outer = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_show(inner);
+   evas_object_show(outer);
+
+   evas_object_smart_member_add(obj, inner);
+   ecore_evas_manual_render(ee);
+   evas_object_smart_member_add(inner, outer);
+   evas_object_hide(inner);
+   ecore_evas_manual_render(ee);
+   evas_object_raise(other);
+   ecore_evas_manual_render(ee);
+   evas_object_smart_member_del(obj);
+   ecore_evas_manual_render(ee);
+
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_msg(pixels[(20 * 100) + 20] == 0xff00ff00, "not shown, %08x",
+                 pixels[(20 * 100) + 20]);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2619,4 +2681,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_smart_clip_unchanged);
    tcase_add_test(tc, evas_object_map_clipped_opaque_image);
    tcase_add_test(tc, evas_object_map_mapping_move_keeps_object_surface);
+   tcase_add_test(tc, evas_object_map_leave_hidden_smart);
 }

@@ -499,6 +499,8 @@ struct _Evas_Public_Data
 
    const void    *render_post_info; // the Evas_Render_Post_Info being emitted, or NULL
 
+   unsigned int   list_generation; // counts the rebuilds of the render lists
+
    unsigned char  changed : 1;
    unsigned char  delete_me : 1;
    unsigned char  invalidate : 1;
@@ -828,6 +830,9 @@ struct _Evas_Object_Protected_Data
    Eina_Bool                   is_pointer_inside_legacy : 1;
    Eina_Bool                   is_filter_object : 1;
    Eina_Bool                   is_vg_object : 1;
+
+   // here it fits in what is left of the last 8 bytes
+   unsigned int                list_generation; // of the lists holding it
 };
 
 struct _Evas_Data_Node
