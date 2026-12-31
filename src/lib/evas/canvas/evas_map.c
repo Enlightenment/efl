@@ -48,8 +48,9 @@ _evas_map_calc_map_geometry(Evas_Object *eo_obj)
 
                   p = obj->map->cur.map->points;
                   p2 = obj->map->prev.map->points;
-                  if (memcmp(p, p2, sizeof(Evas_Map_Point) *
-                             obj->map->prev.map->count) != 0)
+                  if ((obj->map->cur.map->alpha != obj->map->prev.map->alpha) ||
+                      (obj->map->cur.map->smooth != obj->map->prev.map->smooth) ||
+                      memcmp(p, p2, sizeof(Evas_Map_Point) * obj->map->prev.map->count))
                     ch = EINA_TRUE;
                   if (!ch)
                     {

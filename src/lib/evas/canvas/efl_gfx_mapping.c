@@ -309,8 +309,6 @@ _map_calc(const Eo *eo_obj, Evas_Object_Protected_Data *obj, Efl_Gfx_Mapping_Dat
              map_alloc = EINA_TRUE;
           }
         else _evas_map_reset(m);
-        m->alpha = pd->cow->alpha;
-        m->smooth = pd->cow->smooth;
         m->move_sync.enabled = EINA_FALSE;
 
         _evas_map_util_points_populate(m,
@@ -335,6 +333,10 @@ _map_calc(const Eo *eo_obj, Evas_Object_Protected_Data *obj, Efl_Gfx_Mapping_Dat
         last_op = NULL;
         first_op = pd->cow->ops;
      }
+
+   /* these can change without any new operation */
+   m->alpha = pd->cow->alpha;
+   m->smooth = pd->cow->smooth;
 
    for (int k = 0; k < count; k++)
      {

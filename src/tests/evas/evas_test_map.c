@@ -1350,6 +1350,134 @@ EFL_START_TEST(evas_object_map_opaque_member)
 }
 EFL_END_TEST
 
+#define FLAGS_W 200
+#define FLAGS_H 100
+#define FLAGS_PIXELS (FLAGS_W * FLAGS_H)
+
+/* Two objects to map: the pixels of a checkerboard scaled up tell the smooth
+ * setting of a map apart, those of a translucent rectangle its alpha one. */
+static void
+_flags_map_scene(Ecore_Evas **ee, Evas_Object **objs, Eina_Bool efl_api)
+{
+   static const unsigned int texels[4] =
+   {
+      0x80800000, 0x80008000, 0x80008000, 0x80800000
+   };
+   Evas_Object *obj;
+   Evas *e;
+   int i;
+
+   *ee = ecore_evas_buffer_new(FLAGS_W, FLAGS_H);
+   fail_if(!*ee);
+   ecore_evas_manual_render_set(*ee, EINA_TRUE);
+   ecore_evas_show(*ee);
+   e = ecore_evas_get(*ee);
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, FLAGS_W, FLAGS_H);
+   evas_object_show(obj);
+
+   obj = evas_object_image_filled_add(e);
+   evas_object_image_size_set(obj, 2, 2);
+   evas_object_image_alpha_set(obj, EINA_TRUE);
+   evas_object_image_data_copy_set(obj, (void *)texels);
+   /* it would hide the smooth setting of the map */
+   evas_object_image_smooth_scale_set(obj, EINA_FALSE);
+   objs[0] = obj;
+   objs[1] = evas_object_rectangle_add(e);
+   evas_object_color_set(objs[1], 0, 0, 128, 128);
+
+   for (i = 0; i < 2; i++)
+     {
+        evas_object_move(objs[i], 10 + (i * 100), 10);
+        evas_object_resize(objs[i], 80, 80);
+        evas_object_show(objs[i]);
+        /* a map made by Efl.Gfx.Mapping needs an operation to exist */
+        if (efl_api) efl_gfx_mapping_translate(objs[i], 0, 0, 0);
+     }
+}
+
+static void
+_flags_map_set(Evas_Object *obj, Eina_Bool alpha, Eina_Bool smooth, Eina_Bool efl_api)
+{
+   Evas_Map *map;
+
+   if (efl_api)
+     {
+        efl_gfx_mapping_alpha_set(obj, alpha);
+        efl_gfx_mapping_smooth_set(obj, smooth);
+        return;
+     }
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_object(map, obj);
+   evas_map_alpha_set(map, alpha);
+   evas_map_smooth_set(map, smooth);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+}
+
+static void
+_flags_map_render(Ecore_Evas *ee, unsigned int *pixels)
+{
+   ecore_evas_manual_render(ee);
+   memcpy(pixels, ecore_evas_buffer_pixels_get(ee), FLAGS_PIXELS * sizeof(*pixels));
+}
+
+/* Changing nothing but the alpha or the smooth setting of a map must show what
+ * a new canvas with these settings shows. */
+static void
+_flags_map_check(Eina_Bool efl_api)
+{
+   /* One setting changes at each step. Smooth changes with alpha on: a surface
+    * without alpha is not cleared, and drawing a translucent rectangle into it
+    * again shows. */
+   static const struct { Eina_Bool alpha, smooth; } steps[] =
+   {
+      { EINA_TRUE, EINA_TRUE }, { EINA_FALSE, EINA_TRUE },
+      { EINA_TRUE, EINA_TRUE }, { EINA_TRUE, EINA_FALSE },
+      { EINA_TRUE, EINA_TRUE }
+   };
+   static unsigned int got[FLAGS_PIXELS], want[FLAGS_PIXELS], last[FLAGS_PIXELS];
+   Ecore_Evas *ee, *fresh;
+   Evas_Object *objs[2], *fresh_objs[2];
+   unsigned int i;
+   int j;
+
+   _flags_map_scene(&ee, objs, efl_api);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(steps); i++)
+     {
+        _flags_map_scene(&fresh, fresh_objs, efl_api);
+        for (j = 0; j < 2; j++)
+          {
+             _flags_map_set(objs[j], steps[i].alpha, steps[i].smooth, efl_api);
+             _flags_map_set(fresh_objs[j], steps[i].alpha, steps[i].smooth, efl_api);
+          }
+        _flags_map_render(ee, got);
+        _flags_map_render(fresh, want);
+        ecore_evas_free(fresh);
+
+        ck_assert_msg(!memcmp(got, want, sizeof(got)),
+                      "step %u differs from a new canvas", i);
+        if (i) ck_assert_msg(memcmp(got, last, sizeof(got)),
+                             "step %u does not show in the pixels", i);
+        memcpy(last, got, sizeof(got));
+     }
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_object_map_alpha_smooth_change)
+{
+   _flags_map_check(EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_map_mapping_alpha_smooth_change)
+{
+   _flags_map_check(EINA_TRUE);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1370,4 +1498,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_move_then_change);
    tcase_add_test(tc, evas_object_map_change_then_move);
    tcase_add_test(tc, evas_object_map_opaque_member);
+   tcase_add_test(tc, evas_object_map_alpha_smooth_change);
+   tcase_add_test(tc, evas_object_map_mapping_alpha_smooth_change);
 }
