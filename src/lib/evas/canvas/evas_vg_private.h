@@ -96,6 +96,7 @@ typedef struct _Vg_Composite
    void *gl_surface;                       //Mask FBO (Evas_GL_Image* on GL, NULL on SW)
    Eina_Size2D size;                       //Composite boundary
    Eina_Position2D pos;                    //Where the pixel buffer lies in the vg tree
+   Eina_Size2D gl_failed;                  //Object size without a mask surface
    Eina_Matrix3 transform;                 //Passed down by the parents of what was
    Eina_List *src;                         //Composite Sources
    Efl_Gfx_Vg_Composite_Method method;     //Composite Method

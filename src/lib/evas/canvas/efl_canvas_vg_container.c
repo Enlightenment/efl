@@ -118,6 +118,14 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         (pd->comp.size.w != area.w) || (pd->comp.size.h != area.h)))
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
+   // A GL engine which could not make a mask surface tries again at another
+   // size.  Some never can: not trying at every frame keeps a mask as it is.
+   if (ENFN->gl_surface_read_pixels &&
+       pd->comp.buffer && (!pd->comp.gl_surface) &&
+       ((pd->comp.gl_failed.w != obj->cur->geometry.w) ||
+        (pd->comp.gl_failed.h != obj->cur->geometry.h)))
+     nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+
    // The GL mask surface covers the object.
    if (pd->comp.gl_surface &&
        ((pd->comp.size.w != obj->cur->geometry.w) ||
@@ -162,7 +170,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
              if ((mw != size.w) || (mh != size.h))
                {
                   ENFN->ector_surface_destroy(ENC, mask_surface);
-                  mask_surface = NULL;
+                  // Making its replacement may fail.
+                  pd->comp.gl_surface = mask_surface = NULL;
                }
           }
         if (!mask_surface)
@@ -229,6 +238,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 gl_mask_fallback:
    // Fallback: original CPU pixel buffer path (software backend or GL surface
    // creation failure).
+   if (ENFN->gl_surface_read_pixels) pd->comp.gl_failed = size;
    size = area.size;
 
    // The mask is drawn from here with the ector surface that the render thread
