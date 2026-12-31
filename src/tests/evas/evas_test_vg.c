@@ -3150,6 +3150,99 @@ EFL_START_TEST(evas_vg_mask_method_change_and_removal)
 }
 EFL_END_TEST
 
+// Without it, what the vector object leaves alone is whatever was in memory.
+static void
+_black_background_add(Evas *e)
+{
+   Eo *bg = evas_object_rectangle_add(e);
+
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+}
+
+// The renderers apply the transformations of the parents to the path of a
+// shape only, and nothing for the position of a container.
+typedef enum
+{
+   PLACE_CONTAINER_MOVED,
+   PLACE_SHAPE_MOVED_UNDER_SCALE,
+   PLACE_ROOT_SHAPE_MOVED,
+   PLACE_ROOT_SHAPE_STROKED
+} Drawn_Place;
+
+static void
+_drawn_place_check(Drawn_Place place)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *shape, *group = NULL;
+   Eina_Matrix3 m;
+   unsigned int *frame;
+   int x = 20, y = 20;
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 0, 0, 128, 128);
+   evas_object_show(vg);
+
+   if ((place == PLACE_ROOT_SHAPE_MOVED) || (place == PLACE_ROOT_SHAPE_STROKED))
+     {
+        root = shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, vg);
+        efl_gfx_path_append_rect(shape, 16, 16, 8, 8, 0, 0);
+     }
+   else
+     {
+        root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+        group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, group);
+        efl_gfx_path_append_rect(shape, 16, 16, 8, 8, 0, 0);
+     }
+   efl_gfx_color_set(shape, 255, 255, 255, 255);
+
+   switch (place)
+     {
+      case PLACE_CONTAINER_MOVED:
+        efl_canvas_vg_node_origin_set(group, 64, 64);
+        break;
+      case PLACE_SHAPE_MOVED_UNDER_SCALE:
+        efl_canvas_vg_node_origin_set(shape, 20, 20);
+        eina_matrix3_identity(&m);
+        eina_matrix3_scale(&m, 4, 4);
+        efl_canvas_vg_node_transformation_set(root, &m);
+        x = 90;
+        y = 90;
+        break;
+      case PLACE_ROOT_SHAPE_MOVED:
+        efl_canvas_vg_node_origin_set(shape, 64, 64);
+        x = 84;
+        y = 84;
+        break;
+      case PLACE_ROOT_SHAPE_STROKED:
+        efl_gfx_shape_stroke_width_set(shape, 16);
+        efl_gfx_shape_stroke_color_set(shape, 255, 255, 255, 255);
+        x = 10;
+        y = 20;
+        break;
+     }
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   frame = _grad_frame(ee);
+   ck_assert_msg(_mask_white(frame[(y * 128) + x]),
+                 "place %d: nothing drawn at %d,%d", place, x, y);
+   free(frame);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_vg_transformed_tree_is_drawn_whole)
+{
+   _drawn_place_check(PLACE_CONTAINER_MOVED);
+   _drawn_place_check(PLACE_SHAPE_MOVED_UNDER_SCALE);
+   _drawn_place_check(PLACE_ROOT_SHAPE_MOVED);
+   _drawn_place_check(PLACE_ROOT_SHAPE_STROKED);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3203,6 +3296,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_stacked_mask_survives_growth);
    tcase_add_test(tc, evas_vg_mask_follows_parent);
    tcase_add_test(tc, evas_vg_mask_method_change_and_removal);
+   tcase_add_test(tc, evas_vg_transformed_tree_is_drawn_whole);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);

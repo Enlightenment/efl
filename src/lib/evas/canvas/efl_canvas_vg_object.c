@@ -810,6 +810,62 @@ _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
                             do_async, cacheable);
 }
 
+/* Add where the shapes under @p node are drawn to @p bounds.  The renderers
+ * apply the transformations of a shape and its parents to its path only: its
+ * stroke is as wide as ector makes it, and its position is not transformed.
+ * The position of a container moves nothing. */
+static void
+_shapes_bounds_add(Efl_VG *node, const Eina_Matrix3 *ptransform,
+                   Eina_Rect *bounds)
+{
+   Efl_Canvas_Vg_Node_Data *nd =
+      efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
+   const Eina_Matrix3 *m = ptransform;
+   Eina_Matrix3 composed;
+   Eina_Rect r;
+   double width, reach;
+   int margin;
+
+   if (nd->m && ptransform)
+     {
+        eina_matrix3_compose(ptransform, nd->m, &composed);
+        m = &composed;
+     }
+   else if (nd->m) m = nd->m;
+
+   if (efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS))
+     {
+        Efl_Canvas_Vg_Container_Data *cd =
+           efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
+        Eina_List *l;
+        Efl_VG *child;
+
+        EINA_LIST_FOREACH(cd->children, l, child)
+          _shapes_bounds_add(child, m, bounds);
+        return;
+     }
+   if (!efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS)) return;
+
+   efl_gfx_path_bounds_get(node, &r);
+   if ((!r.w) && (!r.h)) return;
+   efl_canvas_vg_bounds_transform(m, &r);
+
+   width = efl_gfx_shape_stroke_width_get(node) *
+      efl_gfx_shape_stroke_scale_get(node);
+   // As ector scales the width of a stroke.
+   if (m) width *= (m->xx < m->yy) ? m->xx : m->yy;
+   // How far past half of the width miter joins and square caps go.
+   reach = efl_gfx_shape_stroke_miterlimit_get(node);
+   if (reach < 1.5) reach = 1.5;
+   margin = ceil(fabs(width) * reach / 2.0);
+
+   r.x += (int)nd->x - margin;
+   r.y += (int)nd->y - margin;
+   r.w += 2 * margin;
+   r.h += 2 * margin;
+   eina_rectangle_union(&bounds->rect, &r.rect);
+}
+
 static void
 _user_vg_entry_render(Evas_Object_Protected_Data *obj,
                       Efl_Canvas_Vg_Object_Data *pd,
@@ -825,6 +881,7 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
         efl_gfx_path_bounds_get(user_entry->root, &user_entry->path_bounds);
         efl_canvas_vg_bounds_transform(efl_canvas_vg_node_transformation_get(user_entry->root),
                                        &user_entry->path_bounds);
+        _shapes_bounds_add(user_entry->root, NULL, &user_entry->path_bounds);
      }
 
    if (user_entry->path_bounds.w != 0 && user_entry->path_bounds.h != 0)
