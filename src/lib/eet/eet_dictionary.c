@@ -45,7 +45,6 @@ eet_dictionary_free(Eet_Dictionary *ed)
    free(ed->all_hash);
    free(ed->all_allocated);
 
-   if (ed->converts) eina_hash_free(ed->converts);
    if (ed->add_hash) eina_hash_free(ed->add_hash);
    eet_dictionary_mp_free(ed);
 }
@@ -434,62 +433,23 @@ done:
    return limit;
 }
 
-static Eet_Convert *
-eet_dictionary_convert_get_unlocked(const Eet_Dictionary *ed,
-                                    int                   idx,
-                                    const char          **str)
-{
-   Eet_Convert *result;
-
-   *str = ed->all[idx].str;
-
-   if (!ed->converts)
-     {
-        ((Eet_Dictionary *)ed)->converts = eina_hash_int32_new(free);
-        goto add_convert;
-     }
-
-   result = eina_hash_find(ed->converts, &idx);
-   if (result) goto done;
-
-add_convert:
-   result = calloc(1, sizeof (Eet_Convert));
-   eina_hash_add(ed->converts, &idx, result);
-done:
-   return result;
-}
-
 Eina_Bool
 eet_dictionary_string_get_float_unlocked(const Eet_Dictionary *ed,
                                          int                   idx,
                                          float                *result)
 {
-   Eet_Convert *convert;
+   long long mantisse = 0;
+   long exponent = 0;
    const char *str;
 
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   convert = eet_dictionary_convert_get_unlocked(ed, idx, &str);
-   if (!convert) return EINA_FALSE;
-
-   if (!(convert->type & EET_D_FLOAT))
-     {
-        if (!_eet_dictionary_string_get_float_cache(str, ed->all[idx].len,
-                                                    &convert->f))
-          {
-             long long mantisse = 0;
-             long exponent = 0;
-
-             if (eina_convert_atod(str, ed->all[idx].len, &mantisse,
-                                   &exponent) == EINA_FALSE)
-               {
-                  return EINA_FALSE;
-               }
-             convert->f = ldexpf((float)mantisse, exponent);
-          }
-        convert->type |= EET_D_FLOAT;
-     }
-   *result = convert->f;
+   str = ed->all[idx].str;
+   if (_eet_dictionary_string_get_float_cache(str, ed->all[idx].len, result))
+     return EINA_TRUE;
+   if (!eina_convert_atod(str, ed->all[idx].len, &mantisse, &exponent))
+     return EINA_FALSE;
+   *result = ldexpf((float)mantisse, exponent);
    return EINA_TRUE;
 }
 
@@ -511,33 +471,18 @@ eet_dictionary_string_get_double_unlocked(const Eet_Dictionary *ed,
                                           int                   idx,
                                           double               *result)
 {
-   Eet_Convert *convert;
+   long long mantisse = 0;
+   long exponent = 0;
    const char *str;
 
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   convert = eet_dictionary_convert_get_unlocked(ed, idx, &str);
-   if (!convert) return EINA_FALSE;
-
-   if (!(convert->type & EET_D_DOUBLE))
-     {
-        if (!_eet_dictionary_string_get_double_cache(str, ed->all[idx].len,
-                                                     &convert->d))
-          {
-             long long mantisse = 0;
-             long exponent = 0;
-
-             if (eina_convert_atod(str, ed->all[idx].len, &mantisse,
-                                   &exponent) == EINA_FALSE)
-               {
-                  return EINA_FALSE;
-               }
-             convert->d = ldexp((double)mantisse, exponent);
-          }
-        convert->type |= EET_D_DOUBLE;
-     }
-
-   *result = convert->d;
+   str = ed->all[idx].str;
+   if (_eet_dictionary_string_get_double_cache(str, ed->all[idx].len, result))
+     return EINA_TRUE;
+   if (!eina_convert_atod(str, ed->all[idx].len, &mantisse, &exponent))
+     return EINA_FALSE;
+   *result = ldexp((double)mantisse, exponent);
    return EINA_TRUE;
 }
 
@@ -559,29 +504,9 @@ eet_dictionary_string_get_fp_unlocked(const Eet_Dictionary *ed,
                                       int                   idx,
                                       Eina_F32p32          *result)
 {
-   Eet_Convert *convert;
-   const char *str;
-
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   convert = eet_dictionary_convert_get_unlocked(ed, idx, &str);
-   if (!convert) return EINA_FALSE;
-
-   if (!(convert->type & EET_D_FIXED_POINT))
-     {
-        Eina_F32p32 fp;
-
-        if (!eina_convert_atofp(str, ed->all[idx].len, &fp))
-          {
-             return EINA_FALSE;
-          }
-
-        convert->fp = fp;
-        convert->type |= EET_D_FIXED_POINT;
-     }
-
-   *result = convert->fp;
-   return EINA_TRUE;
+   return eina_convert_atofp(ed->all[idx].str, ed->all[idx].len, result);
 }
 
 Eina_Bool

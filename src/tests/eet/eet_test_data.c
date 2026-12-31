@@ -2,6 +2,12 @@
 # include "config.h"
 #endif
 
+#ifndef _WIN32
+# include <unistd.h>
+#else
+# include <evil_private.h>
+#endif
+
 #include <Eina.h>
 #include <Eet.h>
 
@@ -809,6 +815,163 @@ EFL_START_TEST(eet_test_data_hash_value)
 } /* EFL_START_TEST */
 EFL_END_TEST
 
+#define NUMBER_COUNT 512
+#define NUMBER_THREADS 8
+#define NUMBER_ROUNDS 200
+
+typedef struct _Eet_Test_Numbers Eet_Test_Numbers;
+struct _Eet_Test_Numbers
+{
+   float       *floats;
+   double      *doubles;
+   Eina_F32p32 *fps;
+   int          floats_count;
+   int          doubles_count;
+   int          fps_count;
+};
+
+typedef struct _Eet_Test_Numbers_Run Eet_Test_Numbers_Run;
+struct _Eet_Test_Numbers_Run
+{
+   Eet_File    *ef;
+   Eina_Barrier barrier;
+   int          bad;
+};
+
+typedef struct _Eet_Test_Numbers_Reader Eet_Test_Numbers_Reader;
+struct _Eet_Test_Numbers_Reader
+{
+   Eet_Test_Numbers_Run *run;
+   Eet_Data_Descriptor  *edd;
+};
+
+static Eet_Data_Descriptor *
+_numbers_descriptor_new(void)
+{
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd;
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Numbers);
+   edd = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd, NULL);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(edd, Eet_Test_Numbers, "floats", floats, EET_T_FLOAT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(edd, Eet_Test_Numbers, "doubles", doubles, EET_T_DOUBLE);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(edd, Eet_Test_Numbers, "fps", fps, EET_T_F32P32);
+   return edd;
+}
+
+static void *
+_numbers_read(void *data, Eina_Thread tid EINA_UNUSED)
+{
+   Eet_Test_Numbers_Reader *reader = data;
+   Eet_Test_Numbers_Run *run = reader->run;
+   Eet_Test_Numbers *decoded;
+   int i;
+
+   eina_barrier_wait(&run->barrier);
+   decoded = eet_data_read(run->ef, reader->edd, "numbers");
+   if (!decoded || (decoded->floats_count != NUMBER_COUNT) ||
+       (decoded->doubles_count != NUMBER_COUNT) || (decoded->fps_count != NUMBER_COUNT))
+     {
+        __atomic_add_fetch(&run->bad, 1, __ATOMIC_RELAXED);
+        return NULL;
+     }
+   for (i = 0; i < NUMBER_COUNT; i++)
+     {
+        if (!EINA_FLT_EQ(decoded->floats[i], i * 1.25f) ||
+            !EINA_DBL_EQ(decoded->doubles[i], i * -2.5) ||
+            (decoded->fps[i] != eina_f32p32_double_from(i * 0.75)))
+          __atomic_add_fetch(&run->bad, 1, __ATOMIC_RELAXED);
+     }
+   free(decoded->floats);
+   free(decoded->doubles);
+   free(decoded->fps);
+   free(decoded);
+   return NULL;
+}
+
+/* Several threads decode the numbers of one open file at once, which only
+ * holds its dictionary for reading. Each round opens the file anew, so that
+ * whatever a first read could leave in the dictionary is raced on. A
+ * descriptor builds its tables on first use: each thread has its own, so
+ * that only the file is shared. */
+EFL_START_TEST(eet_test_data_number_decode_threads)
+{
+   Eet_Test_Numbers_Reader readers[NUMBER_THREADS];
+   Eet_Test_Numbers_Run run;
+   Eet_Test_Numbers src;
+   Eina_Thread threads[NUMBER_THREADS];
+   Eina_Tmpstr *path;
+   Eina_File *file;
+   float floats[NUMBER_COUNT];
+   double doubles[NUMBER_COUNT];
+   Eina_F32p32 fps[NUMBER_COUNT];
+   void *map;
+   int fd, r, i;
+
+   for (i = 0; i < NUMBER_COUNT; i++)
+     {
+        floats[i] = i * 1.25f;
+        doubles[i] = i * -2.5;
+        fps[i] = eina_f32p32_double_from(i * 0.75);
+     }
+   src.floats = floats;
+   src.doubles = doubles;
+   src.fps = fps;
+   src.floats_count = NUMBER_COUNT;
+   src.doubles_count = NUMBER_COUNT;
+   src.fps_count = NUMBER_COUNT;
+
+   for (i = 0; i < NUMBER_THREADS; i++)
+     {
+        readers[i].run = &run;
+        readers[i].edd = _numbers_descriptor_new();
+     }
+
+   fd = eina_file_mkstemp("eet_numbers_XXXXXX", &path);
+   ck_assert_int_ne(fd, -1);
+   close(fd);
+   run.ef = eet_open(path, EET_FILE_MODE_WRITE);
+   ck_assert_ptr_ne(run.ef, NULL);
+   ck_assert_int_ne(eet_data_write(run.ef, readers[0].edd, "numbers", &src, 0), 0);
+   ck_assert_int_eq(eet_close(run.ef), EET_ERROR_NONE);
+
+   file = eina_file_open(path, EINA_FALSE);
+   ck_assert_ptr_ne(file, NULL);
+   map = eina_file_map_all(file, EINA_FILE_POPULATE);
+   ck_assert_ptr_ne(map, NULL);
+
+   run.bad = 0;
+   ck_assert(eina_barrier_new(&run.barrier, NUMBER_THREADS));
+   for (r = 0; r < NUMBER_ROUNDS; r++)
+     {
+        run.ef = eet_memopen_read(map, eina_file_size_get(file));
+        ck_assert_ptr_ne(run.ef, NULL);
+        for (i = 0; i < NUMBER_THREADS; i++)
+          {
+             ck_assert(eina_thread_create(&threads[i], EINA_THREAD_NORMAL, -1,
+                                          _numbers_read, &readers[i]));
+          }
+        for (i = 0; i < NUMBER_THREADS; i++)
+          {
+             eina_thread_join(threads[i]);
+          }
+        eet_close(run.ef);
+     }
+   ck_assert_int_eq(run.bad, 0);
+
+   eina_barrier_free(&run.barrier);
+   eina_file_map_free(file, map);
+   eina_file_close(file);
+   for (i = 0; i < NUMBER_THREADS; i++)
+     {
+        eet_data_descriptor_free(readers[i].edd);
+     }
+   unlink(path);
+   eina_tmpstr_del(path);
+}
+EFL_END_TEST
+
 void eet_test_data(TCase *tc)
 {
    tcase_add_test(tc, eet_test_data_basic_type_encoding_decoding);
@@ -819,4 +982,5 @@ void eet_test_data(TCase *tc)
    tcase_add_test(tc, eet_test_data_union);
    tcase_add_test(tc, eet_test_data_variant);
    tcase_add_test(tc, eet_test_data_hash_value);
+   tcase_add_test(tc, eet_test_data_number_decode_threads);
 }

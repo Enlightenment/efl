@@ -4,27 +4,7 @@
 #include <Eina.h>
 #include <Emile.h>
 
-typedef enum _Eet_Convert_Type Eet_Convert_Type;
-
-enum _Eet_Convert_Type
-{
-   EET_D_NOTHING       = 0,
-   EET_D_FLOAT         = 1 << 1,
-   EET_D_DOUBLE        = 1 << 2,
-   EET_D_FIXED_POINT   = 1 << 4
-};
-
 typedef struct _Eet_String  Eet_String;
-typedef struct _Eet_Convert Eet_Convert;
-
-struct _Eet_Convert
-{
-   float            f;
-   double           d;
-   Eina_F32p32      fp;
-
-   Eet_Convert_Type type;
-};
 
 struct _Eet_String
 {
@@ -43,7 +23,6 @@ struct _Eet_Dictionary
    const char    *start;
    const char    *end;
 
-   Eina_Hash     *converts;
    Eina_RWLock    rwlock;
 
    int         size;
