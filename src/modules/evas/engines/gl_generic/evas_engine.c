@@ -4249,9 +4249,9 @@ module_close(Evas_Module *em EINA_UNUSED)
         eina_log_domain_unregister(_evas_engine_GL_log_dom);
         _evas_engine_GL_log_dom = -1;
      }
-   // Destroy the static span-lookup GLSL programs while the GL context
-   // is still alive (evas_gl_common_module_close destroys it).
-   // Safe to call even if evas_gl_span_shader_init() was never called.
+   // The span programs are deleted with the shared GL state, in
+   // evas_gl_common_context_free(). This gives up what is left when a canvas
+   // was never freed, and does nothing otherwise.
    evas_gl_span_shader_shutdown();
    evas_gl_common_module_close();
 }

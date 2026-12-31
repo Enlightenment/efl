@@ -981,9 +981,4 @@ evas_gl_span_shader_init(void)
    return EINA_FALSE;
 }
 
-void
-evas_gl_span_shader_shutdown(void)
-{
-}
-
 #endif // SPAN_COLLECTOR_TEST_BUILD

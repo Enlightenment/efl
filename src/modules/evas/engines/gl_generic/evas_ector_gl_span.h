@@ -400,10 +400,6 @@ Eina_Bool evas_gl_span_shader_init(void);
 // install span collectors.
 Eina_Bool evas_gl_span_path_usable(void);
 
-// Delete the GL programs and reset internal shader state.
-// Must be called from the GL thread.
-void evas_gl_span_shader_shutdown(void);
-
 // evas_gl_span_pass_draw() uses Evas_Engine_GL_Context which is only
 // available when evas_gl_common.h has been included before this header.
 // Guard the declaration so non-GL translation units (e.g., unit tests)

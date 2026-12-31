@@ -773,6 +773,10 @@ void              evas_gl_common_filter_bump_push(Evas_Engine_GL_Context *gc, Ev
 
 int               evas_gl_common_shader_program_init(Evas_GL_Shared *shared);
 void              evas_gl_common_shader_program_shutdown(Evas_GL_Shared *shared);
+/* Deletes the GL objects of the vector span path, in gl_generic, and forgets
+ * what was probed for them: like the programs above, they are gone with the
+ * GL contexts they were made in. From the GL thread only. */
+void              evas_gl_span_shader_shutdown(void);
 EMODAPI void         evas_gl_common_shaders_flush(Evas_GL_Shared *shared);
 
 Evas_GL_Program  *evas_gl_common_shader_program_get(Evas_Engine_GL_Context *gc,

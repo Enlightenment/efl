@@ -1387,6 +1387,7 @@ evas_gl_common_context_free(Evas_Engine_GL_Context *gc)
         Evas_GL_Texture_Pool *pt;
 
         evas_gl_common_shader_program_shutdown(gc->shared);
+        evas_gl_span_shader_shutdown();
 
         while (gc->shared->images)
           {

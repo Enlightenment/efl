@@ -1985,6 +1985,46 @@ EFL_START_TEST(evas_test_gl_drm_same_node)
 }
 EFL_END_TEST
 
+static void
+_vg_render_check(Test_Canvas *c)
+{
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *shape;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 20, 20, 60, 50, 0, 0);
+   evas_vg_node_color_set(shape, 255, 0, 0, 255);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 40, 40, RED));
+   _held_release_all(c);
+}
+
+/* Vector objects are drawn on a canvas made after the previous one, and
+ * its GL context, are gone. */
+EFL_START_TEST(evas_test_gl_drm_vg_canvas_after_canvas)
+{
+   Test_Canvas *c;
+   int i;
+
+   READBACK_OR_RETURN();
+   for (i = 0; i < 3; i++)
+     {
+        c = _canvas_new();
+        if (!c) return;
+        _vg_render_check(c);
+        _canvas_free(c);
+     }
+}
+EFL_END_TEST
+
 /* Asking for a node with a DRM device set to none is refused; the same
  * request while the gbm device was made from a real device (which would
  * hand the card's gbm to a canvas that gave no node) needs such a device
@@ -2599,6 +2639,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_modifiers_count_without_list);
    tcase_add_test(tc, evas_test_gl_drm_no_card_node);
    tcase_add_test(tc, evas_test_gl_drm_same_node);
+   tcase_add_test(tc, evas_test_gl_drm_vg_canvas_after_canvas);
    tcase_add_test(tc, evas_test_gl_drm_rotation_refused);
    tcase_add_test(tc, evas_test_gl_drm_image_orient_new_data);
    tcase_add_test(tc, evas_test_gl_drm_dmabuf_nv12);
