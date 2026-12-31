@@ -2532,6 +2532,54 @@ EFL_START_TEST(evas_object_map_clipped_opaque_image)
 }
 EFL_END_TEST
 
+/* The same for a map made by Efl.Gfx.Mapping. */
+EFL_START_TEST(evas_object_map_mapping_move_keeps_object_surface)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj;
+   Ecore_Evas *ee;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 0, 255, 0, 255);
+   evas_object_resize(obj, 40, 40);
+   evas_object_show(obj);
+   efl_gfx_mapping_translate(obj, 0, 0, 0);
+   ecore_evas_manual_render(ee);
+
+   /* Evas is not told: this only shows if the surface is drawn again. */
+   evas_nochange_push(e);
+   evas_object_color_set(obj, 0, 0, 255, 255);
+   evas_nochange_pop(e);
+   for (i = 1; i <= 20; i++)
+     {
+        /* every other frame starts the map over, as animations do */
+        if (i & 1)
+          {
+             efl_gfx_mapping_reset(obj);
+             efl_gfx_mapping_translate(obj, i * 2, i, 0);
+          }
+        else efl_gfx_mapping_translate(obj, 2, 1, 0);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[((i + 20) * 100) + (i * 2) + 20], 0xff00ff00);
+     }
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -2570,4 +2618,5 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_smart_clip_set);
    tcase_add_test(tc, evas_object_map_smart_clip_unchanged);
    tcase_add_test(tc, evas_object_map_clipped_opaque_image);
+   tcase_add_test(tc, evas_object_map_mapping_move_keeps_object_surface);
 }

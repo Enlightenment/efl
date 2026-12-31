@@ -219,7 +219,7 @@ _map_dirty(Eo *eo_obj, Efl_Gfx_Mapping_Data *pd, Eina_Bool reset)
    obj->gfx_mapping_has = EINA_TRUE;
    obj->gfx_mapping_update |= !reset;
    obj->changed_map = EINA_TRUE;
-   evas_object_change(eo_obj, obj);
+   _evas_object_map_change(eo_obj, obj);
 
    if (reset)
      {

@@ -1345,6 +1345,7 @@ void evas_filter_shutdown(void);
 void _efl_gfx_mapping_init(void);
 void _efl_gfx_mapping_shutdown(void);
 void _efl_gfx_mapping_update(Eo *eo_obj);
+void _evas_object_map_change(Evas_Object *eo_obj, Evas_Object_Protected_Data *obj);
 
 /* Ector */
 Ector_Surface *evas_ector_get(Evas_Public_Data *evas);

@@ -145,6 +145,44 @@ _move_vector(int frames)
    free(pixels);
 }
 
+/* The same through Efl.Gfx.Mapping, started over every frame as animations do. */
+static void
+_move_vector_mapping(int frames)
+{
+   Evas *e;
+   Evas_Object *vg;
+   Evas_Vg_Container *root;
+   Evas_Vg_Shape *shape;
+   unsigned int *pixels;
+   int i;
+
+   pixels = malloc(CANVAS_W * CANVAS_H * sizeof(*pixels));
+   if (!pixels) return;
+   e = _setup_evas(pixels);
+
+   vg = evas_object_vg_add(e);
+   root = evas_vg_container_add(vg);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 0, 0, SRC_W, SRC_H, 40, 40);
+   evas_vg_node_color_set(shape, 0, 0, 128, 128);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_circle(shape, SRC_W / 2, SRC_H / 2, SRC_H / 3);
+   evas_vg_node_color_set(shape, 128, 0, 0, 128);
+   evas_object_vg_root_node_set(vg, root);
+   evas_object_resize(vg, SRC_W, SRC_H);
+   evas_object_show(vg);
+
+   for (i = 0; i < frames; i++)
+     {
+        efl_gfx_mapping_reset(vg);
+        efl_gfx_mapping_translate(vg, i % (CANVAS_W - SRC_W), i % (CANVAS_H - SRC_H), 0);
+        evas_render_updates_free(evas_render_updates(e));
+     }
+
+   evas_free(e);
+   free(pixels);
+}
+
 #define MAP_BENCH(name, smooth, anti_alias, angled) \
 static void \
 name(int request) \
@@ -170,4 +208,6 @@ evas_bench_map(Eina_Benchmark *bench)
    eina_benchmark_register(bench, "anti-alias-angled", EINA_BENCHMARK(_anti_alias_angled),
                            100, 500, 100);
    eina_benchmark_register(bench, "move-vector", EINA_BENCHMARK(_move_vector), 100, 500, 100);
+   eina_benchmark_register(bench, "move-vector-mapping", EINA_BENCHMARK(_move_vector_mapping),
+                           100, 500, 100);
 }
