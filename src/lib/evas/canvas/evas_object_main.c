@@ -550,7 +550,11 @@ evas_object_change(Evas_Object *eo_obj EINA_UNUSED, Evas_Object_Protected_Data *
         movch = EINA_TRUE;
         obj->changed_move = EINA_FALSE;
      }
-   else obj->need_surface_clear = EINA_TRUE;
+   else
+     {
+        obj->need_surface_clear = EINA_TRUE;
+        obj->map_surface_stale = EINA_TRUE;
+     }
 
    if (obj->changed) return;
 

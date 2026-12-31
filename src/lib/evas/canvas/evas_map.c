@@ -4,8 +4,15 @@ static void
 _evas_map_calc_geom_change(Evas_Object *eo_obj)
 {
    Evas_Object_Protected_Data *obj = efl_data_scope_get(eo_obj, EFL_CANVAS_OBJECT_CLASS);
+   Eina_Bool need_surface_clear, map_surface_stale;
+
    if (!obj) return;
+   /* The map moved, not what is drawn in it: keep its surface. */
+   need_surface_clear = obj->need_surface_clear;
+   map_surface_stale = obj->map_surface_stale;
    evas_object_change(eo_obj, obj);
+   obj->need_surface_clear = need_surface_clear;
+   obj->map_surface_stale = map_surface_stale;
    evas_object_clip_dirty(eo_obj, obj);
    if (!(obj->layer->evas->is_frozen))
      {

@@ -909,6 +909,373 @@ EFL_START_TEST(evas_object_map_alpha_switch)
 }
 EFL_END_TEST
 
+#define MOVE_W 200
+#define MOVE_H 160
+#define MOVE_PIXELS (MOVE_W * MOVE_H)
+#define MOVE_GROUP_SIZE 80
+
+/* Objects other than images are drawn into a surface of their own, which is
+ * then drawn through the map. */
+typedef enum
+{
+   MOVE_RECT,
+   MOVE_VG,
+   MOVE_MEMBER_PROXY  /* mapped member of a mapped smart object, with a proxy of
+                       * the member drawn before both */
+} Move_Kind;
+
+typedef struct
+{
+   int x, y, w, h;    /* where the map puts the object */
+   int size;          /* of the object, so of its content */
+   int content;
+   int opacity;       /* of the object color */
+   int point_color;
+   Eina_Bool visible : 1;
+   Eina_Bool alpha : 1;
+   Eina_Bool smooth : 1;
+} Move_State;
+
+typedef struct
+{
+   Ecore_Evas *ee;
+   Evas_Object *content, *group;
+   Evas_Vg_Shape *shape;
+   Move_State state;
+   Move_Kind kind;
+} Move_Scene;
+
+static const Move_State _move_first =
+{
+   10, 20, 60, 50, 40, 0, 255, 255, EINA_TRUE, EINA_TRUE, EINA_FALSE
+};
+
+static void
+_move_content_set(Move_Scene *s, const Move_State *st)
+{
+   const int content = st->content, size = st->size;
+
+   if (s->kind == MOVE_VG)
+     {
+        evas_vg_shape_reset(s->shape);
+        if (content)
+          evas_vg_shape_append_rect(s->shape, size / 2, 0, size / 2, size, 0, 0);
+        else
+          evas_vg_shape_append_rect(s->shape, 0, 0, size, size / 2, 0, 0);
+     }
+   else
+     {
+        /* a rectangle is its color: the object opacity is part of it */
+        const int a = (s->kind == MOVE_RECT) ? st->opacity : 255;
+        const int half = (128 * a) / 255;
+
+        evas_object_color_set(s->content, content ? 0 : half, content ? half : 0, 0, half);
+     }
+}
+
+static void
+_move_map_set(Evas_Object *obj, int size, int x, int y, int w, int h, const Move_State *st)
+{
+   Evas_Map *map;
+   int i;
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, x, y, w, h, 0);
+   /* a slanted top edge, so this is not the drawing of a scaled rectangle */
+   evas_map_point_coord_set(map, 1, x + w, y + 7, 0);
+   for (i = 0; i < 4; i++)
+     {
+        evas_map_point_image_uv_set(map, i, ((i == 1) || (i == 2)) ? size : 0,
+                                    (i >= 2) ? size : 0);
+        evas_map_point_color_set(map, i, st->point_color, st->point_color,
+                                 st->point_color, 255);
+     }
+   evas_map_alpha_set(map, st->alpha);
+   evas_map_smooth_set(map, st->smooth);
+   evas_object_map_set(obj, map);
+   evas_object_map_enable_set(obj, EINA_TRUE);
+   evas_map_free(map);
+}
+
+/* Brings the scene to a new state. The calls which change the content are made
+ * before or after the one which moves the map, both orders happen. */
+static void
+_move_scene_set(Move_Scene *s, const Move_State *st, Eina_Bool map_first)
+{
+   const Move_State old = s->state;
+   int pass;
+
+   s->state = *st;
+   for (pass = 0; pass < 2; pass++)
+     {
+        if (pass == (map_first ? 0 : 1))
+          {
+             if (!s->group)
+               _move_map_set(s->content, st->size, st->x, st->y, st->w, st->h, st);
+             else
+               {
+                  Move_State inner = *st;
+
+                  /* the proxy draws the member once more, which only an
+                   * opaque content stands on a surface that is not cleared */
+                  inner.alpha = EINA_TRUE;
+                  /* this map stays: the member moves over its surface, which
+                   * then has to be one that is cleared */
+                  _move_map_set(s->group, MOVE_GROUP_SIZE, 30, 30, 120, 90, &_move_first);
+                  /* inside the surface of the group */
+                  _move_map_set(s->content, st->size, st->x / 4, st->y / 4,
+                                st->w / 2, st->h / 2, &inner);
+               }
+             continue;
+          }
+        if (st->size != old.size)
+          evas_object_resize(s->content, st->size, st->size);
+        if ((st->content != old.content) || (st->size != old.size) ||
+            ((s->kind == MOVE_RECT) && (st->opacity != old.opacity)))
+          _move_content_set(s, st);
+        if ((s->kind != MOVE_RECT) && (st->opacity != old.opacity))
+          {
+             Evas_Object *obj = s->group ? s->group : s->content;
+
+             evas_object_color_set(obj, st->opacity, st->opacity, st->opacity, st->opacity);
+          }
+        if (st->visible != old.visible)
+          {
+             Evas_Object *obj = s->group ? s->group : s->content;
+
+             if (st->visible) evas_object_show(obj);
+             else evas_object_hide(obj);
+          }
+     }
+}
+
+static void
+_move_scene_new(Move_Scene *s, Move_Kind kind, const Move_State *st)
+{
+   Evas_Object *bg, *cover, *proxy = NULL;
+   Evas *e;
+
+   memset(s, 0, sizeof(*s));
+   s->kind = kind;
+   s->ee = ecore_evas_buffer_new(MOVE_W, MOVE_H);
+   fail_if(!s->ee);
+   ecore_evas_manual_render_set(s->ee, EINA_TRUE);
+   ecore_evas_show(s->ee);
+   e = ecore_evas_get(s->ee);
+   bg = evas_object_rectangle_add(e);
+   evas_object_resize(bg, MOVE_W, MOVE_H);
+   evas_object_show(bg);
+
+   if (kind == MOVE_MEMBER_PROXY)
+     {
+        Evas_Smart *smart;
+
+        proxy = evas_object_image_filled_add(e);
+        evas_object_move(proxy, 100, 80);
+        evas_object_resize(proxy, 100, 80);
+        evas_object_show(proxy);
+
+        smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+        s->group = evas_object_smart_add(e, smart);
+        evas_smart_free(smart);
+        evas_object_resize(s->group, MOVE_GROUP_SIZE, MOVE_GROUP_SIZE);
+        evas_object_show(s->group);
+     }
+
+   if (kind == MOVE_VG)
+     {
+        Evas_Vg_Container *root;
+
+        s->content = evas_object_vg_add(e);
+        root = evas_vg_container_add(s->content);
+        s->shape = evas_vg_shape_add(root);
+        evas_vg_node_color_set(s->shape, 128, 0, 0, 128);
+        evas_object_vg_root_node_set(s->content, root);
+     }
+   else
+     s->content = evas_object_rectangle_add(e);
+   evas_object_resize(s->content, st->size, st->size);
+   s->state = *st;
+   s->state.opacity = 255;
+   _move_content_set(s, &s->state);
+   evas_object_show(s->content);
+   if (s->group) evas_object_smart_member_add(s->content, s->group);
+
+   if (proxy) evas_object_image_source_set(proxy, s->content);
+
+   cover = evas_object_rectangle_add(e);
+   evas_object_color_set(cover, 0, 0, 255, 255);
+   evas_object_move(cover, 0, 100);
+   evas_object_resize(cover, 90, 60);
+   evas_object_show(cover);
+
+   s->state = *st;
+   s->state.opacity = 255;
+   s->state.visible = EINA_TRUE;
+   _move_scene_set(s, st, EINA_FALSE);
+}
+
+static void
+_move_scene_render(Move_Scene *s, unsigned int *pixels)
+{
+   const unsigned int *frame;
+
+   /* as if something else changed: a frame is drawn even when the map is out
+    * of the canvas */
+   evas_damage_rectangle_add(ecore_evas_get(s->ee), 0, 0, 4, 4);
+   ecore_evas_manual_render(s->ee);
+   frame = ecore_evas_buffer_pixels_get(s->ee);
+   fail_if(!frame);
+   memcpy(pixels, frame, MOVE_PIXELS * sizeof(*pixels));
+}
+
+/* A canvas brought to a state by changes must show what a canvas built in that
+ * state shows. */
+static void
+_move_scene_check(Move_Scene *s, int step, Eina_Bool map_first)
+{
+   static unsigned int got[MOVE_PIXELS], want[MOVE_PIXELS];
+   Move_Scene fresh;
+   int i, differ = 0;
+
+   _move_scene_render(s, got);
+   _move_scene_new(&fresh, s->kind, &s->state);
+   _move_scene_render(&fresh, want);
+   ecore_evas_free(fresh.ee);
+   for (i = 0; i < MOVE_PIXELS; i++)
+     {
+        if (got[i] != want[i]) differ++;
+     }
+   ck_assert_msg(!differ, "kind %d, step %d, %s first: %d pixels differ from a "
+                 "new canvas", s->kind, step, map_first ? "map" : "content", differ);
+}
+
+/* An opaque map surface is not cleared before it is drawn: translucent content
+ * drawn into it once more gets stronger, so a redraw shows in the pixels. That
+ * is a flaw of the map, not a promise: once it is fixed, this test needs another
+ * way to see a redraw, and its last check says so. */
+EFL_START_TEST(evas_object_map_move_keeps_surface)
+{
+   static unsigned int pixels[MOVE_PIXELS];
+   Move_State st = _move_first;
+   Move_Scene s;
+   unsigned int now = 0, last = 0;
+   int i, r, g, b, a, redraws = 0;
+
+   st.alpha = EINA_FALSE;
+   st.size = 64;
+   st.w = st.h = 64;
+   _move_scene_new(&s, MOVE_VG, &st);
+   for (i = 0; i <= 20; i++)
+     {
+        st.x = 10 + (4 * i);
+        _move_scene_set(&s, &st, EINA_TRUE);
+        _move_scene_render(&s, pixels);
+        /* inside the content, at the same place of the object */
+        now = pixels[((st.y + 24) * MOVE_W) + st.x + 16];
+        ck_assert_uint_ne(now, 0xffffffff);
+        if (i && (now != last)) redraws++;
+        last = now;
+     }
+   ck_assert_msg(!redraws, "content drawn again on %d of 20 map moves", redraws);
+
+   /* a change of the content, even undone at once, has it drawn again, which
+    * shows once the canvas is repainted: what the loop above would have seen */
+   evas_object_color_get(s.content, &r, &g, &b, &a);
+   evas_object_color_set(s.content, 0, 0, 0, 255);
+   evas_object_color_set(s.content, r, g, b, a);
+   evas_damage_rectangle_add(ecore_evas_get(s.ee), 0, 0, MOVE_W, MOVE_H);
+   _move_scene_render(&s, pixels);
+   ck_assert_uint_ne(pixels[((st.y + 24) * MOVE_W) + st.x + 16], last);
+   ecore_evas_free(s.ee);
+}
+EFL_END_TEST
+
+/* One change, together with a move of the map unless stated. */
+static void
+_move_change(Move_State *st, int step)
+{
+   st->x += 5;
+   switch (step)
+     {
+      case 0: st->content = 1; break;
+      case 1: st->content = 0; break;
+      case 2: st->opacity = 100; break;
+      case 3: st->opacity = 255; break;
+      case 4: st->size = 30; break;
+      case 5: st->size = 50; break;
+      case 6: st->visible = EINA_FALSE; break;
+      case 7: st->content = 1; break;          /* while hidden */
+      case 8: st->visible = EINA_TRUE; break;
+      case 9: st->alpha = EINA_FALSE; break;
+      /* no content change here: an opaque surface is not cleared, which only
+       * suits opaque content */
+      case 10: st->alpha = EINA_TRUE; break;
+      case 11: st->smooth = EINA_TRUE; break;
+      case 12: st->point_color = 128; break;
+      case 13:                                 /* a bigger map */
+        st->w = 90;
+        st->h = 70;
+        break;
+      /* changed where it is not drawn, then only the map moves back: out of
+       * the canvas, and behind the opaque cover */
+      case 14:
+        st->x = MOVE_W + 50;
+        st->content = 0;
+        break;
+      case 15: st->x = 20; break;
+      case 16:
+        st->x = 10;
+        st->y = 105;
+        st->w = 60;
+        st->h = 40;
+        break;
+      case 17:
+        st->x = 10;
+        st->content = 1;
+        break;
+      case 18: st->y = 20; break;
+     }
+}
+
+#define MOVE_STEPS 19
+
+static void
+_move_changes(Eina_Bool map_first)
+{
+   Move_Kind kind;
+   int step;
+
+   for (kind = MOVE_RECT; kind <= MOVE_MEMBER_PROXY; kind++)
+     {
+        static unsigned int pixels[MOVE_PIXELS];
+        Move_State st = _move_first;
+        Move_Scene s;
+
+        _move_scene_new(&s, kind, &st);
+        _move_scene_render(&s, pixels);
+        for (step = 0; step < MOVE_STEPS; step++)
+          {
+             _move_change(&st, step);
+             _move_scene_set(&s, &st, map_first);
+             _move_scene_check(&s, step, map_first);
+          }
+        ecore_evas_free(s.ee);
+     }
+}
+
+EFL_START_TEST(evas_object_map_move_then_change)
+{
+   _move_changes(EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_object_map_change_then_move)
+{
+   _move_changes(EINA_FALSE);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -925,4 +1292,7 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_gl_perspective);
    tcase_add_test(tc, evas_object_map_gl_perspective_outline);
    tcase_add_test(tc, evas_object_map_alpha_switch);
+   tcase_add_test(tc, evas_object_map_move_keeps_surface);
+   tcase_add_test(tc, evas_object_map_move_then_change);
+   tcase_add_test(tc, evas_object_map_change_then_move);
 }

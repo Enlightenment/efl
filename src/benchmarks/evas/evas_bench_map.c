@@ -4,6 +4,9 @@
  * Redraws one large mapped image per frame: sampled or smooth, smooth on an
  * anti-aliased object (which has its own rasterizer), flat (turned in the
  * screen plane) or at an angle.
+ *
+ * Moves the map of a vector object every frame: a vector object is drawn into a
+ * surface of its own, which the move has no reason to draw again.
  */
 #ifdef HAVE_CONFIG_H
 # include "config.h"
@@ -99,6 +102,49 @@ _frames(int frames, Eina_Bool smooth, Eina_Bool anti_alias, Eina_Bool angled)
    free(pixels);
 }
 
+static void
+_move_vector(int frames)
+{
+   Evas *e;
+   Evas_Object *vg;
+   Evas_Vg_Container *root;
+   Evas_Vg_Shape *shape;
+   Evas_Map *map;
+   unsigned int *pixels;
+   int i;
+
+   pixels = malloc(CANVAS_W * CANVAS_H * sizeof(*pixels));
+   if (!pixels) return;
+   e = _setup_evas(pixels);
+
+   vg = evas_object_vg_add(e);
+   root = evas_vg_container_add(vg);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 0, 0, SRC_W, SRC_H, 40, 40);
+   evas_vg_node_color_set(shape, 0, 0, 128, 128);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_circle(shape, SRC_W / 2, SRC_H / 2, SRC_H / 3);
+   evas_vg_node_color_set(shape, 128, 0, 0, 128);
+   evas_object_vg_root_node_set(vg, root);
+   evas_object_resize(vg, SRC_W, SRC_H);
+   evas_object_show(vg);
+
+   map = evas_map_new(4);
+   for (i = 0; i < frames; i++)
+     {
+        evas_map_util_points_populate_from_geometry(map, i % (CANVAS_W - SRC_W),
+                                                    i % (CANVAS_H - SRC_H),
+                                                    SRC_W, SRC_H, 0);
+        evas_object_map_set(vg, map);
+        evas_object_map_enable_set(vg, EINA_TRUE);
+        evas_render_updates_free(evas_render_updates(e));
+     }
+
+   evas_map_free(map);
+   evas_free(e);
+   free(pixels);
+}
+
 #define MAP_BENCH(name, smooth, anti_alias, angled) \
 static void \
 name(int request) \
@@ -123,4 +169,5 @@ evas_bench_map(Eina_Benchmark *bench)
    eina_benchmark_register(bench, "smooth-angled", EINA_BENCHMARK(_smooth_angled), 100, 500, 100);
    eina_benchmark_register(bench, "anti-alias-angled", EINA_BENCHMARK(_anti_alias_angled),
                            100, 500, 100);
+   eina_benchmark_register(bench, "move-vector", EINA_BENCHMARK(_move_vector), 100, 500, 100);
 }

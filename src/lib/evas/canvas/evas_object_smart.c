@@ -1512,7 +1512,15 @@ evas_object_smart_changed_get(Evas_Object_Protected_Data *obj)
         Evas_Object_Protected_Data *o2;
 
         EINA_INLIST_FOREACH(evas_object_smart_members_get_direct(obj->object), o2)
-          if (evas_object_smart_changed_get(o2)) return EINA_TRUE;
+          {
+             /* A member's new map changes what its parent shows. Its
+              * changed_map does not tell: a proxy of the member, drawn first,
+              * has cleared it. */
+             if (o2->changed_pchange && _evas_render_has_map(o2) &&
+                 evas_object_is_visible(o2))
+               return EINA_TRUE;
+             if (evas_object_smart_changed_get(o2)) return EINA_TRUE;
+          }
      }
 
    return EINA_FALSE;

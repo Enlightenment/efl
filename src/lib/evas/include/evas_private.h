@@ -786,6 +786,7 @@ struct _Evas_Object_Protected_Data
 
    Eina_Bool                   del_ref : 1;
    Eina_Bool                   need_surface_clear : 1;
+   Eina_Bool                   map_surface_stale : 1; // until drawn again, maybe frames later
    Eina_Bool                   pre_render_done : 1;
    Eina_Bool                   precise_is_inside : 1;
    Eina_Bool                   is_static_clip : 1;
