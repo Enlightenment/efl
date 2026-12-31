@@ -2715,6 +2715,49 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_edges)
 }
 EFL_END_TEST
 
+/* A mask is placed on the vector object, wherever the content begins. */
+EFL_START_TEST(evas_test_gl_drm_vg_mask_origin)
+{
+   static const Eina_Rectangle contents[] = {
+      { 30, 25, 60, 50 }, { -10, -8, 100, 80 }
+   };
+   static const struct {
+      int x, y;
+   } inside[] = { { 41, 31 }, { 78, 31 }, { 41, 58 }, { 78, 58 } },
+     outside[] = { { 38, 31 }, { 81, 31 }, { 41, 28 }, { 41, 61 } };
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root;
+   unsigned int i, j;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   _rect_add(c, BLUE, 0, 0, c->w, c->h);
+   c->hold = EINA_TRUE;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(contents); i++)
+     {
+        const Eina_Rectangle *r = &contents[i];
+
+        vg = _vg_add(c, &root);
+        /* From 40,30 to 80,60 */
+        _vg_shape_add(_vg_masked_add(root, 40, 30, 40, 30),
+                      r->x, r->y, r->w, r->h, RED, 0);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        for (j = 0; j < EINA_C_ARRAY_LENGTH(inside); j++)
+          ck_assert(_pixel_is(c->held[0], inside[j].x, inside[j].y, RED));
+        for (j = 0; j < EINA_C_ARRAY_LENGTH(outside); j++)
+          ck_assert(_pixel_is(c->held[0], outside[j].x, outside[j].y, BLUE));
+        _held_release_all(c);
+        evas_object_del(vg);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 static void
 _gradient_color_set(Evas_Vg_Node *grad, unsigned int rgb)
 {
@@ -2868,6 +2911,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_per_group);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_mask_edges);
+   tcase_add_test(tc, evas_test_gl_drm_vg_mask_origin);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);

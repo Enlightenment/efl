@@ -174,7 +174,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 
         if (ENFN->ector_begin(ENC, mask_surface, dc, surface, 0, 0, EINA_FALSE))
           {
-             _draw_comp(obj, comp_target, surface, engine, output, context, NULL);
+             _draw_comp(obj, comp_target, surface, engine, mask_surface, context, NULL);
              ENFN->image_dirty_region(ENC, mask_surface, 0, 0, size.w, size.h);
              ENFN->ector_end(ENC, mask_surface, dc, surface, EINA_FALSE);
           }

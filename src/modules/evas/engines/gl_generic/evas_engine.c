@@ -3344,6 +3344,9 @@ eng_ector_end(void *engine,
         // Dedicated FBOs have ox=oy=0 (no offset).
         int ox = glim->tex ? glim->tex->x : 0;
         int oy = glim->tex ? glim->tex->y : 0;
+        int rx = 0, ry = 0;
+
+        ector_surface_reference_point_get(ector, &rx, &ry);
 
         // Clear FBO sub-region to transparent via glClear + scissor.
         //
@@ -3562,8 +3565,8 @@ eng_ector_end(void *engine,
                             _spp.comp_method  = sc_quad->comp_method;
                             _spp.mask_w       = (float)mask_im->tex->pt->w;
                             _spp.mask_h       = (float)mask_im->tex->pt->h;
-                            _spp.mask_off_x   = (float)mask_im->tex->x;
-                            _spp.mask_off_y   = (float)mask_im->tex->y;
+                            _spp.mask_off_x   = (float)(mask_im->tex->x + rx);
+                            _spp.mask_off_y   = (float)(mask_im->tex->y + ry);
                          }
                     }
 
