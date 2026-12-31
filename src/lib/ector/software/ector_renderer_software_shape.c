@@ -735,6 +735,19 @@ _ector_renderer_software_shape_ector_renderer_software_op_fill(Eo *obj EINA_UNUS
 }
 
 EOLIAN static void
+_ector_renderer_software_shape_efl_gfx_path_copy_from(Eo *obj,
+                                                      Ector_Renderer_Software_Shape_Data *pd,
+                                                      const Eo *dup_from)
+{
+   /* A job is still pending when the shape was prepared and never drawn. It
+    * reads what is replaced here, and its result, of the former shape, would
+    * stand for the new one. */
+   if (pd->task) ector_software_wait(_update_rle, _done_rle, pd->task);
+
+   efl_gfx_path_copy_from(efl_super(obj, MY_CLASS), dup_from);
+}
+
+EOLIAN static void
 _ector_renderer_software_shape_efl_gfx_path_commit(Eo *obj EINA_UNUSED,
                                                    Ector_Renderer_Software_Shape_Data *pd)
 {

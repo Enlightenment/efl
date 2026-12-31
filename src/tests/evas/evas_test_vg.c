@@ -1546,6 +1546,175 @@ EFL_START_TEST(evas_vg_gradient_change_after_object_is_deleted)
 }
 EFL_END_TEST
 
+// Shapes in a hidden container are prepared but not drawn, so the job which
+// rasterizes them is left pending. Nothing else is in the tree: no other shape
+// being drawn can collect that job first.
+typedef enum
+{
+   HIDDEN_FILL = 1,
+   HIDDEN_STROKE = 2,
+} Hidden_Paint;
+
+typedef struct
+{
+   Eo *vg, *root, *container, *shape;
+} Hidden_Nodes;
+
+typedef void (*Hidden_Change)(Hidden_Nodes *n);
+
+static void
+_hidden_scene_build(Evas *e, int paint, int points, Hidden_Nodes *n)
+{
+   Eo *bg;
+   int i;
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, 128, 128);
+   evas_object_show(bg);
+
+   n->vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+   efl_gfx_entity_size_set(n->vg, EINA_SIZE2D(128, 128));
+   efl_gfx_entity_visible_set(n->vg, EINA_TRUE);
+   n->root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->vg);
+   n->container = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, n->root);
+   efl_gfx_entity_visible_set(n->container, EINA_FALSE);
+   n->shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, n->container);
+   efl_gfx_path_append_move_to(n->shape, 16, 16);
+   for (i = 1; i < points; i++)
+     efl_gfx_path_append_line_to(n->shape, 16 + ((i * 197) % 96),
+                                 16 + ((i * 331) % 96));
+   efl_gfx_path_append_close(n->shape);
+   if (paint & HIDDEN_FILL) efl_gfx_color_set(n->shape, 255, 0, 0, 255);
+   if (paint & HIDDEN_STROKE)
+     {
+        efl_gfx_shape_stroke_width_set(n->shape, 6);
+        efl_gfx_shape_stroke_color_set(n->shape, 0, 255, 0, 255);
+     }
+   efl_canvas_vg_object_root_node_set(n->vg, n->root);
+}
+
+static void
+_hidden_nothing(Hidden_Nodes *n EINA_UNUSED)
+{
+}
+
+static void
+_hidden_path_change(Hidden_Nodes *n)
+{
+   efl_gfx_path_reset(n->shape);
+   efl_gfx_path_append_rect(n->shape, 8, 8, 64, 80, 0, 0);
+   efl_gfx_path_commit(n->shape);
+}
+
+static void
+_hidden_dash_change(Hidden_Nodes *n)
+{
+   static const Efl_Gfx_Dash dash[] = { { 12, 6 } };
+
+   efl_gfx_shape_stroke_dash_set(n->shape, EINA_SLICE_C_ARRAY(dash));
+   efl_gfx_path_commit(n->shape);
+}
+
+static void
+_hidden_transformation_change(Hidden_Nodes *n)
+{
+   Eina_Matrix3 m;
+
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, 24, 8);
+   efl_canvas_vg_node_transformation_set(n->shape, &m);
+}
+
+// Draw the scene hidden, apply @p change, show: the result has to be what a
+// scene shown from the start looks like.
+static void
+_assert_hidden_shape_is_drawn(int paint, int points, Hidden_Change change,
+                              Eina_Bool frame_between, const char *what)
+{
+   unsigned int *shown, *fresh;
+   Hidden_Nodes n;
+   Ecore_Evas *ee;
+
+   ee = _grad_ecore_evas_new();
+   _hidden_scene_build(ecore_evas_get(ee), paint, points, &n);
+   free(_grad_frame(ee));
+   change(&n);
+   if (frame_between) free(_grad_frame(ee));
+   efl_gfx_entity_visible_set(n.container, EINA_TRUE);
+   shown = _grad_frame(ee);
+   ecore_evas_free(ee);
+
+   ee = _grad_ecore_evas_new();
+   _hidden_scene_build(ecore_evas_get(ee), paint, points, &n);
+   change(&n);
+   efl_gfx_entity_visible_set(n.container, EINA_TRUE);
+   fresh = _grad_frame(ee);
+   ecore_evas_free(ee);
+
+   ck_assert_msg(!memcmp(shown, fresh, 128 * 128 * 4),
+                 "%s: paint %d points %d frame between %d: not as drawn at once",
+                 what, paint, points, frame_between);
+   free(shown);
+   free(fresh);
+}
+
+EFL_START_TEST(evas_vg_shape_prepared_while_hidden_is_drawn)
+{
+   int paint, between;
+
+   for (paint = HIDDEN_FILL; paint <= (HIDDEN_FILL | HIDDEN_STROKE); paint++)
+     for (between = 0; between < 2; between++)
+       {
+          // 4 points are rasterized at once, 200 are still being rasterized
+          // when the shape changes.
+          _assert_hidden_shape_is_drawn(paint, 4, _hidden_nothing, between,
+                                        "unchanged");
+          _assert_hidden_shape_is_drawn(paint, 4, _hidden_path_change, between,
+                                        "path");
+          _assert_hidden_shape_is_drawn(paint, 200, _hidden_path_change,
+                                        between, "path of a slow shape");
+          _assert_hidden_shape_is_drawn(paint, 4, _hidden_transformation_change,
+                                        between, "transformation");
+          if (paint & HIDDEN_STROKE)
+            _assert_hidden_shape_is_drawn(paint, 200, _hidden_dash_change,
+                                          between, "dash");
+       }
+}
+EFL_END_TEST
+
+// A stroke marker is prepared with the shape using it, but never drawn. Mostly
+// a valgrind test: its path must not be freed while it is being rasterized.
+EFL_START_TEST(evas_vg_stroke_marker_change_is_safe)
+{
+   Hidden_Nodes n;
+   Ecore_Evas *ee;
+   Eo *marker;
+   int i, j;
+
+   ee = _grad_ecore_evas_new();
+   _hidden_scene_build(ecore_evas_get(ee), HIDDEN_FILL | HIDDEN_STROKE, 4, &n);
+   efl_gfx_entity_visible_set(n.container, EINA_TRUE);
+   marker = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, n.vg);
+   efl_gfx_color_set(marker, 0, 0, 255, 255);
+   efl_canvas_vg_shape_stroke_marker_set(n.shape, marker);
+
+   for (i = 0; i < 4; i++)
+     {
+        efl_gfx_path_reset(marker);
+        efl_gfx_path_append_move_to(marker, 0, 0);
+        for (j = 1; j < 200; j++)
+          efl_gfx_path_append_line_to(marker, (j * 197) % (90 + i), (j * 331) % 90);
+        efl_gfx_path_append_close(marker);
+        efl_gfx_path_commit(marker);
+        efl_gfx_path_append_rect(n.shape, i, i, 8, 8, 0, 0);
+        efl_gfx_path_commit(n.shape);
+        free(_grad_frame(ee));
+     }
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 // Two vector objects side by side, 64x128 each, both drawn once. Each root
 // container holds a small marker so that it has something to draw.
 typedef struct
@@ -2110,6 +2279,8 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_gradient_replaced_fill_is_drawn);
    tcase_add_test(tc, evas_vg_gradient_shared_and_released);
    tcase_add_test(tc, evas_vg_gradient_change_after_object_is_deleted);
+   tcase_add_test(tc, evas_vg_shape_prepared_while_hidden_is_drawn);
+   tcase_add_test(tc, evas_vg_stroke_marker_change_is_safe);
    tcase_add_test(tc, evas_vg_node_moved_into_a_drawn_tree_is_drawn);
    tcase_add_test(tc, evas_vg_node_removed_from_a_drawn_tree_is_not_drawn);
    tcase_add_test(tc, evas_vg_mask_change_is_drawn);

@@ -9,6 +9,7 @@ class @beta Ector.Renderer.Software.Shape extends Ector.Renderer.Software implem
       Ector.Renderer.comp_method { set; }
       Ector.Renderer.crc { get; }
       Efl.Gfx.Path.commit;
+      Efl.Gfx.Path.copy_from;
       Efl.Object.constructor;
       Efl.Object.destructor;
    }
