@@ -2028,7 +2028,7 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
           {
              if ((obj->map->surface_w != sw) ||
                  (obj->map->surface_h != sh) ||
-                 (ENFN->image_alpha_get(ENC, obj->map->surface) != obj->map->cur.map->alpha))
+                 (obj->map->surface_alpha != obj->map->cur.map->alpha))
                {
                   RD(level, "  new surf: %ix%i\n", sw, sh);
                   EINA_COW_WRITE_BEGIN(evas_object_map_cow, obj->map, Evas_Object_Map_Data, map_write)
@@ -2045,6 +2045,7 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
                {
                   map_write->surface_w = sw;
                   map_write->surface_h = sh;
+                  map_write->surface_alpha = obj->map->cur.map->alpha;
 
                   map_write->surface = ENFN->image_map_surface_new
                         (ENC, map_write->surface_w,
@@ -2078,16 +2079,14 @@ evas_render_mapped(Evas_Public_Data *evas, Evas_Object *eo_obj,
              RD(level, "  children redraw\n");
              // FIXME: calculate "changes" within map surface and only clear
              // and re-render those
-             if (obj->map->cur.map->alpha)
-               {
-                  ctx = ENFN->context_new(ENC);
-                  ENFN->context_color_set(ENC, ctx, 0, 0, 0, 0);
-                  ENFN->context_render_op_set(ENC, ctx, EVAS_RENDER_COPY);
-                  ENFN->rectangle_draw(ENC, output, ctx, obj->map->surface,
-                                       0, 0, obj->map->surface_w, obj->map->surface_h,
-                                       EINA_FALSE);
-                  ENFN->context_free(ENC, ctx);
-               }
+             ctx = ENFN->context_new(ENC);
+             ENFN->context_color_set(ENC, ctx, 0, 0, 0,
+                                     obj->map->cur.map->alpha ? 0 : 255);
+             ENFN->context_render_op_set(ENC, ctx, EVAS_RENDER_COPY);
+             ENFN->rectangle_draw(ENC, output, ctx, obj->map->surface,
+                                  0, 0, obj->map->surface_w, obj->map->surface_h,
+                                  EINA_FALSE);
+             ENFN->context_free(ENC, ctx);
              ctx = ENFN->context_new(ENC);
              off_x2 = -obj->cur->geometry.x;
              off_y2 = -obj->cur->geometry.y;

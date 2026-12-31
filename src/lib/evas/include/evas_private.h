@@ -629,6 +629,9 @@ struct _Evas_Object_Map_Data
 
    Evas_Map             *cache_map;
    RGBA_Map             *spans;
+
+   // the engine may change the alpha flag of the surface when it draws it
+   Eina_Bool             surface_alpha : 1;
 };
 
 // Mask clipper information

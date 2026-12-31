@@ -1014,17 +1014,11 @@ _move_scene_set(Move_Scene *s, const Move_State *st, Eina_Bool map_first)
                _move_map_set(s->content, st->size, st->x, st->y, st->w, st->h, st);
              else
                {
-                  Move_State inner = *st;
-
-                  /* the proxy draws the member once more, which only an
-                   * opaque content stands on a surface that is not cleared */
-                  inner.alpha = EINA_TRUE;
-                  /* this map stays: the member moves over its surface, which
-                   * then has to be one that is cleared */
+                  /* this map stays: the member moves over its surface */
                   _move_map_set(s->group, MOVE_GROUP_SIZE, 30, 30, 120, 90, &_move_first);
                   /* inside the surface of the group */
                   _move_map_set(s->content, st->size, st->x / 4, st->y / 4,
-                                st->w / 2, st->h / 2, &inner);
+                                st->w / 2, st->h / 2, st);
                }
              continue;
           }
@@ -1150,47 +1144,6 @@ _move_scene_check(Move_Scene *s, int step, Eina_Bool map_first)
                  "new canvas", s->kind, step, map_first ? "map" : "content", differ);
 }
 
-/* An opaque map surface is not cleared before it is drawn: translucent content
- * drawn into it once more gets stronger, so a redraw shows in the pixels. That
- * is a flaw of the map, not a promise: once it is fixed, this test needs another
- * way to see a redraw, and its last check says so. */
-EFL_START_TEST(evas_object_map_move_keeps_surface)
-{
-   static unsigned int pixels[MOVE_PIXELS];
-   Move_State st = _move_first;
-   Move_Scene s;
-   unsigned int now = 0, last = 0;
-   int i, r, g, b, a, redraws = 0;
-
-   st.alpha = EINA_FALSE;
-   st.size = 64;
-   st.w = st.h = 64;
-   _move_scene_new(&s, MOVE_VG, &st);
-   for (i = 0; i <= 20; i++)
-     {
-        st.x = 10 + (4 * i);
-        _move_scene_set(&s, &st, EINA_TRUE);
-        _move_scene_render(&s, pixels);
-        /* inside the content, at the same place of the object */
-        now = pixels[((st.y + 24) * MOVE_W) + st.x + 16];
-        ck_assert_uint_ne(now, 0xffffffff);
-        if (i && (now != last)) redraws++;
-        last = now;
-     }
-   ck_assert_msg(!redraws, "content drawn again on %d of 20 map moves", redraws);
-
-   /* a change of the content, even undone at once, has it drawn again, which
-    * shows once the canvas is repainted: what the loop above would have seen */
-   evas_object_color_get(s.content, &r, &g, &b, &a);
-   evas_object_color_set(s.content, 0, 0, 0, 255);
-   evas_object_color_set(s.content, r, g, b, a);
-   evas_damage_rectangle_add(ecore_evas_get(s.ee), 0, 0, MOVE_W, MOVE_H);
-   _move_scene_render(&s, pixels);
-   ck_assert_uint_ne(pixels[((st.y + 24) * MOVE_W) + st.x + 16], last);
-   ecore_evas_free(s.ee);
-}
-EFL_END_TEST
-
 /* One change, together with a move of the map unless stated. */
 static void
 _move_change(Move_State *st, int step)
@@ -1208,8 +1161,6 @@ _move_change(Move_State *st, int step)
       case 7: st->content = 1; break;          /* while hidden */
       case 8: st->visible = EINA_TRUE; break;
       case 9: st->alpha = EINA_FALSE; break;
-      /* no content change here: an opaque surface is not cleared, which only
-       * suits opaque content */
       case 10: st->alpha = EINA_TRUE; break;
       case 11: st->smooth = EINA_TRUE; break;
       case 12: st->point_color = 128; break;
@@ -1429,9 +1380,7 @@ _flags_map_render(Ecore_Evas *ee, unsigned int *pixels)
 static void
 _flags_map_check(Eina_Bool efl_api)
 {
-   /* One setting changes at each step. Smooth changes with alpha on: a surface
-    * without alpha is not cleared, and drawing a translucent rectangle into it
-    * again shows. */
+   /* one setting changes at each step */
    static const struct { Eina_Bool alpha, smooth; } steps[] =
    {
       { EINA_TRUE, EINA_TRUE }, { EINA_FALSE, EINA_TRUE },
@@ -1585,6 +1534,10 @@ _hidden_member_check(Eina_Bool nested)
    ecore_evas_manual_render_set(ee, EINA_TRUE);
    ecore_evas_show(ee);
    e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 100, 100);
+   evas_object_show(obj);
 
    smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
    group = evas_object_smart_add(e, smart);
@@ -1880,6 +1833,214 @@ EFL_START_TEST(evas_object_map_change_while_clipped_out)
 }
 EFL_END_TEST
 
+/* A move of the map alone must keep the surface: what was written to the
+ * content behind the back of evas only shows once it is drawn again. */
+EFL_START_TEST(evas_object_map_move_keeps_surface)
+{
+   const unsigned int *pixels;
+   Evas_Object *obj, *group, *content;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_resize(obj, 100, 100);
+   evas_object_show(obj);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 40, 40);
+   evas_object_show(group);
+
+   content = _content_add(e);
+   evas_object_resize(content, 40, 40);
+   evas_object_smart_member_add(content, group);
+   evas_object_show(content);
+   _surface_map_set(group, 0, 0, 40);
+   ecore_evas_manual_render(ee);
+
+   _content_change();
+   for (i = 1; i <= 20; i++)
+     {
+        _surface_map_set(group, i * 2, i, 40);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[((i + 20) * 100) + (i * 2) + 20], 0xff00ff00);
+     }
+
+   /* what a redraw would have looked like */
+   evas_object_image_data_update_add(content, 0, 0, 2, 2);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(40 * 100) + 60], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+/* The same for an object which is not a group. */
+EFL_START_TEST(evas_object_map_move_keeps_object_surface)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj;
+   Ecore_Evas *ee;
+   Evas *e;
+   int i;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 0, 255, 0, 255);
+   evas_object_resize(obj, 40, 40);
+   evas_object_show(obj);
+   _surface_map_set(obj, 0, 0, 40);
+   ecore_evas_manual_render(ee);
+
+   /* Evas is not told: this only shows if the surface is drawn again. */
+   evas_nochange_push(e);
+   evas_object_color_set(obj, 0, 0, 255, 255);
+   evas_nochange_pop(e);
+   for (i = 1; i <= 20; i++)
+     {
+        _surface_map_set(obj, i * 2, i, 40);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(pixels[((i + 20) * 100) + (i * 2) + 20], 0xff00ff00);
+     }
+
+   /* what a redraw would have looked like */
+   evas_object_resize(obj, 41, 41);
+   _surface_map_set(obj, 40, 20, 41);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(40 * 100) + 60], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+/* The parts of an opaque map surface which nothing draws are black, not what
+ * was there before. */
+EFL_START_TEST(evas_object_map_opaque_surface_cleared)
+{
+   const unsigned int *pixels;
+   Evas_Object *obj, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas_Map *map;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 90, 90);
+   evas_object_show(group);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_resize(obj, 30, 30);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, 0, 0, 90, 90, 0);
+   evas_map_alpha_set(map, EINA_FALSE);
+   evas_object_map_set(group, map);
+   evas_object_map_enable_set(group, EINA_TRUE);
+   evas_map_free(map);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(15 * 100) + 15], 0xffff0000);
+   ck_assert_uint_eq(pixels[(75 * 100) + 75], 0xff000000);
+
+   evas_object_move(obj, 45, 45);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(15 * 100) + 15], 0xff000000);
+   ck_assert_uint_eq(pixels[(60 * 100) + 60], 0xffff0000);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+/* The software engine marks a surface as having alpha when it draws it with a
+ * translucent color, which must not keep an opaque surface once the map has
+ * alpha. */
+EFL_START_TEST(evas_object_map_alpha_on_after_translucent_draw)
+{
+   const unsigned int *pixels;
+   Evas_Object *bg, *obj, *group;
+   Ecore_Evas *ee;
+   Evas_Smart *smart;
+   Evas_Map *map;
+   Evas *e;
+
+   ee = ecore_evas_buffer_new(100, 100);
+   fail_if(!ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   ecore_evas_show(ee);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 255, 255);
+   evas_object_resize(bg, 100, 100);
+   evas_object_show(bg);
+
+   smart = evas_smart_class_new(evas_object_smart_clipped_class_get());
+   group = evas_object_smart_add(e, smart);
+   evas_smart_free(smart);
+   evas_object_resize(group, 90, 90);
+   evas_object_show(group);
+
+   obj = evas_object_rectangle_add(e);
+   evas_object_color_set(obj, 255, 0, 0, 255);
+   evas_object_resize(obj, 30, 30);
+   evas_object_smart_member_add(obj, group);
+   evas_object_show(obj);
+
+   map = evas_map_new(4);
+   evas_map_util_points_populate_from_geometry(map, 0, 0, 90, 90, 0);
+   evas_map_point_color_set(map, 2, 128, 128, 128, 128);
+   evas_map_alpha_set(map, EINA_FALSE);
+   evas_object_map_set(group, map);
+   evas_object_map_enable_set(group, EINA_TRUE);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_ne(pixels[(75 * 100) + 75], 0xff0000ff);
+
+   evas_map_alpha_set(map, EINA_TRUE);
+   evas_object_map_set(group, map);
+   evas_map_free(map);
+   ecore_evas_manual_render(ee);
+   pixels = ecore_evas_buffer_pixels_get(ee);
+   ck_assert_uint_eq(pixels[(75 * 100) + 75], 0xff0000ff);
+
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 void evas_test_map(TCase *tc)
 {
    tcase_add_test(tc, evas_object_map_api);
@@ -1897,6 +2058,7 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_gl_perspective_outline);
    tcase_add_test(tc, evas_object_map_alpha_switch);
    tcase_add_test(tc, evas_object_map_move_keeps_surface);
+   tcase_add_test(tc, evas_object_map_move_keeps_object_surface);
    tcase_add_test(tc, evas_object_map_move_then_change);
    tcase_add_test(tc, evas_object_map_change_then_move);
    tcase_add_test(tc, evas_object_map_opaque_member);
@@ -1908,4 +2070,6 @@ void evas_test_map(TCase *tc)
    tcase_add_test(tc, evas_object_map_smart_switch);
    tcase_add_test(tc, evas_object_map_smart_switch_off_updates);
    tcase_add_test(tc, evas_object_map_change_while_clipped_out);
+   tcase_add_test(tc, evas_object_map_opaque_surface_cleared);
+   tcase_add_test(tc, evas_object_map_alpha_on_after_translucent_draw);
 }
