@@ -801,7 +801,6 @@ EFL_START_TEST(eio_test_monitor_two_files_in_same_directory_one_removed)
 }
 EFL_END_TEST
 
-#ifndef _WIN32
 /////// monitors of one inode
 
 typedef struct
@@ -981,6 +980,7 @@ EFL_START_TEST(eio_test_monitor_shared_del_after_shutdown)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
 /////// poll backend
 
 /* An arbitrary whole second: the tests only use the nanoseconds past it */
@@ -1791,6 +1791,11 @@ void eio_test_monitor(TCase *tc)
    tcase_add_test(tc, eio_test_monitor_two_monitors_one_removed_no_event);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory);
    tcase_add_test(tc, eio_test_monitor_two_files_in_same_directory_one_removed);
+   tcase_add_test(tc, eio_test_monitor_second_survives_first_del);
+   tcase_add_test(tc, eio_test_monitor_both_hear);
+   tcase_add_test(tc, eio_test_monitor_first_survives_second_del);
+   tcase_add_test(tc, eio_test_monitor_del_after_shutdown);
+   tcase_add_test(tc, eio_test_monitor_shared_del_after_shutdown);
 #ifndef _WIN32
    tcase_add_test(tc, eio_test_monitor_poll_env_after_shutdown);
    tcase_add_test(tc, eio_test_monitor_poll_subsecond_change);
@@ -1803,10 +1808,5 @@ void eio_test_monitor(TCase *tc)
 # ifdef EIO_TEST_SCAN_HOLD
    tcase_add_test(tc, eio_test_monitor_poll_fork_during_scan);
 # endif
-   tcase_add_test(tc, eio_test_monitor_second_survives_first_del);
-   tcase_add_test(tc, eio_test_monitor_both_hear);
-   tcase_add_test(tc, eio_test_monitor_first_survives_second_del);
-   tcase_add_test(tc, eio_test_monitor_del_after_shutdown);
-   tcase_add_test(tc, eio_test_monitor_shared_del_after_shutdown);
 #endif
 }

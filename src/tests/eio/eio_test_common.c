@@ -105,6 +105,21 @@ eio_test_dir_mtime_bump(const char *dir)
    times[1].tv_sec += 10;
    ck_assert_int_eq(utimensat(AT_FDCWD, dir, times, 0), 0);
 #else
-   (void)dir;
+   ULARGE_INTEGER mtime;
+   FILETIME ft;
+   HANDLE h;
+
+   h = CreateFileA(dir, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                   NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+   ck_assert(h != INVALID_HANDLE_VALUE);
+   ck_assert(GetFileTime(h, NULL, NULL, &ft));
+   mtime.LowPart = ft.dwLowDateTime;
+   mtime.HighPart = ft.dwHighDateTime;
+   mtime.QuadPart += 10 * 10000000ULL; /* in units of 100 ns */
+   ft.dwLowDateTime = mtime.LowPart;
+   ft.dwHighDateTime = mtime.HighPart;
+   ck_assert(SetFileTime(h, NULL, NULL, &ft));
+   CloseHandle(h);
 #endif
 }
