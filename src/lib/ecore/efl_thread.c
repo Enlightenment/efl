@@ -7,6 +7,7 @@
 #define EFL_IO_CLOSER_PROTECTED 1
 
 #ifdef _WIN32
+# include <winsock2.h>
 # include <evil_private.h> /* pipe fcntl */
 #endif
 #include <Ecore.h>
@@ -20,6 +21,43 @@
 #define MY_CLASS EFL_THREAD_CLASS
 
 #define APPTHREAD_CLASS EFL_APPTHREAD_CLASS
+
+#ifdef _WIN32
+/* pipe() gives sockets on Windows: read(), write() and close() do not take
+ * them, and their errors are not in errno. */
+static ssize_t
+_pipe_result(int ret)
+{
+   if (ret != SOCKET_ERROR) return ret;
+
+   switch (WSAGetLastError())
+     {
+      case WSAEWOULDBLOCK:
+        errno = EAGAIN;
+        break;
+      case WSAECONNABORTED:
+      case WSAECONNRESET:
+      case WSAESHUTDOWN:
+        errno = EPIPE;
+        break;
+      case WSAENOTSOCK:
+        errno = EBADF;
+        break;
+      default:
+        errno = EINVAL;
+        break;
+     }
+   return -1;
+}
+
+# define _pipe_read(fd, buffer, size)  _pipe_result(recv((fd), (char *)(buffer), size, 0))
+# define _pipe_write(fd, buffer, size) _pipe_result(send((fd), (const char *)(buffer), size, 0))
+# define _pipe_close(fd)               closesocket(fd)
+#else
+# define _pipe_read(fd, buffer, size)  read((fd), buffer, size)
+# define _pipe_write(fd, buffer, size) write((fd), buffer, size)
+# define _pipe_close(fd)               close(fd)
+#endif
 
 typedef struct
 {
@@ -113,7 +151,7 @@ _cb_thread_ctrl_out(void *data, const Efl_Event *event EINA_UNUSED)
 
    ad = efl_data_scope_get(obj, APPTHREAD_CLASS);
    memset(&cmd, 0, sizeof(cmd));
-   ret = read(ad->ctrl.out, &cmd, sizeof(Control_Data));
+   ret = _pipe_read(ad->ctrl.out, &cmd, sizeof(Control_Data));
    if (ret == sizeof(Control_Data))
      {
         if (cmd.d.command == CMD_EXIT)
@@ -240,7 +278,7 @@ _efl_thread_pipe_write(int fd, const void *buf, size_t count)
 
    for (;;)
      {
-        ret = write(fd, my_buf, count);
+        ret = _pipe_write(fd, my_buf, count);
         if (ret < 0)
           {
              // try again tyope errors
@@ -405,7 +443,7 @@ _cb_thread_parent_ctrl_out(void *data, const Efl_Event *event EINA_UNUSED)
    if (!pd) return;
 
    memset(&cmd, 0, sizeof(cmd));
-   ret = read(pd->ctrl.out, &cmd, sizeof(Control_Data));
+   ret = _pipe_read(pd->ctrl.out, &cmd, sizeof(Control_Data));
    if (ret == sizeof(Control_Data))
      {
         if (cmd.d.command == CMD_EXITED)
@@ -607,8 +645,8 @@ _efl_thread_efl_object_invalidate(Eo *obj, Efl_Thread_Data *pd)
 {
    if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
    if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
-   if (pd->fd.in >= 0) close(pd->fd.in);
-   if (pd->fd.out >= 0) close(pd->fd.out);
+   if (pd->fd.in >= 0) _pipe_close(pd->fd.in);
+   if (pd->fd.out >= 0) _pipe_close(pd->fd.out);
    pd->fd.in = -1;
    pd->fd.out = -1;
    pd->fd.in_handler = NULL;
@@ -628,10 +666,10 @@ _efl_thread_efl_object_destructor(Eo *obj, Efl_Thread_Data *pd)
 //        efl_del(pd->fd.out_handler);
 //        efl_del(pd->ctrl.in_handler);
 //        efl_del(pd->ctrl.out_handler);
-        close(pd->fd.in);
-        close(pd->fd.out);
-        close(pd->ctrl.in);
-        close(pd->ctrl.out);
+        _pipe_close(pd->fd.in);
+        _pipe_close(pd->fd.out);
+        _pipe_close(pd->ctrl.in);
+        _pipe_close(pd->ctrl.out);
         pd->fd.in_handler = NULL;
         pd->fd.out_handler = NULL;
         pd->ctrl.in_handler = NULL;
@@ -659,10 +697,10 @@ _task_run_pipe_fail_clear(Thread_Data *thdat, Efl_Thread_Data *pd)
 {
    efl_del(pd->fd.in_handler);
    efl_del(pd->fd.out_handler);
-   close(thdat->fd.in);
-   close(thdat->fd.out);
-   close(pd->fd.in);
-   close(pd->fd.out);
+   _pipe_close(thdat->fd.in);
+   _pipe_close(thdat->fd.out);
+   _pipe_close(pd->fd.in);
+   _pipe_close(pd->fd.out);
    pd->fd.in_handler = NULL;
    pd->fd.out_handler = NULL;
    pd->fd.in = -1;
@@ -711,8 +749,8 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
              ERR("Can't create from_thread pipe");
              if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
                {
-                  close(pipe_from_thread[0]);
-                  close(pipe_from_thread[1]);
+                  _pipe_close(pipe_from_thread[0]);
+                  _pipe_close(pipe_from_thread[1]);
                }
              free(thdat);
              return EINA_FALSE;
@@ -764,8 +802,8 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
      {
         ERR("Can't create from_thread control pipe");
         _task_run_pipe_fail_clear(thdat, pd);
-        close(pipe_to_thread[0]);
-        close(pipe_to_thread[1]);
+        _pipe_close(pipe_to_thread[0]);
+        _pipe_close(pipe_to_thread[1]);
         return EINA_FALSE;
      }
    thdat->ctrl.in  = pipe_from_thread[1]; // write - input to parent
@@ -854,14 +892,14 @@ _efl_thread_efl_task_run(Eo *obj, Efl_Thread_Data *pd)
         efl_del(pd->fd.out_handler);
         efl_del(pd->ctrl.in_handler);
         efl_del(pd->ctrl.out_handler);
-        close(pd->fd.in);
-        close(pd->fd.out);
-        close(pd->ctrl.in);
-        close(pd->ctrl.out);
-        if (thdat->fd.in >= 0) close(thdat->fd.in);
-        if (thdat->fd.out >= 0) close(thdat->fd.out);
-        close(thdat->ctrl.in);
-        close(thdat->ctrl.out);
+        _pipe_close(pd->fd.in);
+        _pipe_close(pd->fd.out);
+        _pipe_close(pd->ctrl.in);
+        _pipe_close(pd->ctrl.out);
+        if (thdat->fd.in >= 0) _pipe_close(thdat->fd.in);
+        if (thdat->fd.out >= 0) _pipe_close(thdat->fd.out);
+        _pipe_close(thdat->ctrl.in);
+        _pipe_close(thdat->ctrl.out);
         free(thdat->event_cb);
         free(thdat);
         pd->fd.in_handler = NULL;
@@ -910,8 +948,8 @@ _efl_thread_efl_io_closer_close(Eo *obj, Efl_Thread_Data *pd)
    efl_io_reader_eos_set(obj, EINA_TRUE);
    if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
    if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
-   if (pd->fd.in >= 0) close(pd->fd.in);
-   if (pd->fd.out >= 0) close(pd->fd.out);
+   if (pd->fd.in >= 0) _pipe_close(pd->fd.in);
+   if (pd->fd.out >= 0) _pipe_close(pd->fd.out);
    pd->fd.in = -1;
    pd->fd.out = -1;
    pd->fd.in_handler = NULL;
@@ -970,7 +1008,7 @@ _io_reader_read_fd_out_clear(Efl_Thread_Data *pd)
 {
    efl_del(pd->fd.out_handler);
    pd->fd.out_handler = NULL;
-   close(pd->fd.out);
+   _pipe_close(pd->fd.out);
    pd->fd.out = -1;
 }
 
@@ -985,7 +1023,7 @@ _efl_thread_efl_io_reader_read(Eo *obj, Efl_Thread_Data *pd, Eina_Rw_Slice *rw_s
    do
      {
         errno = 0;
-        r = read(pd->fd.out, rw_slice->mem, rw_slice->len);
+        r = _pipe_read(pd->fd.out, rw_slice->mem, rw_slice->len);
         if (r == -1)
           {
              if (errno == EINTR) continue;
@@ -1059,7 +1097,7 @@ _io_writer_write_fd_in_clear(Efl_Thread_Data *pd)
 {
    efl_del(pd->fd.in_handler);
    pd->fd.in_handler = NULL;
-   close(pd->fd.in);
+   _pipe_close(pd->fd.in);
    pd->fd.in = -1;
 }
 
@@ -1075,7 +1113,7 @@ _efl_thread_efl_io_writer_write(Eo *obj, Efl_Thread_Data *pd, Eina_Slice *slice,
    do
      {
         errno = 0;
-        r = write(pd->fd.in, slice->mem, slice->len);
+        r = _pipe_write(pd->fd.in, slice->mem, slice->len);
         if (r == -1)
           {
              if (errno == EINTR) continue;
