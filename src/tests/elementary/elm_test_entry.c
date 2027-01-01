@@ -731,6 +731,50 @@ EFL_START_TEST(elm_entry_test_burmese)
 }
 EFL_END_TEST
 
+EFL_START_TEST(elm_entry_paste_selection)
+{
+   Evas_Object *win, *entry;
+   Evas *e;
+#if defined(__APPLE__) && defined(__MACH__)
+   const char *modifier = "Super";
+#else
+   const char *modifier = "Control";
+#endif
+
+   win = win_add_focused(NULL, "entry", ELM_WIN_BASIC);
+   entry = elm_entry_add(win);
+   e = evas_object_evas_get(entry);
+   evas_object_resize(win, 200, 100);
+   evas_object_resize(entry, 200, 100);
+   evas_object_show(entry);
+   evas_object_show(win);
+   elm_object_focus_set(entry, EINA_TRUE);
+   get_me_to_those_events(e);
+
+   ck_assert(elm_cnp_selection_set(win, ELM_SEL_TYPE_CLIPBOARD, ELM_SEL_FORMAT_TEXT,
+                                   "clipboard", sizeof("clipboard")));
+   ck_assert(elm_cnp_selection_set(win, ELM_SEL_TYPE_PRIMARY, ELM_SEL_FORMAT_TEXT,
+                                   "primary", sizeof("primary")));
+   evas_object_smart_callback_add(entry, "changed,user",
+                                  event_callback_that_quits_the_main_loop_when_called, NULL);
+
+   evas_event_feed_mouse_in(e, 0, NULL);
+   evas_event_feed_mouse_move(e, 100, 50, 0, NULL);
+   evas_event_feed_mouse_down(e, 2, 0, 0, NULL);
+   evas_event_feed_mouse_up(e, 2, 0, 0, NULL);
+   suite_main_loop_begin_for(2.0);
+   ck_assert_str_eq(elm_object_text_get(entry), "primary");
+
+   elm_object_text_set(entry, "");
+   evas_key_modifier_on(e, modifier);
+   evas_event_feed_key_down(e, "v", "v", NULL, NULL, 0, NULL);
+   evas_event_feed_key_up(e, "v", "v", NULL, NULL, 0, NULL);
+   evas_key_modifier_off(e, modifier);
+   suite_main_loop_begin_for(2.0);
+   ck_assert_str_eq(elm_object_text_get(entry), "clipboard");
+}
+EFL_END_TEST
+
 EFL_START_TEST(elm_entry_keycode)
 {
    Evas_Object *win, *entry;
@@ -832,6 +876,7 @@ void elm_test_entry(TCase *tc)
    tcase_add_test(tc, elm_entry_mmap_load);
    tcase_add_test(tc, elm_entry_test_text_class);
    tcase_add_test(tc, elm_entry_test_burmese);
+   tcase_add_test(tc, elm_entry_paste_selection);
    tcase_add_test(tc, elm_entry_keycode);
    tcase_add_test(tc, elm_entry_textnodes_with_no_format);
    tcase_add_test(tc, elm_entry_scrollable_property_bind);

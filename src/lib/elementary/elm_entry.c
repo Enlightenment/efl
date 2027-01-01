@@ -2457,15 +2457,14 @@ _entry_paste_request_signal_cb(void *data,
                                const char *source EINA_UNUSED)
 {
    Evas_Object *top;
+   Elm_Sel_Type type = ELM_SEL_TYPE_CLIPBOARD;
 
    ELM_ENTRY_DATA_GET(data, sd);
 
    if (!sd) return;
-   // check if its "entry,paste,request,1" or not 
-   Elm_Sel_Type type = (emission[sizeof("entry,paste,request,")] == '1') ?
-     ELM_SEL_TYPE_PRIMARY : ELM_SEL_TYPE_CLIPBOARD;
-
    if (!sd->editable) return;
+   if (!strcmp(emission, "entry,paste,request,1"))
+     type = ELM_SEL_TYPE_PRIMARY;
    // XXX: still try primary selection even if on wl in case it's
    // supported
 //   if ((type == ELM_SEL_TYPE_PRIMARY) && _entry_win_is_wl(data)) return;
