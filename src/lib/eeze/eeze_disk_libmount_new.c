@@ -255,11 +255,15 @@ eeze_libmount_shutdown(void)
      {
         mnt_free_table(_eeze_mount_fstab);
         mnt_free_cache(_eeze_mount_fstab_cache);
+        _eeze_mount_fstab = NULL;
+        _eeze_mount_fstab_cache = NULL;
      }
    if (_eeze_mount_mtab)
      {
         mnt_free_table(_eeze_mount_mtab);
         mnt_free_cache(_eeze_mount_mtab_cache);
+       _eeze_mount_mtab = NULL;
+       _eeze_mount_mtab_cache = NULL;
      }
    eeze_mount_tabs_unwatch();
 }
