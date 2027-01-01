@@ -2556,6 +2556,9 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
    else if ((result >= (WAIT_OBJECT_0 + events_nbr)) &&
             (result < (WAIT_OBJECT_0 + objects_nbr)))
      {
+        Ecore_Win32_Handler *last = pd->win32_handlers ? (Ecore_Win32_Handler *)
+          EINA_INLIST_GET(pd->win32_handlers)->last : NULL;
+
         if (!pd->win32_handler_current)
           // regular main loop, start from head
           pd->win32_handler_current = pd->win32_handlers;
@@ -2587,6 +2590,8 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
                        wh->references--;
                     }
                }
+             // what a handler added since was not there to be signaled
+             if (wh == last) pd->win32_handler_current = NULL;
              if (pd->win32_handler_current)
                // may have changed in recursive main loops
                pd->win32_handler_current = (Ecore_Win32_Handler *)

@@ -442,6 +442,41 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_all_ready)
 }
 EFL_END_TEST
 
+#ifdef _WIN32
+typedef struct
+{
+   Ecore_Win32_Handler *handler;
+   HANDLE event;
+   int calls;
+} Win32_Rearm;
+
+static Eina_Bool
+_win32_handler_rearm_cb(void *data, Ecore_Win32_Handler *handler EINA_UNUSED)
+{
+   Win32_Rearm *rearm = data;
+
+   if (++rearm->calls > 10) return ECORE_CALLBACK_CANCEL;
+   rearm->handler = ecore_main_win32_handler_add(rearm->event, _win32_handler_rearm_cb, rearm);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+// A handler that waits again for the same handle is called at the next
+// iteration, if at all.
+EFL_START_TEST(ecore_test_ecore_main_loop_win32_handler_rearm)
+{
+   Win32_Rearm rearm = { NULL, NULL, 0 };
+
+   rearm.event = CreateEvent(NULL, TRUE, TRUE, NULL);
+   rearm.handler = ecore_main_win32_handler_add(rearm.event, _win32_handler_rearm_cb, &rearm);
+   while (rearm.calls == 0) ecore_main_loop_iterate();
+   ck_assert_int_eq(rearm.calls, 1);
+
+   ecore_main_win32_handler_del(rearm.handler);
+   CloseHandle(rearm.event);
+}
+EFL_END_TEST
+#endif
+
 #ifndef _WIN32
 // An fd above the 1024 bits of a system fd_set. Raises the soft limit if it
 // has to, and gives -1 when the process cannot hold such an fd: the tests that
@@ -2449,6 +2484,9 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_read_to_end);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_end_wakes);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_all_ready);
+#ifdef _WIN32
+   tcase_add_test(tc, ecore_test_ecore_main_loop_win32_handler_rearm);
+#endif
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_high_pipe);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_high_file);
