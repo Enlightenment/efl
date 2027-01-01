@@ -17,6 +17,12 @@
 
 #include "ecore_file_private.h"
 
+#ifdef _WIN32
+# define PATH_LIST_SEP ';'
+#else
+# define PATH_LIST_SEP ':'
+#endif
+
 static Eina_List *__ecore_file_path_bin = NULL;
 
 static Eina_List *_ecore_file_path_from_env(const char *env);
@@ -52,7 +58,7 @@ _ecore_file_path_from_env(const char *env)
    last = env_path;
    for (p = env_path; *p; p++)
      {
-        if (*p == ':')
+        if (*p == PATH_LIST_SEP)
           *p = '\0';
 
         if (!*p)
@@ -95,7 +101,7 @@ ecore_file_app_installed(const char *exe)
    char  buf[PATH_MAX];
 
    if (!exe) return EINA_FALSE;
-   if (((!strncmp(exe, "/", 1)) ||
+   if (((!eina_file_path_relative(exe)) ||
         (!strncmp(exe, "./", 2)) ||
         (!strncmp(exe, "../", 3))) &&
        ecore_file_can_exec(exe)) return EINA_TRUE;

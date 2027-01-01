@@ -425,14 +425,14 @@ EFL_START_TEST(ecore_test_ecore_file_path)
 {
    const char *src_dir, *dest_file;
    char *dup_dir, *path, *src_file;
+   char listed_file[PATH_MAX];
    unsigned int ret;
    int fd;
    Eina_Bool res;
    Eina_List *list, *l;
 
-   src_file = get_tmp_file();
+   src_file = get_tmp_exe_path();
    fail_if(!src_file);
-   fail_if(ecore_file_remove(src_file) != EINA_TRUE);
    fd = open(src_file, O_RDWR | O_BINARY | O_CREAT, 0700);
    fail_if(fd < 0);
    fail_if(close(fd) != 0);
@@ -445,9 +445,10 @@ EFL_START_TEST(ecore_test_ecore_file_path)
    src_dir = getenv("PATH");
    fail_if(!src_dir);
    path = malloc(strlen(src_dir) + strlen(dup_dir) + 2);
-   snprintf(path, strlen(src_dir) + strlen(dup_dir) + 2, "%s:%s", src_dir, dirname(dup_dir));
+   snprintf(path, strlen(src_dir) + strlen(dup_dir) + 2, "%s" PATH_LIST_SEP "%s", src_dir, dirname(dup_dir));
    ret = setenv("PATH", path, 1);
    fail_if(ret != 0);
+   snprintf(listed_file, sizeof(listed_file), "%s/%s", dup_dir, dest_file);
    free(dup_dir);
    free(path);
 
@@ -476,7 +477,7 @@ EFL_START_TEST(ecore_test_ecore_file_path)
    fd = 0;
    EINA_LIST_FOREACH(list, l, path)
      {
-        if (strcmp(path, src_file) == 0)
+        if (!strcmp(path, listed_file))
           {
              fd = 1;
              break;
