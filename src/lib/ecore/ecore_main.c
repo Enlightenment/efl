@@ -1178,7 +1178,6 @@ _ecore_main_win32_handler_add(Eo                    *obj,
 {
    Ecore_Win32_Handler *wh;
 
-   EINA_MAIN_LOOP_CHECK_RETURN_VAL(NULL);
    if (!h || !func) return NULL;
 
    wh = ecore_win32_handler_calloc(1);
