@@ -695,6 +695,7 @@ ecore_drm2_device_close(Ecore_Drm2_Device *device)
 
    elput_input_shutdown(device->em);
    elput_manager_close(device->em, device->fd);
+   elput_manager_disconnect(device->em);
    if (_ecore_drm2_use_atomic)
      _drm2_atomic_state_free(device->state);
 

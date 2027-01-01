@@ -12,6 +12,7 @@ static const Efl_Test_Case etc[] =
    { "Elput", elput_test_elput },
    { "Elput Async Open", elput_test_async_open },
    { "Elput Input", elput_test_input },
+   { "Elput Logind", elput_test_logind },
 #endif
    { NULL, NULL }
 };

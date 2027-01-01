@@ -8,9 +8,6 @@
 #include "elput_private.h"
 #include "elput_suite.h"
 
-/* No device is on this seat: libinput starts without opening any */
-#define TEST_SEAT "seat-elput-test"
-
 typedef struct
 {
    void *user_data;
@@ -183,6 +180,12 @@ typedef struct
 
 static Fake_Session _session;
 static int _probes;
+
+void
+elput_test_input_probes_set(int probes)
+{
+   _probes = probes;
+}
 
 /* How long the init thread runs before elput_input_init() learns about it */
 static useconds_t _init_thread_head_start;
