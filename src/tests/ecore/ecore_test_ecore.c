@@ -175,6 +175,52 @@ EFL_START_TEST(ecore_test_ecore_exe_killed_before_exit_event)
 EFL_END_TEST
 #endif
 
+static Eina_Bool
+_exe_ended_cb(void *data, int type EINA_UNUSED, void *event)
+{
+   Ecore_Exe **exe = data;
+   Ecore_Exe_Event_Del *ev = event;
+
+   if (ev->exe != *exe) return ECORE_CALLBACK_PASS_ON;
+   *exe = NULL;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_DONE;
+}
+
+/* A program without a window, which waits for its input, ends when it is
+ * asked to, and its end is reported. */
+static void
+_exe_end_check(void (*end)(Ecore_Exe *exe))
+{
+#ifdef _WIN32
+   const char *cmd = "cmd.exe";
+#else
+   const char *cmd = "cat";
+#endif
+   Ecore_Event_Handler *h;
+   Ecore_Exe *exe;
+
+   h = ecore_event_handler_add(ECORE_EXE_EVENT_DEL, _exe_ended_cb, &exe);
+   exe = ecore_exe_pipe_run(cmd, ECORE_EXE_PIPE_WRITE, NULL);
+   ck_assert_ptr_ne(exe, NULL);
+   end(exe);
+   ecore_main_loop_begin();
+   ck_assert_ptr_eq(exe, NULL);
+   ecore_event_handler_del(h);
+}
+
+EFL_START_TEST(ecore_test_ecore_exe_kill)
+{
+   _exe_end_check(ecore_exe_kill);
+}
+EFL_END_TEST
+
+EFL_START_TEST(ecore_test_ecore_exe_terminate)
+{
+   _exe_end_check(ecore_exe_terminate);
+}
+EFL_END_TEST
+
 // Disabled tests: inner main loops are not supposed to work!
 #if 0
 static Eina_Bool _timer3(void *data EINA_UNUSED)
@@ -252,8 +298,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler)
 
    ecore_main_loop_begin();
 
-   close(comm[0]);
-   close(comm[1]);
+   pipe_close(comm[0]);
+   pipe_close(comm[1]);
 
    fail_if(did == EINA_FALSE);
 
@@ -323,8 +369,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_high_pipe)
    ecore_main_loop_begin();
 
    ecore_timer_del(timer);
-   pipe_close(comm[0]);
-   pipe_close(comm[1]);
+   close(comm[0]);
+   close(comm[1]);
    ck_assert_int_eq(count, 1);
 }
 EFL_END_TEST
@@ -2277,6 +2323,8 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_event);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_flush_before_delivery);
    tcase_add_test(tc, ecore_test_ecore_main_loop_event_del_before_delivery);
+   tcase_add_test(tc, ecore_test_ecore_exe_kill);
+   tcase_add_test(tc, ecore_test_ecore_exe_terminate);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_exe_freed_before_exit_event);
    tcase_add_test(tc, ecore_test_ecore_exe_killed_before_exit_event);

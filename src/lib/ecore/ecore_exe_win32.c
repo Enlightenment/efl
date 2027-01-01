@@ -35,8 +35,6 @@
  * [X] ecore_exe_send fails (race condition ? same problem as above ?)
  */
 
-#define ECORE_EXE_WIN32_TIMEOUT 3000
-
 static int run_pri = NORMAL_PRIORITY_CLASS;
 
 static void
@@ -263,15 +261,6 @@ _ecore_exe_thread_procedure(LPVOID data EINA_UNUSED)
    return 1;
 }
 
-static DWORD __stdcall
-_ecore_exe_exit_process(void *data)
-{
-   UINT *code;
-   code = (UINT *)data;
-   ExitProcess(*code);
-   return 1;
-}
-
 static BOOL CALLBACK
 _ecore_exe_enum_windows_procedure(HWND window,
                                   LPARAM data)
@@ -279,7 +268,6 @@ _ecore_exe_enum_windows_procedure(HWND window,
    Ecore_Exe *obj = (Ecore_Exe *) data;
    Ecore_Exe_Data *exe = efl_data_scope_get(obj, ECORE_EXE_CLASS);
    DWORD thread_id;
-   UINT code = 0;
 
    if (!exe) return EINA_FALSE;
    thread_id = GetWindowThreadProcessId(window, NULL);
@@ -287,39 +275,22 @@ _ecore_exe_enum_windows_procedure(HWND window,
    if (thread_id == exe->thread_id)
      {
         /* Ctrl-C or Ctrl-Break */
-        if (CreateRemoteThread(exe->process, NULL, 0,
-                               (LPTHREAD_START_ROUTINE)_ecore_exe_thread_procedure, NULL,
-                                0, NULL))
-          return EINA_FALSE;
-
-        if ((exe->sig == ECORE_EXE_WIN32_SIGINT) ||
-            (exe->sig == ECORE_EXE_WIN32_SIGQUIT))
-          return EINA_FALSE;
-
-        /* WM_CLOSE message */
-        PostMessage(window, WM_CLOSE, 0, 0);
-        if (WaitForSingleObject(exe->process, ECORE_EXE_WIN32_TIMEOUT) == WAIT_OBJECT_0)
-          return EINA_FALSE;
-
-        /* WM_QUIT message */
-        PostMessage(window, WM_QUIT, 0, 0);
-        if (WaitForSingleObject(exe->process, ECORE_EXE_WIN32_TIMEOUT) == WAIT_OBJECT_0)
-          return EINA_FALSE;
-
-        /* Exit process */
-        if (CreateRemoteThread(exe->process, NULL, 0,
-                               (LPTHREAD_START_ROUTINE)_ecore_exe_exit_process,
-                               &code,
-                               0, NULL))
-          return EINA_FALSE;
-
-        if (exe->sig == ECORE_EXE_WIN32_SIGTERM)
-          return EINA_FALSE;
-
-        TerminateProcess(exe->process, 0);
+        CreateRemoteThread(exe->process, NULL, 0,
+                           (LPTHREAD_START_ROUTINE)_ecore_exe_thread_procedure, NULL,
+                           0, NULL);
         return EINA_FALSE;
      }
    return EINA_TRUE;
+}
+
+static BOOL CALLBACK
+_ecore_exe_window_close_cb(HWND window, LPARAM thread_id)
+{
+   if (GetWindowThreadProcessId(window, NULL) != (DWORD)thread_id) return TRUE;
+
+   PostMessage(window, WM_CLOSE, 0, 0);
+   PostMessage(window, WM_QUIT, 0, 0);
+   return FALSE;
 }
 
 void
@@ -1007,24 +978,17 @@ _impl_ecore_exe_quit(Ecore_Exe *obj, Ecore_Exe_Data *exe)
 }
 
 void
-_impl_ecore_exe_terminate(Ecore_Exe *obj, Ecore_Exe_Data *exe)
+_impl_ecore_exe_terminate(Ecore_Exe *obj EINA_UNUSED, Ecore_Exe_Data *exe)
 {
-/*    CloseHandle(exe->thread); */
-   CloseHandle(exe->process);
-   exe->process = NULL;
-   exe->sig = ECORE_EXE_WIN32_SIGTERM;
-   while (EnumWindows(_ecore_exe_enum_windows_procedure, (LPARAM)obj));
+   /* a console program has no window that could be asked to close */
+   if (EnumWindows(_ecore_exe_window_close_cb, (LPARAM)exe->thread_id))
+     TerminateProcess(exe->process, 0);
 }
 
 void
-_impl_ecore_exe_kill(Ecore_Exe *obj, Ecore_Exe_Data *exe)
+_impl_ecore_exe_kill(Ecore_Exe *obj EINA_UNUSED, Ecore_Exe_Data *exe)
 {
-   CloseHandle(exe->process_thread);
-   exe->process_thread = NULL;
-   CloseHandle(exe->process);
-   exe->process = NULL;
-   exe->sig = ECORE_EXE_WIN32_SIGKILL;
-   while (EnumWindows(_ecore_exe_enum_windows_procedure, (LPARAM)obj));
+   TerminateProcess(exe->process, 0);
 }
 
 void
