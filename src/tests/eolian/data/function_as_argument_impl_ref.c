@@ -1,5 +1,6 @@
 #define EFL_BETA_API_SUPPORT
 #include <Eo.h>
+#include <Efl_Core.h>
 #include "function_as_argument.eo.h"
 
 typedef struct

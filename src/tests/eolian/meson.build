@@ -9,6 +9,7 @@ eolian_test_src = [
 'eolian_generation.c',
 'eolian_generated_future.c',
 'eolian_generated_reflect.c',
+'eolian_generated_impl.c',
 'eolian_suite.c',
 'eolian_suite.h',
 'eolian_static.c'
@@ -34,9 +35,21 @@ foreach eo_file : priv_eo_files
   priv_eo_file_target += _eo_ct[0]
 endforeach
 
+# The implementation is built as it is generated, to check that it compiles.
+generated_impl = custom_target('eolian_gen_generated_impl',
+  input : 'generated_impl.eo',
+  output : ['generated_impl.eo.h', 'generated_impl.eo.c', 'generated_impl.c'],
+  depfile : 'generated_impl.eo.d',
+  command : eolian_gen + [ '-I', meson.current_source_dir(), eolian_include_directories,
+                         '-o', 'h:@OUTPUT0@',
+                         '-o', 'c:@OUTPUT1@',
+                         '-o', 'i:@OUTPUT2@',
+                         '-o', 'D:' + join_paths(meson.current_build_dir(), 'generated_impl.eo.d'),
+                         '-gchiD', '@INPUT@'])
+
 eolian_suite = executable('eolian_suite',
-  eolian_test_src, priv_eo_file_target,
-  dependencies: [eolian, check, eo],
+  eolian_test_src, priv_eo_file_target, generated_impl[0], generated_impl[2],
+  dependencies: [eolian, check, eo, ecore],
   c_args : [
   '-DEOLIAN_GEN="'+eolian_gen_path+'"',
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',

@@ -1,0 +1,8 @@
+class Generated_Impl extends Efl.Object {
+   [[Docs for class Generated_Impl. @since 1.66]]
+   methods {
+      touch {
+         [[A method whose generated implementation does nothing.]]
+      }
+   }
+}

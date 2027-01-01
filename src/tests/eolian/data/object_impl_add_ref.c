@@ -1,5 +1,6 @@
 #define EFL_BETA_API_SUPPORT
 #include <Eo.h>
+#include <Efl_Core.h>
 #include "object_impl.eo.h"
 
 typedef struct

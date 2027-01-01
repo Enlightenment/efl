@@ -1548,8 +1548,10 @@ eo_gen_impl_gen(const Eolian_Class *cl, Eina_Strbuf *buf)
 
    if (!_type_exists("<Eo.h>", buf))
      {
-        printf("generating includes for <Eo.h> and \"%s.eo.h\"...\n", cnamel);
+        printf("generating includes for <Eo.h>, <Efl_Core.h> and \"%s.eo.h\"...\n", cnamel);
         eina_strbuf_append(beg, "#include <Eo.h>\n");
+        /* Eo.h does not define the EAPI that the generated header uses. */
+        eina_strbuf_append(beg, "#include <Efl_Core.h>\n");
         eina_strbuf_append_printf(beg, "#include \"%s.eo.h\"\n\n", cnamel);
      }
 
