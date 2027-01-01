@@ -25,15 +25,12 @@
 # include <malloc.h>
 #endif
 
-#ifdef _WIN32
-# include <evil_private.h> /* pipe */
-#endif
-
 #include <Eina.h>
 #include <Ecore.h>
 
 #include "ecore_suite.h"
 #include "ecore_private.h"
+#include "ecore_test_pipe.h"
 
 #define ECORE_EVENT_CUSTOM_1 1
 #define ECORE_EVENT_CUSTOM_2 2
@@ -250,7 +247,7 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler)
      (comm[0], ECORE_FD_READ, _fd_handler_cb, &did, NULL, NULL);
    fail_if(fd_handler == NULL);
 
-   ret = write(comm[1], &did, 1);
+   ret = pipe_write(comm[1], &did, 1);
    fail_if(ret != 1);
 
    ecore_main_loop_begin();
@@ -326,8 +323,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_high_pipe)
    ecore_main_loop_begin();
 
    ecore_timer_del(timer);
-   close(comm[0]);
-   close(comm[1]);
+   pipe_close(comm[0]);
+   pipe_close(comm[1]);
    ck_assert_int_eq(count, 1);
 }
 EFL_END_TEST
@@ -447,8 +444,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_valid_flags)
    if (fd_handler)
 	   ecore_main_fd_handler_del(fd_handler);
 
-   close(comm[0]);
-   close(comm[1]);
+   pipe_close(comm[0]);
+   pipe_close(comm[1]);
 }
 EFL_END_TEST
 
@@ -468,13 +465,13 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_activate_modify)
 
    ecore_main_fd_handler_active_set(fd_handler, ECORE_FD_READ);
 
-   ret = write(comm[1], "e", 1);
+   ret = pipe_write(comm[1], "e", 1);
    fail_if(ret != 1);
 
    ecore_main_loop_begin();
 
-   close(comm[0]);
-   close(comm[1]);
+   pipe_close(comm[0]);
+   pipe_close(comm[1]);
 
    fail_if(did != EINA_TRUE);
 
@@ -519,8 +516,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_prepare_null_del)
    ecore_job_add(_prepare_null_del_job_cb, &comm[0]);
    ecore_main_loop_begin();
 
-   close(comm[0]);
-   close(comm[1]);
+   pipe_close(comm[0]);
+   pipe_close(comm[1]);
 }
 EFL_END_TEST
 
@@ -576,7 +573,7 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_prepare_del_next)
         ecore_main_fd_handler_prepare_callback_set
           (pdd.fdh[i], _prepare_del_next_cb, &pdd);
      }
-   fail_if(write(comm[2][1], "x", 1) != 1);
+   fail_if(pipe_write(comm[2][1], "x", 1) != 1);
 
    ecore_main_loop_begin();
 
@@ -589,8 +586,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_prepare_del_next)
    ecore_main_fd_handler_del(pdd.fdh[2]);
    for (i = 0; i < 3; i++)
      {
-        close(comm[i][0]);
-        close(comm[i][1]);
+        pipe_close(comm[i][0]);
+        pipe_close(comm[i][1]);
      }
 }
 EFL_END_TEST
@@ -664,7 +661,7 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_prepare_nested)
         ecore_main_fd_handler_prepare_callback_set
           (pnd.fdh[i], _prepare_nested_cb, &pnd);
      }
-   fail_if(write(comm[2][1], "x", 1) != 1);
+   fail_if(pipe_write(comm[2][1], "x", 1) != 1);
 
    ecore_main_loop_begin();
 
@@ -679,8 +676,8 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_prepare_nested)
    ecore_main_fd_handler_del(pnd.fdh[3]);
    for (i = 0; i < 4; i++)
      {
-        close(comm[i][0]);
-        close(comm[i][1]);
+        pipe_close(comm[i][0]);
+        pipe_close(comm[i][1]);
      }
 }
 EFL_END_TEST
