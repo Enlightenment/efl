@@ -5,6 +5,9 @@
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef _WIN32
+# include <winsock2.h>
+#endif
 
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>
@@ -151,6 +154,26 @@ _quit_at_once_main(void *data EINA_UNUSED, const Efl_Event *ev)
    efl_loop_quit(ev->object, eina_value_int_init(0));
 }
 
+#ifdef _WIN32
+# define HANDLE_SCAN_MAX 0x10000
+
+/* The pipes of a thread are sockets here. Nothing lists the sockets of a
+ * process, but handles are small multiples of 4. */
+static int
+_open_descriptors_count(void)
+{
+   SOCKET s;
+   int count = 0;
+
+   for (s = 4; s < HANDLE_SCAN_MAX; s += 4)
+     {
+        int type, len = sizeof(type);
+
+        if (!getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&type, &len)) count++;
+     }
+   return (count > 0) ? count : -1;
+}
+#else
 static int
 _open_descriptors_count(void)
 {
@@ -167,6 +190,7 @@ _open_descriptors_count(void)
    eina_iterator_free(it);
    return count;
 }
+#endif
 
 static void
 _no_stdio_run(void)
