@@ -30,3 +30,9 @@ Eina_Bool bs_data_path_get(char *path, size_t maxlen, const char *subsystem, con
 Eina_Bool bs_mod_get(char *path, size_t maxlen, const char *subsystem, const char *mod_name);
 
 Eina_Bool bs_mod_dir_get(char *path, size_t maxlen, const char *subsystem, const char *mod_name);
+
+/*
+ * Fills the provided buffer with the path to the module of the edje external of
+ * a given name
+ */
+Eina_Bool bs_edje_external_get(char *path, size_t maxlen, const char *name);

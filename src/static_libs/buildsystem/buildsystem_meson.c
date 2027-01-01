@@ -33,6 +33,20 @@ bs_mod_dir_get(char *path, size_t maxlen, const char *subsystem, const char *mod
 }
 
 Eina_Bool
+bs_edje_external_get(char *path, size_t maxlen, const char *name)
+{
+   const char *dir;
+
+   if (!getenv("EFL_RUN_IN_TREE")) return EINA_FALSE;
+
+   // the externals of elementary are the "elm" module
+   dir = !strcmp(name, "elm") ? "elementary" : name;
+   snprintf(path, maxlen, PACKAGE_BUILD_DIR"/src/edje_external/%s/lib%s"MOD_SUFFIX, dir, dir);
+
+   return EINA_TRUE;
+}
+
+Eina_Bool
 bs_binary_get(char *path, size_t maxlen, const char *subsystem, const char *bin_name)
 {
    if (!getenv("EFL_RUN_IN_TREE")) return EINA_FALSE;

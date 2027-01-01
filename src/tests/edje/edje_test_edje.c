@@ -1017,8 +1017,30 @@ EFL_START_TEST(edje_test_mmap_set_null_clears_name)
 }
 EFL_END_TEST
 
+#ifndef EFL_STATIC
+/* A test run in the build tree must not load the externals that happen to be
+ * installed on the system. */
+EFL_START_TEST(edje_test_module_load_in_tree)
+{
+   const Edje_External_Type *type;
+   char *dir;
+
+   fail_unless(edje_module_load("elm"));
+   type = edje_external_type_get("elm/button");
+   fail_if(!type);
+   dir = eina_module_symbol_path_get(type, "");
+   fail_if(!dir);
+   fail_if(!strstr(dir, "edje_external"));
+   free(dir);
+}
+EFL_END_TEST
+#endif
+
 void edje_test_edje(TCase *tc)
 {
+#ifndef EFL_STATIC
+   tcase_add_test(tc, edje_test_module_load_in_tree);
+#endif
    tcase_add_test(tc, edje_test_edje_init);
    tcase_add_test(tc, edje_test_load_simple_layout);
    tcase_add_test(tc, edje_test_edje_load);

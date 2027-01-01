@@ -1,4 +1,5 @@
 #include "edje_private.h"
+#include <buildsystem.h>
 
 Eina_Hash *_registered_modules = NULL;
 Eina_List *_modules_paths = NULL;
@@ -10,6 +11,21 @@ Eina_List *_modules_found = NULL;
 #else
 # define EDJE_MODULE_NAME "module.so"
 #endif
+
+static Eina_Module *
+_edje_module_register(const char *module, const char *file)
+{
+   Eina_Module *em;
+
+   em = eina_module_new(file);
+   if (!em) return NULL;
+
+   if (eina_module_load(em) && eina_hash_add(_registered_modules, module, em))
+     return em;
+
+   eina_module_free(em);
+   return NULL;
+}
 
 EAPI Eina_Bool
 edje_module_load(const char *module)
@@ -24,53 +40,34 @@ _edje_module_handle_load(const char *module)
    const char *path;
    Eina_List *l;
    Eina_Module *em = NULL;
-#ifdef NEED_RUN_IN_TREE
-   Eina_Bool run_in_tree;
-#endif
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(module, NULL);
 
    em = (Eina_Module *)eina_hash_find(_registered_modules, module);
    if (em) return em;
 
-#ifdef NEED_RUN_IN_TREE
-   run_in_tree = !!getenv("EFL_RUN_IN_TREE");
+#if defined(NEED_RUN_IN_TREE) && !defined(EFL_STATIC)
+#if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
+   if (getuid() == geteuid())
+#endif
+     {
+        char tmp[PATH_MAX];
+
+        /* an installed module would bring a second libedje with it */
+        if (bs_edje_external_get(tmp, sizeof(tmp), module))
+          return _edje_module_register(module, tmp);
+     }
 #endif
 
    EINA_LIST_FOREACH(_modules_paths, l, path)
      {
-        char tmp[PATH_MAX] = "";
+        char tmp[PATH_MAX];
 
-#ifdef NEED_RUN_IN_TREE
-#if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
-        if (getuid() == geteuid())
-#endif
-        {
-           if (run_in_tree)
-             {
-                struct stat st;
-                snprintf(tmp, sizeof(tmp), "%s/%s/.libs/%s",
-                         path, module, EDJE_MODULE_NAME);
-                if (stat(tmp, &st) != 0)
-                  tmp[0] = '\0';
-             }
-        }
-#endif
+        snprintf(tmp, sizeof(tmp), "%s/%s/%s/%s",
+                 path, module, MODULE_ARCH, EDJE_MODULE_NAME);
 
-        if (tmp[0] == '\0')
-          snprintf(tmp, sizeof(tmp), "%s/%s/%s/%s",
-                   path, module, MODULE_ARCH, EDJE_MODULE_NAME);
-
-        em = eina_module_new(tmp);
-        if (!em) continue;
-
-        if (!eina_module_load(em))
-          {
-             eina_module_free(em);
-             continue;
-          }
-        if (eina_hash_add(_registered_modules, module, em))
-          return em;
+        em = _edje_module_register(module, tmp);
+        if (em) return em;
      }
 
    return NULL;
@@ -96,24 +93,6 @@ _edje_module_init(void)
    /* No edje module is linked into a full-static EFL, and none is looked
     * for on the disk: loading one fails. */
 #ifndef EFL_STATIC
-#ifdef NEED_RUN_IN_TREE
-#if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
-   if (getuid() == geteuid())
-#endif
-   {
-      if (getenv("EFL_RUN_IN_TREE"))
-        {
-           struct stat st;
-           const char mp[] = PACKAGE_BUILD_DIR "/src/modules/edje";
-           if (stat(mp, &st) == 0)
-             {
-                _modules_paths = eina_list_append(_modules_paths, strdup(mp));
-                return;
-             }
-        }
-   }
-#endif
-
    /* 1. libedje.so/../edje/modules/ */
    paths[0] = eina_module_symbol_path_get(_edje_module_init, "/edje/modules");
    /* 2. PREFIX/edje/modules/ */
