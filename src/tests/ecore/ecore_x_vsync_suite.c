@@ -259,14 +259,31 @@ SUITE_SHUTDOWN(ecore_x_vsync)
    ck_assert_int_eq(ecore_shutdown(), 0);
 }
 
+/* Xvfb writes the number of its display and then the newline with a second
+ * write(), and exits when either fails: keep the pipe open up to the newline */
+static void
+_xvfb_display_read(int fd, char *buf, size_t size)
+{
+   size_t len = 0;
+   ssize_t n;
+
+   while ((len < (size - 1)) && (!memchr(buf, '\n', len)))
+     {
+        n = read(fd, buf + len, size - 1 - len);
+        if (n <= 0) break;
+        len += n;
+     }
+   buf[len] = 0;
+}
+
 /* returns once the server accepts connections. -1 when it does not start, and
  * 0 when it is not installed */
 static pid_t
 _xvfb_start(void)
 {
    char display[16] = ":";
+   char *end;
    int fds[2];
-   ssize_t len;
    pid_t pid;
 
    if (pipe(fds) < 0) return -1;
@@ -289,14 +306,20 @@ _xvfb_start(void)
         _exit(127);
      }
    close(fds[1]);
-   len = (pid > 0) ? read(fds[0], display + 1, sizeof(display) - 2) : -1;
+   if (pid > 0) _xvfb_display_read(fds[0], display + 1, sizeof(display) - 1);
    close(fds[0]);
-   if ((len <= 0) || (display[1] == '!'))
+   end = strchr(display, '\n');
+   if (!end)
      {
-        if (pid > 0) waitpid(pid, NULL, 0);
-        return (len > 0) ? 0 : -1;
+        /* a server still there could be waited for without end */
+        if (pid > 0)
+          {
+             kill(pid, SIGKILL);
+             waitpid(pid, NULL, 0);
+          }
+        return (display[1] == '!') ? 0 : -1;
      }
-   display[strcspn(display, "\n")] = 0;
+   *end = 0;
    setenv("DISPLAY", display, 1);
    return pid;
 }
