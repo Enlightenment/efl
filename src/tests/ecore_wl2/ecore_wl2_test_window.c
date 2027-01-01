@@ -21,6 +21,9 @@ EFL_START_TEST(wl2_window_new)
 
    win = _window_create(disp);
    ck_assert(win != NULL);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -44,6 +47,9 @@ EFL_START_TEST(wl2_window_surface_test)
    ck_assert_int_gt(id, 0);
 
    ck_assert_int_eq(wl_proxy_get_id((struct wl_proxy *)surf), id);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -66,6 +72,9 @@ EFL_START_TEST(wl2_window_rotation)
 
    rot = ecore_wl2_window_rotation_get(win);
    fail_if(rot != 90);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -81,6 +90,9 @@ EFL_START_TEST(wl2_window_display_get)
    ck_assert(win != NULL);
 
    ck_assert(ecore_wl2_window_display_get(win) != NULL);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -100,6 +112,9 @@ EFL_START_TEST(wl2_window_alpha)
 
    alpha = ecore_wl2_window_alpha_get(win);
    fail_if(alpha != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -119,6 +134,9 @@ EFL_START_TEST(wl2_window_floating_mode)
 
    f = ecore_wl2_window_floating_mode_get(win);
    fail_if(f != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -138,6 +156,9 @@ EFL_START_TEST(wl2_window_focus_skip)
 
    skip = ecore_wl2_window_focus_skip_get(win);
    fail_if(skip != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -157,6 +178,9 @@ EFL_START_TEST(wl2_window_fullscreen)
 
    full = ecore_wl2_window_fullscreen_get(win);
    fail_if(full != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -176,6 +200,9 @@ EFL_START_TEST(wl2_window_maximize)
 
    m = ecore_wl2_window_maximized_get(win);
    fail_if(m != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -195,6 +222,9 @@ EFL_START_TEST(wl2_window_preferred_rot)
 
    rot = ecore_wl2_window_preferred_rotation_get(win);
    fail_if(rot != 90);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -214,6 +244,9 @@ EFL_START_TEST(wl2_window_rotation_app)
 
    r = ecore_wl2_window_rotation_app_get(win);
    fail_if(r != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -233,6 +266,9 @@ EFL_START_TEST(wl2_wm_window_rotation_app)
 
    r = ecore_wl2_window_wm_rotation_supported_get(win);
    fail_if(r != EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -256,6 +292,9 @@ EFL_START_TEST(wl2_window_geometry)
    fail_if(y != 10);
    fail_if(w != 100);
    fail_if(h != 100);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -275,6 +314,9 @@ EFL_START_TEST(wl2_window_type)
 
    type = ecore_wl2_window_type_get(win);
    fail_if(type != ECORE_WL2_WINDOW_TYPE_TOPLEVEL);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -357,6 +399,8 @@ EFL_START_TEST(wl2_window_activated)
    ecore_main_loop_begin();
 
    _term_egl(td);
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -388,6 +432,9 @@ EFL_START_TEST(wl2_window_aspect)
    fail_if(w != 1);
    fail_if(h != 1);
    fail_if(aspect != 3);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -407,6 +454,9 @@ EFL_START_TEST(wl2_window_title)
    title = ecore_wl2_window_title_get(win);
 
    fail_if(strcmp(title, "TEST"));
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -426,6 +476,9 @@ EFL_START_TEST(wl2_window_class)
    class = ecore_wl2_window_class_get(win);
 
    fail_if(strcmp(class, "TEST"));
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -454,6 +507,8 @@ EFL_START_TEST(wl2_window_available_rotation)
    fail_if(ret_count != 2);
 
    free(ret_rots);
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -473,6 +528,9 @@ EFL_START_TEST(wl2_window_role)
    role = ecore_wl2_window_role_get(win);
 
    fail_if(strcmp(role, "TEST"));
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -495,6 +553,9 @@ EFL_START_TEST(wl2_window_input_region)
    fail_if(y != 10);
    fail_if(w != 100);
    fail_if(h != 100);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -517,6 +578,9 @@ EFL_START_TEST(wl2_window_opaque_region)
    fail_if(y != 10);
    fail_if(w != 100);
    fail_if(h != 100);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -550,6 +614,8 @@ EFL_START_TEST(wl2_window_popup_input)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -604,6 +670,8 @@ EFL_START_TEST(wl2_window_commit)
    //Check if the frame callback was called properly by ecore_wl2_window_commit().
    fail_if(td->frame_callback_count == 0);
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -666,6 +734,8 @@ EFL_START_TEST(wl2_window_frame_callback)
    fail_if(td->frame_callback_count != 1);
    fail_if(td->frame_callback_handler != NULL);
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -703,6 +773,7 @@ EFL_START_TEST(wl2_window_free)
    //Check the returned window with freed window.
    fail_if(td->win == t_win);
 
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -747,6 +818,8 @@ EFL_START_TEST(wl2_window_hide)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -779,6 +852,8 @@ EFL_START_TEST(wl2_window_shell_surface_exists)
    //window_show function will create shell surface. then checks it.
    fail_if(ecore_wl2_window_shell_surface_exists(td->win) == EINA_FALSE);
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -822,6 +897,8 @@ EFL_START_TEST(wl2_window_show)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -881,6 +958,8 @@ EFL_START_TEST(wl2_window_update_begin)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -900,6 +979,9 @@ EFL_START_TEST(wl2_window_move)
    //FIXME: Need some discussion about how to validate this API in TC.
    ecore_wl2_window_move(NULL, NULL);
    ecore_wl2_window_move(win, NULL);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -917,6 +999,9 @@ EFL_START_TEST(wl2_window_resize)
    //FIXME: Need some discussion about how to validate this API in TC.
    ecore_wl2_window_resize(NULL, NULL, 0);
    ecore_wl2_window_resize(win, NULL, 0);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -934,6 +1019,9 @@ EFL_START_TEST(wl2_window_resizing_get)
 
    ret = ecore_wl2_window_resizing_get(win);
    fail_if (ret == EINA_TRUE);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -953,6 +1041,9 @@ EFL_START_TEST(wl2_window_output_find)
    output = ecore_wl2_window_output_find(win);
    output = ecore_wl2_window_output_find(NULL);
    fail_if (output != NULL);
+
+   ecore_wl2_window_free(win);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 

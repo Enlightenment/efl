@@ -22,6 +22,7 @@ EFL_START_TEST(wl2_input_seat_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -46,6 +47,7 @@ EFL_START_TEST(wl2_input_seat_id_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -67,6 +69,7 @@ EFL_START_TEST(wl2_input_display_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -90,6 +93,7 @@ EFL_START_TEST(wl2_input_keymap_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -111,6 +115,7 @@ EFL_START_TEST(wl2_input_name_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -162,6 +167,8 @@ EFL_START_TEST(wl2_input_seat_capabilities)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 
@@ -194,6 +201,7 @@ EFL_START_TEST(wl2_input_pointer_xy)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -224,6 +232,7 @@ EFL_START_TEST(wl2_input_keyboard_repeat)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -251,6 +260,7 @@ EFL_START_TEST(wl2_input_cursor_from_name_set)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -278,6 +288,7 @@ EFL_START_TEST(wl2_input_pointer_set)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
