@@ -111,10 +111,12 @@ _unescape(const char *s)
    return args;
 }
 
+/* A shell gives back what this is given, without anything of it expanded.
+ * https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html */
 static char *
 _escape(const char *s)
 {
-   Eina_Bool need_quote = EINA_FALSE;
+   Eina_Bool need_quote = !*s;
    const char *p;
    char *s2 = malloc((strlen(s) * 2) + 1 + 2), *d;
 
@@ -140,9 +142,13 @@ _escape(const char *s)
            case '}':
            case '>':
            case '<':
+           case '*':
+           case '?':
+           case '~':
            case '\n':
            case '\r':
            case '\t':
+           case '\v':
            case ' ':
              need_quote = EINA_TRUE;
            default:
@@ -161,8 +167,9 @@ _escape(const char *s)
         switch (*p)
           {
            case '\\':
-           case '\'':
            case '\"':
+           case '$':
+           case '`':
              *d = '\\';
              d++;
              EINA_FALLTHROUGH

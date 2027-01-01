@@ -270,8 +270,8 @@ _argument_append(Eina_Strbuf *line, const char *arg, const char *to_quote)
 }
 
 /* Takes the next argument of a shell-style command, EINA_FALSE after the last.
- * A backslash only escapes quotes, blanks and itself, so that the usual paths
- * do not need to be escaped. */
+ * A backslash only escapes what it has to, so that the usual paths do not need
+ * to be escaped. */
 static Eina_Bool
 _argument_next(const char **command, Eina_Strbuf *arg)
 {
@@ -285,7 +285,7 @@ _argument_next(const char **command, Eina_Strbuf *arg)
    for (; *s; s++)
      {
         if ((*s == '\\') && (quote != '\'') && (s[1]) &&
-            strchr(quote ? "\\\"'" : "\\\"' \t", s[1]))
+            strchr(quote ? "\\\"$`" : "\\\"' \t", s[1]))
           {
              s++;
              eina_strbuf_append_char(arg, *s);

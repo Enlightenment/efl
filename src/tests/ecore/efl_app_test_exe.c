@@ -306,7 +306,8 @@ EFL_START_TEST(efl_exe_test_arguments)
      {
         "plain", "two words", "a \"quoted\" word", "back\\slash",
         "ends with one \\", "\\\\host\\a share\\", "quote after \\\"",
-        "a&b|c<d>e;f", "(x)"
+        "a&b|c<d>e;f", "(x)", "it's", "100%", "$HOME", "$(echo ran)", "`echo ran`",
+        "\\$HOME", "*", "?", "~", "#", "", "last"
      };
 
    _exe_arguments_check(arguments, EINA_C_ARRAY_LENGTH(arguments));
@@ -494,15 +495,6 @@ EFL_START_TEST(efl_exe_test_in_a_thread)
 EFL_END_TEST
 
 #ifdef _WIN32
-/* A shell would keep a backslash in front of the apostrophe. */
-EFL_START_TEST(efl_exe_test_argument_with_apostrophe)
-{
-   const char *arguments[] = { "it's", "100%" };
-
-   _exe_arguments_check(arguments, EINA_C_ARRAY_LENGTH(arguments));
-}
-EFL_END_TEST
-
 /* Paths are written with backslashes here, and do not have to double them. */
 EFL_START_TEST(efl_exe_test_string_with_backslashes)
 {
@@ -620,7 +612,6 @@ efl_app_test_efl_exe(TCase *tc)
    tcase_add_test(tc, efl_exe_test_input_outlives_the_exe);
    tcase_add_test(tc, efl_exe_test_in_a_thread);
 #ifdef _WIN32
-   tcase_add_test(tc, efl_exe_test_argument_with_apostrophe);
    tcase_add_test(tc, efl_exe_test_string_with_backslashes);
    tcase_add_test(tc, efl_exe_test_batch_file_refuses_quotes);
    tcase_add_test(tc, efl_exe_test_missing_program);
