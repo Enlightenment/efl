@@ -333,10 +333,35 @@ EFL_START_TEST(efreet_test_efreet_cache_mime_answer_outlives_reload)
 }
 EFL_END_TEST
 
+/* Only the globs are in the cache: a file has a type without it, which is how
+ * it is until efreetd has built it for the first time. */
+EFL_START_TEST(efreet_test_efreet_cache_mime_without_cache)
+{
+   Eina_Tmpstr *cache = _private_cache_enter();
+   char path[PATH_MAX];
+   FILE *f;
+
+   ck_assert(efreet_mime_init());
+   ck_assert_ptr_eq(efreet_mime_globs_type_get("file.txt"), NULL);
+
+   snprintf(path, sizeof(path), "%s/file", cache);
+   ck_assert_ptr_eq(efreet_mime_type_get(path), NULL);
+   f = fopen(path, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   fclose(f);
+   ck_assert_str_eq(efreet_mime_type_get(path), "application/octet-stream");
+   ck_assert_str_eq(efreet_mime_type_get(cache), "inode/directory");
+
+   efreet_mime_shutdown();
+   _private_cache_leave(cache);
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
    tcase_add_test(tc, efreet_test_efreet_cache_mime_answer_outlives_reload);
+   tcase_add_test(tc, efreet_test_efreet_cache_mime_without_cache);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);

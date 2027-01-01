@@ -445,7 +445,6 @@ efreet_mime_type_get(const char *file)
    const char *type = NULL;
 
    EINA_SAFETY_ON_NULL_RETURN_VAL(file, NULL);
-   if (!mimedb_ptr) return NULL;
 
    if ((type = efreet_mime_special_check(file)))
      return type;
