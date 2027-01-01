@@ -15,6 +15,7 @@
 # include <sys/wait.h>
 # include <pthread.h>
 # ifdef __linux__
+#  include <dirent.h>
 #  include <sys/syscall.h>
 # endif
 #endif
@@ -1968,6 +1969,85 @@ EFL_START_TEST(ecore_test_ecore_thread_failed_start_recycles_worker)
    ck_assert(_scenario_in_child(_scenario_failed_start_recycles_worker, 20.0));
 }
 EFL_END_TEST
+
+#ifdef __linux__
+static int
+_process_threads_count(void)
+{
+   DIR *dir = opendir("/proc/self/task");
+   struct dirent *entry;
+   int count = 0;
+
+   if (!dir) return -1;
+   while ((entry = readdir(dir)))
+     {
+        if (entry->d_name[0] != '.') count++;
+     }
+   closedir(dir);
+   return count;
+}
+
+/* The worker of the first job is gone, but the main loop has run neither the
+ * end of that job nor the join of the worker: a start that fails runs both,
+ * and the join takes the lock of the queues. */
+static Eina_Bool
+_unjoined_worker_check(Eina_Bool feedback)
+{
+   Ecore_Thread *failed;
+   struct rlimit saved;
+   int threads, i;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   threads = _process_threads_count();
+   if (!ecore_thread_run(_thread_noop, _thread_count_end,
+                         _thread_count_cancel, NULL))
+     return EINA_FALSE;
+   for (i = 0; (i < 4000) && (_process_threads_count() != threads); i++)
+     {
+        usleep(1000);
+     }
+   if ((_process_threads_count() != threads) || _jobs_ended) return EINA_FALSE;
+
+   if (!_nproc_limit_set(&saved))
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_unjoined_worker: "
+                "skipped, RLIMIT_NPROC does not stop this user from starting "
+                "a thread: run it as non-root\n");
+        return EINA_TRUE;
+     }
+   if (feedback)
+     failed = ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                        _thread_count_cancel, NULL, EINA_FALSE);
+   else
+     failed = ecore_thread_run(_thread_noop, _thread_count_end,
+                               _thread_count_cancel, NULL);
+   setrlimit(RLIMIT_NPROC, &saved);
+   return !failed && (_jobs_ended == 1) && (_jobs_cancelled == 1);
+}
+
+static Eina_Bool
+_scenario_failed_start_unjoined_worker(void)
+{
+   return _unjoined_worker_check(EINA_FALSE);
+}
+
+static Eina_Bool
+_scenario_failed_start_feedback_unjoined_worker(void)
+{
+   return _unjoined_worker_check(EINA_TRUE);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_failed_start_unjoined_worker)
+{
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_unjoined_worker, 10.0),
+                 "ecore_thread_run(): hung, or ended or cancelled the job wrongly");
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_feedback_unjoined_worker,
+                                    10.0),
+                 "ecore_thread_feedback_run(): hung, or ended or cancelled the job wrongly");
+}
+EFL_END_TEST
+#endif
 #endif
 #endif
 
@@ -2027,6 +2107,9 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_leaves_stuck_direct_job_wakes_early);
    tcase_add_test(tc, ecore_test_ecore_thread_fork_in_feedback_post);
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_recycles_worker);
+#  ifdef __linux__
+   tcase_add_test(tc, ecore_test_ecore_thread_failed_start_unjoined_worker);
+#  endif
 # endif
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);

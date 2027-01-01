@@ -885,9 +885,15 @@ retry:
         eina_threads_shutdown();
         return (Ecore_Thread *)work;
      }
-   if (!tried)
+   /* Join the workers that left and try again. The lock is let go: the
+    * joins and the callbacks of the user take it. A worker could then take
+    * the job and have its end run by this flush, freeing it under the
+    * caller: only flush when none is left. */
+   if (!tried && (_ecore_thread_count == 0))
      {
+        SLKU(_ecore_pending_job_threads_mutex);
         _ecore_main_call_flush();
+        SLKL(_ecore_pending_job_threads_mutex);
         tried = EINA_TRUE;
         goto retry;
      }
@@ -1180,9 +1186,11 @@ retry:
         eina_threads_shutdown();
         return (Ecore_Thread *)worker;
      }
-   if (!tried)
+   if (!tried && (_ecore_thread_count == 0))
      {
+        SLKU(_ecore_pending_job_threads_mutex);
         _ecore_main_call_flush();
+        SLKL(_ecore_pending_job_threads_mutex);
         tried = EINA_TRUE;
         goto retry;
      }
