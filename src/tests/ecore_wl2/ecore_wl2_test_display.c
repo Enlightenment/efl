@@ -57,6 +57,8 @@ EFL_START_TEST(wl2_display_connect)
 
    disp = _display_connect();
    ck_assert(disp != NULL);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -79,6 +81,8 @@ EFL_START_TEST(wl2_display_registry_get)
    ck_assert(disp != NULL);
 
    ck_assert(ecore_wl2_display_registry_get(disp) != NULL);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -92,6 +96,8 @@ EFL_START_TEST(wl2_display_shm_get)
 
    shm = ecore_wl2_display_shm_get(disp);
    ck_assert(shm != NULL);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -105,6 +111,8 @@ EFL_START_TEST(wl2_display_dmabuf_get)
 
    dma = ecore_wl2_display_dmabuf_get(disp);
    ck_assert(dma != NULL);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -128,6 +136,7 @@ EFL_START_TEST(wl2_display_globals_get)
      }
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -142,6 +151,8 @@ EFL_START_TEST(wl2_display_screen_size_get)
    ecore_wl2_display_screen_size_get(disp, &w, &h);
    ck_assert_int_ne(w, 0);
    ck_assert_int_ne(h, 0);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -157,6 +168,7 @@ EFL_START_TEST(wl2_display_inputs_get)
    ck_assert(itr != NULL);
 
    eina_iterator_free(itr);
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -170,6 +182,8 @@ EFL_START_TEST(wl2_display_compositor_version_get)
 
    ver = ecore_wl2_display_compositor_version_get(disp);
    ck_assert_int_ne(ver, 0);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -223,6 +237,8 @@ EFL_START_TEST(wl2_display_input_find)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
@@ -239,6 +255,8 @@ EFL_START_TEST(wl2_display_flush)
    //FIXME: Ambiguous way to check with code to make sure flushing was successful.
    //       We might think it's being verified by another TC that actually draws to the screen buffer ...
    ecore_wl2_display_flush(disp);
+
+   ecore_wl2_display_disconnect(disp);
 }
 EFL_END_TEST
 
@@ -280,6 +298,8 @@ EFL_START_TEST(wl2_display_sync_is_done)
 
    ecore_main_loop_begin();
 
+   ecore_wl2_window_free(td->win);
+   ecore_wl2_display_disconnect(td->display);
    ecore_wl2_shutdown();
    free(td);
 }
