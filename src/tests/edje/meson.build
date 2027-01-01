@@ -6,6 +6,7 @@ edje_suite_src = [
   'edje_suite.h',
   'edje_test_container.c',
   'edje_test_edje.c',
+  'edje_test_external.c',
   'edje_test_features.c',
   'edje_test_observer.c',
   'edje_test_part.c',
@@ -22,7 +23,7 @@ edje_suite_src = [
 
 edje_suite = executable('edje_suite',
   edje_suite_src, edje_vg_model_src, themes,
-  dependencies: [check, eina, eet, ecore_evas, edje, efreet,
+  dependencies: [check, eina, eet, ecore_evas, edje, efreet, elementary,
                  # edje_private.h, for the vector tree model
                  ecore_file, ecore_input, ecore_imf, ecore_imf_evas, embryo, eio, lua],
   include_directories : config_dir,

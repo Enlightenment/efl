@@ -1,0 +1,15 @@
+externals {
+   external: "elm";
+}
+collections {
+   group { "button";
+      parts {
+         rect { "r"; }
+         part { "widget";
+            type: EXTERNAL;
+            source: "elm/button";
+            desc { "default"; }
+         }
+      }
+   }
+}

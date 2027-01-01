@@ -8,6 +8,7 @@
 int _elm_ext_log_dom = -1;
 
 static int init_count = 0;
+static Ecore_Timer *release_timer = NULL;
 
 void
 external_elm_init(void)
@@ -18,8 +19,29 @@ external_elm_init(void)
    init_count++;
    DBG("elm_real_init\n");
    if (init_count > 1) return;
+   if (release_timer)
+     {
+        /* the reference of the last widget is still there */
+        ecore_timer_del(release_timer);
+        release_timer = NULL;
+        return;
+     }
    ecore_app_args_get(&argc, &argv);
    elm_init(argc, argv);
+}
+
+static Eina_Bool
+_external_elm_release_cb(void *data EINA_UNUSED)
+{
+   release_timer = NULL;
+   /* The last reference on edje can be the one elementary holds, and dropping
+    * it unloads this module: leave that to a job running code of libedje. The
+    * job calls it through a cast: a wrapper here would be unloaded with the
+    * module. */
+   edje_init();
+   elm_shutdown();
+   ecore_job_add((Ecore_Cb)edje_shutdown, NULL);
+   return ECORE_CALLBACK_CANCEL;
 }
 
 static void
@@ -28,7 +50,20 @@ external_elm_shutdown(void)
    init_count--;
    DBG("elm_real_shutdown\n");
    if (init_count > 0) return;
+   /* elm_init() returns the new count: above 2, somebody else holds elementary
+    * and giving our reference back does not shut it down. */
+   if (elm_init(0, NULL) > 2)
+     {
+        elm_shutdown();
+        elm_shutdown();
+        return;
+     }
    elm_shutdown();
+   /* The real shutdown iterates the main loop, which must not happen from the
+    * destructor of an object. Not from a job either: a job is an ecore event,
+    * and ecore dispatches an event again when its handler iterates the loop. A
+    * timer can become a job once that is fixed in ecore. */
+   release_timer = ecore_timer_add(0.0, _external_elm_release_cb, NULL);
 }
 
 void
@@ -333,6 +368,9 @@ elm_mod_init(void)
 static void
 elm_mod_shutdown(void)
 {
+   /* only an elm_shutdown() too many from the application leaves it pending */
+   if (release_timer) ecore_timer_del(release_timer);
+   release_timer = NULL;
    edje_external_type_array_unregister(elm_external_types);
    if (_elm_ext_log_dom >= 0) eina_log_domain_unregister(_elm_ext_log_dom);
    _elm_ext_log_dom = -1;
