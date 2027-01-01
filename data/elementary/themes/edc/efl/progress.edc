@@ -270,6 +270,7 @@ group { name: "efl/progressbar/horizontal";
          signal: "efl,state,fraction"; source: "efl";
          action:  STATE_SET "default" 0.0;
          target: "efl.text.status";
+         target: "fract_clip";
          after: "pulse-stop";
       }
       program { name: "eflpulse-stop";
@@ -630,6 +631,7 @@ group { name: "efl/progressbar/vertical";
          signal: "efl,state,fraction"; source: "efl";
          action:  STATE_SET "default" 0.0;
          target: "efl.text.status";
+         target: "fract_clip";
          after: "pulse-stop";
       }
       program { name: "eflpulse-stop";
@@ -844,6 +846,12 @@ group { name: "efl/progressbar/horizontal:bare";
          target: "pulse";
          after: "pulse0";
       }
+      program { name: "fraction";
+         signal: "efl,state,fraction"; source: "efl";
+         action:  STATE_SET "default" 0.0;
+         target: "fract_clip";
+         after: "pulse-stop";
+      }
       program { name: "eflpulse-stop";
          signal: "efl,state,pulse,stop"; source: "efl";
          action: ACTION_STOP;
@@ -1009,6 +1017,12 @@ group { name: "efl/progressbar/vertical:bare";
          transition: SINUSOIDAL 0.8;
          target: "pulse";
          after: "pulse0";
+      }
+      program { name: "fraction";
+         signal: "efl,state,fraction"; source: "efl";
+         action:  STATE_SET "default" 0.0;
+         target: "fract_clip";
+         after: "pulse-stop";
       }
       program { name: "eflpulse-stop";
          signal: "efl,state,pulse,stop"; source: "efl";

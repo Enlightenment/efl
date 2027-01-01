@@ -269,6 +269,7 @@ group { name: "elm/progressbar/horizontal/default";
          signal: "elm,state,fraction"; source: "elm";
          action:  STATE_SET "default" 0.0;
          target: "elm.text.status";
+         target: "fract_clip";
          after: "pulse-stop";
       }
       program { name: "elmpulse-stop";
@@ -628,6 +629,7 @@ group { name: "elm/progressbar/vertical/default";
          signal: "elm,state,fraction"; source: "elm";
          action:  STATE_SET "default" 0.0;
          target: "elm.text.status";
+         target: "fract_clip";
          after: "pulse-stop";
       }
       program { name: "elmpulse-stop";
@@ -841,6 +843,12 @@ group { name: "elm/progressbar/horizontal/bare";
          target: "pulse";
          after: "pulse0";
       }
+      program { name: "fraction";
+         signal: "elm,state,fraction"; source: "elm";
+         action:  STATE_SET "default" 0.0;
+         target: "fract_clip";
+         after: "pulse-stop";
+      }
       program { name: "elmpulse-stop";
          signal: "elm,state,pulse,stop"; source: "elm";
          action: ACTION_STOP;
@@ -1003,6 +1011,12 @@ group { name: "elm/progressbar/vertical/bare";
          transition: SINUSOIDAL 0.8;
          target: "pulse";
          after: "pulse0";
+      }
+      program { name: "fraction";
+         signal: "elm,state,fraction"; source: "elm";
+         action:  STATE_SET "default" 0.0;
+         target: "fract_clip";
+         after: "pulse-stop";
       }
       program { name: "elmpulse-stop";
          signal: "elm,state,pulse,stop"; source: "elm";

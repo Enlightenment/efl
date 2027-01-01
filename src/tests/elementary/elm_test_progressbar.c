@@ -69,10 +69,54 @@ EFL_START_TEST(elm_progressbar_unit_format_get_n)
 }
 EFL_END_TEST
 
+static const char *
+_fraction_bar_state_get(Evas_Object *progressbar)
+{
+   Evas_Object *edje = elm_layout_edje_get(progressbar);
+
+   edje_object_message_signal_process(edje);
+   return edje_object_part_state_get(edje, "fract_clip", NULL);
+}
+
+/* Stopping the animation stays in pulse mode, where there is no value to
+   show. Only leaving the mode brings the bar of the value back. */
+EFL_START_TEST(elm_progressbar_leave_pulse_mode)
+{
+   const char *styles[] = { "default", "bare" };
+   Evas_Object *win, *progressbar;
+   unsigned int i;
+   Eina_Bool horizontal;
+
+   win = win_add(NULL, "progressbar", ELM_WIN_BASIC);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(styles); i++)
+     {
+        for (horizontal = EINA_FALSE; horizontal <= EINA_TRUE; horizontal++)
+          {
+             progressbar = elm_progressbar_add(win);
+             elm_progressbar_horizontal_set(progressbar, horizontal);
+             ck_assert(elm_object_style_set(progressbar, styles[i]));
+             ck_assert_str_eq(_fraction_bar_state_get(progressbar), "default");
+
+             elm_progressbar_pulse_set(progressbar, EINA_TRUE);
+             elm_progressbar_pulse(progressbar, EINA_TRUE);
+             ck_assert_str_eq(_fraction_bar_state_get(progressbar), "pulse");
+
+             elm_progressbar_pulse(progressbar, EINA_FALSE);
+             ck_assert_str_eq(_fraction_bar_state_get(progressbar), "pulse");
+
+             elm_progressbar_pulse_set(progressbar, EINA_FALSE);
+             ck_assert_str_eq(_fraction_bar_state_get(progressbar), "default");
+          }
+     }
+}
+EFL_END_TEST
+
 void elm_test_progressbar(TCase *tc)
 {
    tcase_add_test(tc, elm_progressbar_legacy_type_check);
    tcase_add_test(tc, elm_progressbar_custom_unit_check);
    tcase_add_test(tc, elm_atspi_role_get);
    tcase_add_test(tc, elm_progressbar_unit_format_get_n);
+   tcase_add_test(tc, elm_progressbar_leave_pulse_mode);
 }

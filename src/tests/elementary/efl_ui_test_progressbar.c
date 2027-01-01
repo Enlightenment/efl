@@ -3,6 +3,7 @@
 #endif
 
 #include <Efl_Ui.h>
+#include <Elementary.h>
 #include "efl_ui_suite.h"
 
 static Eo *win, *pb;
@@ -42,10 +43,47 @@ EFL_START_TEST(pb_value_while_constructed)
 }
 EFL_END_TEST
 
+static const char *
+_fraction_bar_state_get(Eo *bar)
+{
+   Evas_Object *edje = elm_layout_edje_get(bar);
+
+   edje_object_message_signal_process(edje);
+   return edje_object_part_state_get(edje, "fract_clip", NULL);
+}
+
+/* A value given after the infinite mode shows again. */
+EFL_START_TEST(pb_value_after_infinite_mode)
+{
+   const char *styles[] = { NULL, "bare" };
+   Efl_Ui_Layout_Orientation orientations[] =
+     { EFL_UI_LAYOUT_ORIENTATION_HORIZONTAL, EFL_UI_LAYOUT_ORIENTATION_VERTICAL };
+   unsigned int i, j;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(styles); i++)
+     {
+        for (j = 0; j < EINA_C_ARRAY_LENGTH(orientations); j++)
+          {
+             Eo *bar = efl_add(EFL_UI_PROGRESSBAR_CLASS, win,
+                               efl_ui_widget_style_set(efl_added, styles[i]),
+                               efl_ui_layout_orientation_set(efl_added, orientations[j]));
+
+             efl_ui_progressbar_infinite_mode_set(bar, EINA_TRUE);
+             ck_assert_str_eq(_fraction_bar_state_get(bar), "pulse");
+
+             efl_ui_progressbar_infinite_mode_set(bar, EINA_FALSE);
+             efl_ui_range_value_set(bar, 0.5);
+             ck_assert_str_eq(_fraction_bar_state_get(bar), "default");
+          }
+     }
+}
+EFL_END_TEST
+
 void efl_ui_test_progressbar(TCase *tc)
 {
    tcase_add_checked_fixture(tc, check_setup, NULL);
    tcase_add_test(tc, pb_text);
    tcase_add_test(tc, pb_progress_label);
    tcase_add_test(tc, pb_value_while_constructed);
+   tcase_add_test(tc, pb_value_after_infinite_mode);
 }
