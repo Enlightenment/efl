@@ -17,12 +17,14 @@
 #include <fcntl.h>
 
 #ifndef O_CLOEXEC
+# ifdef _WIN32
+#  define O_CLOEXEC O_NOINHERIT
+# else
 /* If a platform doesn't define O_CLOEXEC, then use 0 as we'll "| 0"
  * and "& ~0", which have no effect.
- *
- * This should be the case on _WIN32.
  */
-#define O_CLOEXEC (0)
+#  define O_CLOEXEC (0)
+# endif
 #endif
 
 /* Windows changes the ends of lines in a file that is not opened as binary. */

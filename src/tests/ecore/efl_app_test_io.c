@@ -8,6 +8,9 @@
 #include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+# include <evil_private.h> /* fcntl */
+#endif
 #include "efl_app_suite.h"
 #include "../efl_check.h"
 
@@ -318,6 +321,36 @@ EFL_START_TEST(efl_io_test_file_keeps_bytes)
 }
 EFL_END_TEST
 
+/* A program that is started keeps a file open that it inherits: it only gets
+ * the ones that are meant for it. */
+EFL_START_TEST(efl_io_test_file_close_on_exec)
+{
+   Eo *file;
+   Eina_Tmpstr *path = NULL;
+   int fd;
+
+   fd = eina_file_mkstemp("efl_io_close_on_exec_XXXXXX", &path);
+   ck_assert_int_ge(fd, 0);
+   close(fd);
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  efl_file_set(efl_added, path));
+   ck_assert_ptr_ne(file, NULL);
+   ck_assert_int_eq(fcntl(efl_loop_fd_file_get(file), F_GETFD), FD_CLOEXEC);
+   efl_del(file);
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  efl_file_set(efl_added, path),
+                  efl_io_closer_close_on_exec_set(efl_added, EINA_FALSE));
+   ck_assert_ptr_ne(file, NULL);
+   ck_assert_int_eq(fcntl(efl_loop_fd_file_get(file), F_GETFD), 0);
+   efl_del(file);
+
+   unlink(path);
+   eina_tmpstr_del(path);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_io(TCase *tc)
 {
@@ -330,4 +363,5 @@ efl_app_test_efl_io(TCase *tc)
    tcase_add_test(tc, efl_io_test_file_create_new);
    tcase_add_test(tc, efl_io_test_file_not_mapped_twice);
    tcase_add_test(tc, efl_io_test_file_keeps_bytes);
+   tcase_add_test(tc, efl_io_test_file_close_on_exec);
 }
