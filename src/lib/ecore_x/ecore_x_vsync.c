@@ -485,8 +485,6 @@ _drm_tick_core(void *data EINA_UNUSED, Ecore_Thread *thread)
         D("VSYNC:    @%1.5f tick = %i\n", ecore_time_get(), tick);
         if (tick == -1)
           {
-             eina_thread_queue_free(thq);
-             thq = NULL;
              __atomic_store_n(&drm_thread, NULL, __ATOMIC_RELEASE);
              return;
           }
@@ -1003,8 +1001,13 @@ _drm_shutdown(void)
         if (drm_thread)
           {
              ERR("the thread of the vsync did not end");
+             /* it still reads the queue, which therefore leaks */
              return;
           }
+        /* not for the thread to free: it can read the -1 while
+         * eina_thread_queue_send_done() still uses the queue */
+        eina_thread_queue_free(thq);
+        thq = NULL;
      }
    close(drm_fd);
    drm_fd = -1;

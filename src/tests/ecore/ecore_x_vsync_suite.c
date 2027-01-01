@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -170,6 +171,64 @@ EFL_START_TEST(ecore_x_vsync_thread_ends_with_x)
 }
 EFL_END_TEST
 
+/* set in the thread whose sem_post() calls are to be slow */
+static __thread Eina_Bool _post_slowly = EINA_FALSE;
+static int _posting = 0;
+static int _slow_posts = 0;
+static int _queue_frees = 0;
+static int _queue_frees_while_posting = 0;
+
+/* Eina wakes the reader of a queue with this. Holding the sender here lets the
+ * vsync thread do all it does with a message before the send of it returns. */
+int
+sem_post(sem_t *sem)
+{
+   static int (*real)(sem_t *sem) = NULL;
+   int ret, i;
+
+   if (!real) real = (int (*)(sem_t *))dlsym(RTLD_NEXT, "sem_post");
+   if (!_post_slowly) return real(sem);
+
+   __atomic_store_n(&_posting, 1, __ATOMIC_SEQ_CST);
+   ret = real(sem);
+   /* the thread only leaves on the last message */
+   for (i = 0; (i < 500) && _vsync_thread_exists(); i++)
+     {
+        usleep(1000);
+     }
+   _slow_posts++;
+   __atomic_store_n(&_posting, 0, __ATOMIC_SEQ_CST);
+   return ret;
+}
+
+void
+eina_thread_queue_free(Eina_Thread_Queue *thq)
+{
+   static void (*real)(Eina_Thread_Queue *thq) = NULL;
+
+   if (!real) real = (void (*)(Eina_Thread_Queue *))dlsym(RTLD_NEXT, "eina_thread_queue_free");
+   __atomic_add_fetch(&_queue_frees, 1, __ATOMIC_SEQ_CST);
+   if (__atomic_load_n(&_posting, __ATOMIC_SEQ_CST))
+     __atomic_add_fetch(&_queue_frees_while_posting, 1, __ATOMIC_SEQ_CST);
+   real(thq);
+}
+
+/* eina_thread_queue_free() is not to be called while the queue is sent on */
+EFL_START_TEST(ecore_x_vsync_queue_outlives_its_sends)
+{
+   fake_drm_other_master_set(0);
+   _vsync_start();
+   ck_assert(_vsync_thread_wait(EINA_TRUE));
+   _post_slowly = EINA_TRUE;
+   ecore_x_shutdown();
+   _post_slowly = EINA_FALSE;
+   ck_assert(_vsync_thread_wait(EINA_FALSE));
+   ck_assert_int_gt(_slow_posts, 0);
+   ck_assert_int_gt(_queue_frees, 0);
+   ck_assert_int_eq(_queue_frees_while_posting, 0);
+}
+EFL_END_TEST
+
 static void
 ecore_x_vsync_test_master(TCase *tc)
 {
@@ -181,6 +240,7 @@ static void
 ecore_x_vsync_test_shutdown(TCase *tc)
 {
    tcase_add_test(tc, ecore_x_vsync_thread_ends_with_x);
+   tcase_add_test(tc, ecore_x_vsync_queue_outlives_its_sends);
 }
 
 static const Efl_Test_Case etc[] = {
