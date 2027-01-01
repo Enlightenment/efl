@@ -5,14 +5,11 @@
 #include <stdio.h>
 #include <unistd.h>
 
-#ifdef _WIN32
-# include <evil_private.h> /* pipe */
-#endif
-
 #include <Eina.h>
 #include <Ecore.h>
 
 #include "ecore_suite.h"
+#include "ecore_test_pipe.h"
 
 #define DEBUG 0
 
@@ -661,7 +658,7 @@ EFL_START_TEST(ecore_test_ecore_thread_eina_thread_queue_t7)
      {
         char buf;
 
-        if (read(p[0], &buf, 1) != 1)
+        if (pipe_read(p[0], &buf, 1) != 1)
           if (DEBUG) printf("Error reading from pipe\n");
         msg = eina_thread_queue_wait(thq1, &ref);
         if (msg)
@@ -675,8 +672,40 @@ EFL_START_TEST(ecore_test_ecore_thread_eina_thread_queue_t7)
    if (DEBUG) printf("msg fd ok\n");
    ecore_thread_wait(eth1, 0.1);
    eina_thread_queue_free(thq1);
-   close(p[0]);
-   close(p[1]);
+   pipe_close(p[0]);
+   pipe_close(p[1]);
+}
+EFL_END_TEST
+
+/* The descriptor may be any that write() takes, not only the end of a pipe. */
+EFL_START_TEST(ecore_test_ecore_thread_eina_thread_queue_fd_file)
+{
+   Eina_Tmpstr *path = NULL;
+   void *ref;
+   int fd, i;
+
+   thq1 = eina_thread_queue_new();
+   ck_assert_ptr_ne(thq1, NULL);
+   fd = eina_file_mkstemp("ecore_thread_queue_XXXXXX", &path);
+   ck_assert_int_ge(fd, 0);
+   eina_thread_queue_fd_set(thq1, fd);
+
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert_ptr_ne(eina_thread_queue_send(thq1, sizeof(Msg7), &ref), NULL);
+        eina_thread_queue_send_done(thq1, ref);
+     }
+   ck_assert_int_eq(lseek(fd, 0, SEEK_CUR), 3);
+
+   for (i = 0; i < 3; i++)
+     {
+        ck_assert_ptr_ne(eina_thread_queue_wait(thq1, &ref), NULL);
+        eina_thread_queue_wait_done(thq1, ref);
+     }
+   eina_thread_queue_free(thq1);
+   close(fd);
+   unlink(path);
+   eina_tmpstr_del(path);
 }
 EFL_END_TEST
 
@@ -861,4 +890,5 @@ void ecore_test_ecore_thread_eina_thread_queue2(TCase *tc EINA_UNUSED)
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t5);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t6);
    tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_t7);
+   tcase_add_test(tc, ecore_test_ecore_thread_eina_thread_queue_fd_file);
 }

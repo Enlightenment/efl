@@ -3,6 +3,9 @@
 #endif
 
 #include <unistd.h>
+#ifdef _WIN32
+# include <winsock2.h>
+#endif
 #include "Eina.h"
 #include "eina_thread_queue.h"
 #include "eina_safety_checks.h"
@@ -539,6 +542,20 @@ eina_thread_queue_send(Eina_Thread_Queue *thq, int size, void **allocref)
    return msg;
 }
 
+static Eina_Bool
+_eina_thread_queue_fd_wake(int fd)
+{
+   char dummy = 0;
+
+#ifdef _WIN32
+   /* pipe() gives sockets on Windows, which write() does not take. Anything
+    * else is a descriptor of the C runtime, which send() does not take. */
+   if (send(fd, &dummy, 1, 0) == 1) return EINA_TRUE;
+   if (WSAGetLastError() != WSAENOTSOCK) return EINA_FALSE;
+#endif
+   return write(fd, &dummy, 1) == 1;
+}
+
 EINA_API void
 eina_thread_queue_send_done(Eina_Thread_Queue *thq, void *allocref)
 {
@@ -557,12 +574,8 @@ eina_thread_queue_send_done(Eina_Thread_Queue *thq, void *allocref)
              eina_thread_queue_send_done(thq->parent, ref);
           }
      }
-   if (thq->fd >= 0)
-     {
-        char dummy = 0;
-        if (write(thq->fd, &dummy, 1) != 1)
-          ERR("Eina Threadqueue write to fd %i failed", thq->fd);
-     }
+   if ((thq->fd >= 0) && !_eina_thread_queue_fd_wake(thq->fd))
+     ERR("Eina Threadqueue write to fd %i failed", thq->fd);
 }
 
 EINA_API void *
