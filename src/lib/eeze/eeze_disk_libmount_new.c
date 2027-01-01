@@ -75,14 +75,14 @@ _eeze_mount_tab_parse(const char *filename)
    if (mnt_table_set_parser_errcb(tab, _eeze_mount_tab_parse_errcb))
      {
         ERR("Alloc!");
-        mnt_free_table(tab);
+        mnt_unref_table(tab);
         return NULL;
      }
 
    if (!mnt_table_parse_file(tab, filename))
      return tab;
 
-   mnt_free_table(tab);
+   mnt_unref_table(tab);
    return NULL;
 }
 
@@ -103,23 +103,23 @@ _eeze_mount_tab_watcher(void *data, Ecore_File_Monitor *mon EINA_UNUSED, Ecore_F
         goto error;
      }
 
-   mnt_free_table(bak);
+   mnt_unref_table(bak);
    if (data)
      {
-        mnt_free_cache(_eeze_mount_mtab_cache);
+        mnt_unref_cache(_eeze_mount_mtab_cache);
         _eeze_mount_mtab_cache = mnt_new_cache();
         mnt_table_set_cache(_eeze_mount_mtab, _eeze_mount_mtab_cache);
      }
    else
      {
-        mnt_free_cache(_eeze_mount_fstab_cache);
+        mnt_unref_cache(_eeze_mount_fstab_cache);
         _eeze_mount_fstab_cache = mnt_new_cache();
         mnt_table_set_cache(_eeze_mount_fstab, _eeze_mount_fstab_cache);
      }
    return;
 
 error:
-   mnt_free_table(_eeze_mount_mtab);
+   mnt_unref_table(_eeze_mount_mtab);
    _eeze_mount_mtab = bak;
 }
 
@@ -222,14 +222,14 @@ _eeze_mount_fdh(void *d EINA_UNUSED, Ecore_Fd_Handler *fdh EINA_UNUSED)
           }
      }
 
-   mnt_free_cache(_eeze_mount_mtab_cache);
+   mnt_unref_cache(_eeze_mount_mtab_cache);
    _eeze_mount_mtab_cache = mnt_new_cache();
    mnt_table_set_cache(_eeze_mount_mtab, _eeze_mount_mtab_cache);
-   mnt_free_table(_eeze_mount_mtab);
+   mnt_unref_table(_eeze_mount_mtab);
    _eeze_mount_mtab = tb_new;
    return ECORE_CALLBACK_RENEW;
 err:
-   if (tb_new) mnt_free_table(tb_new);
+   if (tb_new) mnt_unref_table(tb_new);
    if (itr) mnt_free_iter(itr);
    if (diff) mnt_free_tabdiff(diff);
    return ECORE_CALLBACK_RENEW;
@@ -253,15 +253,15 @@ eeze_libmount_shutdown(void)
 {
    if (_eeze_mount_fstab)
      {
-        mnt_free_table(_eeze_mount_fstab);
-        mnt_free_cache(_eeze_mount_fstab_cache);
+        mnt_unref_table(_eeze_mount_fstab);
+        mnt_unref_cache(_eeze_mount_fstab_cache);
         _eeze_mount_fstab = NULL;
         _eeze_mount_fstab_cache = NULL;
      }
    if (_eeze_mount_mtab)
      {
-        mnt_free_table(_eeze_mount_mtab);
-        mnt_free_cache(_eeze_mount_mtab_cache);
+        mnt_unref_table(_eeze_mount_mtab);
+        mnt_unref_cache(_eeze_mount_mtab_cache);
        _eeze_mount_mtab = NULL;
        _eeze_mount_mtab_cache = NULL;
      }
@@ -426,12 +426,12 @@ eeze_mount_tabs_watch(void)
    bak = _eeze_mount_tab_parse("/proc/self/mountinfo");
    EINA_SAFETY_ON_NULL_GOTO(bak, error);
 
-   mnt_free_table(_eeze_mount_mtab);
+   mnt_unref_table(_eeze_mount_mtab);
    _eeze_mount_mtab = bak;
    bak = _eeze_mount_tab_parse("/etc/fstab");
    EINA_SAFETY_ON_NULL_GOTO(bak, error);
 
-   mnt_free_table(_eeze_mount_fstab);
+   mnt_unref_table(_eeze_mount_fstab);
    _eeze_mount_fstab = bak;
 
    _eeze_mount_mtab_cache = mnt_new_cache();
@@ -459,7 +459,7 @@ error:
    else
      {
         ERR("Could not parse /etc/fstab!");
-        mnt_free_table(_eeze_mount_mtab);
+        mnt_unref_table(_eeze_mount_mtab);
      }
    _eeze_mount_mtab = _eeze_mount_fstab = NULL;
    return EINA_FALSE;
@@ -492,8 +492,8 @@ eeze_mount_mtab_scan(void)
      goto error;
    if (_eeze_mount_mtab)
      {
-        mnt_free_table(_eeze_mount_mtab);
-        mnt_free_cache(_eeze_mount_mtab_cache);
+        mnt_unref_table(_eeze_mount_mtab);
+        mnt_unref_cache(_eeze_mount_mtab_cache);
      }
    _eeze_mount_mtab = bak;
    _eeze_mount_mtab_cache = mnt_new_cache();
@@ -517,8 +517,8 @@ eeze_mount_fstab_scan(void)
      goto error;
    if (_eeze_mount_fstab)
      {
-        mnt_free_table(_eeze_mount_fstab);
-        mnt_free_cache(_eeze_mount_fstab_cache);
+        mnt_unref_table(_eeze_mount_fstab);
+        mnt_unref_cache(_eeze_mount_fstab_cache);
      }
    _eeze_mount_fstab = bak;
    _eeze_mount_fstab_cache = mnt_new_cache();
