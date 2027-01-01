@@ -771,7 +771,7 @@ struct _Reorder
 {
    unsigned int events, reorders, counts;
    unsigned int moved[64];
-   unsigned int len;
+   unsigned int index, len;
 };
 
 static void
@@ -786,7 +786,7 @@ _reorder_batch(void *data, const Efl_Event *ev)
 
    heard->reorders++;
    ck_assert_uint_eq(EINA_SLICE_COUNT(*steps, Efl_Model_Children_Step), 1);
-   ck_assert_uint_eq(step->index, 0);
+   heard->index = step->index;
    heard->len = EINA_SLICE_COUNT(step->moved, unsigned int);
    ck_assert_uint_le(heard->len, EINA_C_ARRAY_LENGTH(heard->moved));
    memcpy(heard->moved, step->moved.mem, step->moved.len);
@@ -813,10 +813,15 @@ _moved_check(const Names *before, const Names *after, const Reorder *heard)
 {
    unsigned int i;
 
-   ck_assert_uint_eq(heard->len, before->count);
-   for (i = 0; i < heard->len; i++)
+   ck_assert_uint_eq(after->count, before->count);
+   ck_assert_uint_le(heard->index + heard->len, before->count);
+   for (i = 0; i < before->count; i++)
      {
-        ck_assert_str_eq(after->name[heard->moved[i]], before->name[i]);
+        unsigned int now = i;
+
+        if ((i >= heard->index) && (i < (heard->index + heard->len)))
+          now = heard->moved[i - heard->index];
+        ck_assert_str_eq(after->name[now], before->name[i]);
      }
 }
 
