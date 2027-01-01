@@ -521,6 +521,62 @@ EFL_START_TEST(ecore_test_ecore_file_mv_existing)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   const char *name;
+   Eina_Bool created;
+} Monitor_Watch;
+
+static void
+_monitor_created_cb(void *data, Ecore_File_Monitor *em EINA_UNUSED,
+                    Ecore_File_Event event, const char *path)
+{
+   Monitor_Watch *watch = data;
+
+   if (event != ECORE_FILE_EVENT_CREATED_FILE) return;
+   ck_assert_str_eq(ecore_file_file_get(path), watch->name);
+   watch->created = EINA_TRUE;
+   ecore_main_loop_quit();
+}
+
+static void
+_monitor_unexpected_cb(void *data EINA_UNUSED, Ecore_File_Monitor *em EINA_UNUSED,
+                       Ecore_File_Event event EINA_UNUSED, const char *path)
+{
+   ck_abort_msg("event for %s after the monitor was deleted", path);
+}
+
+/* A deleted monitor is not told about what happens later, and another one on
+ * the same directory gets the exact name of the file. */
+EFL_START_TEST(ecore_test_ecore_file_monitor_after_del)
+{
+   Ecore_File_Monitor *mon;
+   Monitor_Watch watch = { "created", EINA_FALSE };
+   char *dir;
+   char path[PATH_MAX];
+
+   ck_assert_int_eq(ecore_file_init(), 1);
+   dir = get_tmp_dir();
+   ck_assert_ptr_ne(dir, NULL);
+
+   mon = ecore_file_monitor_add(dir, _monitor_unexpected_cb, NULL);
+   ck_assert_ptr_ne(mon, NULL);
+   ecore_file_monitor_del(mon);
+   mon = ecore_file_monitor_add(dir, _monitor_created_cb, &watch);
+   ck_assert_ptr_ne(mon, NULL);
+
+   snprintf(path, sizeof(path), "%s/%s", dir, watch.name);
+   _writeToFile(path, "text");
+   ecore_main_loop_begin();
+   ck_assert(watch.created);
+
+   ecore_file_monitor_del(mon);
+   ck_assert(ecore_file_recursive_rm(dir));
+   free(dir);
+   ck_assert_int_eq(ecore_file_shutdown(), 0);
+}
+EFL_END_TEST
+
 EFL_START_TEST(ecore_test_ecore_file_monitor)
 {
    Ecore_File_Monitor *mon;
@@ -808,6 +864,7 @@ void ecore_test_ecore_file(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_file_operations);
    tcase_add_test(tc, ecore_test_ecore_file_mv_existing);
    tcase_add_test(tc, ecore_test_ecore_file_monitor);
+   tcase_add_test(tc, ecore_test_ecore_file_monitor_after_del);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_file_monitor_fork_reset);
    tcase_add_test(tc, ecore_test_ecore_file_monitor_fork_reset_no_inotify);

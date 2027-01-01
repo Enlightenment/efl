@@ -59,7 +59,8 @@ _ecore_file_monitor_win32_data_new(Ecore_File_Monitor *monitor, int type)
    md->handle = CreateFile(monitor->path,
                            FILE_LIST_DIRECTORY,
                            FILE_SHARE_READ |
-                           FILE_SHARE_WRITE,
+                           FILE_SHARE_WRITE |
+                           FILE_SHARE_DELETE,
                            NULL,
                            OPEN_EXISTING,
                            FILE_FLAG_BACKUP_SEMANTICS |
@@ -118,8 +119,14 @@ _ecore_file_monitor_win32_data_new(Ecore_File_Monitor *monitor, int type)
 static void
 _ecore_file_monitor_win32_data_free(Ecore_File_Monitor_Win32_Data *md)
 {
+   DWORD size;
+
    if (!md) return;
 
+   ecore_main_win32_handler_del(md->h);
+   /* the system writes to md until the pending read is over */
+   CancelIoEx(md->handle, &md->overlapped);
+   GetOverlappedResult(md->handle, &md->overlapped, &size, TRUE);
    CloseHandle(md->event);
    CloseHandle (md->handle);
    free (md);
@@ -154,7 +161,7 @@ _ecore_file_monitor_win32_cb(void *data, Ecore_Win32_Handler *wh EINA_UNUSED)
         return 0;
 
       memcpy(wname, fni->FileName, fni->FileNameLength);
-      wname[fni->FileNameLength]='\0';
+      wname[fni->FileNameLength / sizeof(wchar_t)] = '\0';
       name = evil_wchar_to_char(wname);
       free(wname);
       if (!name)
@@ -296,6 +303,8 @@ ecore_file_monitor_backend_del(Ecore_File_Monitor *em)
 
    if (!em)
      return;
+
+   _monitors = ECORE_FILE_MONITOR(eina_inlist_remove(EINA_INLIST_GET(_monitors), EINA_INLIST_GET(em)));
 
    m = ECORE_FILE_MONITOR_WIN32(em);
    _ecore_file_monitor_win32_data_free(m->dir);
