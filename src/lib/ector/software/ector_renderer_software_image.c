@@ -41,14 +41,6 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
    if (!pd->image->buffer || !pd->surface->rasterizer->fill_data.raster_buffer)
      return EINA_FALSE;
 
-   Eina_Matrix3 m;
-   double m11, m12, m21, m22, m31, m32;
-   int image_w, image_h;
-   ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
-
-   double px[4] = {0, image_w, 0, image_w};
-   double py[4] = {0, 0, image_h, image_h};
-
    //Only use alpha color
    pd->opacity = pd->base->color.a;
    /*ector_software_rasterizer_color_set(pd->surface->rasterizer,
@@ -57,14 +49,19 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
      pd->base->color.b,
      pd->base->color.a);*/
 
-   if (!pd->base->m)
-     {
-        eina_matrix3_identity(&m);
-        eina_matrix3_scale(&m, (double)pd->surface->rasterizer->fill_data.raster_buffer->generic->w / (double)image_w,
-                           (double)pd->surface->rasterizer->fill_data.raster_buffer->generic->h / (double)image_h);
-     }
-   else
-     eina_matrix3_copy(&m, pd->base->m);
+   // Without a transformation, the image is stretched over what is drawn, whose
+   // size is only known by who draws.
+   if (!pd->base->m) return EINA_TRUE;
+
+   Eina_Matrix3 m;
+   double m11, m12, m21, m22, m31, m32;
+   int image_w, image_h;
+   ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
+
+   double px[4] = {0, image_w, 0, image_w};
+   double py[4] = {0, 0, image_h, image_h};
+
+   eina_matrix3_copy(&m, pd->base->m);
    eina_matrix3_values_get(&m, &m11, &m12, NULL,
                            &m21, &m22, NULL,
                            &m31, &m32, NULL);
@@ -90,6 +87,7 @@ _ector_renderer_software_image_ector_renderer_prepare(Eo *obj,
 // Draws the pixels of @p area, the image being at @p x, @p y.
 static void
 _image_area_draw(Ector_Renderer_Software_Image_Data *pd,
+                 const Eina_Matrix3 *inv_m,
                  const Eina_Rectangle *area, int x, int y,
                  unsigned int mul_col)
 {
@@ -105,7 +103,7 @@ _image_area_draw(Ector_Renderer_Software_Image_Data *pd,
    dst_buf = pd->surface->rasterizer->fill_data.raster_buffer->pixels.u32;
    src_buf = bpd->pixels.u32;
 
-   eina_matrix3_values_get(&pd->inv_m, &im11, &im12, NULL,
+   eina_matrix3_values_get(inv_m, &im11, &im12, NULL,
                                        &im21, &im22, NULL,
                                        &im31, &im32, NULL);
 
@@ -148,6 +146,7 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
 {
    Eina_Rectangle whole, area, *clip, bounds;
    Eina_Array_Iterator it;
+   Eina_Matrix3 inv_m;
    unsigned int i;
    int x = 0, y = 0;
 
@@ -157,30 +156,39 @@ _ector_renderer_software_image_ector_renderer_draw(Eo *obj EINA_UNUSED,
    if (pd->opacity == 0)
      return EINA_TRUE;
 
-   // Without a transformation, the image is stretched over what is drawn.
+   EINA_RECTANGLE_SET(&bounds, 0, 0,
+                      pd->surface->rasterizer->fill_data.raster_buffer->generic->w,
+                      pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
    if (pd->base->m)
      {
         x = (int)pd->base->origin.x - pd->surface->x;
         y = (int)pd->base->origin.y - pd->surface->y;
+        eina_matrix3_copy(&inv_m, &pd->inv_m);
+        EINA_RECTANGLE_SET(&whole, pd->boundary.x1 + x, pd->boundary.y1 + y,
+                           pd->boundary.x2 - pd->boundary.x1,
+                           pd->boundary.y2 - pd->boundary.y1);
      }
+   else
+     {
+        int image_w, image_h;
 
-   EINA_RECTANGLE_SET(&whole, pd->boundary.x1 + x, pd->boundary.y1 + y,
-                      pd->boundary.x2 - pd->boundary.x1,
-                      pd->boundary.y2 - pd->boundary.y1);
-   EINA_RECTANGLE_SET(&bounds, 0, 0,
-                      pd->surface->rasterizer->fill_data.raster_buffer->generic->w,
-                      pd->surface->rasterizer->fill_data.raster_buffer->generic->h);
+        if (eina_rectangle_is_empty(&bounds)) return EINA_TRUE;
+        ector_buffer_size_get(pd->image->buffer, &image_w, &image_h);
+        eina_matrix3_identity(&inv_m);
+        eina_matrix3_scale(&inv_m, (double)image_w / bounds.w, (double)image_h / bounds.h);
+        whole = bounds;
+     }
    if (!eina_rectangle_intersection(&whole, &bounds)) return EINA_TRUE;
 
    if (!clips)
-     _image_area_draw(pd, &whole, x, y, mul_col);
+     _image_area_draw(pd, &inv_m, &whole, x, y, mul_col);
    else
      {
         EINA_ARRAY_ITER_NEXT(clips, i, clip, it)
           {
              area = *clip;
              if (eina_rectangle_intersection(&area, &whole))
-               _image_area_draw(pd, &area, x, y, mul_col);
+               _image_area_draw(pd, &inv_m, &area, x, y, mul_col);
           }
      }
 

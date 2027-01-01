@@ -3577,6 +3577,42 @@ EFL_START_TEST(evas_vg_mask_contains_what_it_masks)
 }
 EFL_END_TEST
 
+// An image without transformation is stretched over what is drawn, whatever was
+// drawn before.
+EFL_START_TEST(evas_vg_image_is_stretched_over_what_is_drawn)
+{
+   static unsigned int red[64 * 64];
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *image;
+   unsigned int *frame;
+   int i;
+
+   for (i = 0; i < 64 * 64; i++)
+     {
+        red[i] = 0xffff0000;
+     }
+
+   _black_background_add(e);
+   vg = evas_object_vg_add(e);
+   evas_object_geometry_set(vg, 16, 16, 64, 64);
+   evas_object_show(vg);
+   root = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, vg);
+   _mask_rect_add(root, 0, 0, 48, 48);
+   image = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, root);
+   efl_canvas_vg_image_data_set(image, red, EINA_SIZE2D(64, 64));
+   efl_gfx_color_set(image, 255, 255, 255, 255);
+   efl_canvas_vg_object_root_node_set(vg, root);
+
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(20 * 128) + 20], 0xffff0000);
+   ck_assert_uint_eq(frame[(60 * 128) + 60], 0xffff0000);
+   ck_assert_uint_eq(frame[(72 * 128) + 72], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 // An image without transformation is stretched over what is drawn, also in a
 // mask outside of the tree: that area must then not shrink to the object.
 EFL_START_TEST(evas_vg_stretched_image_in_a_mask)
@@ -4142,6 +4178,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_mask_stack_loop);
    tcase_add_test(tc, evas_vg_mask_contains_what_it_masks);
    tcase_add_test(tc, evas_vg_stretched_image_in_a_mask);
+   tcase_add_test(tc, evas_vg_image_is_stretched_over_what_is_drawn);
 #ifdef BUILD_VG_LOADER_JSON
    tcase_add_test(tc, evas_vg_json_gradient_stops_are_loaded);
    tcase_add_test(tc, evas_vg_json_dash_is_in_the_path);
