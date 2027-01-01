@@ -50,10 +50,10 @@ fcntl(int fd, int cmd, ...)
 
 	if (GetHandleInformation(h, &flag))
           {
-             if (flag == HANDLE_FLAG_INHERIT)
-               return FD_CLOEXEC;
+             if (flag & HANDLE_FLAG_INHERIT)
+               return 0;
 
-             return 0;
+             return FD_CLOEXEC;
           }
 
 	return -1;
@@ -62,18 +62,16 @@ fcntl(int fd, int cmd, ...)
    if (cmd == F_SETFD)
      {
         HANDLE  h;
-        long flag;
+        int flag;
 
         h = _is_socket(fd) ? (HANDLE)(uintptr_t)fd : (HANDLE)_get_osfhandle(fd);
         if (h == INVALID_HANDLE_VALUE)
           return -1;
 
-        flag = va_arg(va, long);
-        if (flag == FD_CLOEXEC)
-          {
-             if (SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0))
-               return 0;
-          }
+        flag = va_arg(va, int);
+        if (SetHandleInformation(h, HANDLE_FLAG_INHERIT,
+                                 (flag & FD_CLOEXEC) ? 0 : HANDLE_FLAG_INHERIT))
+          return 0;
      }
    else if (cmd == F_GETFL)
      {
