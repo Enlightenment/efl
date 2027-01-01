@@ -9,6 +9,7 @@
 #include <Ecore.h>
 
 #include "ecore_private.h"
+#include "efl_thread_private.h"
 
 #include <unistd.h>
 #include <fcntl.h>
@@ -35,10 +36,10 @@ _efl_appthread_efl_object_constructor(Eo *obj, Efl_Appthread_Data *pd)
 EOLIAN static void
 _efl_appthread_efl_object_destructor(Eo *obj, Efl_Appthread_Data *pd)
 {
-   if (pd->fd.in >= 0) close(pd->fd.in);
-   if (pd->fd.out >= 0) close(pd->fd.out);
-   if (pd->ctrl.in >= 0) close(pd->ctrl.in);
-   if (pd->ctrl.out >= 0) close(pd->ctrl.out);
+   if (pd->fd.in >= 0) _pipe_close(pd->fd.in);
+   if (pd->fd.out >= 0) _pipe_close(pd->fd.out);
+   if (pd->ctrl.in >= 0) _pipe_close(pd->ctrl.in);
+   if (pd->ctrl.out >= 0) _pipe_close(pd->ctrl.out);
    pd->fd.in_handler = NULL;
    pd->fd.out_handler = NULL;
    pd->ctrl.in_handler = NULL;
@@ -57,8 +58,8 @@ _efl_appthread_efl_io_closer_close(Eo *obj, Efl_Appthread_Data *pd)
    efl_io_writer_can_write_set(obj, EINA_FALSE);
    efl_io_reader_can_read_set(obj, EINA_FALSE);
    efl_io_reader_eos_set(obj, EINA_TRUE);
-   if (pd->fd.in >= 0) close(pd->fd.in);
-   if (pd->fd.out >= 0) close(pd->fd.out);
+   if (pd->fd.in >= 0) _pipe_close(pd->fd.in);
+   if (pd->fd.out >= 0) _pipe_close(pd->fd.out);
    if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
    if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
    pd->fd.in = -1;
@@ -112,7 +113,7 @@ _efl_appthread_efl_io_reader_read(Eo *obj, Efl_Appthread_Data *pd, Eina_Rw_Slice
    do
      {
         errno = 0;
-        r = read(pd->fd.out, rw_slice->mem, rw_slice->len);
+        r = _pipe_read(pd->fd.out, rw_slice->mem, rw_slice->len);
         if (r == -1)
           {
              if (errno == EINTR) continue;
@@ -126,7 +127,7 @@ _efl_appthread_efl_io_reader_read(Eo *obj, Efl_Appthread_Data *pd, Eina_Rw_Slice
      {
         efl_io_reader_can_read_set(obj, EINA_FALSE);
         efl_io_reader_eos_set(obj, EINA_TRUE);
-        close(pd->fd.out);
+        _pipe_close(pd->fd.out);
         pd->fd.out = -1;
         efl_del(pd->fd.out_handler);
         pd->fd.out_handler = NULL;
@@ -136,7 +137,7 @@ _efl_appthread_efl_io_reader_read(Eo *obj, Efl_Appthread_Data *pd, Eina_Rw_Slice
 err:
    if ((pd->fd.out != -1) && (errno != EAGAIN))
      {
-        close(pd->fd.out);
+        _pipe_close(pd->fd.out);
         pd->fd.out = -1;
         efl_del(pd->fd.out_handler);
         pd->fd.out_handler = NULL;
@@ -198,7 +199,7 @@ _efl_appthread_efl_io_writer_write(Eo *obj, Efl_Appthread_Data *pd, Eina_Slice *
    do
      {
         errno = 0;
-        r = write(pd->fd.in, slice->mem, slice->len);
+        r = _pipe_write(pd->fd.in, slice->mem, slice->len);
         if (r == -1)
           {
              if (errno == EINTR) continue;
@@ -218,7 +219,7 @@ _efl_appthread_efl_io_writer_write(Eo *obj, Efl_Appthread_Data *pd, Eina_Slice *
      efl_io_writer_can_write_set(obj, EINA_FALSE);
    if (r == 0)
      {
-        close(pd->fd.in);
+        _pipe_close(pd->fd.in);
         pd->fd.in = -1;
         efl_del(pd->fd.in_handler);
         pd->fd.in_handler = NULL;
@@ -228,7 +229,7 @@ _efl_appthread_efl_io_writer_write(Eo *obj, Efl_Appthread_Data *pd, Eina_Slice *
 err:
    if ((pd->fd.in != -1) && (errno != EAGAIN))
      {
-        close(pd->fd.in);
+        _pipe_close(pd->fd.in);
         pd->fd.in = -1;
         efl_del(pd->fd.in_handler);
         pd->fd.in_handler = NULL;

@@ -186,6 +186,7 @@ ecore_src = files([
   'ecore_exe.c',
   'ecore_exe_private.h',
   'ecore_private.h',
+  'efl_thread_private.h',
   'ecore_internal.h',
   'ecore_main_common.h',
   'efl_exe.c',

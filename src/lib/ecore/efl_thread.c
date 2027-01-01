@@ -6,13 +6,10 @@
 #define EFL_IO_WRITER_PROTECTED 1
 #define EFL_IO_CLOSER_PROTECTED 1
 
-#ifdef _WIN32
-# include <winsock2.h>
-# include <evil_private.h> /* pipe fcntl */
-#endif
 #include <Ecore.h>
 
 #include "ecore_private.h"
+#include "efl_thread_private.h"
 
 #include <unistd.h>
 #include <fcntl.h>
@@ -21,43 +18,6 @@
 #define MY_CLASS EFL_THREAD_CLASS
 
 #define APPTHREAD_CLASS EFL_APPTHREAD_CLASS
-
-#ifdef _WIN32
-/* pipe() gives sockets on Windows: read(), write() and close() do not take
- * them, and their errors are not in errno. */
-static ssize_t
-_pipe_result(int ret)
-{
-   if (ret != SOCKET_ERROR) return ret;
-
-   switch (WSAGetLastError())
-     {
-      case WSAEWOULDBLOCK:
-        errno = EAGAIN;
-        break;
-      case WSAECONNABORTED:
-      case WSAECONNRESET:
-      case WSAESHUTDOWN:
-        errno = EPIPE;
-        break;
-      case WSAENOTSOCK:
-        errno = EBADF;
-        break;
-      default:
-        errno = EINVAL;
-        break;
-     }
-   return -1;
-}
-
-# define _pipe_read(fd, buffer, size)  _pipe_result(recv((fd), (char *)(buffer), size, 0))
-# define _pipe_write(fd, buffer, size) _pipe_result(send((fd), (const char *)(buffer), size, 0))
-# define _pipe_close(fd)               closesocket(fd)
-#else
-# define _pipe_read(fd, buffer, size)  read((fd), buffer, size)
-# define _pipe_write(fd, buffer, size) write((fd), buffer, size)
-# define _pipe_close(fd)               close(fd)
-#endif
 
 typedef struct
 {
