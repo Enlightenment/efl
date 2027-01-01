@@ -4,6 +4,10 @@
 # include <config.h>
 #endif
 
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#endif
+
 #include <Eo.h>
 #include <Eio.h>
 #include <Ecore.h>

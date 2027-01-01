@@ -524,6 +524,40 @@ EFL_START_TEST(ecore_test_ecore_file_mv_existing)
 }
 EFL_END_TEST
 
+/* A file somebody reads is replaced too, and the reader keeps what it mapped. */
+EFL_START_TEST(ecore_test_ecore_file_mv_over_open_file)
+{
+   char *src, *dst;
+   Eina_File *file;
+   const char *map;
+
+   ck_assert_int_eq(ecore_file_init(), 1);
+   src = get_tmp_file();
+   dst = get_tmp_file();
+   ck_assert_ptr_ne(src, NULL);
+   ck_assert_ptr_ne(dst, NULL);
+
+   _writeToFile(src, "moved");
+   _writeToFile(dst, "old");
+   file = eina_file_open(dst, EINA_FALSE);
+   ck_assert_ptr_ne(file, NULL);
+   map = eina_file_map_all(file, EINA_FILE_POPULATE);
+   ck_assert_ptr_ne(map, NULL);
+
+   ck_assert(ecore_file_mv(src, dst));
+   ck_assert(!ecore_file_exists(src));
+   ck_assert_int_eq(ecore_file_size(dst), strlen("moved") + 1);
+   ck_assert(!strncmp(map, "old", strlen("old")));
+
+   eina_file_map_free(file, (void *)map);
+   eina_file_close(file);
+   ck_assert(ecore_file_remove(dst));
+   free(src);
+   free(dst);
+   ck_assert_int_eq(ecore_file_shutdown(), 0);
+}
+EFL_END_TEST
+
 typedef struct
 {
    const char *name;
@@ -866,6 +900,7 @@ void ecore_test_ecore_file(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_file_init);
    tcase_add_test(tc, ecore_test_ecore_file_operations);
    tcase_add_test(tc, ecore_test_ecore_file_mv_existing);
+   tcase_add_test(tc, ecore_test_ecore_file_mv_over_open_file);
    tcase_add_test(tc, ecore_test_ecore_file_monitor);
    tcase_add_test(tc, ecore_test_ecore_file_monitor_after_del);
 #ifndef _WIN32

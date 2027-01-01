@@ -8,7 +8,9 @@
 #include <unistd.h>
 #include <signal.h>
 #include <sys/stat.h>
-#ifndef _WIN32
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#else
 # include <sys/wait.h>
 # include <utime.h>
 #endif
