@@ -2048,6 +2048,156 @@ EFL_START_TEST(ecore_test_ecore_thread_failed_start_unjoined_worker)
 }
 EFL_END_TEST
 #endif
+
+static int _cancel_pending = 0;
+
+static void
+_cancel_asks_pending(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _jobs_cancelled++;
+   _cancel_pending += ecore_thread_pending_get();
+   _cancel_pending += ecore_thread_pending_feedback_get();
+}
+
+/* data is the limit to restore for the new job to get a thread, if any */
+static void
+_cancel_queues_job(void *data, Ecore_Thread *thread EINA_UNUSED)
+{
+   if (data) setrlimit(RLIMIT_NPROC, data);
+   _jobs_cancelled++;
+   ecore_thread_run(_thread_noop, _thread_count_end, _thread_count_cancel, NULL);
+}
+
+/* A job that fails to start has its cancel callback use Ecore_Thread. */
+static Eina_Bool
+_failed_start_cancel_check(Eina_Bool feedback, Ecore_Thread_Cb cancel, int ended)
+{
+   Ecore_Thread *failed;
+   struct rlimit saved;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   if (!_nproc_limit_set(&saved))
+     {
+        fprintf(stderr, "ecore_test_ecore_thread_failed_start_cancel_uses_threads: "
+                "skipped, RLIMIT_NPROC does not stop this user from starting "
+                "a thread: run it as non-root\n");
+        return EINA_TRUE;
+     }
+   if (feedback)
+     failed = ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                        cancel, &saved, EINA_FALSE);
+   else
+     failed = ecore_thread_run(_thread_noop, _thread_count_end, cancel, &saved);
+   setrlimit(RLIMIT_NPROC, &saved);
+   return !failed && (_jobs_cancelled == 1) && (_cancel_pending == 0) &&
+          _jobs_ended_wait(ended) && (_jobs_ended == ended);
+}
+
+static Eina_Bool
+_scenario_failed_start_cancel_asks_pending(void)
+{
+   return _failed_start_cancel_check(EINA_FALSE, _cancel_asks_pending, 0);
+}
+
+static Eina_Bool
+_scenario_failed_start_feedback_cancel_asks_pending(void)
+{
+   return _failed_start_cancel_check(EINA_TRUE, _cancel_asks_pending, 0);
+}
+
+static Eina_Bool
+_scenario_failed_start_cancel_queues_job(void)
+{
+   return _failed_start_cancel_check(EINA_FALSE, _cancel_queues_job, 1);
+}
+
+static Eina_Bool
+_scenario_failed_start_feedback_cancel_queues_job(void)
+{
+   return _failed_start_cancel_check(EINA_TRUE, _cancel_queues_job, 1);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_failed_start_cancel_uses_threads)
+{
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_cancel_asks_pending, 10.0),
+                 "ecore_thread_run(), pending count from the cancel");
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_feedback_cancel_asks_pending,
+                                    10.0),
+                 "ecore_thread_feedback_run(), pending count from the cancel");
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_cancel_queues_job, 10.0),
+                 "ecore_thread_run(), new job from the cancel");
+   ck_assert_msg(_scenario_in_child(_scenario_failed_start_feedback_cancel_queues_job,
+                                    10.0),
+                 "ecore_thread_feedback_run(), new job from the cancel");
+}
+EFL_END_TEST
+
+static int _busy_job_started = 0;
+
+static void
+_thread_wait_cancelled(void *data EINA_UNUSED, Ecore_Thread *thread)
+{
+   __atomic_store_n(&_busy_job_started, 1, __ATOMIC_RELEASE);
+   while (!ecore_thread_check(thread))
+     {
+        usleep(1000);
+     }
+}
+
+/* ecore_shutdown() drops a job of each queue, the only worker being busy:
+ * their cancel callbacks use Ecore_Thread, and a job they queue ends before
+ * the shutdown returns. */
+static Eina_Bool
+_shutdown_cancel_check(Ecore_Thread_Cb cancel, int ended)
+{
+   int i, left;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   ecore_thread_max_set(1);
+   if (!ecore_thread_run(_thread_wait_cancelled, NULL, NULL, NULL))
+     return EINA_FALSE;
+   for (i = 0;
+        (i < 4000) && !__atomic_load_n(&_busy_job_started, __ATOMIC_ACQUIRE);
+        i++)
+     {
+        usleep(1000);
+     }
+   if (!__atomic_load_n(&_busy_job_started, __ATOMIC_ACQUIRE))
+     return EINA_FALSE;
+   if (!ecore_thread_run(_thread_noop, _thread_count_end, cancel, NULL) ||
+       !ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                  cancel, NULL, EINA_FALSE))
+     return EINA_FALSE;
+   do
+     {
+        left = ecore_shutdown();
+     } while (left > 0);
+   return (_jobs_cancelled == 2) && (_cancel_pending == 0) &&
+          (_jobs_ended == ended);
+}
+
+static Eina_Bool
+_scenario_shutdown_cancel_asks_pending(void)
+{
+   return _shutdown_cancel_check(_cancel_asks_pending, 0);
+}
+
+static Eina_Bool
+_scenario_shutdown_cancel_queues_job(void)
+{
+   return _shutdown_cancel_check(_cancel_queues_job, 2);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_cancel_uses_threads)
+{
+   ck_assert_msg(_scenario_in_child(_scenario_shutdown_cancel_asks_pending, 10.0),
+                 "pending count from the cancel");
+   ck_assert_msg(_scenario_in_child(_scenario_shutdown_cancel_queues_job, 10.0),
+                 "new job from the cancel");
+}
+EFL_END_TEST
 #endif
 #endif
 
@@ -2110,6 +2260,8 @@ void ecore_test_ecore(TCase *tc)
 #  ifdef __linux__
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_unjoined_worker);
 #  endif
+   tcase_add_test(tc, ecore_test_ecore_thread_failed_start_cancel_uses_threads);
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_cancel_uses_threads);
 # endif
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);

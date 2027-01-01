@@ -719,27 +719,26 @@ _ecore_thread_shutdown(void)
 {
    /* FIXME: If function are still running in the background, should we kill them ? */
    Ecore_Pthread_Worker *work;
-   Eina_List *l;
+   Eina_List *l, *dropped;
    Eina_Bool forked;
    int iteration = 0, bounded = 0, jobs, workers, joining, stuck = 0;
 
+   /* Out of the queues first: no worker takes them anymore, and their
+    * cancel callbacks are free to use Ecore_Thread. */
    SLKL(_ecore_pending_job_threads_mutex);
-
-   EINA_LIST_FREE(_ecore_pending_job_threads, work)
-     {
-        if (work->func_cancel)
-          work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-        _ecore_thread_worker_free(work);
-     }
-
-   EINA_LIST_FREE(_ecore_pending_job_threads_feedback, work)
-     {
-        if (work->func_cancel)
-          work->func_cancel((void *)work->data, (Ecore_Thread *)work);
-        _ecore_thread_worker_free(work);
-     }
-
+   dropped = eina_list_merge(_ecore_pending_job_threads,
+                             _ecore_pending_job_threads_feedback);
+   _ecore_pending_job_threads = NULL;
+   _ecore_pending_job_threads_feedback = NULL;
    SLKU(_ecore_pending_job_threads_mutex);
+
+   EINA_LIST_FREE(dropped, work)
+     {
+        if (work->func_cancel)
+          work->func_cancel((void *)work->data, (Ecore_Thread *)work);
+        _ecore_thread_worker_free(work);
+     }
+
    SLKL(_ecore_running_job_mutex);
 
    EINA_LIST_FOREACH(_ecore_running_job, l, work)
@@ -901,6 +900,7 @@ retry:
    if (_ecore_thread_count == 0)
      {
         _ecore_pending_job_threads = eina_list_remove(_ecore_pending_job_threads, work);
+        SLKU(_ecore_pending_job_threads_mutex);
 
         if (work->func_cancel)
           work->func_cancel((void *)work->data, (Ecore_Thread *)work);
@@ -908,7 +908,10 @@ retry:
         _ecore_thread_worker_free(work);
         work = NULL;
      }
-   SLKU(_ecore_pending_job_threads_mutex);
+   else
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+     }
 
    eina_threads_shutdown();
 
@@ -1205,6 +1208,7 @@ on_error:
      {
         _ecore_pending_job_threads_feedback = eina_list_remove(_ecore_pending_job_threads_feedback,
                                                                worker);
+        SLKU(_ecore_pending_job_threads_mutex);
 
         if (func_cancel) func_cancel((void *)data, NULL);
 
@@ -1214,7 +1218,10 @@ on_error:
              worker = NULL;
           }
      }
-   SLKU(_ecore_pending_job_threads_mutex);
+   else
+     {
+        SLKU(_ecore_pending_job_threads_mutex);
+     }
 
    return (Ecore_Thread *)worker;
 }
