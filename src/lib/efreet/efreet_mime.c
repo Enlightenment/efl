@@ -1109,7 +1109,7 @@ _efreet_mime_magic_entry_match(const Efreet_Mime_Magic_Entry *e,
 
    for (offset = e->offset; offset < e->offset + e->range_len; offset++)
      {
-        if (offset + e->value_len >= sz) break;
+        if (offset + e->value_len > sz) break;
 
         for (i = 0; i < e->value_len; i++)
           {

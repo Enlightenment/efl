@@ -455,12 +455,31 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_nested)
 }
 EFL_END_TEST
 
+/* What a magic rule looks for can be the last thing in the file. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_at_end)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[50:application/x-end]\n"
+     ">2=\0\3end+4\n";
+   Eina_Tmpstr *data = _magic_enter(magic, sizeof(magic) - 1);
+
+   ck_assert_str_eq(_magic_type_get(data, "..end"), "application/x-end");
+   ck_assert_str_eq(_magic_type_get(data, ".....end"), "application/x-end");
+   ck_assert_ptr_eq(_magic_type_get(data, "......end"), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, "..en"), NULL);
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
    tcase_add_test(tc, efreet_test_efreet_cache_mime_answer_outlives_reload);
    tcase_add_test(tc, efreet_test_efreet_cache_mime_without_cache);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_nested);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_at_end);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
