@@ -25,6 +25,11 @@
 #define O_CLOEXEC (0)
 #endif
 
+/* Windows changes the ends of lines in a file that is not opened as binary. */
+#ifndef O_BINARY
+# define O_BINARY 0
+#endif
+
 #define MY_CLASS EFL_IO_FILE_CLASS
 
 typedef struct _Efl_Io_File_Data
@@ -152,9 +157,9 @@ _efl_io_file_efl_object_finalize(Eo *o, Efl_Io_File_Data *pd)
         EINA_SAFETY_ON_NULL_RETURN_VAL(path, NULL);
 
         if (pd->mode)
-          fd = open(path, pd->flags, pd->mode);
+          fd = open(path, pd->flags | O_BINARY, pd->mode);
         else
-          fd = open(path, pd->flags);
+          fd = open(path, pd->flags | O_BINARY);
 
         if (fd < 0)
           {

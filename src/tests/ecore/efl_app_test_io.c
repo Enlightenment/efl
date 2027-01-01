@@ -284,6 +284,40 @@ EFL_START_TEST(efl_io_test_file_not_mapped_twice)
 }
 EFL_END_TEST
 
+/* What is written is what the file holds, ends of lines included. */
+EFL_START_TEST(efl_io_test_file_keeps_bytes)
+{
+   static const char lines[] = "one\ntwo\r\n\x1a three\n";
+   Eo *file;
+   Eina_Slice to_write = { .mem = lines, .len = sizeof(lines) - 1 };
+   Eina_Rw_Slice to_read;
+   char path[PATH_MAX], scratch[2 * sizeof(lines)];
+
+   snprintf(path, sizeof(path), "%s/efl-io-bytes-%d.txt",
+            eina_environment_tmp_get(), (int)getpid());
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  efl_file_set(efl_added, path),
+                  efl_io_file_flags_set(efl_added, O_WRONLY | O_CREAT | O_TRUNC),
+                  efl_io_file_mode_set(efl_added, 0600));
+   fail_if(!file);
+   ck_assert_int_eq(efl_io_writer_write(file, &to_write, NULL), 0);
+   efl_del(file);
+
+   file = efl_add(EFL_IO_FILE_CLASS, efl_main_loop_get(),
+                  efl_file_set(efl_added, path));
+   fail_if(!file);
+   ck_assert_int_eq(efl_io_sizer_size_get(file), sizeof(lines) - 1);
+   to_read.mem = scratch;
+   to_read.len = sizeof(scratch);
+   ck_assert_int_eq(efl_io_reader_read(file, &to_read), 0);
+   ck_assert_int_eq(to_read.len, sizeof(lines) - 1);
+   ck_assert(!memcmp(scratch, lines, sizeof(lines) - 1));
+   efl_del(file);
+   unlink(path);
+}
+EFL_END_TEST
+
 void
 efl_app_test_efl_io(TCase *tc)
 {
@@ -295,4 +329,5 @@ efl_app_test_efl_io(TCase *tc)
    tcase_add_test(tc, efl_io_test_copier_source_set_after_construction);
    tcase_add_test(tc, efl_io_test_file_create_new);
    tcase_add_test(tc, efl_io_test_file_not_mapped_twice);
+   tcase_add_test(tc, efl_io_test_file_keeps_bytes);
 }
