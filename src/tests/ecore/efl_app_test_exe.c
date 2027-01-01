@@ -6,6 +6,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#ifdef _WIN32
+# include <evil_private.h> /* fcntl */
+#endif
 #define EFL_BETA_API_SUPPORT
 #define EFL_NOLEGACY_API_SUPPORT
 #include <Efl_Core.h>

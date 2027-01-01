@@ -746,11 +746,11 @@ _into_touched_far(const Into_Block *b, const Eina_Rectangle *rects, int count)
    for (y = 0; y < INTO_H; y++)
      for (x = 0; x < INTO_W; x++)
        {
-          Eina_Bool far = EINA_TRUE;
+          Eina_Bool is_far = EINA_TRUE;
 
           for (i = 0; i < count; i++)
-            if (_into_distance(x, y, &rects[i]) <= INTO_TILE_MARGIN) far = EINA_FALSE;
-          if (far && (_into_row(b, y)[x] != INTO_FILL)) n++;
+            if (_into_distance(x, y, &rects[i]) <= INTO_TILE_MARGIN) is_far = EINA_FALSE;
+          if (is_far && (_into_row(b, y)[x] != INTO_FILL)) n++;
        }
    return n;
 }
