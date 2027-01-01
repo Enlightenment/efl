@@ -3884,7 +3884,7 @@ EFL_START_TEST(evas_vg_async_release_during_a_frame)
 
    eina_lock_new(&_released_lock);
    eina_log_print_cb_set(_errors_count_cb, NULL);
-   for (what = RELEASE_MASK; what < RELEASE_CASES; what++)
+   for (what = 0; what < RELEASE_CASES; what++)
      {
         _release_during_frame(what);
         ck_assert_msg(_errors_logged == 0, "case %d: %d errors", what,

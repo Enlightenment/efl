@@ -1,4 +1,4 @@
-mixin @beta Ector.Renderer.Image
+mixin @beta Ector.Renderer.Image requires Efl.Object
 {
    [[Ector image renderer mixin]]
    c_prefix: ector_renderer_image;
@@ -10,5 +10,8 @@ mixin @beta Ector.Renderer.Image
             buffer : Ector.Buffer; [[Image buffer]]
          }
        }
+   }
+   implements {
+      Efl.Object.invalidate;
    }
 }

@@ -15,7 +15,15 @@ _ector_renderer_image_buffer_set(Eo *obj EINA_UNUSED,
                                  Ector_Renderer_Image_Data *pd,
                                  Ector_Buffer *buffer)
 {
-   pd->buffer = buffer;
+   // The renderer may be drawn by another thread once its node released it.
+   efl_replace(&pd->buffer, buffer);
+}
+
+static void
+_ector_renderer_image_efl_object_invalidate(Eo *obj, Ector_Renderer_Image_Data *pd)
+{
+   efl_replace(&pd->buffer, NULL);
+   efl_invalidate(efl_super(obj, MY_CLASS));
 }
 
 
