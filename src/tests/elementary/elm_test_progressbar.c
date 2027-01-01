@@ -70,12 +70,18 @@ EFL_START_TEST(elm_progressbar_unit_format_get_n)
 EFL_END_TEST
 
 static const char *
-_fraction_bar_state_get(Evas_Object *progressbar)
+_part_state_get(Evas_Object *progressbar, const char *part)
 {
    Evas_Object *edje = elm_layout_edje_get(progressbar);
 
    edje_object_message_signal_process(edje);
-   return edje_object_part_state_get(edje, "fract_clip", NULL);
+   return edje_object_part_state_get(edje, part, NULL);
+}
+
+static const char *
+_fraction_bar_state_get(Evas_Object *progressbar)
+{
+   return _part_state_get(progressbar, "fract_clip");
 }
 
 /* Stopping the animation stays in pulse mode, where there is no value to
@@ -112,6 +118,57 @@ EFL_START_TEST(elm_progressbar_leave_pulse_mode)
 }
 EFL_END_TEST
 
+/* Leaving pulse mode while the animation runs stops it, and entering the mode
+   again does not start it. The wheel only listens to the animation. */
+EFL_START_TEST(elm_progressbar_leave_pulse_mode_while_pulsing)
+{
+   const struct
+   {
+      const char *style, *part, *pulsing;
+   } cases[] = {
+      { "default", "pulse_clip", "pulse" },
+      { "default", "fract_clip", "pulse" },
+      { "bare", "pulse_clip", "pulse" },
+      { "bare", "fract_clip", "pulse" },
+      { "wheel", "bg", "hidden" },
+   };
+   Evas_Object *win, *bars[EINA_C_ARRAY_LENGTH(cases)];
+   unsigned int i;
+
+   win = win_add(NULL, "progressbar", ELM_WIN_BASIC);
+   evas_object_show(win);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(cases); i++)
+     {
+        bars[i] = elm_progressbar_add(win);
+        ck_assert(elm_object_style_set(bars[i], cases[i].style));
+        evas_object_show(bars[i]);
+
+        elm_progressbar_pulse_set(bars[i], EINA_TRUE);
+        elm_progressbar_pulse(bars[i], EINA_TRUE);
+        ck_assert(elm_progressbar_is_pulsing_get(bars[i]));
+     }
+   wait_timer(1.5); // the wheel takes 1s to change
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(cases); i++)
+     {
+        ck_assert_str_eq(_part_state_get(bars[i], cases[i].part), cases[i].pulsing);
+
+        elm_progressbar_pulse_set(bars[i], EINA_FALSE);
+        ck_assert(!elm_progressbar_is_pulsing_get(bars[i]));
+     }
+   wait_timer(1.5);
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(cases); i++)
+     {
+        ck_assert_str_eq(_part_state_get(bars[i], cases[i].part), "default");
+
+        elm_progressbar_pulse_set(bars[i], EINA_TRUE);
+        ck_assert(!elm_progressbar_is_pulsing_get(bars[i]));
+     }
+}
+EFL_END_TEST
+
 void elm_test_progressbar(TCase *tc)
 {
    tcase_add_test(tc, elm_progressbar_legacy_type_check);
@@ -119,4 +176,5 @@ void elm_test_progressbar(TCase *tc)
    tcase_add_test(tc, elm_atspi_role_get);
    tcase_add_test(tc, elm_progressbar_unit_format_get_n);
    tcase_add_test(tc, elm_progressbar_leave_pulse_mode);
+   tcase_add_test(tc, elm_progressbar_leave_pulse_mode_while_pulsing);
 }

@@ -439,6 +439,7 @@ _internal_theme_mode_pulse_set(Eo *obj, Efl_Ui_Progressbar_Data *sd, Eina_Bool p
      return;
    if (sd->pulse == pulse)
      return;
+   if (!pulse) efl_ui_progressbar_infinite_mode_set(obj, EINA_FALSE);
    sd->pulse = pulse;
    efl_ui_widget_theme_apply(obj);
 }
@@ -834,6 +835,7 @@ elm_progressbar_pulse_set(Evas_Object *obj, Eina_Bool pulse)
    pulse = !!pulse;
    if (sd->pulse == pulse) return;
 
+   if (!pulse) elm_progressbar_pulse(obj, EINA_FALSE);
    sd->pulse = pulse;
 
    efl_ui_widget_theme_apply(obj);

@@ -79,6 +79,24 @@ EFL_START_TEST(pb_value_after_infinite_mode)
 }
 EFL_END_TEST
 
+/* A value ends the infinite mode, which can be asked for again. */
+EFL_START_TEST(pb_value_during_infinite_mode)
+{
+   Eo *bar = efl_add(EFL_UI_PROGRESSBAR_CLASS, win);
+
+   efl_ui_progressbar_infinite_mode_set(bar, EINA_TRUE);
+   ck_assert_str_eq(_fraction_bar_state_get(bar), "pulse");
+
+   efl_ui_range_value_set(bar, 0.5);
+   ck_assert(!efl_ui_progressbar_infinite_mode_get(bar));
+   ck_assert_str_eq(_fraction_bar_state_get(bar), "default");
+
+   efl_ui_progressbar_infinite_mode_set(bar, EINA_TRUE);
+   ck_assert(efl_ui_progressbar_infinite_mode_get(bar));
+   ck_assert_str_eq(_fraction_bar_state_get(bar), "pulse");
+}
+EFL_END_TEST
+
 void efl_ui_test_progressbar(TCase *tc)
 {
    tcase_add_checked_fixture(tc, check_setup, NULL);
@@ -86,4 +104,5 @@ void efl_ui_test_progressbar(TCase *tc)
    tcase_add_test(tc, pb_progress_label);
    tcase_add_test(tc, pb_value_while_constructed);
    tcase_add_test(tc, pb_value_after_infinite_mode);
+   tcase_add_test(tc, pb_value_during_infinite_mode);
 }
