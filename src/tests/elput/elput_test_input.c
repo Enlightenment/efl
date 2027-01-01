@@ -229,8 +229,15 @@ _fake_session_disconnect(Elput_Manager *em)
    free(em);
 }
 
+static int
+_fake_session_open(Elput_Manager *em EINA_UNUSED, const char *path, int flags)
+{
+   return open(path, flags);
+}
+
 static Elput_Interface _fake_session_interface =
 {
+   .open = _fake_session_open,
    .disconnect = _fake_session_disconnect,
    .open_async = _fake_session_open_async,
    .close = _fake_session_close,
@@ -322,6 +329,16 @@ EFL_START_TEST(elput_test_input_close_during_init_then_disconnect)
    ck_assert_int_eq(_session.closes, 1);
    ck_assert(!_session.closed_off_main_loop);
    ck_assert(!_session.taken_at_disconnect);
+}
+EFL_END_TEST
+
+/* The VT keys are for a manager that has a device open */
+EFL_START_TEST(elput_test_input_open_failure)
+{
+   Elput_Manager em = { .interface = &_fake_session_interface };
+
+   ck_assert_int_eq(elput_manager_open(&em, "/does/not/exist", -1), -1);
+   ck_assert_ptr_null(em.vt_hdlr);
 }
 EFL_END_TEST
 
@@ -530,6 +547,7 @@ elput_test_input(TCase *tc)
    tcase_add_test(tc, elput_test_input_disable_during_init);
    tcase_add_test(tc, elput_test_input_close_during_init);
    tcase_add_test(tc, elput_test_input_close_during_init_then_disconnect);
+   tcase_add_test(tc, elput_test_input_open_failure);
    tcase_add_test(tc, elput_test_input_touch_settings);
    tcase_add_test(tc, elput_test_input_axis);
 }

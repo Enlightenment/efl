@@ -84,7 +84,7 @@ elput_manager_open(Elput_Manager *manager, const char *path, int flags)
    if (manager->interface->open)
      {
         ret = manager->interface->open(manager, path, flags);
-        if (ret)
+        if (ret >= 0)
           {
              manager->vt_hdlr =
                ecore_event_handler_add(ECORE_EVENT_KEY_DOWN,
