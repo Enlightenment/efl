@@ -10,14 +10,6 @@ static const char o_type[] = "vectors";
 
 const char *o_vg_type = o_type;
 
-// What draws a tree straight on the canvas needs to know of it.
-typedef struct _Vg_Paints
-{
-   unsigned int count;                 // visible fills, strokes and images
-   Eina_Bool    translucent_group : 1; // one container at least is not opaque
-   Eina_Bool    masked : 1;
-} Vg_Paints;
-
 // Whether the render thread may still have to draw vector trees, reading their
 // renderers, their mask buffers and the ector surface which draws them.
 static Eina_Bool _vg_queued = EINA_FALSE;
@@ -837,21 +829,31 @@ _vg_shape_paints_count(Efl_VG *shape, Vg_Paints *paints)
    if (alpha || efl_canvas_vg_shape_stroke_fill_get(shape)) paints->count++;
 }
 
+/* @p transformed tells whether a parent of @p node has a transformation. */
 static void
-_vg_paints_count(Efl_VG *node, Vg_Paints *paints)
+_vg_paints_count(Efl_VG *node, Vg_Paints *paints, Eina_Bool transformed)
 {
+   Efl_Canvas_Vg_Node_Data *nd =
+      efl_data_scope_get(node, EFL_CANVAS_VG_NODE_CLASS);
    Efl_Canvas_Vg_Container_Data *cd;
    Efl_VG *child;
    Eina_List *l;
    int alpha = 255;
 
+   nd->paints_counted = EINA_TRUE;
    if (!efl_gfx_entity_visible_get(node)) return;
    if (efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS))
      {
         _vg_shape_paints_count(node, paints);
         return;
      }
-   if (efl_isa(node, EFL_CANVAS_VG_IMAGE_CLASS)) paints->count++;
+   if (nd->m) transformed = EINA_TRUE;
+   if (efl_isa(node, EFL_CANVAS_VG_IMAGE_CLASS))
+     {
+        paints->count++;
+        // Without any transformation it is stretched over what is drawn.
+        if (!transformed) paints->stretched_image = EINA_TRUE;
+     }
    if (!efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS)) return;
 
    cd = efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
@@ -861,8 +863,23 @@ _vg_paints_count(Efl_VG *node, Vg_Paints *paints)
    if (alpha < 255) paints->translucent_group = EINA_TRUE;
    EINA_LIST_FOREACH(cd->children, l, child)
      {
-        _vg_paints_count(child, paints);
+        _vg_paints_count(child, paints, transformed);
      }
+}
+
+// Walking the whole tree is too much for each redraw of an unchanged one.
+static const Vg_Paints *
+_vg_tree_paints_get(Efl_VG *root)
+{
+   Efl_Canvas_Vg_Node_Data *nd =
+      efl_data_scope_get(root, EFL_CANVAS_VG_NODE_CLASS);
+
+   if (nd->paints_valid) return &nd->paints;
+
+   memset(&nd->paints, 0, sizeof (nd->paints));
+   _vg_paints_count(root, &nd->paints, EINA_FALSE);
+   nd->paints_valid = EINA_TRUE;
+   return &nd->paints;
 }
 
 /* Drawing a tree shape by shape on the canvas gives another picture than
@@ -871,8 +888,7 @@ _vg_paints_count(Efl_VG *node, Vg_Paints *paints)
  * main thread, which the canvas can not be. */
 static Eina_Bool
 _vg_flatten_needed(const Evas_Object_Protected_Data *obj,
-                   const Vg_Paints *paints, Eina_Bool stretched_image,
-                   const Eina_Rectangle *area,
+                   const Vg_Paints *paints, const Eina_Rectangle *area,
                    void *engine, const RGBA_Draw_Context *context, void *surface)
 {
    int w = 0, h = 0;
@@ -884,7 +900,7 @@ _vg_flatten_needed(const Evas_Object_Protected_Data *obj,
 
    // Mask buffers and stretched images take the size of what is drawn: the
    // surface then has to hold all of it.
-   if ((!paints->masked) && (!stretched_image)) return EINA_FALSE;
+   if ((!paints->masked) && (!paints->stretched_image)) return EINA_FALSE;
    ENFN->image_size_get(engine, surface, &w, &h);
    return (area->x < 0) || (area->y < 0) ||
      (area->x + area->w > w) || (area->y + area->h > h);
@@ -976,15 +992,14 @@ static void
 _vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                 void *engine, void *output, void *context, void *surface,
                 Efl_VG *root, const Evas_Ector_Target *target,
-                Eina_Bool stretched_image, Eina_Bool do_async)
+                Eina_Bool do_async)
 {
-   Vg_Paints paints = { 0 };
+   const Vg_Paints *paints = _vg_tree_paints_get(root);
 
-   _vg_paints_count(root, &paints);
-   if (_vg_flatten_needed(obj, &paints, stretched_image, &target->area,
+   if (_vg_flatten_needed(obj, paints, &target->area,
                           engine, context, surface))
      _vg_tree_flatten(obj, pd, engine, output, context, surface, root, target,
-                      paints.translucent_group, do_async);
+                      paints->translucent_group, do_async);
    else
      _vg_tree_draw(obj, pd, engine, context, surface, root, target, do_async);
 }
@@ -1076,12 +1091,9 @@ _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
            .x = x + offset.x,
            .y = y + offset.y
         };
-        Eina_List *masks = NULL;
-        Eina_Bool stretched = _stretched_image_under(root, &masks);
 
-        eina_list_free(masks);
         _vg_tree_render(obj, pd, engine, output, context, surface, root,
-                        &target, stretched, do_async);
+                        &target, do_async);
         return;
      }
 
@@ -1173,8 +1185,7 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
              nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
           }
         _vg_tree_render(obj, pd, engine, output, context, surface,
-                        user_entry->root, &target,
-                        user_entry->stretched_image, do_async);
+                        user_entry->root, &target, do_async);
         return;
      }
 

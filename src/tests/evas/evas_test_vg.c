@@ -2814,6 +2814,111 @@ EFL_START_TEST(evas_vg_mask_set_after_draw_is_drawn)
 }
 EFL_END_TEST
 
+// The nodes the changes of what a tree draws apply to.
+typedef struct
+{
+   Eo *group, *second;
+} Paints_Nodes;
+
+typedef void (*Paints_Change)(Paints_Nodes *n);
+
+static void
+_paints_show(Paints_Nodes *n)
+{
+   efl_gfx_entity_visible_set(n->second, EINA_TRUE);
+}
+
+static void
+_paints_color(Paints_Nodes *n)
+{
+   efl_gfx_entity_visible_set(n->second, EINA_TRUE);
+   efl_gfx_color_set(n->second, 0, 0, 0, 0);
+   efl_gfx_color_set(n->second, 255, 255, 255, 255);
+}
+
+static void
+_paints_add(Paints_Nodes *n)
+{
+   _vg_rect_add(n->group, EINA_RECT(24, 24, 32, 32));
+}
+
+// An image which is not transformed is stretched over all that is drawn.
+static void
+_paints_image(Paints_Nodes *n)
+{
+   static unsigned int pixels[] = {
+      0xffffffff, 0xff000000,
+      0xff000000, 0xffffffff
+   };
+
+   efl_canvas_vg_image_data_set(efl_add(EFL_CANVAS_VG_IMAGE_CLASS, n->group),
+                                pixels, EINA_SIZE2D(2, 2));
+}
+
+typedef struct
+{
+   const char *name;
+   Paints_Change setup, change;
+   int alpha; // of the object
+   int at; // its position on the canvas, both ways
+} Paints_Case;
+
+static unsigned int *
+_paints_frame(const Paints_Case *c, Eina_Bool drawn_before)
+{
+   unsigned int *copy;
+   Paints_Nodes n;
+   Vg_Scene sc;
+
+   _vg_scene_new(&sc, 64, 64);
+   efl_gfx_color_set(sc.vg, c->alpha, c->alpha, c->alpha, c->alpha);
+   efl_gfx_entity_position_set(sc.vg, EINA_POSITION2D(c->at, c->at));
+   n.group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS,
+                     efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, sc.root));
+   _vg_rect_add(n.group, EINA_RECT(8, 8, 32, 32));
+   n.second = _vg_rect_add(n.group, EINA_RECT(24, 24, 32, 32));
+   efl_gfx_entity_visible_set(n.second, EINA_FALSE);
+   if (c->setup) c->setup(&n);
+
+   if (drawn_before) ecore_evas_manual_render(sc.ee);
+   c->change(&n);
+   ecore_evas_manual_render(sc.ee);
+
+   copy = malloc(WIN_W * WIN_H * sizeof(int));
+   ck_assert_ptr_nonnull(copy);
+   memcpy(copy, ecore_evas_buffer_pixels_get(sc.ee), WIN_W * WIN_H * sizeof(int));
+   ecore_evas_free(sc.ee);
+   return copy;
+}
+
+// What is remembered of a tree between two draws follows its changes: a redraw
+// gives what a scene which had the change from the start shows.
+EFL_START_TEST(evas_vg_change_of_paints_is_drawn)
+{
+   // A single shape of a faded object needs no surface of its own, more of
+   // them do. So does a stretched image reaching outside of the canvas.
+   static const Paints_Case changes[] = {
+      { "node shown", NULL, _paints_show, 128, VG_SCENE_AT },
+      { "node color", NULL, _paints_color, 128, VG_SCENE_AT },
+      { "node added", NULL, _paints_add, 128, VG_SCENE_AT },
+      { "image added", NULL, _paints_image, 255, -16 },
+   };
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(changes); i++)
+     {
+        unsigned int *after, *fresh;
+
+        after = _paints_frame(&changes[i], EINA_TRUE);
+        fresh = _paints_frame(&changes[i], EINA_FALSE);
+        ck_assert_msg(!memcmp(after, fresh, WIN_W * WIN_H * sizeof(int)),
+                      "%s: not drawn as from the start", changes[i].name);
+        free(after);
+        free(fresh);
+     }
+}
+EFL_END_TEST
+
 // The edges of a masked gradient shape are antialiased as those of a solid one.
 EFL_START_TEST(evas_vg_masked_gradient_edges_are_antialiased)
 {
@@ -4931,6 +5036,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_json_virtual_file_is_read_within_bounds);
 #endif
 #endif
+   tcase_add_test(tc, evas_vg_change_of_paints_is_drawn);
    tcase_add_test(tc, evas_vg_masked_gradient_edges_are_antialiased);
    tcase_add_test(tc, evas_vg_gradient_interpolate_without_stops);
    tcase_add_test(tc, evas_vg_gradient_interpolate_changes_stop_count);

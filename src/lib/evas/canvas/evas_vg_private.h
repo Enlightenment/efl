@@ -62,6 +62,15 @@ struct _Efl_Canvas_Vg_Object_Data
    Eina_Bool                  async_render : 1; //The render thread may be using the ector surface
 };
 
+/* What a tree draws, as far as it decides how it can be drawn. */
+typedef struct _Vg_Paints
+{
+   unsigned int count;                 // visible fills, strokes and images
+   Eina_Bool    translucent_group : 1; // one container at least is not opaque
+   Eina_Bool    masked : 1;
+   Eina_Bool    stretched_image : 1;   // an image covers all that is drawn
+} Vg_Paints;
+
 struct _Efl_Canvas_Vg_Node_Data
 {
    Eina_Matrix3 *m;
@@ -84,8 +93,12 @@ struct _Efl_Canvas_Vg_Node_Data
    int r, g, b, a;
    Efl_Gfx_Change_Flag flags;
 
+   Vg_Paints paints; //Of the tree drawn from this node
+
    Eina_Bool visibility : 1;
    Eina_Bool changed : 1;
+   Eina_Bool paints_valid : 1; //paints is what the tree draws
+   Eina_Bool paints_counted : 1; //A change here may change the paints of a tree
 };
 
 typedef struct _Vg_Composite

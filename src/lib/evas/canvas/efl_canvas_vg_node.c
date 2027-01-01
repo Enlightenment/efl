@@ -33,6 +33,33 @@ _node_flag(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
      efl_canvas_vg_node_change(source);
 }
 
+/* Forget the paints of all the trees @p obj is drawn in: those of its
+ * parents, and of the containers it masks. A node no count has seen since the
+ * last change has nothing to forget, so that changing a tree many times
+ * between two draws costs little. */
+static void
+_paints_invalidate(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
+{
+   Efl_Canvas_Vg_Container_Data *cd;
+   Eina_List *l;
+   Efl_VG *source, *parent;
+
+   // This also ends the loops masks can form.
+   if (!nd->paints_counted) return;
+   nd->paints_counted = EINA_FALSE;
+   nd->paints_valid = EINA_FALSE;
+
+   if (efl_isa(obj, EFL_CANVAS_VG_CONTAINER_CLASS))
+     {
+        cd = efl_data_scope_get(obj, EFL_CANVAS_VG_CONTAINER_CLASS);
+        EINA_LIST_FOREACH(cd->comp.src, l, source)
+          _paints_invalidate(source, efl_data_scope_get(source, MY_CLASS));
+     }
+   parent = efl_parent_get(obj);
+   if (parent && efl_isa(parent, MY_CLASS))
+     _paints_invalidate(parent, efl_data_scope_get(parent, MY_CLASS));
+}
+
 static void
 _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
 {
@@ -40,6 +67,8 @@ _node_change(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd)
    Efl_VG *user;
 
    if (!nd) return;
+
+   _paints_invalidate(obj, nd);
 
    /* The shapes using a gradient need not be anywhere near it in the tree. */
    EINA_LIST_FOREACH(nd->users, l, user)
