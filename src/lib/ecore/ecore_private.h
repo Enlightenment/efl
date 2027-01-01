@@ -480,6 +480,10 @@ void _efl_thread_child_remove(Eo *loop, Efl_Loop_Data *pd, Eo *child);
 void _efl_thread_fork_reset(void);
 Eina_Bool _efl_thread_closer_always(Eina_Bool value);
 
+/* efl_core_env_set() for a variable that exists: its name can be any the system
+ * takes. */
+void _efl_core_env_import(Efl_Core_Env *env, const char *var, const char *value);
+
 static inline Eina_Bool
 _ecore_call_task_cb(Ecore_Task_Cb func,
                     void *data)

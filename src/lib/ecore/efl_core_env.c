@@ -33,10 +33,15 @@ key_valid(const char *key)
    return EINA_TRUE;
 }
 
-EOLIAN static void
-_efl_core_env_env_set(Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const char *var, const char *value)
+static inline Eina_Bool
+_key_known(const Efl_Core_Env_Data *pd, const char *key)
 {
-   EINA_SAFETY_ON_FALSE_RETURN(key_valid(var));
+   return str_valid(key) && eina_hash_find(pd->env, key);
+}
+
+static void
+_value_set(Efl_Core_Env_Data *pd, const char *var, const char *value)
+{
    if (str_valid(value))
      {
         Eina_Stringshare *share;
@@ -47,10 +52,24 @@ _efl_core_env_env_set(Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const char *va
      eina_hash_del(pd->env, var, NULL);
 }
 
+void
+_efl_core_env_import(Efl_Core_Env *env, const char *var, const char *value)
+{
+   if (!str_valid(var)) return;
+   _value_set(efl_data_scope_get(env, MY_CLASS), var, value);
+}
+
+EOLIAN static void
+_efl_core_env_env_set(Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const char *var, const char *value)
+{
+   EINA_SAFETY_ON_FALSE_RETURN(key_valid(var));
+   _value_set(pd, var, value);
+}
+
 EOLIAN static const char*
 _efl_core_env_env_get(const Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const char *var)
 {
-   EINA_SAFETY_ON_FALSE_RETURN_VAL(key_valid(var), NULL);
+   EINA_SAFETY_ON_FALSE_RETURN_VAL(_key_known(pd, var) || key_valid(var), NULL);
 
    return eina_hash_find(pd->env, var);
 }
@@ -58,7 +77,7 @@ _efl_core_env_env_get(const Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const ch
 EOLIAN static void
 _efl_core_env_unset(Eo *obj EINA_UNUSED, Efl_Core_Env_Data *pd, const char *var)
 {
-   EINA_SAFETY_ON_FALSE_RETURN(key_valid(var));
+   EINA_SAFETY_ON_FALSE_RETURN(_key_known(pd, var) || key_valid(var));
    eina_hash_del_by_key(pd->env, var);
 }
 
@@ -79,7 +98,7 @@ _efl_core_env_efl_duplicate_duplicate(const Eo *obj EINA_UNUSED, Efl_Core_Env_Da
 
    EINA_ITERATOR_FOREACH(iter, tuple)
      {
-        efl_core_env_set(fork, tuple->key, tuple->data);
+        _efl_core_env_import(fork, tuple->key, tuple->data);
      }
 
    eina_iterator_free(iter);

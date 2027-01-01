@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef _WIN32
+# include <evil_private.h> /* setenv unsetenv */
+#endif
 #if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
 # if __GLIBC_PREREQ(2, 33)
 #  include <malloc.h>
@@ -131,6 +134,41 @@ EFL_START_TEST(efl_core_env_test_undepend_fork)
 }
 EFL_END_TEST
 
+/* The system takes names that env_set() does not: a copy of the environment of
+ * this process has them nevertheless, and they can be read and removed. */
+EFL_START_TEST(efl_core_env_test_process_any_name)
+{
+   Efl_Core_Env *env = efl_env_self(), *copy;
+   const char *name = "EFL_TEST(x86)";
+   Eina_Bool logged_error = EINA_FALSE, found = EINA_FALSE;
+   Eina_Iterator *it;
+   const char *key;
+
+   ck_assert_int_eq(setenv(name, "value", 1), 0);
+   eina_log_print_cb_set(_efl_test_expect_error, &logged_error);
+   ck_assert_str_eq(efl_core_env_get(env, name), "value");
+   copy = efl_duplicate(env);
+   ck_assert_str_eq(efl_core_env_get(copy, name), "value");
+   it = efl_core_env_content_get(copy);
+   EINA_ITERATOR_FOREACH(it, key)
+     {
+        if (!strcmp(key, name)) found = EINA_TRUE;
+     }
+   eina_iterator_free(it);
+   ck_assert(found);
+
+   efl_core_env_unset(copy, name);
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert(!logged_error);
+   ck_assert_ptr_null(efl_core_env_get(copy, name));
+   ck_assert_str_eq(getenv(name), "value");
+
+   unsetenv(name);
+   ck_assert_ptr_null(efl_core_env_get(env, name));
+   efl_unref(copy);
+}
+EFL_END_TEST
+
 /* 200 environments of 16 variables of a kilobyte each, and a duplicate of each,
  * made and deleted. */
 static void
@@ -219,6 +257,7 @@ void efl_test_efl_env(TCase *tc)
    tcase_add_test(tc, efl_core_env_test_fork);
    tcase_add_test(tc, efl_core_env_test_process);
    tcase_add_test(tc, efl_core_env_test_undepend_fork);
+   tcase_add_test(tc, efl_core_env_test_process_any_name);
    tcase_add_test(tc, efl_core_env_test_destroyed_with_values);
    tcase_add_test(tc, efl_core_env_test_process_reads_free_all);
 }

@@ -61,7 +61,7 @@ _sync(Efl_Core_Env *obj, Efl_Core_Proc_Env_Data *pd)
              values = eina_str_split(*p, "=", 2);
              if (!values) break;
 
-             efl_core_env_set(obj, values[0], values[1]);
+             _efl_core_env_import(obj, values[0], values[1]);
 
              EINA_LIST_FOREACH(existing_keys, n, key)
                {
