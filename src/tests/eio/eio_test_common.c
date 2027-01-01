@@ -92,6 +92,17 @@ create_test_dirs(Eina_Tmpstr *test_dirname)
    return nested_dirname;
 }
 
+unsigned int
+eio_test_rights_expected(unsigned int rights, Eina_Bool is_dir EINA_UNUSED)
+{
+#ifdef _WIN32
+   if (is_dir) return 0777;
+   return (rights & S_IWUSR) ? 0666 : 0444;
+#else
+   return rights;
+#endif
+}
+
 void
 eio_test_dir_mtime_bump(const char *dir)
 {

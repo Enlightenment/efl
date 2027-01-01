@@ -158,7 +158,7 @@ _stat_done_cb(void *data,
 #endif
 
         rights = mode & (S_IRWXU | S_IRWXG | S_IRWXO);
-        fail_if(rights != default_rights);
+        ck_assert_uint_eq(rights, eio_test_rights_expected(default_rights, *is_dir));
      }
 
    ecore_main_loop_quit();

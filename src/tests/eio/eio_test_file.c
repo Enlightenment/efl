@@ -93,7 +93,7 @@ _stat_done_cb(void *data, Eio_File *handler EINA_UNUSED, const Eina_Stat *stat)
    fail_if(eio_file_is_dir(stat) != *is_dir);
    fail_if(eio_file_is_lnk(stat));
    rights = stat->mode & (S_IRWXU | S_IRWXG | S_IRWXO);
-   fail_if(rights != default_rights);
+   ck_assert_uint_eq(rights, eio_test_rights_expected(default_rights, *is_dir));
    ecore_main_loop_quit();
 }
 
