@@ -26,8 +26,10 @@
 #include <Ecore_Evas.h>
 
 #include "evas_suite.h"
-// To queue commands on the render thread.
+// To queue commands on the render thread, and watch the renderer of a node.
 #include "../../lib/evas/include/evas_common_private.h"
+#include "../../lib/evas/include/evas_private.h"
+#include "../../lib/evas/canvas/evas_vg_private.h"
 
 #define WIN_W 256
 #define WIN_H 256
@@ -3821,6 +3823,33 @@ _errors_count_cb(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
    if (level <= EINA_LOG_LEVEL_ERR) _errors_logged++;
 }
 
+// An object deleted during an asynchronous frame leaves no renderer behind.
+EFL_START_TEST(evas_vg_async_delete_frees_renderers)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Efl_Canvas_Vg_Node_Data *nd;
+   Eo *vg, *root, *shape, *renderer = NULL;
+
+   vg = _vg_tree_add(e, EINA_RECT(0, 0, 128, 128), &root);
+   shape = _vg_disc_add(root, 64, 64, 50, 255, 0, 0);
+   evas_render_async(e);
+   evas_sync(e);
+   nd = efl_data_scope_get(shape, EFL_CANVAS_VG_NODE_CLASS);
+   efl_wref_add(nd->renderer, &renderer);
+   ck_assert_ptr_nonnull(renderer);
+
+   efl_gfx_color_set(shape, 0, 255, 0, 255);
+   evas_render_async(e);
+   efl_del(vg);
+   evas_sync(e);
+   evas_render_async(e);
+   evas_sync(e);
+   ck_assert_ptr_null(renderer);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
 typedef enum
 {
    RELEASE_IMAGE_NODE,
@@ -3924,6 +3953,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_async_map_with_several_updates);
    tcase_add_test(tc, evas_vg_async_proxy_of_a_mapped_object);
    tcase_add_test(tc, evas_vg_async_release_during_a_frame);
+   tcase_add_test(tc, evas_vg_async_delete_frees_renderers);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);

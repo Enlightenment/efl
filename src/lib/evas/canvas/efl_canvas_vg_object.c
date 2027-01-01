@@ -345,6 +345,12 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
    Evas *e = evas_object_evas_get(eo_obj);
 
    efl_event_callback_del(e, EFL_CANVAS_SCENE_EVENT_RENDER_POST, _cleanup_reference, pd);
+   // The render thread may still be drawing with them.
+   if (eina_array_count(&pd->cleanup))
+     {
+        evas_thread_queue_wait();
+        _cleanup_reference(pd, NULL);
+     }
    eina_array_flush(&pd->cleanup);
 
    efl_unref(pd->root);
