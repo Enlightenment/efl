@@ -2347,6 +2347,161 @@ EFL_START_TEST(ecore_test_ecore_thread_failed_start_cancel_uses_threads)
 }
 EFL_END_TEST
 
+#ifndef __SANITIZE_ADDRESS__
+/* Takes all the memory that malloc() can give, in a list for _memory_free().
+ * The address space does not grow, and smaller and smaller blocks use up what
+ * is already there. */
+static void **
+_memory_take(struct rlimit *saved)
+{
+   void **block, **taken = NULL;
+   struct rlimit none;
+   size_t size;
+
+   if (getrlimit(RLIMIT_AS, saved)) return NULL;
+   none = *saved;
+   none.rlim_cur = 1;
+   if (setrlimit(RLIMIT_AS, &none)) return NULL;
+   for (size = 1024 * 1024; size >= sizeof(void *);
+        size = (size > 2048) ? (size / 2) : (size - sizeof(void *)))
+     {
+        while ((block = malloc(size)))
+          {
+             *block = taken;
+             taken = block;
+          }
+     }
+   return taken;
+}
+
+static void
+_memory_free(void **taken, const struct rlimit *saved)
+{
+   void **next;
+
+   setrlimit(RLIMIT_AS, saved);
+   for (; taken; taken = next)
+     {
+        next = *taken;
+        free(taken);
+     }
+}
+
+static int _busy_job_go = 0;
+
+static void
+_thread_wait_busy_go(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   while (!__atomic_load_n(&_busy_job_go, __ATOMIC_ACQUIRE))
+     {
+        usleep(1000);
+     }
+}
+
+/* No memory for the job: it is cancelled, other jobs running or not. */
+static Eina_Bool
+_no_memory_cancel_check(Eina_Bool feedback, Eina_Bool busy)
+{
+   Ecore_Thread *failed;
+   struct rlimit saved;
+   void **taken;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   if (busy && !ecore_thread_run(_thread_wait_busy_go, _thread_count_end,
+                                 _thread_count_end, NULL))
+     return EINA_FALSE;
+   taken = _memory_take(&saved);
+   if (!taken) return EINA_FALSE;
+   if (feedback)
+     failed = ecore_thread_feedback_run(_thread_noop, NULL, _thread_count_end,
+                                        _thread_count_cancel, NULL, EINA_FALSE);
+   else
+     failed = ecore_thread_run(_thread_noop, _thread_count_end,
+                               _thread_count_cancel, NULL);
+   _memory_free(taken, &saved);
+   __atomic_store_n(&_busy_job_go, 1, __ATOMIC_RELEASE);
+   return !failed && (_jobs_cancelled == 1) && _jobs_ended_wait(busy);
+}
+
+static Eina_Bool
+_scenario_no_memory(void)
+{
+   return _no_memory_cancel_check(EINA_FALSE, EINA_FALSE);
+}
+
+static Eina_Bool
+_scenario_no_memory_busy(void)
+{
+   return _no_memory_cancel_check(EINA_FALSE, EINA_TRUE);
+}
+
+static Eina_Bool
+_scenario_no_memory_feedback(void)
+{
+   return _no_memory_cancel_check(EINA_TRUE, EINA_FALSE);
+}
+
+static Eina_Bool
+_scenario_no_memory_feedback_busy(void)
+{
+   return _no_memory_cancel_check(EINA_TRUE, EINA_TRUE);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_no_memory_cancels)
+{
+   ck_assert_msg(_scenario_in_child(_scenario_no_memory, 10.0),
+                 "ecore_thread_run()");
+   ck_assert_msg(_scenario_in_child(_scenario_no_memory_busy, 10.0),
+                 "ecore_thread_run(), a job running");
+   ck_assert_msg(_scenario_in_child(_scenario_no_memory_feedback, 10.0),
+                 "ecore_thread_feedback_run()");
+   ck_assert_msg(_scenario_in_child(_scenario_no_memory_feedback_busy, 10.0),
+                 "ecore_thread_feedback_run(), a job running");
+}
+EFL_END_TEST
+#endif
+
+/* The cancel callback of a job queues another one, three jobs in all. */
+static void
+_cancel_queues_next(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   if (++_jobs_cancelled < 3)
+     ecore_thread_run(_thread_noop, _thread_count_end, _cancel_queues_next, NULL);
+}
+
+/* ecore_shutdown() leaves the only worker behind, in a job that does not
+ * return: no worker is left for the jobs the cancel callbacks queue. */
+static Eina_Bool
+_scenario_shutdown_stuck_cancel_queues_job(void)
+{
+   int i;
+
+   _jobs_ended = 0;
+   _jobs_cancelled = 0;
+   if (pipe(_stuck_fd)) return EINA_FALSE;
+   if (pthread_key_create(&_stuck_key, _stuck_exit)) return EINA_FALSE;
+   eina_log_print_cb_set(_log_count_errors, NULL);
+   ecore_thread_max_set(1);
+   if (!ecore_thread_run(_stuck_job, NULL, NULL, NULL)) return EINA_FALSE;
+   for (i = 0; (i < 4000) && !__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(1000);
+     }
+   if (!__atomic_load_n(&_stuck_started, __ATOMIC_ACQUIRE)) return EINA_FALSE;
+   if (!ecore_thread_run(_thread_noop, _thread_count_end, _cancel_queues_next,
+                         NULL))
+     return EINA_FALSE;
+   if (ecore_shutdown() != 0) return EINA_FALSE;
+   return (_stuck_errors == 1) && (_jobs_cancelled == 3) && (_jobs_ended == 0);
+}
+
+EFL_START_TEST(ecore_test_ecore_thread_shutdown_stuck_cancels_queued)
+{
+   ck_assert(_scenario_in_child(_scenario_shutdown_stuck_cancel_queues_job, 20.0));
+}
+EFL_END_TEST
+
 static int _busy_job_started = 0;
 
 static void
@@ -2476,6 +2631,10 @@ void ecore_test_ecore(TCase *tc)
 #  endif
    tcase_add_test(tc, ecore_test_ecore_thread_failed_start_cancel_uses_threads);
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_cancel_uses_threads);
+#  ifndef __SANITIZE_ADDRESS__
+   tcase_add_test(tc, ecore_test_ecore_thread_no_memory_cancels);
+#  endif
+   tcase_add_test(tc, ecore_test_ecore_thread_shutdown_stuck_cancels_queued);
 # endif
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);

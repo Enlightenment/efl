@@ -161,6 +161,8 @@ static pid_t _ecore_thread_pid = 0;
 static unsigned int _ecore_thread_generation = 1;
 static Eina_Bool _ecore_thread_left_behind = EINA_FALSE;
 static Eina_Bool _ecore_thread_locks_pinned = EINA_FALSE;
+/* ecore_shutdown() has stopped waiting for workers: no new job can run. */
+static Eina_Bool _ecore_thread_closed = EINA_FALSE;
 static int _ecore_thread_notify_posting = 0;
 
 static Eina_List *_ecore_running_job = NULL;
@@ -649,6 +651,7 @@ _ecore_thread_worker_new(void)
    if (!result)
      {
         result = calloc(1, sizeof(Ecore_Pthread_Worker));
+        if (!result) return NULL;
         _ecore_thread_worker_count++;
      }
    else
@@ -671,6 +674,7 @@ _ecore_thread_init(void)
    if (_ecore_thread_count_max <= 0)
      _ecore_thread_count_max = 1;
    _ecore_thread_pid = getpid();
+   _ecore_thread_closed = EINA_FALSE;
 
    if (_ecore_thread_left_behind)
      {
@@ -714,14 +718,11 @@ _ecore_thread_fork_reset(void)
    _ecore_thread_pid = getpid();
 }
 
-void
-_ecore_thread_shutdown(void)
+static void
+_ecore_thread_pending_cancel(void)
 {
-   /* FIXME: If function are still running in the background, should we kill them ? */
    Ecore_Pthread_Worker *work;
-   Eina_List *l, *dropped;
-   Eina_Bool forked;
-   int iteration = 0, bounded = 0, jobs, workers, joining, stuck = 0;
+   Eina_List *dropped;
 
    /* Out of the queues first: no worker takes them anymore, and their
     * cancel callbacks are free to use Ecore_Thread. */
@@ -738,6 +739,18 @@ _ecore_thread_shutdown(void)
           work->func_cancel((void *)work->data, (Ecore_Thread *)work);
         _ecore_thread_worker_free(work);
      }
+}
+
+void
+_ecore_thread_shutdown(void)
+{
+   /* FIXME: If function are still running in the background, should we kill them ? */
+   Ecore_Pthread_Worker *work;
+   Eina_List *l;
+   Eina_Bool forked;
+   int iteration = 0, bounded = 0, jobs, workers, joining, stuck = 0;
+
+   _ecore_thread_pending_cancel();
 
    SLKL(_ecore_running_job_mutex);
 
@@ -787,6 +800,10 @@ _ecore_thread_shutdown(void)
         usleep(1000);
      }
 
+   /* A job queued since the first cancel has no worker left to run it. */
+   _ecore_thread_closed = EINA_TRUE;
+   _ecore_thread_pending_cancel();
+
    if (stuck)
      {
         while (__atomic_load_n(&_ecore_thread_notify_posting, __ATOMIC_SEQ_CST))
@@ -832,7 +849,7 @@ ecore_thread_run(Ecore_Thread_Cb func_blocking,
 
    if (!func_blocking) return NULL;
 
-   work = _ecore_thread_worker_new();
+   work = _ecore_thread_closed ? NULL : _ecore_thread_worker_new();
    if (!work)
      {
         if (func_cancel)
@@ -1104,8 +1121,12 @@ ecore_thread_feedback_run(Ecore_Thread_Cb func_heavy,
 
    if (!func_heavy) return NULL;
 
-   worker = _ecore_thread_worker_new();
-   if (!worker) goto on_error;
+   worker = _ecore_thread_closed ? NULL : _ecore_thread_worker_new();
+   if (!worker)
+     {
+        if (func_cancel) func_cancel((void *)data, NULL);
+        return NULL;
+     }
 
    worker->u.feedback_run.func_heavy = func_heavy;
    worker->u.feedback_run.func_notify = func_notify;
@@ -1201,10 +1222,9 @@ retry:
 
    eina_threads_shutdown();
 
-on_error:
    SLKL(_ecore_pending_job_threads_mutex);
    if ((_ecore_thread_count == 0) &&
-       (!worker || !_ecore_thread_job_taken(_ecore_pending_job_threads_feedback, worker)))
+       !_ecore_thread_job_taken(_ecore_pending_job_threads_feedback, worker))
      {
         _ecore_pending_job_threads_feedback = eina_list_remove(_ecore_pending_job_threads_feedback,
                                                                worker);
@@ -1212,11 +1232,8 @@ on_error:
 
         if (func_cancel) func_cancel((void *)data, NULL);
 
-        if (worker)
-          {
-             _ecore_thread_worker_free(worker);
-             worker = NULL;
-          }
+        _ecore_thread_worker_free(worker);
+        worker = NULL;
      }
    else
      {
