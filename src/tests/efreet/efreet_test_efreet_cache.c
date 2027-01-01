@@ -275,9 +275,43 @@ _mime_cache_write(size_t pad)
    ck_assert_int_eq(rename(tmp, path), 0);
 }
 
+/* Starts efreet again on an empty cache directory, away from the one of the
+ * user and from the session daemon. */
+static Eina_Tmpstr *
+_private_cache_enter(void)
+{
+   Eina_Tmpstr *dir;
+   char *old_cache;
+
+   eina_init();
+   ck_assert(eina_file_mkdtemp("efreet_cache_XXXXXX", &dir));
+   old_cache = eina_strdup(getenv("XDG_CACHE_HOME"));
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   efreet_cache_disable();
+   setenv("XDG_CACHE_HOME", dir, 1);
+   ck_assert_int_eq(efreet_init(), 1);
+   if (old_cache) setenv("XDG_CACHE_HOME", old_cache, 1);
+   else unsetenv("XDG_CACHE_HOME");
+   free(old_cache);
+   ck_assert_str_eq(efreet_cache_home_get(), dir);
+   return dir;
+}
+
+static void
+_private_cache_leave(Eina_Tmpstr *dir)
+{
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   efreet_cache_enable();
+   ck_assert_int_eq(efreet_init(), 1);
+   ecore_file_recursive_rm(dir);
+   eina_tmpstr_del(dir);
+   eina_shutdown();
+}
+
 /* What efreet answered stays valid when efreetd has it read a new cache. */
 EFL_START_TEST(efreet_test_efreet_cache_mime_answer_outlives_reload)
 {
+   Eina_Tmpstr *cache = _private_cache_enter();
    const char *type;
    char *copy;
 
@@ -295,6 +329,7 @@ EFL_START_TEST(efreet_test_efreet_cache_mime_answer_outlives_reload)
 
    free(copy);
    efreet_mime_shutdown();
+   _private_cache_leave(cache);
 }
 EFL_END_TEST
 
