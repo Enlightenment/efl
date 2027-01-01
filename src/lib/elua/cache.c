@@ -3,6 +3,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#endif
+
 #include "elua_private.h"
 
 /* bytecode caching */

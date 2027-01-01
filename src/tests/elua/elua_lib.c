@@ -143,8 +143,52 @@ EFL_START_TEST(elua_api)
 }
 EFL_END_TEST
 
+static void
+_script_run(Elua_State *st, const char *path, int value)
+{
+   lua_State *lst = elua_state_lua_state_get(st);
+   FILE *f;
+
+   f = fopen(path, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   fprintf(f, "return %d\n", value);
+   fclose(f);
+
+   ck_assert_int_eq(elua_io_loadfile(st, path), 0);
+   ck_assert_int_eq(lua_pcall(lst, 0, 1, 0), 0);
+   ck_assert_int_eq(lua_tointeger(lst, -1), value);
+   lua_pop(lst, 1);
+}
+
+/* The bytecode kept next to a script is replaced when the script changes. */
+EFL_START_TEST(elua_bytecode_replaced)
+{
+   Elua_State *st;
+   Eina_Tmpstr *dir;
+   char script[PATH_MAX], bytecode[PATH_MAX + 1];
+
+   ck_assert(eina_file_mkdtemp("elua_cache_XXXXXX", &dir));
+   snprintf(script, sizeof(script), "%s/script.lua", dir);
+   snprintf(bytecode, sizeof(bytecode), "%sc", script);
+   st = elua_state_new("test");
+   ck_assert_ptr_ne(st, NULL);
+
+   _script_run(st, script, 1);
+   ck_assert_int_eq(access(bytecode, F_OK), 0);
+   _script_run(st, script, 2);
+   ck_assert_int_eq(access(bytecode, F_OK), 0);
+
+   elua_state_free(st);
+   ck_assert_int_eq(unlink(bytecode), 0);
+   ck_assert_int_eq(unlink(script), 0);
+   ck_assert_int_eq(rmdir(dir), 0);
+   eina_tmpstr_del(dir);
+}
+EFL_END_TEST
+
 void elua_lib_test(TCase *tc)
 {
    tcase_add_test(tc, elua_api);
+   tcase_add_test(tc, elua_bytecode_replaced);
 }
 
