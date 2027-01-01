@@ -139,6 +139,7 @@ static void _ecore_main_loop_iterate_internal(Eo *obj, Efl_Loop_Data *pd, int on
 
 #ifdef _WIN32
 static void _ecore_main_win32_handlers_cleanup(Eo *obj, Efl_Loop_Data *pd);
+static int  _ecore_main_win32_select(Efl_Loop_Data *pd, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *tv);
 #endif
 
 static void _ecore_main_loop_setup(Eo *obj, Efl_Loop_Data *pd);
@@ -153,7 +154,6 @@ static double t2 = 0.0;
 
 #ifdef _WIN32
 Ecore_Select_Function        main_loop_select    = ecore_main_win32_select;
-static Ecore_Select_Function general_loop_select = ecore_main_win32_select;
 #else
 # include <sys/select.h>
 Ecore_Select_Function        main_loop_select    = select;
@@ -1651,8 +1651,13 @@ _ecore_main_select(Eo *obj, Efl_Loop_Data *pd, double timeout)
      ret = main_loop_select(max_fd + 1, (fd_set *)rfds, (fd_set *)wfds,
                             (fd_set *)exfds, t);
    else
+#ifdef _WIN32
+     ret = _ecore_main_win32_select(pd, (fd_set *)rfds, (fd_set *)wfds,
+                                    (fd_set *)exfds, t);
+#else
      ret = general_loop_select(max_fd + 1, (fd_set *)rfds, (fd_set *)wfds,
                                (fd_set *)exfds, t);
+#endif
 #ifndef _WIN32
    err_no = errno;
 #endif
@@ -2350,14 +2355,13 @@ _stdin_wait_thread(void *data EINA_UNUSED)
    return 0;
 }
 
-int
-ecore_main_win32_select(int             nfds EINA_UNUSED,
-                        fd_set         *readfds,
-                        fd_set         *writefds,
-                        fd_set         *exceptfds,
-                        struct timeval *tv)
+static int
+_ecore_main_win32_select(Efl_Loop_Data  *pd,
+                         fd_set         *readfds,
+                         fd_set         *writefds,
+                         fd_set         *exceptfds,
+                         struct timeval *tv)
 {
-   Efl_Loop_Data *pd = ML_DAT;
    HANDLE *objects;
    int *sockets;
    Ecore_Fd_Handler *fdh;
@@ -2551,5 +2555,15 @@ ecore_main_win32_select(int             nfds EINA_UNUSED,
    free(objects);
    free(sockets);
    return res;
+}
+
+int
+ecore_main_win32_select(int             nfds EINA_UNUSED,
+                        fd_set         *readfds,
+                        fd_set         *writefds,
+                        fd_set         *exceptfds,
+                        struct timeval *tv)
+{
+   return _ecore_main_win32_select(ML_DAT, readfds, writefds, exceptfds, tv);
 }
 #endif
