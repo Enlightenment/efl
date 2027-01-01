@@ -4255,16 +4255,57 @@ _target_rect_fill(Test_Target *t, int x, int y, int w, int h, uint32_t color)
    gbm_bo_unmap(t->bo, map_data);
 }
 
-/* The pixels of the buffer, rows top to bottom */
+/* Another view of the buffer, as somebody who was given it has. */
+static struct gbm_bo *
+_bo_reimport(struct gbm_bo *bo)
+{
+   struct gbm_import_fd_modifier_data import;
+   Ecore_Evas_Gl_Drm_Dmabuf dmabuf;
+   struct gbm_bo *imported;
+   unsigned int i;
+
+   _bo_dmabuf_get(bo, &dmabuf);
+   memset(&import, 0, sizeof(import));
+   import.width = dmabuf.w;
+   import.height = dmabuf.h;
+   import.format = dmabuf.format;
+   import.num_fds = dmabuf.plane_count;
+   import.modifier = dmabuf.modifier;
+   for (i = 0; i < dmabuf.plane_count; i++)
+     {
+        import.fds[i] = dmabuf.fd[i];
+        import.strides[i] = dmabuf.stride[i];
+        import.offsets[i] = dmabuf.offset[i];
+     }
+   imported = gbm_bo_import(gbm_bo_get_device(bo), GBM_BO_IMPORT_FD_MODIFIER,
+                            &import, GBM_BO_USE_RENDERING);
+   _dmabuf_close(&dmabuf);
+   return imported;
+}
+
+/* The pixels of the buffer, rows top to bottom.
+ *
+ * With a modifier that compresses, mapping the gbm_bo that made the buffer
+ * gives wrong pixels: Mesa keeps track of what is compressed in it, and does
+ * not know of what the engine drew through its own import. A new import makes
+ * no such assumption. Linear has no compression, and may come from a driver
+ * without modifiers, that can not import with one. */
 static uint32_t *
 _target_read(const Test_Target *t)
 {
+   uint64_t modifier = gbm_bo_get_modifier(t->bo);
+   struct gbm_bo *bo = t->bo;
    uint32_t stride, *pixels;
    void *map_data = NULL;
    char *map;
    int j;
 
-   map = gbm_bo_map(t->bo, 0, 0, t->w, t->h, GBM_BO_TRANSFER_READ,
+   if ((modifier != DRM_FORMAT_MOD_LINEAR) &&
+       (modifier != DRM_FORMAT_MOD_INVALID))
+     bo = _bo_reimport(t->bo);
+   ck_assert_ptr_nonnull(bo);
+
+   map = gbm_bo_map(bo, 0, 0, t->w, t->h, GBM_BO_TRANSFER_READ,
                     &stride, &map_data);
    ck_assert_ptr_nonnull(map);
    pixels = malloc((size_t)t->w * t->h * sizeof(uint32_t));
@@ -4272,7 +4313,8 @@ _target_read(const Test_Target *t)
    for (j = 0; j < t->h; j++)
      memcpy(pixels + ((size_t)j * t->w), map + ((size_t)j * stride),
             (size_t)t->w * sizeof(uint32_t));
-   gbm_bo_unmap(t->bo, map_data);
+   gbm_bo_unmap(bo, map_data);
+   if (bo != t->bo) gbm_bo_destroy(bo);
    return pixels;
 }
 
