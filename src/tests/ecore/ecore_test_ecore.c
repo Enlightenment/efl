@@ -306,6 +306,142 @@ EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   int reads;
+   int bytes;
+   Eina_Bool ended;
+   Eina_Bool timed_out;
+} Fd_Level;
+
+static Eina_Bool
+_fd_level_timeout_cb(void *data)
+{
+   Fd_Level *level = data;
+
+   level->timed_out = EINA_TRUE;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static Eina_Bool
+_fd_level_read_one_cb(void *data, Ecore_Fd_Handler *handler)
+{
+   Fd_Level *level = data;
+   char c;
+   int ret;
+
+   level->reads++;
+   ret = pipe_read(ecore_main_fd_handler_fd_get(handler), &c, 1);
+   if (ret != 0)
+     {
+        if (ret > 0) level->bytes += ret;
+        return ECORE_CALLBACK_RENEW;
+     }
+   level->ended = EINA_TRUE;
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+// What a handler leaves unread, and the end of the stream after it, keep the
+// fd readable. All of it is there before the loop first waits.
+EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_read_to_end)
+{
+   Fd_Level level = { 0 };
+   Ecore_Timer *timeout;
+   int comm[2];
+
+   fail_if(pipe(comm) != 0);
+   fail_if(pipe_write(comm[1], "abc", 3) != 3);
+   pipe_close(comm[1]);
+   fail_if(!ecore_main_fd_handler_add(comm[0], ECORE_FD_READ,
+                                      _fd_level_read_one_cb, &level, NULL, NULL));
+   timeout = ecore_timer_add(2.0, _fd_level_timeout_cb, &level);
+
+   ecore_main_loop_begin();
+
+   ck_assert(!level.timed_out);
+   ecore_timer_del(timeout);
+   ck_assert_int_eq(level.bytes, 3);
+   ck_assert(level.ended);
+   ck_assert_int_eq(level.reads, 4);
+   pipe_close(comm[0]);
+}
+EFL_END_TEST
+
+static Eina_Bool
+_fd_level_close_cb(void *data)
+{
+   int *fd = data;
+
+   pipe_close(*fd);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+// The writer goes away while the loop waits.
+EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_end_wakes)
+{
+   Fd_Level level = { 0 };
+   Ecore_Timer *timeout;
+   int comm[2];
+
+   fail_if(pipe(comm) != 0);
+   fail_if(!ecore_main_fd_handler_add(comm[0], ECORE_FD_READ,
+                                      _fd_level_read_one_cb, &level, NULL, NULL));
+   ecore_timer_add(0.05, _fd_level_close_cb, &comm[1]);
+   timeout = ecore_timer_add(2.0, _fd_level_timeout_cb, &level);
+
+   ecore_main_loop_begin();
+
+   ck_assert(!level.timed_out);
+   ecore_timer_del(timeout);
+   ck_assert(level.ended);
+   ck_assert_int_eq(level.reads, 1);
+   pipe_close(comm[0]);
+}
+EFL_END_TEST
+
+static Eina_Bool
+_fd_level_count_cb(void *data, Ecore_Fd_Handler *handler EINA_UNUSED)
+{
+   int *calls = data;
+
+   (*calls)++;
+   return ECORE_CALLBACK_RENEW;
+}
+
+// An fd that is always ready does not hide the others.
+EFL_START_TEST(ecore_test_ecore_main_loop_fd_handler_all_ready)
+{
+   Ecore_Fd_Handler *handlers[2];
+   int calls[2] = { 0, 0 };
+   int comm[2][2];
+   int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        fail_if(pipe(comm[i]) != 0);
+        fail_if(pipe_write(comm[i][1], "a", 1) != 1);
+        handlers[i] = ecore_main_fd_handler_add(comm[i][0], ECORE_FD_READ,
+                                                _fd_level_count_cb, &calls[i],
+                                                NULL, NULL);
+        fail_if(!handlers[i]);
+     }
+
+   for (i = 0; i < 10; i++)
+     ecore_main_loop_iterate();
+
+   ck_assert_int_gt(calls[0], 1);
+   ck_assert_int_gt(calls[1], 1);
+   for (i = 0; i < 2; i++)
+     {
+        ecore_main_fd_handler_del(handlers[i]);
+        pipe_close(comm[i][0]);
+        pipe_close(comm[i][1]);
+     }
+}
+EFL_END_TEST
+
 #ifndef _WIN32
 // An fd above the 1024 bits of a system fd_set. Raises the soft limit if it
 // has to, and gives -1 when the process cannot hold such an fd: the tests that
@@ -2310,6 +2446,9 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_read_to_end);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_end_wakes);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_all_ready);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_high_pipe);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_high_file);

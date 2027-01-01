@@ -2355,6 +2355,49 @@ _stdin_wait_thread(void *data EINA_UNUSED)
    return 0;
 }
 
+// An event object reports a condition once, even to a later WSAEventSelect():
+// it can only wake the loop up. What is ready is asked to WSAPoll(), which
+// keeps reporting data left unread or a closed peer, as select() does.
+// https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsaeventselect
+static int
+_ecore_main_win32_sockets_poll(WSAPOLLFD *sockets,
+                               unsigned int sockets_nbr,
+                               fd_set *readfds,
+                               fd_set *writefds,
+                               fd_set *exceptfds)
+{
+   unsigned int i;
+   int ready = 0;
+
+   if (readfds) FD_ZERO(readfds);
+   if (writefds) FD_ZERO(writefds);
+   if (exceptfds) FD_ZERO(exceptfds);
+   if ((sockets_nbr == 0) || (WSAPoll(sockets, sockets_nbr, 0) <= 0)) return 0;
+
+   for (i = 0; i < sockets_nbr; i++)
+     {
+        SHORT wanted = sockets[i].events;
+        SHORT got = sockets[i].revents;
+
+        if ((wanted & POLLRDNORM) && (got & (POLLRDNORM | POLLHUP | POLLERR)))
+          {
+             FD_SET(sockets[i].fd, readfds);
+             ready++;
+          }
+        if ((wanted & POLLWRNORM) && (got & (POLLWRNORM | POLLERR)))
+          {
+             FD_SET(sockets[i].fd, writefds);
+             ready++;
+          }
+        if ((wanted & POLLRDBAND) && (got & POLLRDBAND))
+          {
+             FD_SET(sockets[i].fd, exceptfds);
+             ready++;
+          }
+     }
+   return ready;
+}
+
 static int
 _ecore_main_win32_select(Efl_Loop_Data  *pd,
                          fd_set         *readfds,
@@ -2363,7 +2406,7 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
                          struct timeval *tv)
 {
    HANDLE *objects;
-   int *sockets;
+   WSAPOLLFD *sockets;
    Ecore_Fd_Handler *fdh;
    Ecore_Win32_Handler *wh;
    static HANDLE stdin_wait_thread = INVALID_HANDLE_VALUE;
@@ -2374,11 +2417,11 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
    unsigned int objects_nbr = 0;
    unsigned int events_nbr = 0;
    unsigned int i;
-   int res;
+   int res, ready;
    Eina_Bool stdin_thread_done = EINA_FALSE;
 
    fds_nbr = eina_inlist_count(EINA_INLIST_GET(pd->fd_handlers));
-   sockets = (int *)malloc(fds_nbr * sizeof(int));
+   sockets = (WSAPOLLFD *)malloc(fds_nbr * sizeof(WSAPOLLFD));
    if (!sockets) return -1;
 
    objects = (HANDLE)malloc((fds_nbr +
@@ -2398,22 +2441,33 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
 
         WSAEVENT event;
         long network_event;
+        SHORT poll_events;
 
         network_event = 0;
+        poll_events = 0;
         if (readfds)
           {
              if (FD_ISSET(fdh->fd, readfds))
-               network_event |= FD_READ | FD_CONNECT | FD_ACCEPT;
+               {
+                  network_event |= FD_READ | FD_CONNECT | FD_ACCEPT | FD_CLOSE;
+                  poll_events |= POLLRDNORM;
+               }
           }
         if (writefds)
           {
              if (FD_ISSET(fdh->fd, writefds))
-               network_event |= FD_WRITE | FD_CLOSE;
+               {
+                  network_event |= FD_WRITE | FD_CLOSE;
+                  poll_events |= POLLWRNORM;
+               }
           }
         if (exceptfds)
           {
              if (FD_ISSET(fdh->fd, exceptfds))
-               network_event |= FD_OOB;
+               {
+                  network_event |= FD_OOB;
+                  poll_events |= POLLRDBAND;
+               }
           }
 
         if (network_event)
@@ -2421,7 +2475,8 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
              event = WSACreateEvent();
              WSAEventSelect(fdh->fd, event, network_event);
              objects[objects_nbr] = event;
-             sockets[events_nbr] = fdh->fd;
+             sockets[events_nbr].fd = fdh->fd;
+             sockets[events_nbr].events = poll_events;
              events_nbr++;
              objects_nbr++;
           }
@@ -2458,13 +2513,17 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
    // or for one of the passed handles be set to signaled.
    if (!tv) timeout = INFINITE;
    else timeout = (DWORD)((tv->tv_sec * 1000.0) + (tv->tv_usec / 1000.0));
+   // Once the events are set: what comes after this poll signals one of them.
+   ready = _ecore_main_win32_sockets_poll(sockets, events_nbr,
+                                          readfds, writefds, exceptfds);
+   if (ready > 0) timeout = 0;
 
    result = _ecore_main_win32_objects_wait(objects_nbr,
                                            (const HANDLE *)objects,
                                            timeout);
-   if (readfds)   FD_ZERO(readfds);
-   if (writefds)  FD_ZERO(writefds);
-   if (exceptfds) FD_ZERO(exceptfds);
+   if (ready == 0)
+     ready = _ecore_main_win32_sockets_poll(sockets, events_nbr,
+                                            readfds, writefds, exceptfds);
    // The result tells us the type of event we have.
    if (result == WAIT_FAILED)
      {
@@ -2489,16 +2548,10 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
      {
         WSANETWORKEVENTS network_event;
 
-        WSAEnumNetworkEvents(sockets[result], objects[result], &network_event);
-        if ((network_event.lNetworkEvents &
-             (FD_READ | FD_CONNECT | FD_ACCEPT)) && readfds)
-          FD_SET(sockets[result], readfds);
-        if ((network_event.lNetworkEvents &
-             (FD_WRITE | FD_CLOSE)) && writefds)
-          FD_SET(sockets[result], writefds);
-        if ((network_event.lNetworkEvents & FD_OOB) && exceptfds)
-          FD_SET(sockets[result], exceptfds);
-        res = 1;
+        // Left there, an old connection signals every new event, ahead of the
+        // handles that come after the sockets.
+        WSAEnumNetworkEvents(sockets[result].fd, objects[result], &network_event);
+        res = 0;
      }
    else if ((result >= (WAIT_OBJECT_0 + events_nbr)) &&
             (result < (WAIT_OBJECT_0 + objects_nbr)))
@@ -2546,6 +2599,7 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
         ERR("unknown result...\n");
         res = -1;
      }
+   if (ready > 0) res = 1;
 
    // Remove event objects again
    for (i = 0; i < events_nbr; i++) WSACloseEvent(objects[i]);
