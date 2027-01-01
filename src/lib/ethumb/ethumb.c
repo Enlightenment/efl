@@ -41,7 +41,9 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <ctype.h>
-#ifndef _WIN32
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#else
 # include <pwd.h>
 #endif
 
