@@ -149,10 +149,44 @@ EFL_START_TEST(elm_test_hoversel_position)
 }
 EFL_END_TEST
 
+/* A label that is not shown asks for no room that edje cannot give: the suite
+   aborts on the error it logs then. It still leaves room for the line at the
+   end of the button. */
+EFL_START_TEST(elm_test_hoversel_min_size_without_label)
+{
+   Evas_Object *win, *hoversel, *icon, *edje;
+   int with_icon, w, h, line_x, line_w;
+
+   win = win_add(NULL, "hoversel", ELM_WIN_BASIC);
+
+   for (with_icon = 0; with_icon <= 1; with_icon++)
+     {
+        hoversel = elm_hoversel_add(win);
+        if (with_icon)
+          {
+             icon = evas_object_rectangle_add(evas_object_evas_get(win));
+             evas_object_size_hint_min_set(icon, 30, 20);
+             elm_object_part_content_set(hoversel, "icon", icon);
+          }
+
+        edje = elm_layout_edje_get(hoversel);
+        edje_object_message_signal_process(edje);
+        edje_object_size_min_calc(edje, &w, &h);
+        evas_object_resize(edje, w, h);
+        ck_assert(edje_object_part_geometry_get(edje, "select_line", &line_x, NULL, &line_w, NULL));
+        ck_assert_int_ge(line_x, 0);
+        ck_assert_int_le(line_x + line_w, w);
+
+        evas_object_del(hoversel);
+     }
+}
+EFL_END_TEST
+
 void elm_test_hoversel(TCase *tc)
 {
    tcase_add_test(tc, elm_hoversel_legacy_type_check);
    tcase_add_test(tc, elm_atspi_role_get);
    tcase_add_test(tc, elm_test_hoversel_behavior);
    tcase_add_test(tc, elm_test_hoversel_position);
+   tcase_add_test(tc, elm_test_hoversel_min_size_without_label);
 }
