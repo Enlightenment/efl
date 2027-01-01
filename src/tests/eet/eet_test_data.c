@@ -1152,6 +1152,62 @@ EFL_START_TEST(eet_test_data_number_from_strings)
 }
 EFL_END_TEST
 
+/* The same without a dictionary, where the strings are in the data. */
+EFL_START_TEST(eet_test_data_number_from_strings_no_dictionary)
+{
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd, *edd_floats, *edd_doubles;
+   Eet_Test_Spelled src = { "0x1p5", "0x1p12", "0x1p+9", "0x1p-2", "0x3p-2" };
+   Eet_Test_Spelled_Floats *floats;
+   Eet_Test_Spelled_Doubles *doubles;
+   void *blob;
+   int size;
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled);
+   edd = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd, NULL);
+   SPELLED_ADD(edd, Eet_Test_Spelled, EET_T_STRING);
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled_Floats);
+   eddc.name = "Eet_Test_Spelled";
+   edd_floats = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd_floats, NULL);
+   SPELLED_ADD(edd_floats, Eet_Test_Spelled_Floats, EET_T_FLOAT);
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled_Doubles);
+   eddc.name = "Eet_Test_Spelled";
+   edd_doubles = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd_doubles, NULL);
+   SPELLED_ADD(edd_doubles, Eet_Test_Spelled_Doubles, EET_T_DOUBLE);
+
+   blob = eet_data_descriptor_encode(edd, &src, &size);
+   ck_assert_ptr_ne(blob, NULL);
+
+   floats = eet_data_descriptor_decode(edd_floats, blob, size);
+   ck_assert_ptr_ne(floats, NULL);
+   ck_assert(EINA_FLT_EQ(floats->a, 32.0f));
+   ck_assert(EINA_FLT_EQ(floats->b, 4096.0f));
+   ck_assert(EINA_FLT_EQ(floats->c, 512.0f));
+   ck_assert(EINA_FLT_EQ(floats->d, 0.25f));
+   ck_assert(EINA_FLT_EQ(floats->e, 0.75f));
+
+   doubles = eet_data_descriptor_decode(edd_doubles, blob, size);
+   ck_assert_ptr_ne(doubles, NULL);
+   ck_assert(EINA_DBL_EQ(doubles->a, 32.0));
+   ck_assert(EINA_DBL_EQ(doubles->b, 4096.0));
+   ck_assert(EINA_DBL_EQ(doubles->c, 512.0));
+   ck_assert(EINA_DBL_EQ(doubles->d, 0.25));
+   ck_assert(EINA_DBL_EQ(doubles->e, 0.75));
+
+   free(floats);
+   free(doubles);
+   free(blob);
+   eet_data_descriptor_free(edd);
+   eet_data_descriptor_free(edd_floats);
+   eet_data_descriptor_free(edd_doubles);
+}
+EFL_END_TEST
+
 void eet_test_data(TCase *tc)
 {
    tcase_add_test(tc, eet_test_data_basic_type_encoding_decoding);
@@ -1165,4 +1221,5 @@ void eet_test_data(TCase *tc)
    tcase_add_test(tc, eet_test_data_number_decode_threads);
    tcase_add_test(tc, eet_test_data_number_powers_of_two);
    tcase_add_test(tc, eet_test_data_number_from_strings);
+   tcase_add_test(tc, eet_test_data_number_from_strings_no_dictionary);
 }

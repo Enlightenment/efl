@@ -915,15 +915,26 @@ eet_data_put_null(Eet_Dictionary *ed EINA_UNUSED,
  * These aren't properly a cache because they don't store pre-calculated
  * values, but have a so simple math that is almost as fast.
  */
+static inline Eina_Bool
+_eet_data_short_number_is(const char *s,
+                          int         len)
+{
+   /* What eina_convert_dtoa() writes has a 0 or a 1 after "0x" and always the
+    * sign of the exponent: without the sign, "0x1p12" would be read as 1/4. */
+   return (len == 6) && (s[0] == '0') && (s[1] == 'x') &&
+          ((s[2] == '0') || (s[2] == '1')) && (s[3] == 'p') &&
+          ((s[4] == '+') || (s[4] == '-')) && (s[5] >= '0') && (s[5] <= '9');
+}
+
 static inline int
 _eet_data_float_cache_get(const char *s,
                           int         len,
                           float      *d)
 {
    /* fast handle of simple case 0xMp+E*/
-    if ((len == 6) && (s[0] == '0') && (s[1] == 'x') && (s[3] == 'p'))
+    if (_eet_data_short_number_is(s, len))
       {
-         int mantisse = (s[2] >= 'a') ? (s[2] - 'a' + 10) : (s[2] - '0');
+         int mantisse = (s[2] - '0');
          int exponent = (s[5] - '0');
 
          if (s[4] == '+')
@@ -943,9 +954,9 @@ _eet_data_double_cache_get(const char *s,
                            double     *d)
 {
    /* fast handle of simple case 0xMp+E*/
-    if ((len == 6) && (s[0] == '0') && (s[1] == 'x') && (s[3] == 'p'))
+    if (_eet_data_short_number_is(s, len))
       {
-         int mantisse = (s[2] >= 'a') ? (s[2] - 'a' + 10) : (s[2] - '0');
+         int mantisse = (s[2] - '0');
          int exponent = (s[5] - '0');
 
          if (s[4] == '+')
