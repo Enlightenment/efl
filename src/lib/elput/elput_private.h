@@ -295,6 +295,8 @@ struct _Elput_Manager
    Eina_Bool only_gesture_events : 1;
 };
 
+void _elput_events_flush(void);
+
 void _elput_input_enable(Elput_Manager *manager);
 void _elput_input_disable(Elput_Manager *manager);
 

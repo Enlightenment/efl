@@ -31,6 +31,10 @@
  * skipped rather than holding up every other one */
 #define ELPUT_ASYNC_OPEN_TIMEOUT 5.0
 
+/* Once cancelled, the init thread opens nothing more, and libinput runs
+ * through the devices left in milliseconds */
+#define ELPUT_INIT_STOP_TIMEOUT 5.0
+
 static int
 _cb_open_restricted(const char *path, int flags, void *data)
 {
@@ -346,6 +350,11 @@ _elput_input_init_cancel(void *data, Ecore_Thread *eth EINA_UNUSED)
 
    manager = data;
    manager->input.thread = NULL;
+   if (manager->input.lib)
+     {
+        libinput_unref(manager->input.lib);
+        manager->input.lib = NULL;
+     }
    if (manager->del)
      elput_manager_disconnect(manager);
 }
@@ -490,14 +499,31 @@ elput_input_shutdown(Elput_Manager *manager)
 
    EINA_SAFETY_ON_NULL_RETURN(manager);
 
-   ecore_main_fd_handler_del(manager->input.hdlr);
+   /* The manager can only give the session back once the thread is done with
+    * its devices, and whoever opens the same seat next needs them */
+   if (manager->input.thread)
+     {
+        ecore_thread_cancel(manager->input.thread);
+        if (!ecore_thread_wait(manager->input.thread, ELPUT_INIT_STOP_TIMEOUT))
+          {
+             WRN("The input init did not stop");
+             return;
+          }
+     }
+
+   if (manager->input.hdlr)
+     {
+        ecore_main_fd_handler_del(manager->input.hdlr);
+        manager->input.hdlr = NULL;
+     }
+
+   /* They hold references to the seats and to the devices of libinput */
+   _elput_events_flush();
 
    EINA_LIST_FOREACH_SAFE(manager->input.seats, l, ll, seat)
      _udev_seat_destroy(seat);
 
-   if (manager->input.thread)
-     ecore_thread_cancel(manager->input.thread);
-   else
+   if (manager->input.lib)
      {
         libinput_unref(manager->input.lib);
         manager->input.lib = NULL;

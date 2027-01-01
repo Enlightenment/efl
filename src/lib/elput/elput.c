@@ -63,12 +63,9 @@ eina_err:
    return --_elput_init_count;
 }
 
-EAPI int
-elput_shutdown(void)
+void
+_elput_events_flush(void)
 {
-   if (_elput_init_count < 1) return 0;
-   if (--_elput_init_count != 0) return _elput_init_count;
-
    ecore_event_type_flush(ELPUT_EVENT_SEAT_CAPS,
                           ELPUT_EVENT_SEAT_FRAME,
                           ELPUT_EVENT_KEYMAP_SEND,
@@ -77,7 +74,19 @@ elput_shutdown(void)
                           ELPUT_EVENT_SESSION_ACTIVE,
                           ELPUT_EVENT_POINTER_MOTION,
                           ELPUT_EVENT_POINTER_AXIS,
-                          ELPUT_EVENT_SWITCH);
+                          ELPUT_EVENT_SWITCH,
+                          ELPUT_EVENT_SWIPE_BEGIN,
+                          ELPUT_EVENT_SWIPE_UPDATE,
+                          ELPUT_EVENT_SWIPE_END);
+}
+
+EAPI int
+elput_shutdown(void)
+{
+   if (_elput_init_count < 1) return 0;
+   if (--_elput_init_count != 0) return _elput_init_count;
+
+   _elput_events_flush();
 
    eina_log_domain_unregister(_elput_log_dom);
    _elput_log_dom = -1;

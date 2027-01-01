@@ -229,24 +229,28 @@ int __wrap_libinput_udev_assign_seat(struct libinput *libinput, const char *seat
 }
 
 static void
-_fake_session_open_async(Elput_Async_Open *ao)
-{
-   Elput_Manager *em = ao->manager;
-
-   _session.opens++;
-   if (_session.taken) _session.taken_twice = EINA_TRUE;
-   _session.taken = EINA_TRUE;
-   ck_assert(_elput_async_open_reply(ao, open(ao->path, ao->flags)));
-   if (_session.disconnect_at_open) elput_manager_disconnect(em);
-}
-
-static void
 _fake_session_close(Elput_Manager *em EINA_UNUSED, int fd)
 {
    if (!eina_main_loop_is()) _session.closed_off_main_loop = EINA_TRUE;
    _session.closes++;
    _session.taken = EINA_FALSE;
    ck_assert_int_eq(close(fd), 0);
+}
+
+static void
+_fake_session_open_async(Elput_Async_Open *ao)
+{
+   Elput_Manager *em = ao->manager;
+   int fd;
+
+   _session.opens++;
+   if (_session.taken) _session.taken_twice = EINA_TRUE;
+   _session.taken = EINA_TRUE;
+   fd = open(ao->path, ao->flags);
+   ck_assert_int_ge(fd, 0);
+   /* a cancelled init does not wait for its device */
+   if (!_elput_async_open_reply(ao, fd)) _fake_session_close(em, fd);
+   if (_session.disconnect_at_open) elput_manager_disconnect(em);
 }
 
 static void
@@ -374,6 +378,24 @@ EFL_START_TEST(elput_test_input_open_early_in_init)
    ck_assert_int_eq(_session.opens, 1);
    ck_assert_int_eq(_session.closes, 1);
    _test_manager_free(em);
+}
+EFL_END_TEST
+
+/* The init has nothing open any more once the input is shut down */
+EFL_START_TEST(elput_test_input_shutdown_during_init)
+{
+   Elput_Manager *em;
+
+   _probes = 1000;
+   em = _test_manager_input_init();
+   while (!_session.opens) ecore_main_loop_iterate_may_block(EINA_TRUE);
+   elput_input_shutdown(em);
+   ck_assert_ptr_null(em->input.thread);
+   ck_assert_ptr_null(em->input.lib);
+   ck_assert_ptr_null(em->input.hdlr);
+   ck_assert_int_lt(_session.opens, 1000);
+   ck_assert_int_eq(_session.closes, _session.opens);
+   free(em);
 }
 EFL_END_TEST
 
@@ -585,6 +607,40 @@ EFL_START_TEST(elput_test_input_axis)
 }
 EFL_END_TEST
 
+/* An event holds its seat: none is left to find the manager gone */
+EFL_START_TEST(elput_test_input_shutdown_with_events)
+{
+   Elput_Manager em = { 0 };
+   Elput_Device edev = { 0 };
+   Fake_Device fake = { 0 };
+   Fake_Event event;
+   Elput_Seat *seat;
+
+   seat = calloc(1, sizeof(Elput_Seat));
+   ck_assert_ptr_nonnull(seat);
+   seat->name = eina_stringshare_add("seat0");
+   seat->manager = &em;
+   seat->refs = 1;
+   seat->count.ptr = 1;
+   seat->ptr = calloc(1, sizeof(Elput_Pointer));
+   ck_assert_ptr_nonnull(seat->ptr);
+   seat->ptr->seat = seat;
+   em.input.seats = eina_list_append(em.input.seats, seat);
+   edev.seat = seat;
+   edev.device = (struct libinput_device *)&fake;
+   fake.user_data = &edev;
+
+   _fake_axis_event(&event, &fake, LIBINPUT_POINTER_AXIS_SOURCE_FINGER);
+   event.has_axis[LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL] = 1;
+   event.value[LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL] = 0.4;
+   ck_assert_int_eq(_evdev_event_process((struct libinput_event *)&event), 1);
+   ck_assert_int_gt(seat->refs, 1);
+
+   elput_input_shutdown(&em);
+   ck_assert_ptr_null(em.input.seats);
+}
+EFL_END_TEST
+
 void
 elput_test_input(TCase *tc)
 {
@@ -593,7 +649,9 @@ elput_test_input(TCase *tc)
    tcase_add_test(tc, elput_test_input_close_during_init);
    tcase_add_test(tc, elput_test_input_close_during_init_then_disconnect);
    tcase_add_test(tc, elput_test_input_open_early_in_init);
+   tcase_add_test(tc, elput_test_input_shutdown_during_init);
    tcase_add_test(tc, elput_test_input_open_failure);
+   tcase_add_test(tc, elput_test_input_shutdown_with_events);
    tcase_add_test(tc, elput_test_input_touch_settings);
    tcase_add_test(tc, elput_test_input_axis);
 }
