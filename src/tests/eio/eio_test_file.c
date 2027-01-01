@@ -32,7 +32,7 @@ static int test_count = 0;
 static Eina_Bool
 _filter_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED, const char *file)
 {
-   char *last_slash = strrchr(file, '/');
+   char *last_slash = strrchr(file, EINA_PATH_SEP_C);
 
    //Check if it is a hidden file
    if (last_slash != NULL && strlen(last_slash) > 1 && last_slash[1] == '.')
@@ -60,7 +60,7 @@ static Eina_Bool
 _direct_filter_cb(void *data EINA_UNUSED, Eio_File *handler EINA_UNUSED,
                   const Eina_File_Direct_Info *info)
 {
-   char *last_slash = strrchr(info->path, '/');
+   char *last_slash = strrchr(info->path, EINA_PATH_SEP_C);
 
    //Check if it is a hidden file
    if (last_slash != NULL && strlen(last_slash) > 1 && last_slash[1] == '.')
