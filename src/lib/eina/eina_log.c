@@ -156,8 +156,17 @@ static Eina_Spinlock _log_mutex;
 #   define INIT() eina_spinlock_new(&_log_mutex)
 #   define SHUTDOWN() eina_spinlock_free(&_log_mutex)
 
-// List of domains registered
+typedef struct _Eina_Log_Replaced_Table Eina_Log_Replaced_Table;
+struct _Eina_Log_Replaced_Table
+{
+   EINA_INLIST;
+   Eina_Log_Domain *domains;
+};
+
+/* List of domains registered. Any thread reads it without a lock, so a table
+ * replaced by a bigger one stays valid until the shutdown. */
 static Eina_Log_Domain *_log_domains = NULL;
+static Eina_Inlist *_log_domains_replaced = NULL;
 static Eina_Log_Timing *_log_timing = NULL;
 static unsigned int _log_domains_count = 0;
 static size_t _log_domains_allocated = 0;
@@ -1214,6 +1223,39 @@ parse_end:
      }
 }
 
+static Eina_Bool
+eina_log_domains_grow_unlocked(size_t size)
+{
+   Eina_Log_Replaced_Table *replaced;
+   Eina_Log_Domain *domains;
+   Eina_Log_Timing *timing;
+
+   timing = realloc(_log_timing, sizeof(Eina_Log_Timing) * size);
+   if (!timing) return EINA_FALSE;
+   _log_timing = timing;
+
+   domains = malloc(sizeof(Eina_Log_Domain) * size);
+   if (!domains) return EINA_FALSE;
+
+   if (_log_domains)
+     {
+        replaced = malloc(sizeof(Eina_Log_Replaced_Table));
+        if (!replaced)
+          {
+             free(domains);
+             return EINA_FALSE;
+          }
+        replaced->domains = _log_domains;
+        _log_domains_replaced = eina_inlist_prepend(_log_domains_replaced,
+                                                    EINA_INLIST_GET(replaced));
+        memcpy(domains, _log_domains, sizeof(Eina_Log_Domain) * _log_domains_count);
+     }
+
+   __atomic_store_n(&_log_domains, domains, __ATOMIC_RELEASE);
+   _log_domains_allocated = size;
+   return EINA_TRUE;
+}
+
 static inline int
 eina_log_domain_register_unlocked(const char *name, const char *color)
 {
@@ -1233,33 +1275,10 @@ eina_log_domain_register_unlocked(const char *name, const char *color)
 
    if (_log_domains_count >= _log_domains_allocated)
      {
-        Eina_Log_Domain *tmp;
-        Eina_Log_Timing *tim;
-        size_t size;
+        // special case for init, eina itself will allocate a dozen of domains
+        size_t size = _log_domains ? (_log_domains_allocated * 2) : 64;
 
-        if (!_log_domains)
-           // special case for init, eina itself will allocate a dozen of domains
-           size = 64;
-        else
-           // grow 8 buckets to minimize reallocs
-           size = _log_domains_allocated + 8;
-
-        tmp = realloc(_log_domains, sizeof(Eina_Log_Domain) * size);
-        tim = realloc(_log_timing, sizeof (Eina_Log_Timing) * size);
-
-        if (tmp && tim)
-          {
-             // Success!
-             _log_domains = tmp;
-             _log_timing = tim;
-             _log_domains_allocated = size;
-          }
-        else
-          {
-             free(tmp);
-             free(tim);
-             return -1;
-          }
+        if (!eina_log_domains_grow_unlocked(size)) return -1;
      }
 
    // Use an allocated slot
@@ -1619,6 +1638,16 @@ eina_log_shutdown(void)
            continue;
 
         eina_log_domain_free(&_log_domains[_log_domains_count]);
+     }
+
+   while (_log_domains_replaced)
+     {
+        Eina_Log_Replaced_Table *replaced;
+
+        replaced = EINA_INLIST_CONTAINER_GET(_log_domains_replaced, Eina_Log_Replaced_Table);
+        _log_domains_replaced = _log_domains_replaced->next;
+        free(replaced->domains);
+        free(replaced);
      }
 
    free(_log_domains);

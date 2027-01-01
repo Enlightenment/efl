@@ -294,6 +294,70 @@ EFL_START_TEST(eina_log_domains_slot_reuse)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Eina_Semaphore started;
+   int domain;
+   int level;
+   int wrong_levels;
+   int stop;
+} Log_Reader;
+
+static int _unwanted_messages = 0;
+
+static void
+_unwanted_message_cb(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level EINA_UNUSED,
+                     const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                     int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+                     void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   __atomic_add_fetch(&_unwanted_messages, 1, __ATOMIC_RELAXED);
+}
+
+static void *
+_log_reader_run(void *data, Eina_Thread t EINA_UNUSED)
+{
+   Log_Reader *reader = data;
+
+   eina_semaphore_release(&reader->started, 1);
+   while (!__atomic_load_n(&reader->stop, __ATOMIC_ACQUIRE))
+     {
+        if (eina_log_domain_registered_level_get(reader->domain) != reader->level)
+          reader->wrong_levels++;
+        EINA_LOG_DOM_DBG(reader->domain, "below the level of the domain");
+     }
+   return NULL;
+}
+
+EFL_START_TEST(eina_log_domains_register_while_logging)
+{
+   Log_Reader reader = { 0 };
+   Eina_Thread thread;
+   int i;
+
+   fail_if(!eina_semaphore_new(&reader.started, 0));
+   reader.domain = eina_log_domain_register("Reader", EINA_COLOR_GREEN);
+   fail_if(reader.domain < 0);
+   reader.level = EINA_LOG_LEVEL_ERR;
+   eina_log_domain_registered_level_set(reader.domain, reader.level);
+   eina_log_print_cb_set(_unwanted_message_cb, NULL);
+
+   fail_if(!eina_thread_create(&thread, EINA_THREAD_NORMAL, -1, _log_reader_run, &reader));
+   eina_semaphore_lock(&reader.started);
+
+   for (i = 0; i < 8000; i++)
+     fail_if(eina_log_domain_register("Test", EINA_COLOR_GREEN) < 0);
+
+   __atomic_store_n(&reader.stop, 1, __ATOMIC_RELEASE);
+   eina_thread_join(thread);
+   eina_semaphore_free(&reader.started);
+   eina_log_print_cb_set(NULL, NULL);
+
+   ck_assert_int_eq(reader.wrong_levels, 0);
+   ck_assert_int_eq(_unwanted_messages, 0);
+}
+EFL_END_TEST
+
 EFL_START_TEST(eina_log_level_indexes)
 {
    struct log_ctx ctx;
@@ -466,6 +530,7 @@ eina_test_log(TCase *tc)
    tcase_add_test(tc, eina_log_domains_macros);
    tcase_add_test(tc, eina_log_domains_registry);
    tcase_add_test(tc, eina_log_domains_slot_reuse);
+   tcase_add_test(tc, eina_log_domains_register_while_logging);
    tcase_add_test(tc, eina_log_level_indexes);
    tcase_add_test(tc, eina_log_customize);
    tcase_add_test(tc, eina_log_level_name);
