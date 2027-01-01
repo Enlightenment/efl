@@ -10,18 +10,30 @@
 
 typedef struct {
    Ecore_Evas_Selection_Callbacks callbacks[ECORE_EVAS_SELECTION_BUFFER_LAST];
+   Ecore_Evas *owners[ECORE_EVAS_SELECTION_BUFFER_LAST];
    int seat;
 } Ecore_Evas_Fallback_Selection_Data;
 
 static Ecore_Evas_Fallback_Selection_Data data[ECORE_EVAS_SELECTION_BUFFER_LAST];
+
+static void
+_claim_cancel(Ecore_Evas_Selection_Buffer selection)
+{
+   Ecore_Evas_Selection_Callbacks *callbacks = &data->callbacks[selection];
+
+   if (!callbacks->cancel) return;
+   callbacks->cancel(data->owners[selection], data->seat, selection);
+   eina_array_free(callbacks->available_types);
+   memset(callbacks, 0, sizeof(*callbacks));
+   data->owners[selection] = NULL;
+}
 
 void
 fallback_selection_shutdown(Ecore_Evas *ee)
 {
    for (int i = 0; i < ECORE_EVAS_SELECTION_BUFFER_LAST; ++i)
      {
-        if (data->callbacks[i].cancel)
-          data->callbacks[i].cancel(ee, data->seat, i);
+        if (data->owners[i] == ee) _claim_cancel(i);
      }
 }
 
@@ -30,15 +42,12 @@ fallback_selection_claim(Ecore_Evas *ee, unsigned int seat, Ecore_Evas_Selection
 {
    Ecore_Evas_Selection_Callbacks *callbacks = &data->callbacks[selection];
 
-   if (callbacks->cancel)
-     {
-        callbacks->cancel(ee, data->seat, selection);
-        eina_array_free(callbacks->available_types);
-     }
+   _claim_cancel(selection);
 
    callbacks->delivery = delivery;
    callbacks->cancel = cancel;
    callbacks->available_types = available_types;
+   data->owners[selection] = ee;
    data->seat = seat;
 
    if (ee->func.fn_selection_changed)

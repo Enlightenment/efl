@@ -3595,8 +3595,7 @@ _ecore_evas_free(Ecore_Evas *ee)
 
    ee->engine.ifaces = NULL;
 
-   if (ee->fallback_interface)
-     fallback_selection_shutdown(ee);
+   fallback_selection_shutdown(ee);
    free(ee);
 }
 

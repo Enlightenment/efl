@@ -80,10 +80,39 @@ EFL_START_TEST(ecore_test_selection_claim_twice)
      }
 }
 EFL_END_TEST
+
+static void
+_selection_claim(Ecore_Evas *owner)
+{
+   Eina_Content *content;
+
+   content = eina_content_new((Eina_Slice)EINA_SLICE_STR_FULL("asdf"), "text/plain");
+   ck_assert(ecore_evas_selection_set(owner, 0,
+                                      ECORE_EVAS_SELECTION_BUFFER_SELECTION_BUFFER,
+                                      content));
+}
+
+/* A claim ends with the canvas that made it, and with no other one. */
+EFL_START_TEST(ecore_test_selection_claim_of_freed_canvas)
+{
+   Ecore_Evas *other;
+
+   other = ecore_evas_buffer_new(50, 50);
+   _selection_claim(other);
+   ecore_evas_free(other);
+   _selection_claim(ee);
+
+   other = ecore_evas_buffer_new(50, 50);
+   ecore_evas_free(other);
+   ck_assert(ecore_evas_selection_exists(ee, 0, ECORE_EVAS_SELECTION_BUFFER_SELECTION_BUFFER));
+}
+EFL_END_TEST
+
 void ecore_test_ecore_evas_selection(TCase *tc)
 {
    tcase_add_checked_fixture(tc, fail_on_errors_setup, fail_on_errors_teardown);
    tcase_add_checked_fixture(tc, _setup, _teardown);
    tcase_add_test(tc, ecore_test_selection_get_twice);
    tcase_add_test(tc, ecore_test_selection_claim_twice);
+   tcase_add_test(tc, ecore_test_selection_claim_of_freed_canvas);
 }

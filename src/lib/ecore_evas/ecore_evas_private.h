@@ -433,7 +433,6 @@ struct _Ecore_Evas
    unsigned char self_del : 1;
    unsigned char input_registered : 1; // registered with ecore_input_evas by ecore_evas_done()
    unsigned char evas_dying : 1;
-   unsigned char fallback_interface : 1;
 };
 
 struct _Ecore_Evas_Aux_Hint
