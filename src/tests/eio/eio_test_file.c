@@ -324,6 +324,39 @@ EFL_START_TEST(eio_file_test_open)
 }
 EFL_END_TEST
 
+/* A move replaces the file that has the name already. */
+EFL_START_TEST(eio_file_test_move_existing)
+{
+   Eina_Tmpstr *test_dirname = get_eio_test_file_tmp_dir();
+   Eina_Tmpstr *nested_dirname = create_test_dirs(test_dirname);
+   Eina_Tmpstr *src = get_full_path(test_dirname, files[2]);
+   Eina_Tmpstr *dst = get_full_path(test_dirname, files[3]);
+   int progress = 0;
+   FILE *f;
+
+   f = fopen(src, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_eq(fwrite("moved", 5, 1, f), 1);
+   fclose(f);
+   ck_assert(ecore_file_exists(dst));
+   ck_assert_int_ne(ecore_file_size(dst), 5);
+
+   test_count = 1;
+   eio_file_move(src, dst, _progress_cb, _done_cb, _error_cb, &progress);
+   ecore_main_loop_begin();
+
+   ck_assert_int_eq(progress, 1);
+   ck_assert(!ecore_file_exists(src));
+   ck_assert_int_eq(ecore_file_size(dst), 5);
+
+   ck_assert(ecore_file_recursive_rm(test_dirname));
+   eina_tmpstr_del(src);
+   eina_tmpstr_del(dst);
+   eina_tmpstr_del(nested_dirname);
+   eina_tmpstr_del(test_dirname);
+}
+EFL_END_TEST
+
 #define BURST_LISTING_FILES 300
 #define BURST_LISTING_LIMIT (64 * 1024)
 #define BURST_DEFAULT_LIMIT (4 * 1024 * 1024)
@@ -976,6 +1009,7 @@ eio_test_file(TCase *tc)
     tcase_add_test(tc, eio_file_test_ls);
     tcase_add_test(tc, eio_file_test_file);
     tcase_add_test(tc, eio_file_test_open);
+    tcase_add_test(tc, eio_file_test_move_existing);
     tcase_add_test(tc, eio_file_test_ls_canceled_frees_iterator);
     tcase_add_test(tc, eio_test_memory_burst_limit_removed_while_waiting);
     tcase_add_test(tc, eio_test_memory_burst_limit_concurrent_listings);

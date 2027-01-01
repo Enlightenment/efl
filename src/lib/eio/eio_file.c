@@ -19,6 +19,10 @@
  * if not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#endif
+
 #include "eio_private.h"
 #include "Eio.h"
 
