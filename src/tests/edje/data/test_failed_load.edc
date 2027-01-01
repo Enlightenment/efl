@@ -1,0 +1,26 @@
+collections {
+   group { "parts";
+      parts {
+         swallow { "swallow"; }
+         text { "text"; }
+      }
+   }
+   group { "recursive";
+      parts {
+         part { "itself";
+            type: BOX;
+            box {
+               items {
+                  item { type: GROUP; source: "recursive"; }
+               }
+            }
+            desc { "default"; }
+         }
+      }
+   }
+   group { "lua";
+      lua_script_only: 1;
+      lua_script {
+      }
+   }
+}

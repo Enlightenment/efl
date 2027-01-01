@@ -398,6 +398,51 @@ EFL_START_TEST(edje_test_swallows_object_deleted_while_file_set)
 }
 EFL_END_TEST
 
+/* A group that does not load takes the swallow of the previous one away: the
+ * object that was in it has no more say in what the part holds later. */
+static void
+_swallow_dropped_by_load_check(const char *group, Eina_Bool loads)
+{
+   Evas *evas = _setup_evas();
+   Evas_Object *ly, *before, *after;
+   const char *file = test_layout_get("test_failed_load.edj");
+
+   ly = edje_object_add(evas);
+   fail_unless(edje_object_file_set(ly, file, "parts"));
+   before = evas_object_rectangle_add(evas);
+   fail_unless(edje_object_part_swallow(ly, "swallow", before));
+   fail_unless(edje_object_part_text_set(ly, "text", "set by the application"));
+
+   ck_assert_int_eq(edje_object_file_set(ly, file, group), loads);
+
+   fail_unless(edje_object_file_set(ly, file, "parts"));
+   after = evas_object_rectangle_add(evas);
+   fail_unless(edje_object_part_swallow(ly, "swallow", after));
+   evas_object_del(before);
+   ck_assert_ptr_eq(edje_object_part_swallow_get(ly, "swallow"), after);
+
+   evas_object_del(ly);
+   evas_object_del(after);
+}
+
+EFL_START_TEST(edje_test_swallows_dropped_by_missing_group)
+{
+   _swallow_dropped_by_load_check("no such group", EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_swallows_dropped_by_recursive_group)
+{
+   _swallow_dropped_by_load_check("recursive", EINA_FALSE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(edje_test_swallows_dropped_by_lua_group)
+{
+   _swallow_dropped_by_load_check("lua", EINA_TRUE);
+}
+EFL_END_TEST
+
 void edje_test_swallow(TCase *tc)
 {
    tcase_add_test(tc, edje_test_swallows_file_set_while_file_set);
@@ -413,4 +458,7 @@ void edje_test_swallow(TCase *tc)
    tcase_add_test(tc, edje_test_swallows_invalidate);
    tcase_add_test(tc, edje_test_swallows_eoapi);
    tcase_add_test(tc, edje_test_swallows_container_api);
+   tcase_add_test(tc, edje_test_swallows_dropped_by_missing_group);
+   tcase_add_test(tc, edje_test_swallows_dropped_by_recursive_group);
+   tcase_add_test(tc, edje_test_swallows_dropped_by_lua_group);
 }

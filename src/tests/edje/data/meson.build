@@ -6,6 +6,7 @@ edc_files = [
   'test_text_class.edc',
   'test_text_class_other.edc',
   'test_combine_keywords.edc',
+  'test_failed_load.edc',
   'test_filters.edc',
   'test_layout.edc',
   'test_masking.edc',

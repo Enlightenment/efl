@@ -939,12 +939,14 @@ _edje_user_definition_collected_release(Edje_User_Defined *eud, Eina_Bool had_fi
 }
 
 static void
-_edje_object_collected_discard(Eina_Hash *collect, Eina_Bool had_file)
+_edje_object_collected_discard(Eina_Hash *collect, Eina_Hash *part_match, Eina_Bool had_file)
 {
    Edje_User_Defined *eud;
    Eina_Iterator *it;
    Eina_List *l, *ll;
 
+   eina_hash_free(part_match);
+   if (!collect) return;
    it = eina_hash_iterator_data_new(collect);
    EINA_ITERATOR_FOREACH(it, l)
      {
@@ -1013,8 +1015,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
    _edje_file_del(ed);
    if (ed->delete_me)
      {
-        eina_hash_free(part_match);
-        _edje_object_collected_discard(collect, had_file);
+        _edje_object_collected_discard(collect, part_match, had_file);
         evas_event_thaw(tev);
         evas_event_thaw_eval(tev);
         return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
@@ -1037,6 +1038,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
         if (ed->collection->parts_count > 0xffff)
           {
              ed->load_error = EDJE_LOAD_ERROR_CORRUPT_FILE;
+             _edje_object_collected_discard(collect, part_match, had_file);
              _edje_file_del(ed);
              return EFL_GFX_IMAGE_LOAD_ERROR_CORRUPT_FILE;
           }
@@ -1051,6 +1053,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
         if (ed->collection->lua_script_only)
           {
              ed->load_error = EDJE_LOAD_ERROR_NONE;
+             _edje_object_collected_discard(collect, part_match, had_file);
              _edje_lua_script_only_init(ed);
           }
         else
@@ -1868,6 +1871,7 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
         evas_event_thaw_eval(tev);
         return 0;
      }
+   _edje_object_collected_discard(collect, part_match, had_file);
    evas_event_thaw(tev);
    evas_event_thaw_eval(tev);
    return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
@@ -1877,6 +1881,7 @@ on_error:
    eina_list_free(externals);
    eina_list_free(sources);
    eina_array_flush(&parts);
+   _edje_object_collected_discard(collect, part_match, had_file);
    _edje_util_thaw(ed);
    _edje_unblock(ed);
    _edje_unref(ed);
