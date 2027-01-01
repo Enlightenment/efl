@@ -201,7 +201,7 @@ ecore_src = files([
 
 if sys_windows == true
   #nothing for now ... needs testing
-  ecore_src += files(['ecore_exe_win32.c'])
+  ecore_src += files(['ecore_exe_win32.c', 'efl_exe_win32.c', 'efl_exe_win32_private.h'])
 else
   ecore_src += files(['ecore_signal.c', 'ecore_exe_posix.c'])
 endif

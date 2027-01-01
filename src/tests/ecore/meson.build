@@ -131,9 +131,14 @@ endforeach
 efl_app_suite_deps = [m]
 efl_app_suite_deps += ecore
 
+efl_app_test_exe_child = executable('efl_app_test_exe_child',
+  'efl_app_test_exe_child.c'
+)
+
 efl_app_suite = executable('efl_app_suite',
   efl_app_suite_src, priv_eo_file_target,
   dependencies: [efl_app_suite_deps, check],
+  link_depends: efl_app_test_exe_child,
   c_args : [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']

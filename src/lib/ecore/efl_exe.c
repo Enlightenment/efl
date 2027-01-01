@@ -11,6 +11,16 @@
 #include "ecore_private.h"
 
 #ifdef _WIN32
+# include <errno.h>
+# include <signal.h>
+# include "efl_exe_win32_private.h"
+/* exit_signal has the numbers of the other systems */
+# ifndef SIGQUIT
+#  define SIGQUIT 3
+# endif
+# ifndef SIGKILL
+#  define SIGKILL 9
+# endif
 #else
 # include <sys/time.h>
 # include <sys/resource.h>
@@ -51,8 +61,13 @@ struct _Efl_Exe_Data
    int exit_signal;
    Efl_Exe_Flags flags;
 #ifdef _WIN32
+   Eo *exit_handler;
+   HANDLE process;
+   int pid;
+   int ended_by; // the signal that ended it, 0 if it ends by itself
    struct {
-      Eo *in_handler, *out_handler;
+      Efl_Exe_Win32_Pipe *in, *out;
+      Eo *in_handler, *out_handler; // only while there is something to wait for
       Eina_Bool can_read : 1;
       Eina_Bool eos_read : 1;
       Eina_Bool can_write : 1;
@@ -78,6 +93,111 @@ struct _Efl_Exe_Data
 //////////////////////////////////////////////////////////////////////////
 
 #ifdef _WIN32
+static const DWORD primap[EFL_TASK_PRIORITY_ULTRA + 1] =
+{
+   NORMAL_PRIORITY_CLASS, // EFL_TASK_PRIORITY_NORMAL
+   IDLE_PRIORITY_CLASS, // EFL_TASK_PRIORITY_BACKGROUND
+   BELOW_NORMAL_PRIORITY_CLASS, // EFL_TASK_PRIORITY_LOW
+   ABOVE_NORMAL_PRIORITY_CLASS, // EFL_TASK_PRIORITY_HIGH
+   HIGH_PRIORITY_CLASS // EFL_TASK_PRIORITY_ULTRA
+};
+
+static void
+_handle_watch(Eo *obj, Eo **handler, HANDLE handle, Efl_Event_Cb cb)
+{
+   if (*handler) return;
+   *handler = efl_add(EFL_LOOP_HANDLER_CLASS, obj,
+                      efl_loop_handler_win32_set(efl_added, handle),
+                      efl_event_callback_add
+                        (efl_added, EFL_LOOP_HANDLER_EVENT_READ, cb, obj));
+}
+
+static void
+_handle_unwatch(Eo **handler)
+{
+   if (*handler) efl_del(*handler);
+   *handler = NULL;
+}
+
+static void
+_in_close(Efl_Exe_Data *pd)
+{
+   _handle_unwatch(&pd->fd.in_handler);
+   _efl_exe_win32_pipe_free(pd->fd.in);
+   pd->fd.in = NULL;
+}
+
+static void
+_out_close(Efl_Exe_Data *pd)
+{
+   _handle_unwatch(&pd->fd.out_handler);
+   _efl_exe_win32_pipe_free(pd->fd.out);
+   pd->fd.out = NULL;
+}
+
+static void
+_process_close(Efl_Exe_Data *pd)
+{
+   _handle_unwatch(&pd->exit_handler);
+   if (pd->process) CloseHandle(pd->process);
+   pd->process = NULL;
+}
+
+static void
+_exe_exit_eval(Eo *obj, Efl_Exe_Data *pd)
+{
+   if ((!pd->run) || pd->fd.out || pd->process || pd->exit_called) return;
+   pd->exit_called = EINA_TRUE;
+   efl_event_callback_call(obj, EFL_TASK_EVENT_EXIT, NULL);
+   efl_del(obj);
+}
+
+static void
+_cb_exe_exit(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Eo *obj = data;
+   Efl_Exe_Data *pd = efl_data_scope_get(obj, MY_CLASS);
+   Efl_Task_Data *td = efl_data_scope_get(obj, EFL_TASK_CLASS);
+   DWORD exit_code = -1;
+
+   GetExitCodeProcess(pd->process, &exit_code);
+   td->exited = EINA_TRUE;
+   td->exit_code = pd->ended_by ? -1 : (int)exit_code;
+   if (pd->ended_by) pd->exit_signal = pd->ended_by;
+   _process_close(pd);
+   _exe_exit_eval(obj, pd);
+}
+
+static void
+_cb_exe_out(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Eo *obj = data;
+   Efl_Exe_Data *pd = efl_data_scope_get(obj, MY_CLASS);
+
+   _handle_unwatch(&pd->fd.out_handler);
+   efl_io_reader_can_read_set(obj, EINA_TRUE);
+}
+
+static void
+_cb_exe_in(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   Eo *obj = data;
+   Efl_Exe_Data *pd = efl_data_scope_get(obj, MY_CLASS);
+
+   _handle_unwatch(&pd->fd.in_handler);
+   efl_io_writer_can_write_set(obj, EINA_TRUE);
+}
+
+static void
+_process_end(Efl_Exe_Data *pd, int sig)
+{
+   if (!pd->process) return;
+   pd->exit_signalled = EINA_TRUE;
+   /* a program with windows gets to save its work, as with a signal */
+   if ((sig != SIGKILL) && _efl_exe_win32_windows_close(pd->pid)) return;
+   /* fails if it ended by itself in the meantime */
+   if (TerminateProcess(pd->process, 128 + sig)) pd->ended_by = sig;
+}
 #else
 static const signed char primap[EFL_TASK_PRIORITY_ULTRA + 1] =
 {
@@ -266,6 +386,14 @@ EOLIAN static void
 _efl_exe_signal(Eo *obj EINA_UNUSED, Efl_Exe_Data *pd, Efl_Exe_Signal sig)
 {
 #ifdef _WIN32
+   switch (sig)
+     {
+      case EFL_EXE_SIGNAL_INT:  _process_end(pd, SIGINT);  break;
+      case EFL_EXE_SIGNAL_QUIT: _process_end(pd, SIGQUIT); break;
+      case EFL_EXE_SIGNAL_TERM: _process_end(pd, SIGTERM); break;
+      case EFL_EXE_SIGNAL_KILL: _process_end(pd, SIGKILL); break;
+      default: ERR("Windows has no such signal."); break;
+     }
 #else
    int s = 0;
    if (pd->pid == -1) return;
@@ -304,6 +432,9 @@ _efl_exe_efl_task_priority_set(Eo *obj EINA_UNUSED, Efl_Exe_Data *pd, Efl_Task_P
 {
    efl_task_priority_set(efl_super(obj, MY_CLASS), priority);
 #ifdef _WIN32
+   if (pd->process && (priority >= EFL_TASK_PRIORITY_NORMAL) &&
+       (priority <= EFL_TASK_PRIORITY_ULTRA))
+     SetPriorityClass(pd->process, primap[priority]);
 #else
    int p = 0;
 
@@ -323,6 +454,14 @@ _efl_exe_efl_task_priority_get(const Eo *obj EINA_UNUSED, Efl_Exe_Data *pd)
    Efl_Task_Priority pri = EFL_TASK_PRIORITY_NORMAL;
 
 #ifdef _WIN32
+   DWORD priority_class = pd->process ? GetPriorityClass(pd->process) : 0;
+   int i;
+
+   pri = efl_task_priority_get(efl_super(obj, MY_CLASS));
+   for (i = EFL_TASK_PRIORITY_NORMAL; i <= EFL_TASK_PRIORITY_ULTRA; i++)
+     {
+        if (primap[i] == priority_class) pri = i;
+     }
 #else
    int p, i, dist = 0x7fffffff, d;
 
@@ -356,7 +495,50 @@ EOLIAN static Eina_Bool
 _efl_exe_efl_task_run(Eo *obj, Efl_Exe_Data *pd)
 {
 #ifdef _WIN32
-   return EINA_FALSE;
+   Efl_Task_Data *td = efl_data_scope_get(obj, EFL_TASK_CLASS);
+   Efl_Exe_Win32_Setup setup = { 0 };
+
+   if (pd->run) return EINA_FALSE;
+   setup.command = efl_core_command_line_command_get(obj);
+   if (!setup.command) return EINA_FALSE;
+   setup.env = pd->env;
+   setup.hide_io = !!(pd->flags & EFL_EXE_FLAGS_HIDE_IO);
+   setup.exit_with_parent = (td->flags & EFL_TASK_FLAGS_EXIT_WITH_PARENT) ||
+     (pd->flags & EFL_EXE_FLAGS_TERM_WITH_PARENT);
+   if ((td->priority >= EFL_TASK_PRIORITY_NORMAL) &&
+       (td->priority <= EFL_TASK_PRIORITY_ULTRA))
+     setup.creation_flags = primap[td->priority];
+   if (setup.hide_io) setup.creation_flags |= CREATE_NO_WINDOW;
+   if (pd->flags & EFL_EXE_FLAGS_GROUP_LEADER)
+     setup.creation_flags |= CREATE_NEW_PROCESS_GROUP;
+
+   if (td->flags & EFL_TASK_FLAGS_USE_STDIN)
+     {
+        pd->fd.in = _efl_exe_win32_pipe_writer_new(&setup.in);
+        if (!pd->fd.in) goto end;
+     }
+   if (td->flags & EFL_TASK_FLAGS_USE_STDOUT)
+     {
+        pd->fd.out = _efl_exe_win32_pipe_reader_new(&setup.out);
+        if (!pd->fd.out) goto end;
+     }
+   pd->process = _efl_exe_win32_run(&setup, &pd->pid);
+end:
+   if (setup.in) CloseHandle(setup.in);
+   if (setup.out) CloseHandle(setup.out);
+   if (!pd->process)
+     {
+        _in_close(pd);
+        _out_close(pd);
+        return EINA_FALSE;
+     }
+
+   pd->run = EINA_TRUE;
+   _handle_watch(obj, &pd->exit_handler, pd->process, _cb_exe_exit);
+   if (pd->fd.out)
+     _handle_watch(obj, &pd->fd.out_handler,
+                   _efl_exe_win32_pipe_event_get(pd->fd.out), _cb_exe_out);
+   return EINA_TRUE;
 #else
    Eo *loop;
    Efl_Task_Data *tdl = NULL, *td = efl_data_scope_get(obj, EFL_TASK_CLASS);
@@ -697,6 +879,7 @@ EOLIAN static void
 _efl_exe_efl_task_end(Eo *obj EINA_UNUSED, Efl_Exe_Data *pd)
 {
 #ifdef _WIN32
+   _process_end(pd, SIGINT);
 #else
    if (pd->pid == -1) return;
    pd->exit_signalled = EINA_TRUE;
@@ -713,7 +896,9 @@ _efl_exe_exit_signal_get(const Eo *obj EINA_UNUSED, Efl_Exe_Data *pd)
 EOLIAN static int
 _efl_exe_pid_get(const Eo *obj EINA_UNUSED, Efl_Exe_Data *pd)
 {
-#ifndef _WIN32
+#ifdef _WIN32
+   return pd->pid;
+#else
    if (pd->pid != -1)
      return pd->pid;
 #endif
@@ -745,6 +930,11 @@ EOLIAN static void
 _efl_exe_efl_object_destructor(Eo *obj, Efl_Exe_Data *pd)
 {
 #ifdef _WIN32
+   if (pd->run && (!pd->exit_called) && (!pd->exit_signalled))
+     ERR("Exe being destroyed while child has not exited yet.");
+   _in_close(pd);
+   _out_close(pd);
+   _process_close(pd);
 #else
    if ((!pd->exit_called) && (!pd->exit_signalled))
      ERR("Exe being destroyed while child has not exited yet.");
@@ -780,6 +970,9 @@ _efl_exe_efl_io_closer_close(Eo *obj, Efl_Exe_Data *pd)
    efl_io_reader_can_read_set(obj, EINA_FALSE);
    efl_io_reader_eos_set(obj, EINA_TRUE);
 #ifdef _WIN32
+   _in_close(pd);
+   _out_close(pd);
+   _handle_unwatch(&pd->exit_handler);
 #else
    if (pd->fd.in >= 0) close(pd->fd.in);
    if (pd->fd.out >= 0) close(pd->fd.out);
@@ -835,7 +1028,7 @@ EOLIAN static Eina_Bool
 _efl_exe_efl_io_closer_closed_get(const Eo *obj EINA_UNUSED, Efl_Exe_Data *pd)
 {
 #ifdef _WIN32
-   return EINA_FALSE;
+   if ((!pd->fd.in) && (!pd->fd.out)) return EINA_TRUE;
 #else
    if ((pd->fd.in == -1) && (pd->fd.out == -1)) return EINA_TRUE;
 #endif
@@ -846,7 +1039,23 @@ EOLIAN static Eina_Error
 _efl_exe_efl_io_reader_read(Eo *obj, Efl_Exe_Data *pd, Eina_Rw_Slice *rw_slice)
 {
 #ifdef _WIN32
-   return EINVAL;
+   ssize_t r = -1;
+
+   if (pd->fd.out) r = _efl_exe_win32_pipe_read(pd->fd.out, rw_slice->mem, rw_slice->len);
+   if (r > 0)
+     {
+        rw_slice->len = r;
+        return 0;
+     }
+
+   rw_slice->len = 0;
+   if (r < 0) rw_slice->mem = NULL;
+   efl_io_reader_can_read_set(obj, EINA_FALSE);
+   if (r < 0) return EINVAL;
+   efl_io_reader_eos_set(obj, EINA_TRUE);
+   _out_close(pd);
+   _exe_exit_eval(obj, pd);
+   return EPIPE;
 #else
    ssize_t r;
 
@@ -900,12 +1109,19 @@ _efl_exe_efl_io_reader_can_read_set(Eo *obj, Efl_Exe_Data *pd, Eina_Bool can_rea
    Eina_Bool old = efl_io_reader_can_read_get(obj);
    if (old == can_read) return;
    pd->fd.can_read = can_read;
+#ifdef _WIN32
+   if (!pd->fd.out) return;
+   if (!can_read)
+     _handle_watch(obj, &pd->fd.out_handler,
+                   _efl_exe_win32_pipe_event_get(pd->fd.out), _cb_exe_out);
+#else
    if (!pd->fd.out_handler) return;
    if (can_read)
      efl_loop_handler_active_set(pd->fd.out_handler, 0);
    else
      efl_loop_handler_active_set(pd->fd.out_handler,
                                  EFL_LOOP_HANDLER_FLAGS_READ);
+#endif
    efl_event_callback_call(obj, EFL_IO_READER_EVENT_CAN_READ_CHANGED, &can_read);
 }
 
@@ -923,8 +1139,12 @@ _efl_exe_efl_io_reader_eos_set(Eo *obj, Efl_Exe_Data *pd, Eina_Bool is_eos)
 
    pd->fd.eos_read = is_eos;
    if (!is_eos) return;
+#ifdef _WIN32
+   _handle_unwatch(&pd->fd.out_handler);
+#else
    if (pd->fd.out_handler)
      efl_loop_handler_active_set(pd->fd.out_handler, 0);
+#endif
    efl_event_callback_call(obj, EFL_IO_READER_EVENT_EOS, NULL);
 }
 
@@ -938,6 +1158,28 @@ EOLIAN static Eina_Error
 _efl_exe_efl_io_writer_write(Eo *obj, Efl_Exe_Data *pd, Eina_Slice *slice, Eina_Slice *remaining)
 {
 #ifdef _WIN32
+   ssize_t r = -1;
+
+   if (!slice) return EINVAL;
+   errno = EBADF;
+   if (pd->fd.in) r = _efl_exe_win32_pipe_write(pd->fd.in, slice->mem, slice->len);
+   if (r >= 0)
+     {
+        if (remaining)
+          {
+             remaining->len = slice->len - r;
+             remaining->bytes = slice->bytes + r;
+          }
+        slice->len = r;
+        if (r > 0) efl_io_writer_can_write_set(obj, EINA_FALSE);
+        return 0;
+     }
+
+   if (errno != EAGAIN) _in_close(pd);
+   if (remaining) *remaining = *slice;
+   slice->len = 0;
+   slice->mem = NULL;
+   efl_io_writer_can_write_set(obj, EINA_FALSE);
    return EINVAL;
 #else
    ssize_t r;
@@ -1000,11 +1242,17 @@ _efl_exe_efl_io_writer_can_write_set(Eo *obj, Efl_Exe_Data *pd, Eina_Bool can_wr
    Eina_Bool old = efl_io_writer_can_write_get(obj);
    if (old == can_write) return;
    pd->fd.can_write = can_write;
+#ifdef _WIN32
+   if (pd->fd.in && (!can_write))
+     _handle_watch(obj, &pd->fd.in_handler,
+                   _efl_exe_win32_pipe_event_get(pd->fd.in), _cb_exe_in);
+#else
    if (can_write)
      efl_loop_handler_active_set(pd->fd.in_handler, 0);
    else
      efl_loop_handler_active_set(pd->fd.in_handler,
                                  EFL_LOOP_HANDLER_FLAGS_WRITE);
+#endif
    efl_event_callback_call(obj, EFL_IO_WRITER_EVENT_CAN_WRITE_CHANGED, &can_write);
 }
 
