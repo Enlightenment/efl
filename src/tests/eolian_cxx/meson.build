@@ -1,4 +1,4 @@
-eolian_cxx_suite_deps = [check, eolian_cxx, eina_cxx, eo_cxx, ecore]
+eolian_cxx_suite_deps = [check, eolian_cxx, eina_cxx, eo_cxx, efl_cxx, ecore]
 
 eolian_cxx_suite_src = files([
   'eolian_cxx_suite.cc',
