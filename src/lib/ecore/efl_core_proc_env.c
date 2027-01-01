@@ -65,7 +65,7 @@ _sync(Efl_Core_Env *obj, Efl_Core_Proc_Env_Data *pd)
 
              EINA_LIST_FOREACH(existing_keys, n, key)
                {
-                  if (!strcmp(key, values[0]))
+                  if (!EFL_CORE_ENV_NAME_CMP(key, values[0]))
                     {
                        existing_keys = eina_list_remove_list(existing_keys, n);
                        break;

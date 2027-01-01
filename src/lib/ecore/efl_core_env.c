@@ -105,10 +105,39 @@ _efl_core_env_efl_duplicate_duplicate(const Eo *obj EINA_UNUSED, Efl_Core_Env_Da
    return fork;
 }
 
+#ifdef _WIN32
+/* The system ignores the case of the names, but keeps it. */
+static unsigned int
+_name_length(const char *name)
+{
+   return strlen(name) + 1;
+}
+
+static int
+_name_cmp(const char *a, int a_length EINA_UNUSED, const char *b, int b_length EINA_UNUSED)
+{
+   return EFL_CORE_ENV_NAME_CMP(a, b);
+}
+
+static int
+_name_hash(const char *name, int length EINA_UNUSED)
+{
+   unsigned int hash = 5381;
+
+   for (; *name; name++) hash = (hash * 33) ^ (unsigned int)tolower((unsigned char)*name);
+   return hash;
+}
+#endif
+
 EOLIAN static Efl_Object*
 _efl_core_env_efl_object_constructor(Eo *obj, Efl_Core_Env_Data *pd)
 {
+#ifdef _WIN32
+   pd->env = eina_hash_new(EINA_KEY_LENGTH(_name_length), EINA_KEY_CMP(_name_cmp),
+                           EINA_KEY_HASH(_name_hash), (Eina_Free_Cb)eina_stringshare_del, 5);
+#else
    pd->env = eina_hash_string_superfast_new((Eina_Free_Cb)eina_stringshare_del);
+#endif
 
    return efl_constructor(efl_super(obj, MY_CLASS));
 }

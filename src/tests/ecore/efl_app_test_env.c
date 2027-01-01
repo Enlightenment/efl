@@ -169,6 +169,39 @@ EFL_START_TEST(efl_core_env_test_process_any_name)
 }
 EFL_END_TEST
 
+#ifdef _WIN32
+/* Path and PATH are the same variable here. */
+EFL_START_TEST(efl_core_env_test_names_ignore_case)
+{
+   Efl_Core_Env *env = efl_env_self(), *copy;
+   Eina_Iterator *it;
+   const char *key;
+   int count = 0;
+
+   setenv("Efl_Test_Case", "process", 1);
+   ck_assert_str_eq(efl_core_env_get(env, "EFL_TEST_CASE"), "process");
+   copy = efl_duplicate(env);
+   efl_core_env_set(copy, "EFL_TEST_CASE", "changed");
+   ck_assert_str_eq(efl_core_env_get(copy, "Efl_Test_Case"), "changed");
+   it = efl_core_env_content_get(copy);
+   EINA_ITERATOR_FOREACH(it, key)
+     {
+        if (!strcasecmp(key, "EFL_TEST_CASE")) count++;
+     }
+   eina_iterator_free(it);
+   ck_assert_int_eq(count, 1);
+
+   /* the same variable comes back with another case */
+   unsetenv("Efl_Test_Case");
+   setenv("EFL_TEST_CASE", "again", 1);
+   ck_assert_str_eq(efl_core_env_get(env, "efl_test_case"), "again");
+   unsetenv("EFL_TEST_CASE");
+   ck_assert_ptr_null(efl_core_env_get(env, "Efl_Test_Case"));
+   efl_unref(copy);
+}
+EFL_END_TEST
+#endif
+
 /* 200 environments of 16 variables of a kilobyte each, and a duplicate of each,
  * made and deleted. */
 static void
@@ -258,6 +291,9 @@ void efl_test_efl_env(TCase *tc)
    tcase_add_test(tc, efl_core_env_test_process);
    tcase_add_test(tc, efl_core_env_test_undepend_fork);
    tcase_add_test(tc, efl_core_env_test_process_any_name);
+#ifdef _WIN32
+   tcase_add_test(tc, efl_core_env_test_names_ignore_case);
+#endif
    tcase_add_test(tc, efl_core_env_test_destroyed_with_values);
    tcase_add_test(tc, efl_core_env_test_process_reads_free_all);
 }

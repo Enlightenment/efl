@@ -484,6 +484,12 @@ Eina_Bool _efl_thread_closer_always(Eina_Bool value);
  * takes. */
 void _efl_core_env_import(Efl_Core_Env *env, const char *var, const char *value);
 
+#ifdef _WIN32
+# define EFL_CORE_ENV_NAME_CMP(a, b) strcasecmp(a, b)
+#else
+# define EFL_CORE_ENV_NAME_CMP(a, b) strcmp(a, b)
+#endif
+
 static inline Eina_Bool
 _ecore_call_task_cb(Ecore_Task_Cb func,
                     void *data)
