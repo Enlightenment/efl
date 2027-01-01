@@ -18,7 +18,7 @@
  *
  * @param src The old pathname.
  * @param dst The new pathname.
- * @return 0 on success, -1 otherwise.
+ * @return 0 on success, -1 otherwise, with errno set.
  *
  * This function emulates the POSIX rename() function on Windows.
  * The difference with the POSIX function is that the rename() function

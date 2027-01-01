@@ -2,6 +2,7 @@
 # include <config.h>
 #endif
 
+#include <errno.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <string.h>
@@ -511,7 +512,9 @@ EFL_START_TEST(ecore_test_ecore_file_mv_existing)
    ck_assert(!ecore_file_exists(src));
    ck_assert_int_eq(ecore_file_size(dst), strlen("moved") + 1);
 
+   errno = 0;
    ck_assert(!ecore_file_mv(src, dst));
+   ck_assert_int_eq(errno, ENOENT);
    ck_assert(ecore_file_exists(dst));
 
    ck_assert(ecore_file_remove(dst));
