@@ -792,6 +792,7 @@ _ector_renderer_software_shape_efl_object_constructor(Eo *obj, Ector_Renderer_So
 static void
 _ector_renderer_software_shape_efl_object_destructor(Eo *obj, Ector_Renderer_Software_Shape_Data *pd)
 {
+   efl_replace(&pd->comp, NULL);
    // FIXME: As base class, destructor can't call destructor of mixin class.
    // Call explicit API to free shape data.
    if (pd->task)
@@ -858,7 +859,7 @@ _ector_renderer_software_shape_ector_renderer_comp_method_set(Eo *obj EINA_UNUSE
                                                               Efl_Gfx_Vg_Composite_Method method)
 {
    //Use ref/unref.
-   pd->comp = comp;
+   efl_replace(&pd->comp, comp);
    pd->comp_method = method;
 }
 

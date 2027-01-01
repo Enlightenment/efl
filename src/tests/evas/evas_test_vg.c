@@ -3782,6 +3782,119 @@ EFL_START_TEST(evas_vg_async_proxy_of_a_mapped_object)
 }
 EFL_END_TEST
 
+static Eina_Lock _released_lock;
+static Eina_Bool _released = EINA_FALSE;
+
+static void
+_released_set(Eina_Bool released)
+{
+   eina_lock_take(&_released_lock);
+   _released = released;
+   eina_lock_release(&_released_lock);
+}
+
+// Holds the render thread until the application released something.  Not for
+// ever: releasing may itself wait for the render thread.
+static void
+_render_thread_released_wait(void *data EINA_UNUSED)
+{
+   Eina_Bool released = EINA_FALSE;
+   int i;
+
+   for (i = 0; (i < 150) && (!released); i++)
+     {
+        usleep(1000);
+        eina_lock_take(&_released_lock);
+        released = _released;
+        eina_lock_release(&_released_lock);
+     }
+}
+
+static int _errors_logged = 0;
+
+static void
+_errors_count_cb(const Eina_Log_Domain *d EINA_UNUSED, Eina_Log_Level level,
+                 const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                 int line EINA_UNUSED, const char *fmt EINA_UNUSED,
+                 void *data EINA_UNUSED, va_list args EINA_UNUSED)
+{
+   if (level <= EINA_LOG_LEVEL_ERR) _errors_logged++;
+}
+
+typedef enum
+{
+   RELEASE_IMAGE_NODE,
+   RELEASE_IMAGE_OBJECT,
+   RELEASE_IMAGE_DATA,
+   RELEASE_MASK,
+   RELEASE_MASK_OF_IMAGE,
+   RELEASE_CASES
+} Release_Case;
+
+// What the render thread draws with must stay until the end of the frame, also
+// when the application drops it while the frame is drawn.
+static void
+_release_during_frame(Release_Case what)
+{
+   static unsigned int pixels[64 * 64], other[64 * 64];
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *image, *mask, *masked, *image_parent;
+   Eina_Matrix3 m;
+
+   memset(pixels, 0xff, sizeof(pixels));
+   memset(other, 0x80, sizeof(other));
+   vg = _vg_tree_add(e, EINA_RECT(0, 0, 128, 128), &root);
+   image_parent = root;
+   mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   _vg_disc_add(mask, 60, 60, 50, 255, 255, 255);
+   masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   eina_matrix3_identity(&m);
+   if (what == RELEASE_MASK_OF_IMAGE) image_parent = masked;
+   else _vg_disc_add(masked, 70, 70, 50, 255, 0, 0);
+   image = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, image_parent);
+   efl_canvas_vg_image_data_set(image, pixels, EINA_SIZE2D(64, 64));
+   efl_canvas_vg_node_transformation_set(image, &m);
+
+   // The first frame of the object: what it uses is not yet in any cache.
+   _released_set(EINA_FALSE);
+   evas_thread_queue_flush(_render_thread_released_wait, NULL);
+   evas_render_async(e);
+   if (what == RELEASE_IMAGE_NODE) efl_del(image);
+   else if (what == RELEASE_IMAGE_OBJECT) efl_del(vg);
+   else if (what == RELEASE_IMAGE_DATA)
+     efl_canvas_vg_image_data_set(image, other, EINA_SIZE2D(32, 32));
+   else
+     {
+        efl_canvas_vg_node_comp_method_set(masked, NULL, 0);
+        efl_del(mask);
+     }
+   _released_set(EINA_TRUE);
+   evas_sync(e);
+   evas_render_async(e);
+   evas_sync(e);
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_vg_async_release_during_a_frame)
+{
+   int what;
+
+   eina_lock_new(&_released_lock);
+   eina_log_print_cb_set(_errors_count_cb, NULL);
+   for (what = RELEASE_MASK; what < RELEASE_CASES; what++)
+     {
+        _release_during_frame(what);
+        ck_assert_msg(_errors_logged == 0, "case %d: %d errors", what,
+                      _errors_logged);
+     }
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   eina_lock_free(&_released_lock);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -3810,6 +3923,7 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_async_render_keeps_objects_apart);
    tcase_add_test(tc, evas_vg_async_map_with_several_updates);
    tcase_add_test(tc, evas_vg_async_proxy_of_a_mapped_object);
+   tcase_add_test(tc, evas_vg_async_release_during_a_frame);
    tcase_add_test(tc, evas_vg_mmap_switch_same_name);
    tcase_add_test(tc, evas_vg_key_change_reload);
    tcase_add_test(tc, evas_vg_file_set_drops_content);

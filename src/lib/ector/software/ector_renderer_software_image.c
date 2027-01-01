@@ -174,6 +174,7 @@ _ector_renderer_software_image_efl_object_constructor(Eo *obj, Ector_Renderer_So
 static void
 _ector_renderer_software_image_efl_object_destructor(Eo *obj, Ector_Renderer_Software_Image_Data *pd)
 {
+   efl_replace(&pd->comp, NULL);
    efl_data_xunref(pd->base->surface, pd->surface, obj);
    efl_data_xunref(obj, pd->base, obj);
    efl_data_xunref(obj, pd->image, obj);
@@ -199,7 +200,7 @@ _ector_renderer_software_image_ector_renderer_comp_method_set(Eo *obj EINA_UNUSE
                                                               Ector_Buffer *comp,
                                                               Efl_Gfx_Vg_Composite_Method method)
 {
-   pd->comp = comp;
+   efl_replace(&pd->comp, comp);
    pd->comp_method = method;
 }
 
