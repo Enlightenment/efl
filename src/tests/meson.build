@@ -15,6 +15,17 @@ if not sys_windows
             join_paths(meson.build_root(), 'src', 'edje_external')])
 endif
 
+if not sys_windows
+  efl_check_suite = executable('efl_check_suite', 'efl_check_suite.c',
+    include_directories : config_dir,
+    dependencies : [check, eina],
+    c_args : '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"')
+
+  test('efl-check', efl_check_suite,
+    env : test_env,
+    timeout : master_timeout)
+endif
+
 # The checks that keep the .eo files honest. They read the source tree rather
 # than the build, so they run from the project root.
 python3_prog = find_program('python3', required: false)

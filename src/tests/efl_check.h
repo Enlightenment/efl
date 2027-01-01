@@ -429,8 +429,14 @@ _efl_suite_wait_on_fork(int *num_forks, Eina_Bool *timeout)
 
    /* Any child, not any child in this process group: the test-case children
       are put in groups of their own so that the failsafe can kill the whole
-      of one, and waitpid(0, ...) would no longer see them. */
-   pid = waitpid(-1, &status, 0);
+      of one, and waitpid(0, ...) would no longer see them. A suite can have
+      other children, such as a display server: their end is not that of a
+      test case. */
+   do
+     {
+        pid = waitpid(-1, &status, 0);
+     }
+   while ((pid > 0) && (pid != timeout_pid) && !eina_hash_find(fork_map, &pid));
    if (WIFEXITED(status))
      ret = WEXITSTATUS(status);
    else
