@@ -222,6 +222,115 @@ EFL_START_TEST(efl_app_test_thread_input_from_parent)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Thread_Run run; /* first: _thread_start() gives it to the thread */
+   Eina_Semaphore input_seen;
+   Eina_Bool got_input;
+   Eina_Bool writable_again;
+} Full_Output;
+
+static void
+_full_output_fill(Eo *thread)
+{
+   static const char zeros[4096];
+   Eina_Slice slice;
+
+   do
+     {
+        slice.mem = zeros;
+        slice.len = sizeof(zeros);
+     }
+   while (efl_io_writer_write(thread, &slice, NULL) == 0);
+}
+
+static void
+_full_output_can_read(void *data, const Efl_Event *ev)
+{
+   Full_Output *full = data;
+
+   if (!efl_io_reader_can_read_get(ev->object)) return;
+   full->got_input = EINA_TRUE;
+   eina_semaphore_release(&full->input_seen, 1);
+}
+
+static void
+_full_output_can_write(void *data, const Efl_Event *ev)
+{
+   Full_Output *full = data;
+
+   if (!efl_io_writer_can_write_get(ev->object)) return;
+   if (!full->got_input)
+     {
+        /* the system made room by itself */
+        _full_output_fill(ev->object);
+        return;
+     }
+   full->writable_again = EINA_TRUE;
+   efl_loop_quit(ev->object, eina_value_int_init(0));
+}
+
+static void
+_full_output_timeout(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   efl_loop_quit(efl_parent_get(ev->object), eina_value_int_init(0));
+}
+
+static void
+_full_output_main(void *data, const Efl_Event *ev)
+{
+   Full_Output *full = data;
+
+   efl_event_callback_add(ev->object, EFL_IO_READER_EVENT_CAN_READ_CHANGED,
+                          _full_output_can_read, full);
+   efl_event_callback_add(ev->object, EFL_IO_WRITER_EVENT_CAN_WRITE_CHANGED,
+                          _full_output_can_write, full);
+   _full_output_fill(ev->object);
+   efl_add(EFL_LOOP_TIMER_CLASS, ev->object,
+           efl_loop_timer_interval_set(efl_added, 2.0),
+           efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                  _full_output_timeout, NULL));
+}
+
+static void
+_full_output_drain(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   char buf[4096];
+   Eina_Rw_Slice slice;
+
+   if (!efl_io_reader_can_read_get(ev->object)) return;
+   do
+     {
+        slice.mem = buf;
+        slice.len = sizeof(buf);
+     }
+   while (efl_io_reader_read(ev->object, &slice) == 0);
+}
+
+/* A thread whose output is full gets input, and only then is its output
+ * read: it is still told that it can write again. */
+EFL_START_TEST(efl_app_test_thread_input_while_output_is_full)
+{
+   Full_Output full = { 0 };
+   Eina_Slice slice = EINA_SLICE_STR("ping");
+   Eo *thread;
+
+   fail_if(!eina_semaphore_new(&full.input_seen, 0));
+   thread = _thread_start(&full.run, "full", _full_output_main);
+   efl_task_flags_set(thread, EFL_TASK_FLAGS_USE_STDIN | EFL_TASK_FLAGS_USE_STDOUT);
+   fail_if(!efl_task_run(thread));
+   fail_if(efl_io_writer_write(thread, &slice, NULL) != 0);
+   fail_if(!eina_semaphore_lock(&full.input_seen));
+   efl_event_callback_add(thread, EFL_IO_READER_EVENT_CAN_READ_CHANGED,
+                          _full_output_drain, NULL);
+   efl_loop_begin(efl_main_loop_get());
+
+   ck_assert(full.run.exited);
+   ck_assert(full.writable_again);
+   eina_semaphore_free(&full.input_seen);
+}
+EFL_END_TEST
+
 static void
 _timer_tick(void *data, const Efl_Event *ev)
 {
@@ -503,6 +612,7 @@ efl_app_test_efl_thread(TCase *tc)
    tcase_add_test(tc, efl_app_test_thread_args_exit);
    tcase_add_test(tc, efl_app_test_thread_output_lines);
    tcase_add_test(tc, efl_app_test_thread_input_from_parent);
+   tcase_add_test(tc, efl_app_test_thread_input_while_output_is_full);
    tcase_add_test(tc, efl_app_test_thread_timer);
    tcase_add_test(tc, efl_app_test_thread_restart);
    tcase_add_test(tc, efl_app_test_thread_priority);

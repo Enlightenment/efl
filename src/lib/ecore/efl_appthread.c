@@ -154,11 +154,14 @@ _efl_appthread_efl_io_reader_can_read_set(Eo *obj, Efl_Appthread_Data *pd, Eina_
    Eina_Bool old = efl_io_reader_can_read_get(obj);
    if (old == can_read) return;
    pd->fd.can_read = can_read;
-   if (can_read)
-     efl_loop_handler_active_set(pd->fd.in_handler, 0);
-   else
-     efl_loop_handler_active_set(pd->fd.in_handler,
-                                 EFL_LOOP_HANDLER_FLAGS_READ);
+   if (pd->fd.out_handler)
+     {
+        if (can_read)
+          efl_loop_handler_active_set(pd->fd.out_handler, 0);
+        else
+          efl_loop_handler_active_set(pd->fd.out_handler,
+                                      EFL_LOOP_HANDLER_FLAGS_READ);
+     }
    efl_event_callback_call(obj, EFL_IO_READER_EVENT_CAN_READ_CHANGED, &can_read);
 }
 
