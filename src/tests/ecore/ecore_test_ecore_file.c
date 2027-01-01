@@ -29,6 +29,15 @@
 
 #define MAXSIZE 256
 
+/* Windows knows a program by its extension, not by the rights of its file. */
+#ifdef _WIN32
+# define EXE_EXT ".exe"
+# define PATH_LIST_SEP ";"
+#else
+# define EXE_EXT ""
+# define PATH_LIST_SEP ":"
+#endif
+
 void
 _writeToFile(const char *filePath, char *text)
 {
@@ -67,6 +76,38 @@ get_tmp_file(void)
    realpath = ecore_file_realpath(tmp_file);
    eina_tmpstr_del(tmp_file);
    return realpath;
+}
+
+/* The path of a file that does not exist, for a program. */
+static char *
+get_tmp_exe_path(void)
+{
+   char *tmp_file, *path;
+   size_t size;
+
+   tmp_file = get_tmp_file();
+   if (!tmp_file) return NULL;
+   if (!ecore_file_remove(tmp_file))
+     {
+        free(tmp_file);
+        return NULL;
+     }
+   size = strlen(tmp_file) + sizeof(EXE_EXT);
+   path = malloc(size);
+   if (path) snprintf(path, size, "%s" EXE_EXT, tmp_file);
+   free(tmp_file);
+   return path;
+}
+
+/* Windows does not delete a read-only file. */
+static void
+_remove_read_only(const char *file)
+{
+#ifdef _WIN32
+   ck_assert(!ecore_file_remove(file));
+   ck_assert_int_eq(chmod(file, 0600), 0);
+#endif
+   ck_assert(ecore_file_remove(file));
 }
 
 static void
@@ -257,9 +298,8 @@ EFL_START_TEST(ecore_test_ecore_file_operations)
    ck_assert_str_eq(ecore_file_strip_ext(exe), "test");
    res = ecore_file_app_installed(random_text);
    fail_if(res != EINA_FALSE);
-   src_file = get_tmp_file();
+   src_file = get_tmp_exe_path();
    fail_if(!src_file);
-   fail_if(ecore_file_remove(src_file) != EINA_TRUE);
    fd = open(src_file, O_RDWR | O_BINARY | O_CREAT, 0700);
    fail_if(fd < 0);
    fail_if(close(fd) != 0);
@@ -319,7 +359,7 @@ EFL_START_TEST(ecore_test_ecore_file_operations)
         fail_if(ecore_file_can_exec(src_file) != EINA_FALSE);
      }
    fail_if(ecore_file_cp(src_file, src_file) != EINA_FALSE);
-   fail_if(ecore_file_remove(src_file) != EINA_TRUE);
+   _remove_read_only(src_file);
 
    src_file = get_tmp_file();
    fail_if(!src_file);
@@ -331,15 +371,16 @@ EFL_START_TEST(ecore_test_ecore_file_operations)
    if (getuid() || geteuid())
 #endif
      {
+#ifndef _WIN32 /* where every file can be read */
         fail_if(ecore_file_can_read(src_file) != EINA_FALSE);
+#endif
      }
    fail_if(ecore_file_can_exec(src_file) != EINA_FALSE);
    fail_if(ecore_file_can_write(src_file) != EINA_TRUE);
    fail_if(ecore_file_remove(src_file) != EINA_TRUE);
 
-   src_file = get_tmp_file();
+   src_file = get_tmp_exe_path();
    fail_if(!src_file);
-   fail_if(ecore_file_remove(src_file) != EINA_TRUE);
    fd = open(src_file, O_RDWR | O_BINARY | O_CREAT, 0100);
    fail_if(fd < 0);
    fail_if(close(fd) != 0);
@@ -347,11 +388,13 @@ EFL_START_TEST(ecore_test_ecore_file_operations)
    if (getuid() || geteuid())
 #endif
      {
+#ifndef _WIN32 /* where every file can be read */
         fail_if(ecore_file_can_read(src_file) != EINA_FALSE);
+#endif
         fail_if(ecore_file_can_write(src_file) != EINA_FALSE);
      }
    fail_if(ecore_file_can_exec(src_file) != EINA_TRUE);
-   fail_if(ecore_file_remove(src_file) != EINA_TRUE);
+   _remove_read_only(src_file);
 
    fail_if(ecore_file_unlink(not_exist_file) != EINA_FALSE);
    fail_if(ecore_file_remove(not_exist_file) != EINA_FALSE);
