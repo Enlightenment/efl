@@ -977,6 +977,7 @@ EFL_START_TEST(efl_ui_win_test_content_same_and_foreign_parent)
    ck_assert_ptr_eq(gone, NULL);
    ck_assert_ptr_ne(hold, NULL);
    ck_assert_ptr_eq(efl_content_get(win), a);
+   efl_weak_unref(&hold);
    efl_unref(win);
 }
 EFL_END_TEST
@@ -1050,6 +1051,7 @@ _content_replaced_by_its_legacy_child(Eina_Bool use_table, Eina_Bool parent_is_w
    ck_assert(efl_alive_get(x));
    ck_assert_ptr_eq(old_gone, NULL);
    ck_assert_ptr_eq(efl_ui_widget_parent_get(x), win);
+   efl_weak_unref(&x_alive);
    efl_unref(win);
 }
 
@@ -1111,6 +1113,7 @@ EFL_START_TEST(efl_ui_win_test_content_replaced_by_its_legacy_grid)
    ck_assert_ptr_eq(efl_content_get(win), x);
    ck_assert_ptr_ne(x_alive, NULL);
    ck_assert_ptr_eq(old_gone, NULL);
+   efl_weak_unref(&x_alive);
    efl_unref(win);
 }
 EFL_END_TEST
