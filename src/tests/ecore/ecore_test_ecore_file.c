@@ -495,6 +495,32 @@ EFL_START_TEST(ecore_test_ecore_file_path)
 }
 EFL_END_TEST
 
+/* A file that is there is replaced, and only by a file that exists. */
+EFL_START_TEST(ecore_test_ecore_file_mv_existing)
+{
+   char *src, *dst;
+
+   ck_assert_int_eq(ecore_file_init(), 1);
+   src = get_tmp_file();
+   dst = get_tmp_file();
+   ck_assert_ptr_ne(src, NULL);
+   ck_assert_ptr_ne(dst, NULL);
+
+   _writeToFile(src, "moved");
+   ck_assert(ecore_file_mv(src, dst));
+   ck_assert(!ecore_file_exists(src));
+   ck_assert_int_eq(ecore_file_size(dst), strlen("moved") + 1);
+
+   ck_assert(!ecore_file_mv(src, dst));
+   ck_assert(ecore_file_exists(dst));
+
+   ck_assert(ecore_file_remove(dst));
+   free(src);
+   free(dst);
+   ck_assert_int_eq(ecore_file_shutdown(), 0);
+}
+EFL_END_TEST
+
 EFL_START_TEST(ecore_test_ecore_file_monitor)
 {
    Ecore_File_Monitor *mon;
@@ -780,6 +806,7 @@ void ecore_test_ecore_file(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_file_init);
    tcase_add_test(tc, ecore_test_ecore_file_operations);
+   tcase_add_test(tc, ecore_test_ecore_file_mv_existing);
    tcase_add_test(tc, ecore_test_ecore_file_monitor);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_file_monitor_fork_reset);
