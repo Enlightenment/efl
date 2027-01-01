@@ -1101,6 +1101,52 @@ efreet_mime_shared_mimeinfo_magic_parse(char *data, int size)
     */
 }
 
+static Eina_Bool
+_efreet_mime_magic_entry_match(const Efreet_Mime_Magic_Entry *e,
+                               const char *mem, size_t sz)
+{
+   unsigned int i, offset;
+
+   for (offset = e->offset; offset < e->offset + e->range_len; offset++)
+     {
+        if (offset + e->value_len >= sz) break;
+
+        for (i = 0; i < e->value_len; i++)
+          {
+             int c = mem[offset + i];
+             char v = e->value[i];
+
+             if (e->mask) c &= e->mask[i];
+             if (c != v) break;
+          }
+        if (i == e->value_len) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+/* The entries are a tree written depth first. One that has others nested below
+ * it only matches when one of those does too. */
+static Eina_Bool
+_efreet_mime_magic_match(const Efreet_Mime_Magic *m, const char *mem, size_t sz)
+{
+   const Efreet_Mime_Magic_Entry *e, *next;
+   const Eina_List *l;
+   unsigned int level = 0;
+
+   EINA_LIST_FOREACH(m->entries, l, e)
+     {
+        if (e->indent > level) continue;
+
+        level = e->indent;
+        if (!_efreet_mime_magic_entry_match(e, mem, sz)) continue;
+
+        next = eina_list_data_get(eina_list_next(l));
+        if ((!next) || (next->indent <= e->indent)) return EINA_TRUE;
+        level++;
+     }
+   return EINA_FALSE;
+}
+
 /**
  * @internal
  * @param file File to check
@@ -1116,15 +1162,11 @@ efreet_mime_magic_check_priority(const char *file,
                                  unsigned int end)
 {
    Efreet_Mime_Magic *m = NULL;
-   Efreet_Mime_Magic_Entry *e = NULL;
-   Eina_List *l, *ll;
+   Eina_List *l;
    Eina_File *f = NULL;
    const char *mem = NULL;
    size_t sz;
-   unsigned int i = 0, offset = 0,level = 0, match = 0;
-   const char *last_mime = NULL;
-   int c;
-   char v;
+   const char *mime = NULL;
 
    if (!magics) return NULL;
 
@@ -1144,49 +1186,11 @@ efreet_mime_magic_check_priority(const char *file,
         if (m->priority < end)
           break;
 
-        EINA_LIST_FOREACH(m->entries, ll, e)
+        if (_efreet_mime_magic_match(m, mem, sz))
           {
-             if ((level < e->indent) && !match)
-               continue;
-
-             if ((level >= e->indent) && !match)
-               {
-                  level = e->indent;
-               }
-             else if ((level > e->indent) && match)
-               {
-                  goto end;
-               }
-
-             for (offset = e->offset; offset < e->offset + e->range_len; offset++)
-               {
-                  if (offset + e->value_len >= sz) break;
-
-                  match = 1;
-                  for (i = 0; i < e->value_len; ++i)
-                    {
-                       c = mem[offset + i];
-
-                       v = e->value[i];
-                       if (e->mask) c &= e->mask[i];
-
-                       if (!(c == v))
-                         {
-                            match = 0;
-                            break;
-                         }
-                    }
-
-                  if (match)
-                    {
-                       level += 1;
-                       last_mime = m->mime;
-                       break;
-                    }
-               }
+             mime = m->mime;
+             break;
           }
-
-        if (match) break;
      }
 
  end:
@@ -1194,7 +1198,7 @@ efreet_mime_magic_check_priority(const char *file,
 
    eina_file_close(f);
 
-   return last_mime;
+   return mime;
 }
 
 /**

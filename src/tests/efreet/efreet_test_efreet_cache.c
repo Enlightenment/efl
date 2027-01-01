@@ -357,11 +357,110 @@ EFL_START_TEST(efreet_test_efreet_cache_mime_without_cache)
 }
 EFL_END_TEST
 
+static void
+_file_write(const char *dir, const char *name, const void *data, size_t len)
+{
+   char path[PATH_MAX];
+   FILE *f;
+
+   snprintf(path, sizeof(path), "%s/%s", dir, name);
+   f = fopen(path, "wb");
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_eq(fwrite(data, len, 1, f), 1);
+   ck_assert_int_eq(fclose(f), 0);
+}
+
+static void
+_env_restore(const char *name, char *value)
+{
+   if (value) setenv(name, value, 1);
+   else unsetenv(name);
+   free(value);
+}
+
+/* Starts efreet again with these magic rules and no other. */
+static Eina_Tmpstr *
+_magic_enter(const void *magic, size_t len)
+{
+   char *old_home = eina_strdup(getenv("XDG_DATA_HOME"));
+   char *old_dirs = eina_strdup(getenv("XDG_DATA_DIRS"));
+   Eina_Tmpstr *data;
+   char path[PATH_MAX];
+
+   eina_init();
+   ck_assert(eina_file_mkdtemp("efreet_data_XXXXXX", &data));
+   snprintf(path, sizeof(path), "%s/mime", data);
+   ck_assert(ecore_file_mkpath(path));
+   _file_write(path, "magic", magic, len);
+
+   setenv("XDG_DATA_HOME", data, 1);
+   setenv("XDG_DATA_DIRS", data, 1);
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   ck_assert_int_eq(efreet_init(), 1);
+   _env_restore("XDG_DATA_HOME", old_home);
+   _env_restore("XDG_DATA_DIRS", old_dirs);
+   ck_assert(efreet_mime_init());
+   return data;
+}
+
+static void
+_magic_leave(Eina_Tmpstr *data)
+{
+   efreet_mime_shutdown();
+   ck_assert_int_eq(efreet_shutdown(), 0);
+   ck_assert_int_eq(efreet_init(), 1);
+   ecore_file_recursive_rm(data);
+   eina_tmpstr_del(data);
+   eina_shutdown();
+}
+
+static const char *
+_magic_type_get(const char *dir, const char *contents)
+{
+   char path[PATH_MAX];
+
+   _file_write(dir, "file", contents, strlen(contents));
+   snprintf(path, sizeof(path), "%s/file", dir);
+   return efreet_mime_magic_type_get(path);
+}
+
+/* A magic rule that has others nested below it needs one of them to match as
+ * well, all the way down. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_nested)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[60:application/x-nested]\n"
+     ">0=\0\5OUTER\n"
+     "1>5=\0\3abc\n"
+     "2>8=\0\3xyz\n"
+     "1>5=\0\3def\n"
+     ">0=\0\5PLAIN\n"
+     "[50:application/x-lower]\n"
+     ">0=\0\10OUTERdef\n"
+     ">0=\0\5LOWER\n";
+   Eina_Tmpstr *data = _magic_enter(magic, sizeof(magic) - 1);
+
+   ck_assert_str_eq(_magic_type_get(data, "OUTERabcxyz...."), "application/x-nested");
+   ck_assert_str_eq(_magic_type_get(data, "OUTERdef...."), "application/x-nested");
+   ck_assert_str_eq(_magic_type_get(data, "PLAIN...."), "application/x-nested");
+   ck_assert_str_eq(_magic_type_get(data, "LOWER...."), "application/x-lower");
+
+   ck_assert_ptr_eq(_magic_type_get(data, "OUTERabc...."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, "OUTER......."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, ".....abcxyz...."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, ".....def...."), NULL);
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
    tcase_add_test(tc, efreet_test_efreet_cache_mime_answer_outlives_reload);
    tcase_add_test(tc, efreet_test_efreet_cache_mime_without_cache);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_nested);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
