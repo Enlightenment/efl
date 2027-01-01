@@ -972,6 +972,186 @@ EFL_START_TEST(eet_test_data_number_decode_threads)
 }
 EFL_END_TEST
 
+typedef struct _Eet_Test_Powers Eet_Test_Powers;
+struct _Eet_Test_Powers
+{
+   float  *floats;
+   double *doubles;
+   int     floats_count;
+   int     doubles_count;
+};
+
+/* Zero and the small powers of two have short strings in the dictionary,
+ * which are converted apart from the others. */
+EFL_START_TEST(eet_test_data_number_powers_of_two)
+{
+   const double values[] = { 0.0, 1.0, 2.0, 512.0, 1024.0, 0.5, 0.25, 0.001953125, -1.0 };
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd;
+   Eet_Test_Powers src, *decoded;
+   Eet_File *ef;
+   Eina_Tmpstr *path;
+   float floats[EINA_C_ARRAY_LENGTH(values)];
+   double doubles[EINA_C_ARRAY_LENGTH(values)];
+   unsigned int i;
+   int fd;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(values); i++)
+     {
+        floats[i] = values[i];
+        doubles[i] = values[i];
+     }
+   src.floats = floats;
+   src.doubles = doubles;
+   src.floats_count = EINA_C_ARRAY_LENGTH(values);
+   src.doubles_count = EINA_C_ARRAY_LENGTH(values);
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Powers);
+   edd = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd, NULL);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(edd, Eet_Test_Powers, "floats", floats, EET_T_FLOAT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC_VAR_ARRAY(edd, Eet_Test_Powers, "doubles", doubles, EET_T_DOUBLE);
+
+   fd = eina_file_mkstemp("eet_powers_XXXXXX", &path);
+   ck_assert_int_ne(fd, -1);
+   close(fd);
+   ef = eet_open(path, EET_FILE_MODE_WRITE);
+   ck_assert_ptr_ne(ef, NULL);
+   ck_assert_int_ne(eet_data_write(ef, edd, "powers", &src, 0), 0);
+   ck_assert_int_eq(eet_close(ef), EET_ERROR_NONE);
+
+   ef = eet_open(path, EET_FILE_MODE_READ);
+   ck_assert_ptr_ne(ef, NULL);
+   decoded = eet_data_read(ef, edd, "powers");
+   ck_assert_ptr_ne(decoded, NULL);
+   ck_assert_int_eq(decoded->floats_count, src.floats_count);
+   ck_assert_int_eq(decoded->doubles_count, src.doubles_count);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(values); i++)
+     {
+        ck_assert(EINA_FLT_EQ(decoded->floats[i], floats[i]));
+        ck_assert(EINA_DBL_EQ(decoded->doubles[i], doubles[i]));
+     }
+
+   free(decoded->floats);
+   free(decoded->doubles);
+   free(decoded);
+   eet_close(ef);
+   eet_data_descriptor_free(edd);
+   unlink(path);
+   eina_tmpstr_del(path);
+}
+EFL_END_TEST
+
+typedef struct _Eet_Test_Spelled Eet_Test_Spelled;
+struct _Eet_Test_Spelled
+{
+   const char *a;
+   const char *b;
+   const char *c;
+   const char *d;
+   const char *e;
+};
+
+typedef struct _Eet_Test_Spelled_Floats Eet_Test_Spelled_Floats;
+struct _Eet_Test_Spelled_Floats
+{
+   float  a;
+   float  b;
+   float  c;
+   float  d;
+   float  e;
+};
+
+typedef struct _Eet_Test_Spelled_Doubles Eet_Test_Spelled_Doubles;
+struct _Eet_Test_Spelled_Doubles
+{
+   double a;
+   double b;
+   double c;
+   double d;
+   double e;
+};
+
+#define SPELLED_ADD(Edd, Type, Member_Type)                               \
+   do                                                                     \
+     {                                                                    \
+        EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, "a", a, Member_Type);    \
+        EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, "b", b, Member_Type);    \
+        EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, "c", c, Member_Type);    \
+        EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, "d", d, Member_Type);    \
+        EET_DATA_DESCRIPTOR_ADD_BASIC(Edd, Type, "e", e, Member_Type);    \
+     }                                                                    \
+   while (0)
+
+/* A string of the dictionary read as a number need not be spelled the way
+ * eina_convert_dtoa() does it: the sign of the exponent is optional. */
+EFL_START_TEST(eet_test_data_number_from_strings)
+{
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd, *edd_floats, *edd_doubles;
+   Eet_Test_Spelled src = { "0x1p5", "0x1p12", "0x1p+9", "0x1p+5", "0x3p-2" };
+   Eet_Test_Spelled_Floats *floats;
+   Eet_Test_Spelled_Doubles *doubles;
+   Eet_File *ef;
+   Eina_Tmpstr *path;
+   int fd;
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled);
+   edd = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd, NULL);
+   SPELLED_ADD(edd, Eet_Test_Spelled, EET_T_STRING);
+
+   /* under one name, for the three to read the same entry */
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled_Floats);
+   eddc.name = "Eet_Test_Spelled";
+   edd_floats = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd_floats, NULL);
+   SPELLED_ADD(edd_floats, Eet_Test_Spelled_Floats, EET_T_FLOAT);
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Spelled_Doubles);
+   eddc.name = "Eet_Test_Spelled";
+   edd_doubles = eet_data_descriptor_stream_new(&eddc);
+   ck_assert_ptr_ne(edd_doubles, NULL);
+   SPELLED_ADD(edd_doubles, Eet_Test_Spelled_Doubles, EET_T_DOUBLE);
+
+   fd = eina_file_mkstemp("eet_spelled_XXXXXX", &path);
+   ck_assert_int_ne(fd, -1);
+   close(fd);
+   ef = eet_open(path, EET_FILE_MODE_WRITE);
+   ck_assert_ptr_ne(ef, NULL);
+   ck_assert_int_ne(eet_data_write(ef, edd, "spelled", &src, 0), 0);
+   ck_assert_int_eq(eet_close(ef), EET_ERROR_NONE);
+
+   ef = eet_open(path, EET_FILE_MODE_READ);
+   ck_assert_ptr_ne(ef, NULL);
+
+   floats = eet_data_read(ef, edd_floats, "spelled");
+   ck_assert_ptr_ne(floats, NULL);
+   ck_assert(EINA_FLT_EQ(floats->a, 32.0f));
+   ck_assert(EINA_FLT_EQ(floats->b, 4096.0f));
+   ck_assert(EINA_FLT_EQ(floats->c, 512.0f));
+   ck_assert(EINA_FLT_EQ(floats->d, 32.0f));
+   ck_assert(EINA_FLT_EQ(floats->e, 0.75f));
+
+   doubles = eet_data_read(ef, edd_doubles, "spelled");
+   ck_assert_ptr_ne(doubles, NULL);
+   ck_assert(EINA_DBL_EQ(doubles->a, 32.0));
+   ck_assert(EINA_DBL_EQ(doubles->b, 4096.0));
+   ck_assert(EINA_DBL_EQ(doubles->c, 512.0));
+   ck_assert(EINA_DBL_EQ(doubles->d, 32.0));
+   ck_assert(EINA_DBL_EQ(doubles->e, 0.75));
+
+   free(floats);
+   free(doubles);
+   eet_close(ef);
+   eet_data_descriptor_free(edd);
+   eet_data_descriptor_free(edd_floats);
+   eet_data_descriptor_free(edd_doubles);
+   unlink(path);
+   eina_tmpstr_del(path);
+}
+EFL_END_TEST
+
 void eet_test_data(TCase *tc)
 {
    tcase_add_test(tc, eet_test_data_basic_type_encoding_decoding);
@@ -983,4 +1163,6 @@ void eet_test_data(TCase *tc)
    tcase_add_test(tc, eet_test_data_variant);
    tcase_add_test(tc, eet_test_data_hash_value);
    tcase_add_test(tc, eet_test_data_number_decode_threads);
+   tcase_add_test(tc, eet_test_data_number_powers_of_two);
+   tcase_add_test(tc, eet_test_data_number_from_strings);
 }

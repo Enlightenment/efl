@@ -375,9 +375,14 @@ _eet_dictionary_string_get_me_cache(const char *s,
                                     int        *mantisse,
                                     int        *exponent)
 {
-   if ((len == 6) && (s[0] == '0') && (s[1] == 'x') && (s[3] == 'p'))
+   /* len counts the NUL. What eina_convert_dtoa() writes has a 0 or a 1
+    * after "0x" and always the sign of the exponent: without the sign,
+    * "0x1p12" would be read as 1/4. */
+   if ((len == 7) && (s[0] == '0') && (s[1] == 'x') &&
+       ((s[2] == '0') || (s[2] == '1')) && (s[3] == 'p') &&
+       ((s[4] == '+') || (s[4] == '-')) && (s[5] >= '0') && (s[5] <= '9'))
      {
-        *mantisse = (s[2] >= 'a') ? (s[2] - 'a' + 10) : (s[2] - '0');
+        *mantisse = s[2] - '0';
         *exponent = (s[5] - '0');
         return EINA_TRUE;
      }
