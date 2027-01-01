@@ -2,6 +2,10 @@
 # include <config.h>
 #endif
 
+#ifdef _WIN32
+# include <evil_private.h> /* rename */
+#endif
+
 #include <Eina.h>
 #include <Ecore.h>
 #include <Ecore_File.h>
