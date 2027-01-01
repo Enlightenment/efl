@@ -201,6 +201,12 @@ _cb_device_paused(void *data, const Eldbus_Message *msg)
 
    if (eldbus_message_arguments_get(msg, "uus", &maj, &min, &type))
      {
+        /* logind says it to the connection, that an earlier manager can have
+         * used too. Until the first call made since TakeControl is answered,
+         * it is about a device which that manager gave back. */
+        if ((em->dbus.activation) && (maj == 226) && !strcmp(type, "gone"))
+          return;
+
         /* If we opened a device during probing then we're still going
          * to get a "gone" callback when we release it, so we'd better
          * eat that instead of treating it like losing the drm device
@@ -336,6 +342,14 @@ proxy_fail:
    return ret;
 }
 
+static void
+_logind_signal_handler_add(Elput_Manager *em, Eldbus_Proxy *proxy, const char *member, Eldbus_Signal_Cb cb)
+{
+   em->dbus.handlers =
+     eina_list_append(em->dbus.handlers,
+                      eldbus_proxy_signal_handler_add(proxy, member, cb, em));
+}
+
 static Eina_Bool
 _logind_dbus_setup(Elput_Manager *em)
 {
@@ -361,8 +375,7 @@ _logind_dbus_setup(Elput_Manager *em)
      }
    em->dbus.manager = proxy;
 
-   eldbus_proxy_signal_handler_add(proxy, "SessionRemoved",
-                                   _cb_session_removed, em);
+   _logind_signal_handler_add(em, proxy, "SessionRemoved", _cb_session_removed);
 
    proxy =
      eldbus_proxy_get(em->dbus.obj, "org.freedesktop.login1.Session");
@@ -373,10 +386,8 @@ _logind_dbus_setup(Elput_Manager *em)
      }
    em->dbus.session = proxy;
 
-   eldbus_proxy_signal_handler_add(proxy, "PauseDevice",
-                                   _cb_device_paused, em);
-   eldbus_proxy_signal_handler_add(proxy, "ResumeDevice",
-                                   _cb_device_resumed, em);
+   _logind_signal_handler_add(em, proxy, "PauseDevice", _cb_device_paused);
+   _logind_signal_handler_add(em, proxy, "ResumeDevice", _cb_device_resumed);
    return EINA_TRUE;
 
 proxy_err:
@@ -557,6 +568,14 @@ _logind_device_take(Elput_Manager *em, uint32_t major, uint32_t minor)
    return fd;
 }
 
+static void
+_logind_activate_cb(void *data, const Eldbus_Message *msg EINA_UNUSED, Eldbus_Pending *pending EINA_UNUSED)
+{
+   Elput_Manager *em = data;
+
+   em->dbus.activation = NULL;
+}
+
 static Eina_Bool
 _logind_activate(Elput_Manager *em)
 {
@@ -569,7 +588,8 @@ _logind_activate(Elput_Manager *em)
         return EINA_FALSE;
      }
 
-   eldbus_proxy_send(em->dbus.session, msg, NULL, NULL, -1);
+   em->dbus.activation =
+     eldbus_proxy_send(em->dbus.session, msg, _logind_activate_cb, em, -1);
    return EINA_TRUE;
 }
 
@@ -678,10 +698,17 @@ session_err:
 static void
 _logind_disconnect(Elput_Manager *em)
 {
+   Eldbus_Signal_Handler *handler;
+
    /* each cancel runs _logind_device_take_cb(), which unlists it */
    while (em->input.pending_opens)
      eldbus_pending_cancel(eina_list_data_get(em->input.pending_opens));
+   if (em->dbus.activation) eldbus_pending_cancel(em->dbus.activation);
    _logind_control_release(em);
+   /* eldbus shares the proxies with the rest of the application, which can keep
+    * them, and our handlers with them */
+   EINA_LIST_FREE(em->dbus.handlers, handler)
+     eldbus_signal_handler_del(handler);
    eldbus_proxy_unref(em->dbus.manager);
    eldbus_proxy_unref(em->dbus.session);
    eldbus_object_unref(em->dbus.obj);

@@ -278,6 +278,8 @@ struct _Elput_Manager
         Eldbus_Connection *conn;
         Eldbus_Proxy *session;
         Eldbus_Proxy *manager;
+        Eldbus_Pending *activation;
+        Eina_List *handlers;
      } dbus;
 
    struct
