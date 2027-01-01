@@ -143,7 +143,7 @@ _elm_sys_notify_elm_sys_notify_interface_close(const Eo *obj EINA_UNUSED,
  *============================================================================*/
 
 EOLIAN static Eina_Bool
-_elm_sys_notify_servers_set(Eo                     *obj  EINA_UNUSED,
+_elm_sys_notify_servers_set(Eo                     *obj,
                             Elm_Sys_Notify_Data    *sd,
                             Elm_Sys_Notify_Server   servers)
 {
@@ -157,7 +157,7 @@ _elm_sys_notify_servers_set(Eo                     *obj  EINA_UNUSED,
           {
              /* Delete if server type is not provided */
              if (!(servers & (1 << i)))
-               efl_del(sd->servers[i]);
+               ELM_SAFE_FREE(sd->servers[i], efl_del);
           }
         else
           {
@@ -171,7 +171,7 @@ _elm_sys_notify_servers_set(Eo                     *obj  EINA_UNUSED,
                        return EINA_FALSE;
                     }
 
-                  sd->servers[i] = efl_add(class_get(), NULL);
+                  sd->servers[i] = efl_add(class_get(), obj);
                   if (EINA_UNLIKELY(!(sd->servers[i])))
                     {
                        CRI("Failed to create notification server");

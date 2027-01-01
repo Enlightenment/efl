@@ -334,19 +334,6 @@ _update(void)
 }
 
 static void
-_name_owner_get_cb(void *data EINA_UNUSED,
-                   const Eldbus_Message *msg,
-                   Eldbus_Pending *pending EINA_UNUSED)
-{
-   const char *errname, *errmsg;
-
-   if (eldbus_message_error_get(msg, &errname, &errmsg))
-     ERR("Eldbus Error: %s %s", errname, errmsg);
-   else
-     _update();
-}
-
-static void
 _name_owner_changed_cb(void *data EINA_UNUSED,
                        const char *bus EINA_UNUSED,
                        const char *old_id EINA_UNUSED,
@@ -372,9 +359,7 @@ _elm_sys_notify_dbus_efl_object_constructor(Eo   *obj,
 
         eldbus_name_owner_changed_callback_add(_elm_sysnotif_conn, BUS,
                                                _name_owner_changed_cb, NULL,
-                                               EINA_FALSE);
-
-        eldbus_name_owner_get(_elm_sysnotif_conn, BUS, _name_owner_get_cb, NULL);
+                                               EINA_TRUE);
 
         obj = efl_constructor(efl_super(obj, MY_CLASS));
         return obj;
@@ -388,6 +373,8 @@ EOLIAN static void
 _elm_sys_notify_dbus_efl_object_destructor(Eo   *obj,
                                         void *sd  EINA_UNUSED)
 {
+   eldbus_name_owner_changed_callback_del(_elm_sysnotif_conn, BUS,
+                                         _name_owner_changed_cb, NULL);
    _release();
 
    eldbus_connection_unref(_elm_sysnotif_conn);
