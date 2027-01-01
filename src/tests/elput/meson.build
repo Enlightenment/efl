@@ -15,6 +15,7 @@ elput_suite = executable('elput_suite',
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"'],
   link_args : [
+  '-Wl,--wrap=ecore_thread_feedback_run',
   '-Wl,--wrap=libinput_udev_assign_seat',
   '-Wl,--wrap=libinput_device_has_capability',
   '-Wl,--wrap=libinput_device_config_tap_get_finger_count',

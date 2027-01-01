@@ -36,7 +36,7 @@ _cb_open_restricted(const char *path, int flags, void *data)
 {
    Elput_Manager *em = data;
 
-   if (!em->input.thread)
+   if (eina_main_loop_is())
      return em->interface->open(em, path, flags);
    if (!em->interface->open_async) return -1;
    if (ecore_thread_check(em->input.thread)) return -1;
@@ -395,12 +395,14 @@ _elput_input_init_notify(void *data EINA_UNUSED, Ecore_Thread *eth EINA_UNUSED, 
 }
 
 static void
-_elput_input_init_thread(void *data, Ecore_Thread *eth EINA_UNUSED)
+_elput_input_init_thread(void *data, Ecore_Thread *eth)
 {
    Elput_Manager *manager;
    struct udev *udev;
 
    manager = data;
+   /* elput_input_init() may not have got to store it yet */
+   manager->input.thread = eth;
    udev = udev_new();
 
    manager->input.lib =

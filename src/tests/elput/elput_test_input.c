@@ -176,12 +176,40 @@ typedef struct
    Eina_Bool taken : 1;
    Eina_Bool taken_twice : 1;
    Eina_Bool taken_at_disconnect : 1;
+   Eina_Bool opened_off_main_loop : 1;
    Eina_Bool closed_off_main_loop : 1;
    Eina_Bool disconnect_at_open : 1;
 } Fake_Session;
 
 static Fake_Session _session;
 static int _probes;
+
+/* How long the init thread runs before elput_input_init() learns about it */
+static useconds_t _init_thread_head_start;
+
+Ecore_Thread *__real_ecore_thread_feedback_run(Ecore_Thread_Cb func_heavy,
+                                               Ecore_Thread_Notify_Cb func_notify,
+                                               Ecore_Thread_Cb func_end,
+                                               Ecore_Thread_Cb func_cancel,
+                                               const void *data,
+                                               Eina_Bool try_no_queue);
+
+/* ld wraps the calls of the libraries it links with too, and has to find this */
+__attribute__((visibility("default"))) Ecore_Thread *
+__wrap_ecore_thread_feedback_run(Ecore_Thread_Cb func_heavy,
+                                 Ecore_Thread_Notify_Cb func_notify,
+                                 Ecore_Thread_Cb func_end,
+                                 Ecore_Thread_Cb func_cancel,
+                                 const void *data,
+                                 Eina_Bool try_no_queue)
+{
+   Ecore_Thread *thread;
+
+   thread = __real_ecore_thread_feedback_run(func_heavy, func_notify, func_end,
+                                             func_cancel, data, try_no_queue);
+   usleep(_init_thread_head_start);
+   return thread;
+}
 
 /* libinput opens the devices of the seat, and closes at once those that it
  * has no use for */
@@ -232,6 +260,7 @@ _fake_session_disconnect(Elput_Manager *em)
 static int
 _fake_session_open(Elput_Manager *em EINA_UNUSED, const char *path, int flags)
 {
+   if (!eina_main_loop_is()) _session.opened_off_main_loop = EINA_TRUE;
    return open(path, flags);
 }
 
@@ -329,6 +358,22 @@ EFL_START_TEST(elput_test_input_close_during_init_then_disconnect)
    ck_assert_int_eq(_session.closes, 1);
    ck_assert(!_session.closed_off_main_loop);
    ck_assert(!_session.taken_at_disconnect);
+}
+EFL_END_TEST
+
+/* The thread leaves the session to the main loop from its first device on */
+EFL_START_TEST(elput_test_input_open_early_in_init)
+{
+   Elput_Manager *em;
+
+   _probes = 1;
+   _init_thread_head_start = 200000;
+   em = _test_manager_input_init();
+   _test_manager_input_init_wait(em);
+   ck_assert(!_session.opened_off_main_loop);
+   ck_assert_int_eq(_session.opens, 1);
+   ck_assert_int_eq(_session.closes, 1);
+   _test_manager_free(em);
 }
 EFL_END_TEST
 
@@ -547,6 +592,7 @@ elput_test_input(TCase *tc)
    tcase_add_test(tc, elput_test_input_disable_during_init);
    tcase_add_test(tc, elput_test_input_close_during_init);
    tcase_add_test(tc, elput_test_input_close_during_init_then_disconnect);
+   tcase_add_test(tc, elput_test_input_open_early_in_init);
    tcase_add_test(tc, elput_test_input_open_failure);
    tcase_add_test(tc, elput_test_input_touch_settings);
    tcase_add_test(tc, elput_test_input_axis);
