@@ -452,8 +452,15 @@ _efl_canvas_layout_efl_file_load(Eo *obj, Edje *ed)
 {
    Eina_Error err;
    Eina_Array *nested;
+   Eina_File *file;
+   Eina_Stringshare *group;
 
    if (efl_file_loaded_get(obj)) return 0;
+   if (ed->file_deleting)
+     {
+        ERR("Cannot load a group while the object drops its previous one.");
+        return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
+     }
 
    err = efl_file_load(efl_super(obj, MY_CLASS));
    if (err)
@@ -463,9 +470,21 @@ _efl_canvas_layout_efl_file_load(Eo *obj, Edje *ed)
      }
 
    nested = eina_array_new(8);
+   /* Callbacks run while the previous group is dropped can set another file or
+    * key on the object, which would free the ones being loaded. */
+   file = eina_file_dup(efl_file_mmap_get(obj));
+   group = eina_stringshare_add(efl_file_key_get(obj));
 
-   err = _edje_object_file_set_internal(obj, efl_file_mmap_get(obj), efl_file_key_get(obj), NULL, NULL, nested);
+   err = _edje_object_file_set_internal(obj, file, group, NULL, NULL, nested);
 
+   /* A call refused while the previous group was dropped may have replaced
+    * them. These do nothing when it did not. */
+   efl_file_mmap_set(obj, file);
+   efl_file_key_set(obj, group);
+   if (!err) efl_file_load(efl_super(obj, MY_CLASS));
+
+   eina_stringshare_del(group);
+   eina_file_close(file);
    eina_array_free(nested);
    _edje_object_orientation_inform(obj);
 

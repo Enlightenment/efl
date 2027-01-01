@@ -1,0 +1,42 @@
+collections {
+   group { "child";
+      parts {
+         rect { "r"; }
+      }
+   }
+   group { "other";
+      parts {
+         rect { "o"; }
+      }
+   }
+   group { "parent";
+      parts {
+         rect { "r";
+            desc { "default"; }
+            desc { "other"; }
+         }
+         part { "b";
+            type: GROUP;
+            source: "child";
+            desc { "default"; }
+         }
+         rect { "c"; }
+         text { "t"; }
+      }
+      programs {
+         program {
+            signal: "now";
+            source: "test";
+            action: STATE_SET "other" 0.0;
+            target: "r";
+         }
+         program {
+            signal: "later";
+            source: "test";
+            in: 0.01 0.0;
+            action: STATE_SET "other" 0.0;
+            target: "r";
+         }
+      }
+   }
+}

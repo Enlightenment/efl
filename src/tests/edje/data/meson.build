@@ -12,6 +12,7 @@ edc_files = [
   'test_nested_part.edc',
   'test_parens.edc',
   'test_part_api.edc',
+  'test_reentry.edc',
   'test_signal_callback_del_full.edc',
   'test_signals.edc',
   'test_size_class.edc',

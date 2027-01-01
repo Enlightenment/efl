@@ -912,6 +912,51 @@ _edje_part_is_textblock(Edje *ed, const char *part)
    return rp && (rp->part->type == EDJE_PART_TYPE_TEXTBLOCK);
 }
 
+/* Gives up what _edje_object_collect() holds for a definition which is not
+ * going to be applied again. */
+static void
+_edje_user_definition_collected_release(Edje_User_Defined *eud, Eina_Bool had_file)
+{
+   Edje_Part_Text_Prop *prop;
+
+   switch (eud->type)
+     {
+      case EDJE_USER_STRING:
+        eina_stringshare_del(eud->u.string.text);
+        /* string has extra ref in this case */
+        if (!had_file)
+          eina_stringshare_del(eud->u.string.text);
+        break;
+
+      case EDJE_USER_TEXT_STYLE:
+        EINA_LIST_FREE(eud->u.text_style.props, prop)
+          _canvas_layout_user_text_prop_free(prop);
+        break;
+
+      default:
+        break;
+     }
+}
+
+static void
+_edje_object_collected_discard(Eina_Hash *collect, Eina_Bool had_file)
+{
+   Edje_User_Defined *eud;
+   Eina_Iterator *it;
+   Eina_List *l, *ll;
+
+   it = eina_hash_iterator_data_new(collect);
+   EINA_ITERATOR_FOREACH(it, l)
+     {
+        EINA_LIST_FOREACH(l, ll, eud)
+          {
+             _edje_user_definition_collected_release(eud, had_file);
+          }
+     }
+   eina_iterator_free(it);
+   eina_hash_free(collect);
+}
+
 Eina_Error
 _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const char *group, const char *parent, Eina_List *group_path, Eina_Array *nested)
 {
@@ -966,6 +1011,14 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
 #endif
 
    _edje_file_del(ed);
+   if (ed->delete_me)
+     {
+        eina_hash_free(part_match);
+        _edje_object_collected_discard(collect, had_file);
+        evas_event_thaw(tev);
+        evas_event_thaw_eval(tev);
+        return EFL_GFX_IMAGE_LOAD_ERROR_GENERIC;
+     }
 
    eina_stringshare_replace(&ed->path, file ? eina_file_filename_get(file) : NULL);
    eina_stringshare_replace(&ed->group, group);
@@ -1665,26 +1718,8 @@ _edje_object_file_set_internal(Evas_Object *obj, const Eina_File *file, const ch
                                     case EDJE_USER_TABLE_PACK:
                                       child = eud->u.table.child;
                                       break;
-                                    case EDJE_USER_STRING:
-                                      eina_stringshare_del(eud->u.string.text);
-                                      /* string has extra ref in this case */
-                                      if (!had_file)
-                                        eina_stringshare_del(eud->u.string.text);
-                                      break;
-                                    case EDJE_USER_DRAG_STEP:
-                                    case EDJE_USER_DRAG_PAGE:
-                                    case EDJE_USER_DRAG_VALUE:
-                                    case EDJE_USER_DRAG_SIZE:
-                                      break;
-                                    case EDJE_USER_TEXT_STYLE:
-                                      {
-                                         Edje_Part_Text_Prop *prop;
-                                         EINA_LIST_FREE(eud->u.text_style.props, prop)
-                                           _canvas_layout_user_text_prop_free(prop);
-                                      }
-                                    break;
-                                    case EDJE_USER_TEXT_EXPAND:
                                     default:
+                                      _edje_user_definition_collected_release(eud, had_file);
                                       break;
                                    }
                                  if (child)
@@ -2003,7 +2038,12 @@ _edje_file_callbacks_del(Edje *ed, Evas *e)
 void
 _edje_file_del(Edje *ed)
 {
+   Edje_Real_Part **table_parts;
+   unsigned short table_parts_size;
    Evas *tev = NULL;
+
+   /* a teardown callback can delete the object: the running call does it all */
+   if (ed->file_deleting) return;
 
    if (ed->obj && (!efl_invalidated_get(ed->obj)))
      tev = evas_object_evas_get(ed->obj);
@@ -2039,17 +2079,49 @@ _edje_file_del(Edje *ed)
    eina_hash_free(ed->user_defined);
    ed->user_defined = NULL;
 
-   if (ed->table_parts)
+   // Cleanup all animator
+   if (ed->actions)
+     {
+        Edje_Running_Program *runp;
+
+        EINA_LIST_FREE(ed->actions, runp)
+          free(runp);
+     }
+   efl_event_callback_del(ed->obj, EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK, _edje_timer_cb, ed);
+   ecore_animator_del(ed->animator);
+   ed->animator = NULL;
+
+   if (ed->pending_actions)
+     {
+        Edje_Pending_Program *pp;
+
+        EINA_LIST_FREE(ed->pending_actions, pp)
+          {
+             ecore_timer_del(pp->timer);
+             pp->timer = NULL;
+             free(pp);
+          }
+     }
+
+   /* Deleting the objects of the parts runs callbacks that can come back to
+    * this object: from here on it has no part to find and does not calculate. */
+   table_parts = ed->table_parts;
+   table_parts_size = ed->table_parts_size;
+   ed->table_parts = NULL;
+   ed->table_parts_size = 0;
+   ed->file_deleting = EINA_TRUE;
+
+   if (table_parts)
      {
         unsigned int i;
-        for (i = 0; i < ed->table_parts_size; i++)
+        for (i = 0; i < table_parts_size; i++)
           {
              Edje_Real_Part *rp;
 #ifdef HAVE_EPHYSICS
              Evas_Object *face_obj;
 #endif
 
-             rp = ed->table_parts[i];
+             rp = table_parts[i];
              if (!rp) continue;
 
 #ifdef HAVE_EPHYSICS
@@ -2189,7 +2261,6 @@ _edje_file_del(Edje *ed)
              _edje_calc_params_clear(&(rp->param1.p));
 #endif
              eina_mempool_free(_edje_real_part_mp, rp);
-             ed->table_parts[i] = NULL;
           }
      }
    if ((ed->file) && (ed->collection))
@@ -2216,30 +2287,6 @@ _edje_file_del(Edje *ed)
         ed->file = NULL;
      }
 
-   // Cleanup all animator
-   if (ed->actions)
-     {
-        Edje_Running_Program *runp;
-
-        EINA_LIST_FREE(ed->actions, runp)
-          free(runp);
-     }
-   efl_event_callback_del(ed->obj, EFL_CANVAS_OBJECT_EVENT_ANIMATOR_TICK, _edje_timer_cb, ed);
-   ecore_animator_del(ed->animator);
-   ed->animator = NULL;
-
-   if (ed->pending_actions)
-     {
-        Edje_Pending_Program *pp;
-
-        EINA_LIST_FREE(ed->pending_actions, pp)
-          {
-             ecore_timer_del(pp->timer);
-             pp->timer = NULL;
-             free(pp);
-          }
-     }
-
    if (ed->seats)
      {
         Edje_Seat *seat;
@@ -2255,9 +2302,8 @@ _edje_file_del(Edje *ed)
    if (ed->L) _edje_lua2_script_shutdown(ed);
    while (ed->subobjs)
      _edje_subobj_unregister(ed, ed->subobjs->data);
-   if (ed->table_parts) free(ed->table_parts);
-   ed->table_parts = NULL;
-   ed->table_parts_size = 0;
+   free(table_parts);
+   ed->file_deleting = EINA_FALSE;
    if (tev)
      {
         evas_event_thaw(tev);

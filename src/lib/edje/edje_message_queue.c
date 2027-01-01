@@ -919,6 +919,10 @@ _edje_message_process(Edje_Message *em)
 {
    Evas *evas = em->edje->base.evas;
 
+   /* A program or a script would not find the parts it acts on. A message for
+    * the application does not look at them. */
+   if (em->edje->file_deleting && (em->queue != EDJE_QUEUE_APP)) return;
+
    if (!em->has_input_cause)
      {
         _edje_message_handle(em);
