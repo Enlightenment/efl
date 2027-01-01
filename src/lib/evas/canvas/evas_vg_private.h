@@ -55,6 +55,7 @@ struct _Efl_Canvas_Vg_Object_Data
    Efl_Canvas_Vg_Fill_Mode    fill_mode;
    int                        frame_idx;
    void                      *ckeys[2];  //cache keys for first, last frames if animation
+   unsigned int               mask_serial; //Last mask buffer the renderers were prepared for
 
    Eina_Bool                  changed : 1;
    Eina_Bool                  sync_render : 1;
@@ -104,6 +105,7 @@ typedef struct _Vg_Composite
    unsigned int mask_generation;           //Build of the mask last seen
    Efl_Gfx_Vg_Composite_Method method;     //Composite Method
    int opacity;                            //Passed down like transform
+   unsigned int serial;                    //Order in which buffers were built
 } Vg_Comp;
 
 struct _Efl_Canvas_Vg_Container_Data
@@ -231,6 +233,7 @@ void                        efl_canvas_vg_node_change(Efl_VG *node);
 void                        efl_canvas_vg_container_vg_obj_update(Efl_VG *obj, Efl_Canvas_Vg_Node_Data *nd);
 void                        efl_canvas_vg_bounds_transform(const Eina_Matrix3 *m, Eina_Rect *bounds);
 void                        efl_canvas_vg_container_blend_buffer_clear(Efl_VG *obj, Efl_Canvas_Vg_Container_Data *cd);
+Eina_Bool                   efl_canvas_vg_container_masks_stale(Efl_VG *node, unsigned int serial);
 
 static inline void
 efl_canvas_vg_object_change(Efl_Canvas_Vg_Object_Data *vd)

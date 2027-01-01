@@ -10,6 +10,25 @@ static const char o_type[] = "vectors";
 
 const char *o_vg_type = o_type;
 
+// What draws a tree straight on the canvas needs to know of it.
+typedef struct _Vg_Paints
+{
+   unsigned int count;                 // visible fills, strokes and images
+   Eina_Bool    translucent_group : 1; // one container at least is not opaque
+   Eina_Bool    masked : 1;
+} Vg_Paints;
+
+// Whether the render thread may still have to draw vector trees, reading their
+// renderers, their mask buffers and the ector surface which draws them.
+static Eina_Bool _vg_queued = EINA_FALSE;
+
+static void
+_vg_queue_wait(void)
+{
+   if (!_vg_queued) return;
+   evas_thread_queue_wait();
+   _vg_queued = EINA_FALSE;
+}
 
 static void _efl_canvas_vg_object_render(Evas_Object *eo_obj,
                                          Evas_Object_Protected_Data *obj,
@@ -613,6 +632,7 @@ _render_to_buffer(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd
 {
    Ector_Surface *ector;
    RGBA_Draw_Context *context;
+   Evas_Ector_Target target;
    int error = 0;
    Eina_Bool buffer_created = EINA_FALSE;
 
@@ -645,7 +665,10 @@ _render_to_buffer(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd
      }
 
    //Actual content drawing
-   if (!ENFN->ector_begin(engine, buffer, context, ector, x, y, do_async))
+   target = (Evas_Ector_Target){
+      .area = { 0, 0, w, h }, .x = -x, .y = -y, .clear = EINA_TRUE
+   };
+   if (!ENFN->ector_begin(engine, buffer, context, ector, &target, do_async))
      {
         ERR("Failed ector begin!");
         return NULL;
@@ -711,109 +734,6 @@ _render_buffer_to_screen(Evas_Object_Protected_Data *obj,
 
    //TODO: Reuse buffer if size is same?
    if (!cacheable) ENFN->ector_surface_destroy(engine, buffer);
-}
-
-static void
-_cache_vg_entry_render(Evas_Object_Protected_Data *obj,
-                       Efl_Canvas_Vg_Object_Data *pd,
-                       void *engine, void *output, void *context, void *surface,
-                       int x, int y, int w, int h, Eina_Bool do_async,
-                       Eina_Bool cacheable)
-{
-   Vg_Cache_Entry *vg_entry = pd->vg_entry;
-   Efl_VG *root;
-   Eina_Position2D offset = {0, 0};  //Offset after keeping aspect ratio.
-   void *buffer = NULL;
-   void *key = NULL;
-
-   evas_cache_vg_entry_value_provider_update(pd->vg_entry, efl_key_data_get(obj->object, "_vg_value_providers"));
-
-   // if the size changed in between path set and the draw call;
-   if ((vg_entry->w != w) ||
-       (vg_entry->h != h))
-     {
-        Eina_Size2D size = evas_cache_vg_entry_default_size_get(pd->vg_entry);
-
-        //adjust size for aspect ratio.
-        if (size.w > 0 && size.h > 0)
-          {
-             float rw = (float) w / (float) size.w;
-             float rh = (float) h / (float) size.h;
-
-             if (rw < rh)
-               {
-                  size.w = w;
-                  size.h = (int) ((float) size.h * rw);
-               }
-             else
-               {
-                  size.w = (int) ((float) size.w * rh);
-                  size.h = h;
-               }
-          }
-        else
-          {
-              size.w = w;
-              size.h = h;
-          }
-
-        //Size is changed, cached data is invalid.
-        if ((size.w != vg_entry->w) || (size.h != vg_entry->h))
-          {
-//Not necessary, but this might be helpful for precise caching.
-#if 0
-             if (cacheable)
-               {
-                  //if the size doesn't match, drop previous cache surface.
-                  key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, 0);
-                  if (key) ENFN->ector_surface_cache_drop(engine, key);
-
-                  //Animatable... Try to drop the last frame image.
-                  int last_frame = (int) (evas_cache_vg_anim_frame_count_get(pd->vg_entry) - 1);
-                  if (last_frame > 0)
-                    {
-                       key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, last_frame);
-                       if (key) ENFN->ector_surface_cache_drop(engine, key);
-                    }
-               }
-#endif
-             vg_entry = evas_cache_vg_entry_resize(vg_entry, size.w, size.h);
-             evas_cache_vg_entry_del(pd->vg_entry);
-             pd->vg_entry = vg_entry;
-          }
-
-        //update for adjusted pos and size.
-        offset.x = w - size.w;
-        if (offset.x > 0) offset.x /= 2;
-        offset.y = h - size.h;
-        if (offset.y > 0) offset.y /= 2;
-        w = size.w;
-        h = size.h;
-     }
-   root = evas_cache_vg_tree_get(vg_entry, pd->frame_idx);
-   if (!root) return;
-
-   if (cacheable)
-     {
-        key = evas_cache_vg_surface_key_get(root, w, h, pd->frame_idx);
-        if (key) buffer = ENFN->ector_surface_cache_get(engine, key);
-     }
-
-   if (!buffer)
-     {
-        buffer = _render_to_buffer(obj, pd, engine, root, 0, 0, w, h, NULL, key, do_async);
-     }
-   else
-     {
-        //cache reference was increased when we get the cache.
-        if (key) ENFN->ector_surface_cache_drop(engine, key);
-     }
-
-   _render_buffer_to_screen(obj,
-                            engine, output, context, surface,
-                            buffer,
-                            x + offset.x, y + offset.y, w, h,
-                            do_async, cacheable);
 }
 
 /* Add where the shapes under @p node are drawn to @p bounds.  The renderers
@@ -905,6 +825,290 @@ _stretched_image_under(Efl_VG *node, Eina_List **masks)
 }
 
 static void
+_vg_shape_paints_count(Efl_VG *shape, Vg_Paints *paints)
+{
+   int alpha = 0;
+
+   efl_gfx_color_get(shape, NULL, NULL, NULL, &alpha);
+   if (alpha || efl_canvas_vg_shape_fill_get(shape)) paints->count++;
+
+   if (efl_gfx_shape_stroke_width_get(shape) <= 0) return;
+   efl_gfx_shape_stroke_color_get(shape, NULL, NULL, NULL, &alpha);
+   if (alpha || efl_canvas_vg_shape_stroke_fill_get(shape)) paints->count++;
+}
+
+static void
+_vg_paints_count(Efl_VG *node, Vg_Paints *paints)
+{
+   Efl_Canvas_Vg_Container_Data *cd;
+   Efl_VG *child;
+   Eina_List *l;
+   int alpha = 255;
+
+   if (!efl_gfx_entity_visible_get(node)) return;
+   if (efl_isa(node, EFL_CANVAS_VG_SHAPE_CLASS))
+     {
+        _vg_shape_paints_count(node, paints);
+        return;
+     }
+   if (efl_isa(node, EFL_CANVAS_VG_IMAGE_CLASS)) paints->count++;
+   if (!efl_isa(node, EFL_CANVAS_VG_CONTAINER_CLASS)) return;
+
+   cd = efl_data_scope_get(node, EFL_CANVAS_VG_CONTAINER_CLASS);
+   if (cd->comp.src) return; // a mask, not drawn itself
+   if (cd->comp_target) paints->masked = EINA_TRUE;
+   efl_gfx_color_get(node, NULL, NULL, NULL, &alpha);
+   if (alpha < 255) paints->translucent_group = EINA_TRUE;
+   EINA_LIST_FOREACH(cd->children, l, child)
+     {
+        _vg_paints_count(child, paints);
+     }
+}
+
+/* Drawing a tree shape by shape on the canvas gives another picture than
+ * drawing it whole when something applies to the result: an alpha, a render
+ * operation or a mask.  Group opacity is composed on the ector surface by the
+ * main thread, which the canvas can not be. */
+static Eina_Bool
+_vg_flatten_needed(const Evas_Object_Protected_Data *obj,
+                   const Vg_Paints *paints, Eina_Bool stretched_image,
+                   const Eina_Rectangle *area,
+                   void *engine, const RGBA_Draw_Context *context, void *surface)
+{
+   int w = 0, h = 0;
+
+   if (obj->cur->render_op != EVAS_RENDER_BLEND) return EINA_TRUE;
+   if (context->clip.mask) return EINA_TRUE;
+   if (paints->translucent_group) return EINA_TRUE;
+   if ((paints->count > 1) && (obj->cur->cache.clip.a < 255)) return EINA_TRUE;
+
+   // Mask buffers and stretched images take the size of what is drawn: the
+   // surface then has to hold all of it.
+   if ((!paints->masked) && (!stretched_image)) return EINA_FALSE;
+   ENFN->image_size_get(engine, surface, &w, &h);
+   return (area->x < 0) || (area->y < 0) ||
+     (area->x + area->w > w) || (area->y + area->h > h);
+}
+
+static void
+_vg_tree_draw(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
+              void *engine, void *context, void *surface, Efl_VG *root,
+              const Evas_Ector_Target *target, Eina_Bool do_async)
+{
+   Ector_Surface *ector = evas_ector_get(obj->layer->evas);
+   Efl_Canvas_Vg_Node_Data *nd =
+      efl_data_scope_get(root, EFL_CANVAS_VG_NODE_CLASS);
+   Eina_Rect area = EINA_RECT(target->area.x - target->x,
+                              target->area.y - target->y,
+                              target->area.w, target->area.h);
+
+   if (!ector) return;
+
+   // The renderers point to the mask buffers, which another object sharing a
+   // mask may have built again: prepare them again before drawing with them.
+   if (efl_canvas_vg_container_masks_stale(root, pd->mask_serial))
+     {
+        _vg_queue_wait();
+        nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+     }
+   // The buffers of masks and groups are as large as what is drawn.
+   if (!eina_rectangle_equal(&pd->render_area.rect, &area.rect))
+     nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+   // A synchronous draw shares the ector surface with what is still queued.
+   // The tree of a file has one set of renderers for all the objects showing it
+   // at one size: do not prepare them again while one of those is queued.
+   if ((!do_async) ||
+       (pd->vg_entry && (nd->flags != EFL_GFX_CHANGE_FLAG_NONE)))
+     _vg_queue_wait();
+
+   pd->render_area = area;
+   pd->async_render = _vg_queued;
+   _evas_vg_render_pre(obj, root, engine, surface, context, ector, NULL, 255, NULL, 0);
+
+   if (!ENFN->ector_begin(engine, surface, context, ector, target, do_async))
+     return;
+   _evas_vg_render(obj, pd, engine, surface, context, root, NULL,
+                   target->area.w, target->area.h, ector, NULL, do_async);
+   ENFN->ector_end(engine, surface, context, ector, do_async);
+   if (do_async) _vg_queued = EINA_TRUE;
+}
+
+// Draws the tree on a surface of its own, then that surface on the canvas.
+static void
+_vg_tree_flatten(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
+                 void *engine, void *output, void *context, void *surface,
+                 Efl_VG *root, const Evas_Ector_Target *canvas,
+                 Eina_Bool translucent_group, Eina_Bool do_async)
+{
+   Evas_Ector_Target target = {
+      .area = { 0, 0, canvas->area.w, canvas->area.h },
+      .x = canvas->x - canvas->area.x,
+      .y = canvas->y - canvas->area.y,
+      .clear = EINA_TRUE
+   };
+   RGBA_Draw_Context *flat_context;
+   void *flat;
+   int error = 0;
+
+   flat = ENFN->ector_surface_create(engine, target.area.w, target.area.h, &error);
+   if (error || !flat) return;
+
+   flat_context = evas_common_draw_context_new();
+   // The buffer of a translucent group is composed here, not by the render thread.
+   _vg_tree_draw(obj, pd, engine, flat_context, flat, root, &target,
+                 do_async && !translucent_group);
+   evas_common_draw_context_free(flat_context);
+
+   ENFN->image_draw(engine, output, context, surface, flat,
+                    0, 0, target.area.w, target.area.h,
+                    canvas->area.x, canvas->area.y, canvas->area.w, canvas->area.h,
+                    EINA_TRUE, do_async);
+   // What is queued above reads the surface until the frame is done.
+   if (do_async)
+     {
+        evas_cache_image_ref((Image_Entry *)flat);
+        evas_unref_queue_image_put(obj->layer->evas, flat);
+     }
+   ENFN->ector_surface_destroy(engine, flat);
+}
+
+static void
+_vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
+                void *engine, void *output, void *context, void *surface,
+                Efl_VG *root, const Evas_Ector_Target *target,
+                Eina_Bool stretched_image, Eina_Bool do_async)
+{
+   Vg_Paints paints = { 0 };
+
+   _vg_paints_count(root, &paints);
+   if (_vg_flatten_needed(obj, &paints, stretched_image, &target->area,
+                          engine, context, surface))
+     _vg_tree_flatten(obj, pd, engine, output, context, surface, root, target,
+                      paints.translucent_group, do_async);
+   else
+     _vg_tree_draw(obj, pd, engine, context, surface, root, target, do_async);
+}
+
+static void
+_cache_vg_entry_render(Evas_Object_Protected_Data *obj,
+                       Efl_Canvas_Vg_Object_Data *pd,
+                       void *engine, void *output, void *context, void *surface,
+                       int x, int y, int w, int h, Eina_Bool do_async,
+                       Eina_Bool cacheable)
+{
+   Vg_Cache_Entry *vg_entry = pd->vg_entry;
+   Efl_VG *root;
+   Eina_Position2D offset = {0, 0};  //Offset after keeping aspect ratio.
+   void *buffer = NULL;
+   void *key = NULL;
+
+   evas_cache_vg_entry_value_provider_update(pd->vg_entry, efl_key_data_get(obj->object, "_vg_value_providers"));
+
+   // if the size changed in between path set and the draw call;
+   if ((vg_entry->w != w) ||
+       (vg_entry->h != h))
+     {
+        Eina_Size2D size = evas_cache_vg_entry_default_size_get(pd->vg_entry);
+
+        //adjust size for aspect ratio.
+        if (size.w > 0 && size.h > 0)
+          {
+             float rw = (float) w / (float) size.w;
+             float rh = (float) h / (float) size.h;
+
+             if (rw < rh)
+               {
+                  size.w = w;
+                  size.h = (int) ((float) size.h * rw);
+               }
+             else
+               {
+                  size.w = (int) ((float) size.w * rh);
+                  size.h = h;
+               }
+          }
+        else
+          {
+              size.w = w;
+              size.h = h;
+          }
+
+        //Size is changed, cached data is invalid.
+        if ((size.w != vg_entry->w) || (size.h != vg_entry->h))
+          {
+//Not necessary, but this might be helpful for precise caching.
+#if 0
+             if (cacheable)
+               {
+                  //if the size doesn't match, drop previous cache surface.
+                  key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, 0);
+                  if (key) ENFN->ector_surface_cache_drop(engine, key);
+
+                  //Animatable... Try to drop the last frame image.
+                  int last_frame = (int) (evas_cache_vg_anim_frame_count_get(pd->vg_entry) - 1);
+                  if (last_frame > 0)
+                    {
+                       key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, last_frame);
+                       if (key) ENFN->ector_surface_cache_drop(engine, key);
+                    }
+               }
+#endif
+             vg_entry = evas_cache_vg_entry_resize(vg_entry, size.w, size.h);
+             evas_cache_vg_entry_del(pd->vg_entry);
+             pd->vg_entry = vg_entry;
+          }
+
+        //update for adjusted pos and size.
+        offset.x = w - size.w;
+        if (offset.x > 0) offset.x /= 2;
+        offset.y = h - size.h;
+        if (offset.y > 0) offset.y /= 2;
+        w = size.w;
+        h = size.h;
+     }
+   root = evas_cache_vg_tree_get(vg_entry, pd->frame_idx);
+   if (!root) return;
+
+   if (ENFN->ector_direct_get(engine))
+     {
+        Evas_Ector_Target target = {
+           .area = { x + offset.x, y + offset.y, w, h },
+           .x = x + offset.x,
+           .y = y + offset.y
+        };
+        Eina_List *masks = NULL;
+        Eina_Bool stretched = _stretched_image_under(root, &masks);
+
+        eina_list_free(masks);
+        _vg_tree_render(obj, pd, engine, output, context, surface, root,
+                        &target, stretched, do_async);
+        return;
+     }
+
+   if (cacheable)
+     {
+        key = evas_cache_vg_surface_key_get(root, w, h, pd->frame_idx);
+        if (key) buffer = ENFN->ector_surface_cache_get(engine, key);
+     }
+
+   if (!buffer)
+     {
+        buffer = _render_to_buffer(obj, pd, engine, root, 0, 0, w, h, NULL, key, do_async);
+     }
+   else
+     {
+        //cache reference was increased when we get the cache.
+        if (key) ENFN->ector_surface_cache_drop(engine, key);
+     }
+
+   _render_buffer_to_screen(obj,
+                            engine, output, context, surface,
+                            buffer,
+                            x + offset.x, y + offset.y, w, h,
+                            do_async, cacheable);
+}
+
+static void
 _user_vg_entry_render(Evas_Object_Protected_Data *obj,
                       Efl_Canvas_Vg_Object_Data *pd,
                       void *engine, void *output, void *context, void *surface,
@@ -950,6 +1154,28 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
              user_entry->w = user_entry->h = 0;
              return;
           }
+     }
+
+   if (ENFN->ector_direct_get(engine))
+     {
+        Evas_Ector_Target target = {
+           .area = { x + render_rect.x, y + render_rect.y,
+                     render_rect.w, render_rect.h },
+           .x = x,
+           .y = y
+        };
+
+        if (pd->changed)
+          {
+             Efl_Canvas_Vg_Node_Data *nd =
+                efl_data_scope_get(user_entry->root, EFL_CANVAS_VG_NODE_CLASS);
+
+             nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
+          }
+        _vg_tree_render(obj, pd, engine, output, context, surface,
+                        user_entry->root, &target,
+                        user_entry->stretched_image, do_async);
+        return;
      }
 
    //if the size doesn't match, drop previous cache surface.

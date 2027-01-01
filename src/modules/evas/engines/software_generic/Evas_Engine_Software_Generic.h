@@ -91,6 +91,8 @@ struct _Render_Engine_Software_Generic
       int w, h;
       Eina_Bool strict;
    } tile;
+   /* Of the surface a vector tree is drawn on, between ector begin and end. */
+   Eina_Rectangle ector_window;
 };
 
 static inline Eina_Bool

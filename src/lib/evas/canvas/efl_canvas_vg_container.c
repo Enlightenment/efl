@@ -16,6 +16,9 @@ _comp_method_needs_mask(Efl_Gfx_Vg_Composite_Method m)
            (m == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT));
 }
 
+// Orders the mask buffers as they are built, by any vector object.
+static unsigned int _mask_serial = 0;
+
 static void
 _invalidate_cb(void *data EINA_UNUSED, const Efl_Event *event)
 {
@@ -128,6 +131,39 @@ _mask_walk_enter(Efl_Canvas_Vg_Container_Data *pd, unsigned int walk)
    if (pd->mask_walk == walk) return EINA_FALSE;
    pd->mask_walk = walk;
    return EINA_TRUE;
+}
+
+// Whether a mask which applies under @p node was built again, by another object
+// sharing it, since the buffers up to @p serial were: the renderers then point
+// to a buffer which is gone or holds what that object needed.
+static Eina_Bool
+_masks_stale(Efl_VG *node, unsigned int serial, unsigned int walk)
+{
+   Efl_Canvas_Vg_Container_Data *cd, *mask_cd;
+   Eina_List *l;
+   Efl_VG *child;
+
+   if (!efl_isa(node, MY_CLASS)) return EINA_FALSE;
+   cd = efl_data_scope_get(node, MY_CLASS);
+   if (!_mask_walk_enter(cd, walk)) return EINA_FALSE;
+   if (cd->comp_target)
+     {
+        mask_cd = efl_data_scope_get(cd->comp_target, MY_CLASS);
+        if (mask_cd->comp.buffer && (mask_cd->comp.serial > serial))
+          return EINA_TRUE;
+        if (_masks_stale(cd->comp_target, serial, walk)) return EINA_TRUE;
+     }
+   EINA_LIST_FOREACH(cd->children, l, child)
+     {
+        if (_masks_stale(child, serial, walk)) return EINA_TRUE;
+     }
+   return EINA_FALSE;
+}
+
+Eina_Bool
+efl_canvas_vg_container_masks_stale(Efl_VG *node, unsigned int serial)
+{
+   return _masks_stale(node, serial, ++_mask_walk);
 }
 
 /* The group whose GL mask also applies to what @p user takes from its mask pd,
@@ -279,7 +315,12 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         (pd->comp.size.h != obj->cur->geometry.h)))
      nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
 
-   if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE) return pd->comp.buffer;
+   if (nd->flags == EFL_GFX_CHANGE_FLAG_NONE)
+     {
+        if (od->mask_serial < pd->comp.serial)
+          od->mask_serial = pd->comp.serial;
+        return pd->comp.buffer;
+     }
    _mask_stack_flag(comp_target);
    eina_matrix3_copy(&pd->comp.transform, &transform);
    pd->comp.opacity = passed_opacity;
@@ -373,7 +414,11 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
         if (_method_is_matte(comp_method))
           outer = _outer_masked_get(pd, eina_list_data_get(pd->comp.src));
 
-        if (ENFN->ector_begin(ENC, mask_surface, dc, surface, 0, 0, EINA_FALSE))
+        Evas_Ector_Target target = {
+           .area = { 0, 0, size.w, size.h }, .clear = EINA_TRUE
+        };
+
+        if (ENFN->ector_begin(ENC, mask_surface, dc, surface, &target, EINA_FALSE))
           {
              _draw_comp(obj, comp_target, surface, engine, mask_surface, context,
                         outer, EFL_GFX_VG_COMPOSITE_METHOD_NONE);
@@ -482,9 +527,21 @@ gl_mask_fallback:
    ector_buffer_pixels_set(surface, pd->comp.pixels, size.w, size.h, pd->comp.stride,
                            EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
    ector_surface_reference_point_set(surface, area.x, area.y);
-   _draw_comp(obj, comp_target, surface, engine, output, context, NULL,
-              EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+   if (ENFN->gl_surface_read_pixels)
+     _draw_comp(obj, comp_target, surface, engine, output, context, NULL,
+                EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+   else
+     {
+        // Neither the clips nor the colors of the canvas apply to a mask.
+        RGBA_Draw_Context *dc = evas_common_draw_context_new();
 
+        evas_common_draw_context_set_clip(dc, 0, 0, size.w, size.h);
+        _draw_comp(obj, comp_target, surface, engine, NULL, dc, NULL,
+                   EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+        evas_common_draw_context_free(dc);
+     }
+
+   pd->comp.serial = od->mask_serial = ++_mask_serial;
    return pd->comp.buffer;
 }
 

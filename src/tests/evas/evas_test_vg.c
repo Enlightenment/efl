@@ -4111,6 +4111,738 @@ EFL_START_TEST(evas_vg_overlap_is_flattened)
 }
 EFL_END_TEST
 
+// A scene with what drawing on the canvas has to take care of: a mask shared by
+// objects of two sizes, group and object opacity, cutouts, a map and objects
+// which leave the canvas.
+typedef struct
+{
+   Ecore_Evas *ee;
+   Eo *mask, *mask_rect, *group, *solid, *stroke, *over;
+} Direct_Scene;
+
+#define DIRECT_STEPS 9
+
+static void
+_direct_scene_new(Direct_Scene *sc)
+{
+   Eo *vg, *root, *masked, *shape, *rect;
+   Evas *e;
+   int i;
+
+   sc->ee = _grad_ecore_evas_new();
+   e = ecore_evas_get(sc->ee);
+   _black_background_add(e);
+
+   sc->mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   sc->mask_rect = _mask_rect_add(sc->mask, 8, 8, 40, 40);
+
+   for (i = 0; i < 12; i++)
+     {
+        _vg_tree_add(e, EINA_RECT((i % 4) * 30, (i / 4) * 40, 40, 40), &root);
+        _vg_disc_add(root, 20, 20, 18, 40 + (i * 15), 80, 120);
+     }
+
+   sc->solid = _vg_tree_add(e, EINA_RECT(4, 4, 60, 60), &root);
+   masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   efl_canvas_vg_node_comp_method_set(masked, sc->mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+   _mask_rect_add(masked, 0, 0, 50, 50);
+   _vg_disc_add(masked, 30, 30, 25, 200, 40, 40);
+
+   sc->stroke = _vg_tree_add(e, EINA_RECT(40, 20, 80, 80), &root);
+   masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   efl_canvas_vg_node_comp_method_set(masked, sc->mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   shape = _vg_disc_add(masked, 30, 30, 26, 40, 200, 40);
+   efl_gfx_shape_stroke_width_set(shape, 6);
+   efl_gfx_shape_stroke_color_set(shape, 0, 0, 128, 128);
+
+   _vg_tree_add(e, EINA_RECT(8, 60, 100, 60), &root);
+   sc->group = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+   efl_gfx_color_set(sc->group, 128, 128, 128, 128);
+   _vg_disc_add(sc->group, 30, 30, 28, 250, 250, 0);
+   _vg_disc_add(sc->group, 60, 30, 28, 0, 250, 250);
+
+   vg = _vg_tree_add(e, EINA_RECT(64, 64, 60, 60), &root);
+   _vg_disc_add(root, 24, 24, 24, 250, 0, 250);
+   _vg_disc_add(root, 36, 36, 24, 250, 250, 250);
+   evas_object_color_set(vg, 128, 128, 128, 128);
+
+   vg = _vg_tree_add(e, EINA_RECT(70, 4, 48, 48), &root);
+   _vg_disc_add(root, 24, 24, 22, 120, 120, 250);
+   _flat_map_set(vg);
+
+   rect = evas_object_rectangle_add(e);
+   evas_object_color_set(rect, 60, 60, 60, 255);
+   evas_object_geometry_set(rect, 30, 30, 36, 20);
+   evas_object_show(rect);
+
+   sc->over = evas_object_rectangle_add(e);
+   evas_object_color_set(sc->over, 64, 64, 64, 64);
+   evas_object_geometry_set(sc->over, 0, 0, 24, 24);
+   evas_object_show(sc->over);
+}
+
+static void
+_direct_scene_step(Direct_Scene *sc, int step)
+{
+   evas_object_move(sc->over, step * 12, step * 11);
+   if (step == 3)
+     {
+        efl_gfx_path_reset(sc->mask_rect);
+        efl_gfx_path_append_rect(sc->mask_rect, 16, 4, 36, 36, 0, 0);
+        efl_gfx_path_commit(sc->mask_rect);
+     }
+   if (step == 5) efl_gfx_color_set(sc->group, 255, 255, 255, 255);
+   if (step == 6) efl_gfx_entity_size_set(sc->stroke, EINA_SIZE2D(56, 72));
+   if (step == 7) efl_gfx_entity_position_set(sc->solid, EINA_POSITION2D(-20, 4));
+   if (step == 8) efl_gfx_entity_position_set(sc->stroke, EINA_POSITION2D(100, 100));
+}
+
+static void
+_direct_scene_free(Direct_Scene *sc)
+{
+   efl_unref(sc->mask);
+   ecore_evas_free(sc->ee);
+}
+
+// What the scene looks like when drawn at once after @p step.
+static unsigned int *
+_direct_scene_fresh(int step)
+{
+   Direct_Scene sc;
+   unsigned int *frame;
+   int i;
+
+   _direct_scene_new(&sc);
+   for (i = 0; i <= step; i++)
+     {
+        _direct_scene_step(&sc, i);
+     }
+   frame = _grad_frame(sc.ee);
+   _direct_scene_free(&sc);
+   return frame;
+}
+
+static void
+_direct_frames_check(Eina_Bool async)
+{
+   Direct_Scene sc;
+   int step, worst;
+   Evas *e;
+
+   _direct_scene_new(&sc);
+   e = ecore_evas_get(sc.ee);
+   for (step = 0; step < DIRECT_STEPS; step++)
+     {
+        unsigned int *frame, *fresh;
+
+        _direct_scene_step(&sc, step);
+        if (async)
+          {
+             evas_render_async(e);
+             evas_sync(e);
+             frame = malloc(128 * 128 * 4);
+             ck_assert_ptr_nonnull(frame);
+             memcpy(frame, ecore_evas_buffer_pixels_get(sc.ee), 128 * 128 * 4);
+          }
+        else frame = _grad_frame(sc.ee);
+        fresh = _direct_scene_fresh(step);
+        worst = _channels_worst_diff(frame, fresh, 128 * 128);
+        ck_assert_msg(worst <= 1, "step %d differs from a full redraw: %d",
+                      step, worst);
+        free(frame);
+        free(fresh);
+     }
+   _direct_scene_free(&sc);
+}
+
+// Three wide gradients, one per spread, and a translucent rectangle to move over
+// them so that only a part of each is drawn again.
+static Ecore_Evas *
+_wide_gradient_scene_new(int w, Eina_Bool hard_stop, Eo **over)
+{
+   const Efl_Gfx_Gradient_Spread spreads[] = {
+      EFL_GFX_GRADIENT_SPREAD_PAD,
+      EFL_GFX_GRADIENT_SPREAD_REPEAT,
+      EFL_GFX_GRADIENT_SPREAD_REFLECT
+   };
+   const Efl_Gfx_Gradient_Stop smooth[] = {
+      { 0.0, 255, 0, 0, 255 },
+      { 1.0, 0, 0, 255, 255 }
+   };
+   const Efl_Gfx_Gradient_Stop hard[] = {
+      { 0.0, 0, 0, 0, 255 },
+      { 0.5, 0, 0, 0, 255 },
+      { 0.5001, 255, 255, 255, 255 },
+      { 1.0, 255, 255, 255, 255 }
+   };
+   Ecore_Evas *ee = ecore_evas_buffer_new(w, 64);
+   Evas *e;
+   Eo *root, *shape, *grad, *bg;
+   int i;
+
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   e = ecore_evas_get(ee);
+
+   bg = evas_object_rectangle_add(e);
+   evas_object_color_set(bg, 0, 0, 0, 255);
+   evas_object_geometry_set(bg, 0, 0, w, 64);
+   evas_object_show(bg);
+
+   for (i = 0; i < 3; i++)
+     {
+        _vg_tree_add(e, EINA_RECT(0, (i * 20) + 2, w, 18), &root);
+        shape = efl_add(EFL_CANVAS_VG_SHAPE_CLASS, root);
+        efl_gfx_path_append_rect(shape, 0, 0, w, 18, 0, 0);
+        grad = efl_add(EFL_CANVAS_VG_GRADIENT_LINEAR_CLASS, root);
+        if (hard_stop) efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(hard));
+        else efl_gfx_gradient_stop_set(grad, EINA_SLICE_C_ARRAY(smooth));
+        efl_gfx_gradient_spread_set(grad, spreads[i]);
+        efl_gfx_gradient_linear_start_set(grad, 13, 0);
+        efl_gfx_gradient_linear_end_set(grad, w * 0.6, 0);
+        efl_canvas_vg_shape_fill_set(shape, grad);
+     }
+
+   *over = evas_object_rectangle_add(e);
+   evas_object_color_set(*over, 0, 64, 0, 64);
+   evas_object_geometry_set(*over, 0, 0, w / 7, 64);
+   evas_object_show(*over);
+   return ee;
+}
+
+static void
+_wide_gradient_partial_check(int w, Eina_Bool hard_stop)
+{
+   Ecore_Evas *ee, *fresh;
+   Eo *over, *fresh_over;
+   int step, x, i;
+
+   ee = _wide_gradient_scene_new(w, hard_stop, &over);
+   ecore_evas_manual_render(ee);
+   for (step = 0; step < 6; step++)
+     {
+        const unsigned int *pixels, *expected;
+
+        x = ((step * w) / 7) + step;
+        evas_object_move(over, x, 0);
+        ecore_evas_manual_render(ee);
+
+        fresh = _wide_gradient_scene_new(w, hard_stop, &fresh_over);
+        evas_object_move(fresh_over, x, 0);
+        ecore_evas_manual_render(fresh);
+
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        expected = ecore_evas_buffer_pixels_get(fresh);
+        for (i = 0; i < w * 64; i++)
+          {
+             ck_assert_msg(pixels[i] == expected[i],
+                           "width %d, step %d: %08x instead of %08x at %d,%d",
+                           w, step, pixels[i], expected[i], i % w, i / w);
+          }
+        ecore_evas_free(fresh);
+     }
+   ecore_evas_free(ee);
+}
+
+EFL_START_TEST(evas_vg_partial_update_matches_full)
+{
+   _direct_frames_check(EINA_FALSE);
+   _wide_gradient_partial_check(300, EINA_FALSE);
+   _wide_gradient_partial_check(300, EINA_TRUE);
+   _wide_gradient_partial_check(1900, EINA_FALSE);
+   _wide_gradient_partial_check(1900, EINA_TRUE);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_vg_async_partial_update_matches_full)
+{
+   _direct_frames_check(EINA_TRUE);
+}
+EFL_END_TEST
+
+// An opaque object over the middle of a vector object leaves several parts of
+// it to draw. A translucent one hides nothing: around it both look the same.
+EFL_START_TEST(evas_vg_around_an_opaque_object)
+{
+   const Eina_Rectangle hole = { 40, 40, 32, 32 };
+   unsigned int *frame[2];
+   int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        Ecore_Evas *ee = _grad_ecore_evas_new();
+        Evas *e = ecore_evas_get(ee);
+        Eo *root, *rect;
+
+        _black_background_add(e);
+        _vg_tree_add(e, EINA_RECT(8, 8, 112, 112), &root);
+        _vg_disc_add(root, 56, 56, 50, 250, 100, 20);
+        rect = evas_object_rectangle_add(e);
+        evas_object_color_set(rect, 0, 0, 0, i ? 254 : 255);
+        evas_object_geometry_set(rect, hole.x, hole.y, hole.w, hole.h);
+        evas_object_show(rect);
+        frame[i] = _grad_frame(ee);
+        _outside_of_rect_clear(frame[i], (Eina_Rectangle){ 0, 0, 128, 128 });
+        ecore_evas_free(ee);
+     }
+   for (i = 0; i < 128 * 128; i++)
+     {
+        if (eina_rectangle_coords_inside(&hole, i % 128, i / 128)) continue;
+        ck_assert_msg(frame[0][i] == frame[1][i], "%08x instead of %08x at %d,%d",
+                      frame[0][i], frame[1][i], i % 128, i / 128);
+     }
+   free(frame[0]);
+   free(frame[1]);
+}
+EFL_END_TEST
+
+// Masked objects leaving the canvas on each side of it, against the same
+// objects held whole by a larger canvas.
+static void
+_outside_scene_build(Evas *e, int at)
+{
+   Eo *root, *mask, *masked;
+   int i;
+
+   for (i = 0; i < 2; i++)
+     {
+        const int where = at + (i ? 90 : -30);
+
+        _vg_tree_add(e, EINA_RECT(where, where, 64, 64), &root);
+        mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        _mask_rect_add(mask, 10, 10, 44, 44);
+        masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        efl_canvas_vg_node_comp_method_set(masked, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _vg_disc_add(masked, 32, 32, 30, 80, 250, 80);
+     }
+}
+
+EFL_START_TEST(evas_vg_partly_off_the_canvas)
+{
+   Ecore_Evas *ee, *large;
+   const unsigned int *whole;
+   unsigned int *frame;
+   int y;
+
+   ee = _grad_ecore_evas_new();
+   _black_background_add(ecore_evas_get(ee));
+   _outside_scene_build(ecore_evas_get(ee), 0);
+   frame = _grad_frame(ee);
+
+   large = ecore_evas_buffer_new(256, 256);
+   ck_assert_ptr_nonnull(large);
+   ecore_evas_show(large);
+   ecore_evas_manual_render_set(large, EINA_TRUE);
+   {
+      Eo *bg = evas_object_rectangle_add(ecore_evas_get(large));
+
+      evas_object_color_set(bg, 0, 0, 0, 255);
+      evas_object_geometry_set(bg, 0, 0, 256, 256);
+      evas_object_show(bg);
+   }
+   _outside_scene_build(ecore_evas_get(large), 64);
+   ecore_evas_manual_render(large);
+   whole = ecore_evas_buffer_pixels_get(large);
+   for (y = 0; y < 128; y++)
+     {
+        ck_assert_msg(_channels_worst_diff(frame + (y * 128),
+                                           whole + ((y + 64) * 256) + 64,
+                                           128) <= 1,
+                      "row %d differs", y);
+     }
+   free(frame);
+   ecore_evas_free(large);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// An image node stays inside the clips of its object and takes its color, also
+// when what is drawn does not start at the origin of the tree.
+EFL_START_TEST(evas_vg_image_node_on_the_canvas)
+{
+   static unsigned int red[32 * 32];
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *vg, *root, *image, *clip;
+   unsigned int *frame;
+   Eina_Matrix3 m;
+   int i;
+
+   for (i = 0; i < 32 * 32; i++)
+     {
+        red[i] = 0xffff0000;
+     }
+   _black_background_add(e);
+   vg = _vg_tree_add(e, EINA_RECT(32, 32, 64, 64), &root);
+   _vg_disc_add(root, 28, 28, 20, 0, 0, 0);
+   image = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, root);
+   efl_canvas_vg_image_data_set(image, red, EINA_SIZE2D(32, 32));
+   eina_matrix3_values_set(&m, 1, 0, 0, 0, 1, 0, 8, 8, 1);
+   efl_canvas_vg_node_transformation_set(image, &m);
+   clip = evas_object_rectangle_add(e);
+   evas_object_geometry_set(clip, 40, 40, 16, 16);
+   evas_object_show(clip);
+   evas_object_clip_set(vg, clip);
+
+   frame = _grad_frame(ee);
+   ck_assert_uint_eq(frame[(48 * 128) + 48], 0xffff0000);
+   ck_assert_uint_eq(frame[(38 * 128) + 38], 0xff000000);
+   ck_assert_uint_eq(frame[(48 * 128) + 60], 0xff000000);
+   ck_assert_uint_eq(frame[(60 * 128) + 48], 0xff000000);
+   free(frame);
+
+   evas_object_color_set(vg, 128, 128, 128, 128);
+   frame = _grad_frame(ee);
+   ck_assert_int_le(abs((int)((frame[(48 * 128) + 48] >> 16) & 0xff) - 128), 2);
+   ck_assert_uint_eq(frame[(48 * 128) + 60], 0xff000000);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+static void
+_channels_near(unsigned int pixel, unsigned int expected)
+{
+   ck_assert_msg(_channels_worst_diff(&pixel, &expected, 1) <= 2,
+                 "%08x instead of %08x", pixel, expected);
+}
+
+// The color of an object applies to the picture of its shapes: where two shapes
+// overlap, the lower one does not show through the upper one.  A single shape
+// is tinted the same way.
+EFL_START_TEST(evas_vg_object_color)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   Eo *faded, *tinted, *root;
+   unsigned int *frame;
+
+   _black_background_add(e);
+   faded = _vg_tree_add(e, EINA_RECT(0, 0, 64, 64), &root);
+   _vg_disc_add(root, 24, 32, 20, 255, 0, 0);
+   _vg_disc_add(root, 40, 32, 20, 0, 0, 255);
+   tinted = _vg_tree_add(e, EINA_RECT(64, 64, 64, 64), &root);
+   _vg_disc_add(root, 32, 32, 30, 255, 255, 255);
+
+   evas_object_color_set(faded, 128, 128, 128, 128);
+   evas_object_color_set(tinted, 128, 64, 32, 255);
+   frame = _grad_frame(ee);
+   _channels_near(frame[(32 * 128) + 32], 0xff000080);
+   _channels_near(frame[(96 * 128) + 96], 0xff804020);
+   free(frame);
+
+   evas_object_color_set(tinted, 64, 32, 16, 128);
+   frame = _grad_frame(ee);
+   _channels_near(frame[(96 * 128) + 96], 0xff402010);
+   free(frame);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+#ifdef BUILD_VG_LOADER_JSON
+// Two objects of different sizes with the same file of one frame share its
+// tree, which must be built again for the one drawn.
+EFL_START_TEST(evas_vg_json_shared_tree_is_drawn_at_each_size)
+{
+   Ecore_Evas *ee = _grad_ecore_evas_new();
+   Evas *e = ecore_evas_get(ee);
+   unsigned int *first, *again;
+   Eina_File *f;
+   Eo *over, *vg;
+   int i;
+
+   _black_background_add(e);
+   f = eina_file_virtualize("vg-rect.json", _lottie_rect,
+                            sizeof(_lottie_rect), EINA_TRUE);
+   for (i = 0; i < 2; i++)
+     {
+        vg = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+        efl_gfx_entity_geometry_set(vg, EINA_RECT(64 * i, 0, 60 - (30 * i), 60 - (30 * i)));
+        efl_gfx_entity_visible_set(vg, EINA_TRUE);
+        ck_assert(efl_file_simple_mmap_load(vg, f, NULL));
+     }
+   over = evas_object_rectangle_add(e);
+   evas_object_color_set(over, 0, 0, 0, 0);
+   evas_object_geometry_set(over, 0, 0, 60, 60);
+   evas_object_show(over);
+
+   first = _grad_frame(ee);
+   evas_object_color_set(over, 0, 0, 0, 1);
+   evas_object_color_set(over, 0, 0, 0, 0);
+   evas_damage_rectangle_add(e, 0, 0, 60, 60);
+   again = _grad_frame(ee);
+   ck_assert_int_le(_channels_worst_diff(first, again, 128 * 128), 1);
+   free(first);
+   free(again);
+   ecore_evas_free(ee);
+   eina_file_close(f);
+}
+EFL_END_TEST
+#endif
+
+// The render thread draws the objects below while the mask of the one above is
+// built, with the same ector surface.
+EFL_START_TEST(evas_vg_async_mask_built_during_a_frame)
+{
+   Ecore_Evas *ee;
+   Evas *e;
+   Eo *bg, *root, *mask, *masked, *mask_rect[8];
+   unsigned int *queued;
+   int i, frame;
+
+   ee = ecore_evas_buffer_new(512, 512);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   e = ecore_evas_get(ee);
+   bg = evas_object_rectangle_add(e);
+   evas_object_geometry_set(bg, 0, 0, 512, 512);
+   evas_object_show(bg);
+
+   // side by side, so that none hides what an other one misses
+   for (i = 0; i < 16; i++)
+     {
+        int k;
+
+        _vg_tree_add(e, EINA_RECT((i % 4) * 128, (i / 4) * 128, 128, 128), &root);
+        for (k = 0; k < 8; k++)
+          {
+             _vg_disc_add(root, 64, 64, 62 - (k * 4), i * 16, k * 30, 200);
+          }
+     }
+   // several masks built while the queue is busy
+   for (i = 0; i < 8; i++)
+     {
+        int k;
+
+        _vg_tree_add(e, EINA_RECT(0, 0, 512, 512), &root);
+        mask = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        mask_rect[i] = _mask_rect_add(mask, 0, 0, 256, 256);
+        for (k = 0; k < 4; k++)
+          {
+             _vg_disc_add(mask, 256, 256, 250 - k, 255, 255, 255);
+          }
+        masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root);
+        efl_canvas_vg_node_comp_method_set(masked, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _vg_disc_add(masked, 32 + (i * 64), 256, 24, 255, 255, 0);
+     }
+
+   queued = malloc(512 * 512 * 4);
+   ck_assert_ptr_nonnull(queued);
+   for (frame = 0; frame < 20; frame++)
+     {
+        const unsigned int *pixels;
+
+        for (i = 0; i < 8; i++)
+          {
+             efl_gfx_path_reset(mask_rect[i]);
+             efl_gfx_path_append_rect(mask_rect[i], (frame % 16) * 16, (frame % 16) * 16,
+                                      256, 256, 0, 0);
+             efl_gfx_path_commit(mask_rect[i]);
+          }
+        evas_object_color_set(bg, frame, 0, 0, 255);
+        evas_render_async(e);
+        evas_sync(e);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        memcpy(queued, pixels, 512 * 512 * 4);
+
+        evas_damage_rectangle_add(e, 0, 0, 512, 512);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_msg(!memcmp(queued, pixels, 512 * 512 * 4),
+                      "frame %d differs from a synchronous one", frame);
+     }
+   free(queued);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// Objects of one size with the same file share its tree and its renderers,
+// which are prepared again for one that moved while the render thread may
+// still draw another with them. A missing wait only shows when the two overlap,
+// which delaying a thread does not bring about: many short rounds do.
+EFL_START_TEST(evas_vg_async_objects_sharing_a_file)
+{
+   Ecore_Evas *ee;
+   Evas *e;
+   Eina_Strbuf *svg;
+   Eina_File *f;
+   Eo *bg, *vg[16];
+   unsigned int *queued;
+   char name[32];
+   int i, frame, round;
+
+   for (round = 0; round < 50; round++)
+     {
+        svg = eina_strbuf_new();
+        eina_strbuf_append(svg, "<svg viewBox=\"0 0 128 128\">");
+        for (i = 0; i < 4; i++)
+          {
+             eina_strbuf_append_printf(svg,
+                                       "<circle cx=\"64\" cy=\"64\" r=\"%d\" fill=\"#%02x80%02x\"/>",
+                                       62 - (i * 12), i * 60, 250 - (i * 60));
+          }
+        eina_strbuf_append(svg, "</svg>");
+        snprintf(name, sizeof(name), "vg-shared-%d.svg", round);
+        f = eina_file_virtualize(name, eina_strbuf_string_get(svg),
+                                 eina_strbuf_length_get(svg), EINA_TRUE);
+        eina_strbuf_free(svg);
+
+        ee = ecore_evas_buffer_new(512, 512);
+        ck_assert_ptr_nonnull(ee);
+        ecore_evas_show(ee);
+        ecore_evas_manual_render_set(ee, EINA_TRUE);
+        e = ecore_evas_get(ee);
+        bg = evas_object_rectangle_add(e);
+        evas_object_color_set(bg, 0, 0, 0, 255);
+        evas_object_geometry_set(bg, 0, 0, 512, 512);
+        evas_object_show(bg);
+        for (i = 0; i < 16; i++)
+          {
+             vg[i] = efl_add(EFL_CANVAS_VG_OBJECT_CLASS, e);
+             efl_gfx_entity_size_set(vg[i], EINA_SIZE2D(120, 120));
+             efl_gfx_entity_visible_set(vg[i], EINA_TRUE);
+             ck_assert(efl_file_simple_mmap_load(vg[i], f, NULL));
+          }
+
+        queued = malloc(512 * 512 * 4);
+        ck_assert_ptr_nonnull(queued);
+        for (frame = 0; frame < 3; frame++)
+          {
+             const unsigned int *pixels;
+
+             for (i = 0; i < 16; i++)
+               {
+                  efl_gfx_entity_position_set(vg[i], EINA_POSITION2D(((i % 4) * 128) + frame,
+                                                                     (i / 4) * 128));
+               }
+             evas_render_async(e);
+             evas_sync(e);
+             pixels = ecore_evas_buffer_pixels_get(ee);
+             memcpy(queued, pixels, 512 * 512 * 4);
+
+             evas_damage_rectangle_add(e, 0, 0, 512, 512);
+             ecore_evas_manual_render(ee);
+             pixels = ecore_evas_buffer_pixels_get(ee);
+             ck_assert_uint_ne(pixels[(64 * 512) + 64], 0xff000000);
+             ck_assert_msg(!memcmp(queued, pixels, 512 * 512 * 4),
+                           "frame %d differs from a synchronous one", frame);
+          }
+        free(queued);
+        ecore_evas_free(ee);
+        eina_file_close(f);
+     }
+}
+EFL_END_TEST
+
+// A matte by a mask which another object shows at another scale, into the same
+// buffer: an object which is drawn again has to build its own version back.
+EFL_START_TEST(evas_vg_shared_mask_built_by_another_object)
+{
+   Eo *mask, *root[2], *over;
+   unsigned int *first, *frame;
+   Eina_Matrix3 m;
+   Ecore_Evas *ee;
+   Evas *e;
+   int i, x, y;
+
+   ee = _grad_ecore_evas_new();
+   e = ecore_evas_get(ee);
+   _black_background_add(e);
+
+   mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   _mask_rect_add(mask, 0, 0, 30, 60);
+   for (i = 0; i < 2; i++)
+     {
+        Eo *masked;
+
+        _vg_tree_add(e, EINA_RECT(64 * i, 0, 60, 60), &root[i]);
+        masked = efl_add(EFL_CANVAS_VG_CONTAINER_CLASS, root[i]);
+        efl_canvas_vg_node_comp_method_set(masked, mask,
+                                           EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+        _mask_rect_add(masked, 0, 0, 120, 120);
+     }
+   eina_matrix3_identity(&m);
+   eina_matrix3_scale(&m, 0.5, 0.5);
+   efl_canvas_vg_node_transformation_set(root[1], &m);
+   first = _grad_frame(ee);
+   ck_assert(_mask_white(first[(32 * 128) + 22]));
+   ck_assert_uint_eq(first[(32 * 128) + 86], 0xff000000);
+
+   // only the first object is drawn again
+   over = evas_object_rectangle_add(e);
+   evas_object_color_set(over, 0, 64, 0, 64);
+   evas_object_geometry_set(over, 4, 4, 48, 48);
+   evas_object_show(over);
+   free(_grad_frame(ee));
+   evas_object_hide(over);
+   frame = _grad_frame(ee);
+
+   for (y = 0; y < 60; y++)
+     {
+        for (x = 0; x < 60; x++)
+          {
+             ck_assert_msg(frame[(y * 128) + x] == first[(y * 128) + x],
+                           "%08x instead of %08x at %d,%d",
+                           frame[(y * 128) + x], first[(y * 128) + x], x, y);
+          }
+     }
+
+   free(first);
+   free(frame);
+   efl_unref(mask);
+   ecore_evas_free(ee);
+}
+EFL_END_TEST
+
+// An image without a transformation is stretched over what is drawn. An object
+// which leaves the canvas still has it stretched over all of itself.
+EFL_START_TEST(evas_vg_stretched_image_of_an_object_leaving_the_canvas)
+{
+   static unsigned int data[16 * 16];
+   unsigned int *frame[2];
+   int i, x, y;
+
+   for (i = 0; i < 16 * 16; i++)
+     {
+        data[i] = 0xff000000 | ((i % 16) << 20) | ((i / 16) << 12);
+     }
+   for (i = 0; i < 2; i++)
+     {
+        Ecore_Evas *ee = _grad_ecore_evas_new();
+        Evas *e = ecore_evas_get(ee);
+        Eo *root, *image;
+
+        _black_background_add(e);
+        _vg_tree_add(e, EINA_RECT(i ? 98 : 20, 20, 60, 60), &root);
+        _mask_rect_add(root, 0, 0, 48, 48);
+        image = efl_add(EFL_CANVAS_VG_IMAGE_CLASS, root);
+        efl_canvas_vg_image_data_set(image, data, EINA_SIZE2D(16, 16));
+        efl_gfx_color_set(image, 255, 255, 255, 255);
+        frame[i] = _grad_frame(ee);
+        ecore_evas_free(ee);
+     }
+
+   ck_assert_uint_ne(frame[0][(50 * 128) + 30], 0xff000000);
+   for (y = 20; y < 80; y++)
+     {
+        for (x = 98; x < 128; x++)
+          {
+             ck_assert_msg(frame[1][(y * 128) + x] == frame[0][(y * 128) + x - 78],
+                           "%08x instead of %08x at %d,%d", frame[1][(y * 128) + x],
+                           frame[0][(y * 128) + x - 78], x, y);
+          }
+     }
+   free(frame[0]);
+   free(frame[1]);
+}
+EFL_END_TEST
+
 void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
@@ -4138,6 +4870,19 @@ void evas_test_vg(TCase *tc)
    tcase_add_test(tc, evas_vg_image_before_origin_is_clipped);
    tcase_add_test(tc, evas_vg_async_render_keeps_objects_apart);
    tcase_add_test(tc, evas_vg_async_map_with_several_updates);
+   tcase_add_test(tc, evas_vg_partial_update_matches_full);
+   tcase_add_test(tc, evas_vg_async_partial_update_matches_full);
+   tcase_add_test(tc, evas_vg_shared_mask_built_by_another_object);
+   tcase_add_test(tc, evas_vg_stretched_image_of_an_object_leaving_the_canvas);
+   tcase_add_test(tc, evas_vg_around_an_opaque_object);
+   tcase_add_test(tc, evas_vg_partly_off_the_canvas);
+   tcase_add_test(tc, evas_vg_image_node_on_the_canvas);
+   tcase_add_test(tc, evas_vg_object_color);
+   tcase_add_test(tc, evas_vg_async_mask_built_during_a_frame);
+   tcase_add_test(tc, evas_vg_async_objects_sharing_a_file);
+#ifdef BUILD_VG_LOADER_JSON
+   tcase_add_test(tc, evas_vg_json_shared_tree_is_drawn_at_each_size);
+#endif
    tcase_add_test(tc, evas_vg_async_proxy_of_a_mapped_object);
    tcase_add_test(tc, evas_vg_async_release_during_a_frame);
    tcase_add_test(tc, evas_vg_async_delete_frees_renderers);

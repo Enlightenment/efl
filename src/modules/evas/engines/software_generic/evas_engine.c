@@ -413,7 +413,9 @@ struct _Evas_Thread_Command_Ector_Surface
 {
    Ector_Surface *ector;
    void *pixels;
-   int x, y;
+   Eina_Rectangle window; // of the surface, all that ector sees of it
+   int x, y; // of the window in the vector tree
+   Eina_Bool clear;
 };
 
 // declare here as it is re-used
@@ -4461,68 +4463,92 @@ _draw_thread_ector_draw(void *data)
 }
 
 static void
-eng_ector_renderer_draw(void *engine EINA_UNUSED, void *surface,
+eng_ector_renderer_draw(void *engine, void *surface,
                         void *context, Ector_Renderer *renderer,
                         Eina_Array *clips, Eina_Bool do_async)
 {
-   RGBA_Image *dst = surface;
+   Render_Engine_Software_Generic *e = engine;
    RGBA_Draw_Context *dc = context;
    Evas_Thread_Command_Ector ector;
    Eina_Array *c;
    Eina_Rectangle *r;
-   Eina_Rectangle clip;
+   Eina_Rectangle clip, window;
    Eina_Array_Iterator it;
    unsigned int i;
 
+   // A mask is drawn on no surface, its clip is all that bounds it.
+   if (surface) window = e->ector_window;
+   else
+     {
+        if (!dc->clip.use) return;
+        EINA_RECTANGLE_SET(&window, 0, 0, dc->clip.x + dc->clip.w, dc->clip.y + dc->clip.h);
+     }
+
+   clip = window;
    if (dc->clip.use)
      {
         clip.x = dc->clip.x;
         clip.y = dc->clip.y;
         clip.w = dc->clip.w;
         clip.h = dc->clip.h;
-        // clip the clip rect to surface boundary.
-        RECTS_CLIP_TO_RECT(clip.x, clip.y, clip.w, clip.h, 0, 0, dst->cache_entry.w, dst->cache_entry.h);
-        if ((clip.w < 1) || (clip.h < 1)) return;
-     }
-   else
-     {
-        clip.x = 0;
-        clip.y = 0;
-        clip.w = dst->cache_entry.w;
-        clip.h = dst->cache_entry.h;
+        if (!eina_rectangle_intersection(&clip, &window))
+          clip.w = clip.h = 0;
      }
 
    c = eina_array_new(8);
-   if (clips)
+   if (!c) return;
+
+   // The rectangles left by the cutouts never overlap, so nothing is blended twice.
+   if (surface && dc->cutout.active && clip.w && clip.h)
+     {
+        static Cutout_Rects *visible = NULL;
+        struct RGBA_Draw_Context_clip saved = dc->clip;
+        int k;
+
+        dc->clip.use = 1;
+        dc->clip.x = clip.x;
+        dc->clip.y = clip.y;
+        dc->clip.w = clip.w;
+        dc->clip.h = clip.h;
+        visible = evas_common_draw_context_apply_cutouts(dc, visible);
+        dc->clip = saved;
+        for (k = 0; visible && (k < visible->active); k++)
+          {
+             Cutout_Rect *part = visible->rects + k;
+
+             eina_array_push(c, eina_rectangle_new(part->x, part->y, part->w, part->h));
+          }
+     }
+   else if (clips && eina_array_count(clips))
      {
         EINA_ARRAY_ITER_NEXT(clips, i, r, it)
           {
-             Eina_Rectangle *rc;
+             Eina_Rectangle *rc = eina_rectangle_new(r->x, r->y, r->w, r->h);
 
-             rc = eina_rectangle_new(r->x, r->y, r->w, r->h);
              if (!rc) continue;
-
              if (eina_rectangle_intersection(rc, &clip))
                eina_array_push(c, rc);
              else
                eina_rectangle_free(rc);
           }
-
-        if (eina_array_count(c) == 0 &&
-            eina_array_count(clips) > 0)
-          {
-             eina_array_free(c);
-             return;
-          }
      }
-
-   if (eina_array_count(c) == 0)
+   else if (clip.w && clip.h)
      eina_array_push(c, eina_rectangle_new(clip.x, clip.y, clip.w, clip.h));
+
+   // Without a rectangle left nothing is drawn, but the renderer is still given
+   // to ector: that collects the job which rasterizes its shape.
+
+   // Ector sees the window only.
+   EINA_ARRAY_ITER_NEXT(c, i, r, it)
+     {
+        r->x -= window.x;
+        r->y -= window.y;
+     }
 
    ector.r = renderer; // This has already been refcounted by Evas_Object_VG
    ector.clips = c;
    ector.render_op = EFL_GFX_RENDER_OP_BLEND;
-   ector.mul_col = 0xffffffff;
+   ector.mul_col = dc->mul.use ? dc->mul.col : 0xffffffff;
    ector.free_it = EINA_FALSE;
 
    if (do_async)
@@ -4547,78 +4573,81 @@ eng_ector_renderer_draw(void *engine EINA_UNUSED, void *surface,
      }
 }
 
-static void
-_draw_thread_ector_surface_set(void *data)
+// Points the ector surface to the window of the surface which is drawn on.
+static Eina_Bool
+_ector_surface_set(const Evas_Thread_Command_Ector_Surface *cmd)
 {
-   Evas_Thread_Command_Ector_Surface *ector_surface = data;
-   RGBA_Image *surface = ector_surface->pixels;
-   void *pixels = NULL;
-   unsigned int w = 0;
-   unsigned int h = 0;
-   unsigned int x = 0;
-   unsigned int y = 0;
+   RGBA_Image *surface = cmd->pixels;
+   DATA32 *pixels = NULL;
+   int w = 0, h = 0, stride = 0, y;
 
    // flush the cpu pipeline before ector drawing.
    evas_common_cpu_end_opt();
 
    if (surface)
+     pixels = (DATA32 *)evas_cache_image_pixels(&surface->cache_entry);
+   if (pixels)
      {
-        pixels = evas_cache_image_pixels(&surface->cache_entry);
-        if (pixels)
+        w = cmd->window.w;
+        h = cmd->window.h;
+        stride = surface->cache_entry.w * 4;
+        pixels += (cmd->window.y * surface->cache_entry.w) + cmd->window.x;
+        for (y = 0; cmd->clear && (y < h); y++)
           {
-             w = surface->cache_entry.w;
-             h = surface->cache_entry.h;
-             x = ector_surface->x;
-             y = ector_surface->y;
-             // clear the surface before giving to ector
-             memset(pixels, 0, (w * h * 4));
+             memset(pixels + (y * surface->cache_entry.w), 0, w * 4);
           }
      }
 
-   ector_buffer_pixels_set(ector_surface->ector, pixels, w, h, 0, EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
-   ector_surface_reference_point_set(ector_surface->ector, x, y);
+   ector_buffer_pixels_set(cmd->ector, pixels, w, h, stride,
+                           EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
+   ector_surface_reference_point_set(cmd->ector, cmd->x, cmd->y);
 
-   eina_mempool_free(_mp_command_ector_surface, ector_surface);
+   return !!pixels;
+}
+
+static void
+_draw_thread_ector_surface_set(void *data)
+{
+   _ector_surface_set(data);
+   eina_mempool_free(_mp_command_ector_surface, data);
 }
 
 static Eina_Bool
-eng_ector_begin(void *engine EINA_UNUSED, void *surface,
-                void *context EINA_UNUSED, Ector_Surface *ector,
-                int x, int y, Eina_Bool do_async)
+_ector_surface_queue(const Evas_Thread_Command_Ector_Surface *cmd, Eina_Bool do_async)
 {
-   if (do_async)
-     {
-        Evas_Thread_Command_Ector_Surface *nes;
+   Evas_Thread_Command_Ector_Surface *queued;
 
-        nes = eina_mempool_malloc(_mp_command_ector_surface, sizeof (Evas_Thread_Command_Ector_Surface));
-        if (!nes) return EINA_FALSE;
+   if (!do_async) return _ector_surface_set(cmd);
 
-        nes->ector = ector;
-        nes->pixels = surface;
-        nes->x = x;
-        nes->y = y;
-
-        QCMD(_draw_thread_ector_surface_set, nes);
-     }
-   else
-     {
-        RGBA_Image *sf = surface;
-        void *pixels = NULL;
-        unsigned int w = 0;
-        unsigned int h = 0;
-
-        pixels = evas_cache_image_pixels(&sf->cache_entry);
-        if (!pixels) return EINA_FALSE;
-
-        w = sf->cache_entry.w;
-        h = sf->cache_entry.h;
-        // clear the surface before giving to ector
-        memset(pixels, 0, (w * h * 4));
-
-        ector_buffer_pixels_set(ector, pixels, w, h, 0, EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
-        ector_surface_reference_point_set(ector, x, y);
-     }
+   queued = eina_mempool_malloc(_mp_command_ector_surface, sizeof (Evas_Thread_Command_Ector_Surface));
+   if (!queued) return EINA_FALSE;
+   *queued = *cmd;
+   QCMD(_draw_thread_ector_surface_set, queued);
    return EINA_TRUE;
+}
+
+static Eina_Bool
+eng_ector_begin(void *engine, void *surface,
+                void *context EINA_UNUSED, Ector_Surface *ector,
+                const Evas_Ector_Target *target, Eina_Bool do_async)
+{
+   Render_Engine_Software_Generic *e = engine;
+   RGBA_Image *sf = surface;
+   Evas_Thread_Command_Ector_Surface cmd;
+
+   cmd.window = target->area;
+   if (!eina_rectangle_intersection(&cmd.window,
+                                    &(Eina_Rectangle){ 0, 0, sf->cache_entry.w,
+                                                       sf->cache_entry.h }))
+     return EINA_FALSE;
+   cmd.ector = ector;
+   cmd.pixels = surface;
+   cmd.x = cmd.window.x - target->x;
+   cmd.y = cmd.window.y - target->y;
+   cmd.clear = target->clear;
+   e->ector_window = cmd.window;
+
+   return _ector_surface_queue(&cmd, do_async);
 }
 
 static void
@@ -4628,23 +4657,15 @@ eng_ector_end(void *engine EINA_UNUSED,
               Ector_Surface *ector,
               Eina_Bool do_async)
 {
-   if (do_async)
-     {
-        Evas_Thread_Command_Ector_Surface *nes;
+   Evas_Thread_Command_Ector_Surface cmd = { .ector = ector };
 
-        nes = eina_mempool_malloc(_mp_command_ector_surface, sizeof (Evas_Thread_Command_Ector_Surface));
-        if (!nes) return ;
+   _ector_surface_queue(&cmd, do_async);
+}
 
-        nes->ector = ector;
-        nes->pixels = NULL;
-
-        QCMD(_draw_thread_ector_surface_set, nes);
-     }
-   else
-     {
-        ector_buffer_pixels_set(ector, NULL, 0, 0, 0, EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
-        evas_common_cpu_end_opt();
-     }
+static Eina_Bool
+eng_ector_direct_get(void *engine EINA_UNUSED)
+{
+   return EINA_TRUE;
 }
 
 //------------------------------------------------//
@@ -4886,6 +4907,7 @@ static Evas_Func func =
      eng_ector_begin,
      eng_ector_renderer_draw,
      eng_ector_end,
+     eng_ector_direct_get,
      eng_ector_surface_create,
      NULL, // ector_mask_surface_create - software has no atlas, regular path suffices
      eng_ector_surface_destroy,

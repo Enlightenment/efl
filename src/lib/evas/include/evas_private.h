@@ -897,6 +897,14 @@ struct _Evas_Object_Func
    int (*plane_changed) (Evas_Object *obj, Evas_Object_Protected_Data *pd, void *type_private_data);
 };
 
+/* Where an engine draws a vector tree. */
+typedef struct _Evas_Ector_Target
+{
+   Eina_Rectangle  area;  /* of the surface that the tree covers, nothing is drawn outside */
+   int             x, y;  /* of the origin of the tree on the surface */
+   Eina_Bool       clear : 1; /* the surface only holds this tree: empty the area first */
+} Evas_Ector_Target;
+
 struct _Evas_Func
 {
    void *(*engine_new)                     (void);
@@ -1099,9 +1107,11 @@ struct _Evas_Func
    void  (*ector_destroy)                (void *engine, Ector_Surface *surface);
    Ector_Buffer *(*ector_buffer_wrap)    (void *engine, Evas *e, void *engine_image);
    Ector_Buffer *(*ector_buffer_new)     (void *engine, Evas *e, int width, int height, Efl_Gfx_Colorspace cspace, Ector_Buffer_Flag flags);
-   Eina_Bool  (*ector_begin)             (void *engine, void *output, void *context, Ector_Surface *ector, int x, int y, Eina_Bool do_async);
+   Eina_Bool  (*ector_begin)             (void *engine, void *surface, void *context, Ector_Surface *ector, const Evas_Ector_Target *target, Eina_Bool do_async);
    void  (*ector_renderer_draw)          (void *engine, void *output, void *context, Ector_Renderer *r, Eina_Array *clips, Eina_Bool do_async);
    void  (*ector_end)                    (void *engine, void *output, void *context, Ector_Surface *ector, Eina_Bool do_async);
+   /* Whether vector trees can be drawn on any surface of the canvas. */
+   Eina_Bool  (*ector_direct_get)        (void *engine);
 
    void *(*ector_surface_create)         (void *engine, int w, int h, int *error);
    void *(*ector_mask_surface_create)    (void *engine, int w, int h, int *error);

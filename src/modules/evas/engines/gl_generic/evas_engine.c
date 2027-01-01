@@ -2867,8 +2867,11 @@ _span_collector_alloc(void *data, int h,
 static Eina_Bool
 eng_ector_begin(void *engine, void *surface,
                 void *context EINA_UNUSED, Ector_Surface *ector,
-                int x, int y, Eina_Bool do_async EINA_UNUSED)
+                const Evas_Ector_Target *target, Eina_Bool do_async EINA_UNUSED)
 {
+   // The surface only holds the tree being drawn.
+   const int x = -target->x, y = -target->y;
+
    if (!evas_gl_span_path_usable())
      {
         // CPU fallback: surface is a plain image (see eng_ector_surface_create).
@@ -3249,6 +3252,12 @@ typedef char _span_fill_type_matches_span_data_type[
    (((int)SPAN_TYPE_SOLID           == SPAN_FILL_TYPE_SOLID) &&
     ((int)SPAN_TYPE_LINEAR_GRADIENT == SPAN_FILL_TYPE_LINEAR_GRADIENT) &&
     ((int)SPAN_TYPE_RADIAL_GRADIENT == SPAN_FILL_TYPE_RADIAL_GRADIENT)) ? 1 : -1];
+
+static Eina_Bool
+eng_ector_direct_get(void *engine EINA_UNUSED)
+{
+   return EINA_FALSE;
+}
 
 static void
 eng_ector_end(void *engine,
@@ -4290,6 +4299,7 @@ module_open(Evas_Module *em)
    ORD(ector_begin);
    ORD(ector_renderer_draw);
    ORD(ector_end);
+   ORD(ector_direct_get);
    ORD(ector_surface_create);
    ORD(ector_mask_surface_create);
    ORD(ector_surface_destroy);

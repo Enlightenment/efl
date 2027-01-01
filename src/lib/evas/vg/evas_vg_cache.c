@@ -474,6 +474,23 @@ evas_cache_vg_anim_sector_get(const Vg_Cache_Entry* vg_entry, const char *name, 
    return EINA_FALSE;
 }
 
+static Eina_Bool
+_tree_current(const Vg_Cache_Entry *vg_entry, unsigned int frame_num)
+{
+   const Vg_File_Data *vfd;
+
+   if (!vg_entry || !vg_entry->root || !vg_entry->vfd) return EINA_FALSE;
+   vfd = vg_entry->vfd;
+
+   // Without a view box of its own, the tree of a file is shared by its
+   // entries of all sizes, and holds what the last one needed.
+   if ((!vfd->static_viewbox) &&
+       ((vg_entry->w != vfd->view_box.w) || (vg_entry->h != vfd->view_box.h)))
+     return EINA_FALSE;
+
+   return (!vfd->anim_data) || (vfd->anim_data->frame_num == frame_num);
+}
+
 Efl_VG*
 evas_cache_vg_tree_get(Vg_Cache_Entry *vg_entry, unsigned int frame_num)
 {
@@ -484,21 +501,8 @@ evas_cache_vg_tree_get(Vg_Cache_Entry *vg_entry, unsigned int frame_num)
    if (!vfd) return NULL;
 
    //No need to update.
-   if (vfd->anim_data)
-     {
-        if ((vg_entry->w == vfd->view_box.w) &&
-            (vg_entry->h == vfd->view_box.h))
-          {
-             if (vg_entry->root &&
-                 vfd->anim_data->frame_num == frame_num)
-               return vg_entry->root;
-          }
-     }
-   else
-     {
-        if (vg_entry->root)
-          return vg_entry->root;
-     }
+   if (_tree_current(vg_entry, frame_num))
+     return vg_entry->root;
 
    if (!vfd->static_viewbox)
      {
