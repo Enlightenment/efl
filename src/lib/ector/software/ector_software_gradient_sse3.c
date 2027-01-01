@@ -5,7 +5,6 @@
 
 #define GRADIENT_STOPTABLE_SIZE_SHIFT 10
 typedef union { __m128i v; int i[4];}  vec4_i;
-typedef union { __m128 v; float f[4];} vec4_f;
 
 #define FETCH_CLAMP_INIT_F \
   __m128 v_min = _mm_set1_ps(0.0f); \
@@ -14,23 +13,6 @@ typedef union { __m128 v; float f[4];} vec4_f;
   __m128i v_repeat_mask = _mm_set1_epi32(~((uint32_t)(0xffffff) << GRADIENT_STOPTABLE_SIZE_SHIFT)); \
   __m128i v_reflect_mask = _mm_set1_epi32(~((uint32_t)(0xffffff) << (GRADIENT_STOPTABLE_SIZE_SHIFT+1))); \
   __m128i v_reflect_limit = _mm_set1_epi32(2 * GRADIENT_STOPTABLE_SIZE - 1);
-
-#define FETCH_CLAMP_REPEAT_F \
-  vec4_i index_vec; \
-  index_vec.v = _mm_and_si128(v_repeat_mask, _mm_cvttps_epi32(v_index));
-
-#define FETCH_CLAMP_REFLECT_F \
-  vec4_i index_vec; \
-  __m128i v_index_i = _mm_and_si128(v_reflect_mask, _mm_cvttps_epi32(v_index)); \
-  __m128i v_index_i_inv = _mm_sub_epi32(v_reflect_limit, v_index_i); \
-  index_vec.v = _mm_min_epi16(v_index_i, v_index_i_inv);
-
-/* maxps returns its second operand when either one is NaN, so v_index must
- * come first: a lane with no gradient solution (sqrt of a negative det) then
- * pads to index 0, as the scalar path does, instead of becoming INT_MIN. */
-#define FETCH_CLAMP_PAD_F \
-  vec4_i index_vec; \
-  index_vec.v = _mm_cvttps_epi32(_mm_min_ps(v_max, _mm_max_ps(v_index, v_min)));
 
 #define FETCH_EPILOGUE_CPY \
   *buffer++ = g_data->color_table[index_vec.i[0]]; \
@@ -62,79 +44,70 @@ loop_break(unsigned int *buffer, int length, int *lprealign, int *lby4 , int *lr
    *lremaining = l3;
 }
 
+// The operations and their order are those of _radial_helper_generic(), to
+// give the same pixels. The last block is computed whole and stored in part.
 void
 _radial_helper_sse3(uint32_t *buffer, int length, Ector_Renderer_Software_Gradient_Data *g_data,
-                    float det, float delta_det, float delta_delta_det, float b, float delta_b)
+                    const Ector_Software_Radial_Row *row, int x)
 {
-   int lprealign, lby4, lremaining, i;
-   vec4_f det_vec;
-   vec4_f delta_det4_vec;
-   vec4_f b_vec;
-   __m128 v_delta_delta_det16;
-   __m128 v_delta_delta_det6;
-   __m128 v_delta_b4;
-
-   loop_break(buffer, length, &lprealign, &lby4, &lremaining);
-
-   // prealign loop
-   for (i = 0 ; i < lprealign ; i++)
-     {
-        *buffer++ = _gradient_pixel(g_data, sqrt(det) - b);
-        det += delta_det;
-        delta_det += delta_delta_det;
-        b += delta_b;
-     }
-
-   // lby4 16byte align loop
-   for (i = 0; i < 4; ++i)
-     {
-        det_vec.f[i] = det;
-        delta_det4_vec.f[i] = 4 * delta_det;
-        b_vec.f[i] = b;
-
-        det += delta_det;
-        delta_det += delta_delta_det;
-        b += delta_b;
-     }
-
-   v_delta_delta_det16 = _mm_set1_ps(16 * delta_delta_det);
-   v_delta_delta_det6 = _mm_set1_ps(6 * delta_delta_det);
-   v_delta_b4 = _mm_set1_ps(4 * delta_b);
-
-#define FETCH_RADIAL_PROLOGUE                                           \
-   for (i = 0 ; i < lby4 ; i+=4) {                                      \
-      __m128 v_index_local = _mm_sub_ps(_mm_sqrt_ps(det_vec.v), b_vec.v); \
-      __m128 v_index = _mm_add_ps(_mm_mul_ps(v_index_local, v_max), v_halff); \
-      det_vec.v = _mm_add_ps(_mm_add_ps(det_vec.v, delta_det4_vec.v), v_delta_delta_det6); \
-      delta_det4_vec.v = _mm_add_ps(delta_det4_vec.v, v_delta_delta_det16); \
-      b_vec.v = _mm_add_ps(b_vec.v, v_delta_b4);
-
-#define FETCH_RADIAL_LOOP(FETCH_CLAMP) \
-   FETCH_RADIAL_PROLOGUE;              \
-   FETCH_CLAMP;                        \
-   FETCH_EPILOGUE_CPY;
+   const __m128 v_sqrfr = _mm_set1_ps(g_data->radial.sqrfr);
+   const __m128 v_rx0 = _mm_set1_ps(row->rx);
+   const __m128 v_ry0 = _mm_set1_ps(row->ry);
+   const __m128 v_delta_rx = _mm_set1_ps(row->delta_rx);
+   const __m128 v_delta_ry = _mm_set1_ps(row->delta_ry);
+   const __m128 v_h0 = _mm_set1_ps(row->h);
+   const __m128 v_delta_h = _mm_set1_ps(row->delta_h);
+   const __m128 v_inv_a = _mm_set1_ps(row->inv_a);
+   __m128i v_column = _mm_add_epi32(_mm_set1_epi32(x), _mm_set_epi32(3, 2, 1, 0));
+   int i, k, left;
 
    FETCH_CLAMP_INIT_F;
-   switch (g_data->gd->s)
-     {
-      case EFL_GFX_GRADIENT_SPREAD_REPEAT:
-         FETCH_RADIAL_LOOP(FETCH_CLAMP_REPEAT_F);
-         break;
-      case EFL_GFX_GRADIENT_SPREAD_REFLECT:
-         FETCH_RADIAL_LOOP( FETCH_CLAMP_REFLECT_F);
-         break;
-      default:
-         FETCH_RADIAL_LOOP(FETCH_CLAMP_PAD_F);
-         break;
-     }
 
-   // remaining loop
-   for (i = 0 ; i < lremaining ; i++)
-     *buffer++ = _gradient_pixel(g_data, sqrt(det_vec.f[i]) - b_vec.f[i]);
+   for (i = 0 ; i < length ; i += 4)
+     {
+        __m128 v_x, v_rx, v_ry, v_h, v_square, v_det, v_index;
+        __m128i v_index_i;
+        vec4_i index_vec;
+
+        v_x = _mm_cvtepi32_ps(v_column);
+        v_column = _mm_add_epi32(v_column, _mm_set1_epi32(4));
+        v_rx = _mm_add_ps(v_rx0, _mm_mul_ps(v_delta_rx, v_x));
+        v_ry = _mm_add_ps(v_ry0, _mm_mul_ps(v_delta_ry, v_x));
+        v_h = _mm_add_ps(v_h0, _mm_mul_ps(v_delta_h, v_x));
+        v_square = _mm_add_ps(_mm_mul_ps(v_rx, v_rx), _mm_mul_ps(v_ry, v_ry));
+        v_det = _mm_add_ps(_mm_mul_ps(v_h, v_h),
+                           _mm_mul_ps(_mm_sub_ps(v_square, v_sqrfr), v_inv_a));
+        v_index = _mm_sub_ps(_mm_sqrt_ps(v_det), v_h);
+        v_index = _mm_add_ps(_mm_mul_ps(v_index, v_max), v_halff);
+
+        switch (g_data->gd->s)
+          {
+           case EFL_GFX_GRADIENT_SPREAD_REPEAT:
+              index_vec.v = _mm_and_si128(v_repeat_mask, _mm_cvttps_epi32(v_index));
+              break;
+           case EFL_GFX_GRADIENT_SPREAD_REFLECT:
+              v_index_i = _mm_and_si128(v_reflect_mask, _mm_cvttps_epi32(v_index));
+              index_vec.v = _mm_min_epi16(v_index_i, _mm_sub_epi32(v_reflect_limit, v_index_i));
+              break;
+           default:
+              /* maxps returns its second operand when either one is NaN, so
+               * v_index must come first: a lane with no gradient solution (sqrt
+               * of a negative det) then pads to index 0, as the scalar path
+               * does, instead of becoming INT_MIN. */
+              index_vec.v = _mm_cvttps_epi32(_mm_min_ps(v_max, _mm_max_ps(v_index, v_min)));
+              break;
+          }
+
+        left = length - i;
+        for (k = 0 ; (k < 4) && (k < left) ; k++)
+          {
+             *buffer++ = g_data->color_table[index_vec.i[k]];
+          }
+     }
 }
 
 void
-_linear_helper_sse3(uint32_t *buffer, int length, Ector_Renderer_Software_Gradient_Data *g_data, int t, int inc)
+_linear_helper_sse3(uint32_t *buffer, int length, Ector_Renderer_Software_Gradient_Data *g_data, uint32_t t, uint32_t inc)
 {
    int lprealign, lby4, lremaining, i;
    vec4_i t_vec;
@@ -163,7 +136,7 @@ _linear_helper_sse3(uint32_t *buffer, int length, Ector_Renderer_Software_Gradie
      }
 
    v_inc = _mm_set1_epi32(4 * inc);
-   v_fxtpt_size = _mm_set1_epi32(FIXPT_SIZE * 0.5);
+   v_fxtpt_size = _mm_set1_epi32(FIXPT_SIZE / 2);
 
    v_min = _mm_set1_epi32(0);
    v_max = _mm_set1_epi32((GRADIENT_STOPTABLE_SIZE - 1));

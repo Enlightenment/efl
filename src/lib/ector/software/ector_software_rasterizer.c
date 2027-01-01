@@ -259,14 +259,50 @@ _comp_mask_diff(int count, const SW_FT_Span *spans, void *user_data)
 
 #define BLEND_GRADIENT_BUFFER_SIZE 2048
 
+// Whether the gradient is the same on every row. Exact comparisons: the rows
+// have to be equal to the bit.
+static Eina_Bool
+_linear_gradient_rows_equal(const Span_Data *sd)
+{
+   const Ector_Renderer_Software_Gradient_Data *gradient = sd->gradient;
+
+   if (sd->type != SPAN_TYPE_LINEAR_GRADIENT) return EINA_FALSE;
+   return ((gradient->linear.dx == 0.0) || (sd->inv.xy == 0.0)) &&
+          ((gradient->linear.dy == 0.0) || (sd->inv.yy == 0.0));
+}
+
+// The columns the spans cover, when fetching them once for all the spans is less
+// work than fetching each span.
+static Eina_Bool
+_gradient_shared_row_get(const Span_Data *sd, const SW_FT_Span *spans, int count,
+                         int *row_x, int *row_len)
+{
+   int left = INT_MAX, right = INT_MIN, total = 0, i;
+
+   if (!_linear_gradient_rows_equal(sd)) return EINA_FALSE;
+   for (i = 0; i < count; i++)
+     {
+        left = MIN(left, spans[i].x);
+        right = MAX(right, spans[i].x + spans[i].len);
+        total += spans[i].len;
+     }
+   if ((right - left > BLEND_GRADIENT_BUFFER_SIZE) || (right - left > total))
+     return EINA_FALSE;
+
+   *row_x = left;
+   *row_len = right - left;
+   return EINA_TRUE;
+}
+
 static void
 _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
 {
    RGBA_Comp_Func comp_func;
    Span_Data *sd = (Span_Data *)(user_data);
    src_fetch fetchfunc = NULL;
-   unsigned int buffer[BLEND_GRADIENT_BUFFER_SIZE], *target, *destbuffer;
-   int length, l, x;
+   uint32_t buffer[BLEND_GRADIENT_BUFFER_SIZE], *target, *destbuffer;
+   int length, l, x, row_x = 0, row_len = 0;
+   Eina_Bool shared_row;
    const int pix_stride = sd->raster_buffer->stride / 4;
 
    // FIXME: Get the proper composition function using ,color, ECTOR_OP etc.
@@ -277,12 +313,23 @@ _blend_gradient(int count, const SW_FT_Span *spans, void *user_data)
 
    comp_func = efl_draw_func_span_get(sd->op, sd->mul_col, sd->gradient->alpha);
 
+   shared_row = (count > 0) &&
+     _gradient_shared_row_get(sd, spans, count, &row_x, &row_len);
+   if (shared_row) fetchfunc(buffer, sd, spans->y, row_x, row_len);
+
    // move to the offset location
    destbuffer = sd->raster_buffer->pixels.u32 + ((pix_stride * sd->offy) + sd->offx);
 
    while (count--)
      {
         target = destbuffer + ((pix_stride * spans->y) + spans->x);
+        if (shared_row)
+          {
+             comp_func(target, buffer + (spans->x - row_x), spans->len,
+                       sd->mul_col, spans->coverage);
+             ++spans;
+             continue;
+          }
         length = spans->len;
         x = spans->x;
         while (length)
