@@ -178,7 +178,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             [[The technology that generated this access point]]
             get { }
             values {
-                technology: Efl.Net.Control.Technology; [[Access point technology]]
+                technology: Efl.Net.Control.Technology @nullable; [[Access point technology, or $null if it is not known.]]
             }
         }
 
@@ -252,7 +252,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             ]]
             get { }
             values {
-                name_servers: iterator<string> @move; [[Iterator to DNS server]]
+                name_servers: iterator<string> @move @nullable; [[Iterator to DNS server. Can be $null.]]
             }
         }
 
@@ -266,7 +266,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             ]]
             get { }
             values {
-                time_servers: iterator<string> @move; [[Iterator to time server]]
+                time_servers: iterator<string> @move @nullable; [[Iterator to time server. Can be $null.]]
             }
         }
 
@@ -280,7 +280,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             ]]
             get { }
             values {
-                domains: iterator<string> @move; [[Iterator to search domains]]
+                domains: iterator<string> @move @nullable; [[Iterator to search domains. Can be $null.]]
             }
         }
 
@@ -348,7 +348,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             set { }
             get { }
             values {
-                name_servers: iterator<string> @move; [[Iterator to user DNS server]]
+                name_servers: iterator<string> @move @nullable; [[Iterator to user DNS server. Can be $null.]]
             }
         }
 
@@ -364,7 +364,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             set { }
             get { }
             values {
-                time_servers: iterator<string> @move; [[Iterator to user time server]]
+                time_servers: iterator<string> @move @nullable; [[Iterator to user time server. Can be $null.]]
             }
         }
 
@@ -380,7 +380,7 @@ class @beta Efl.Net.Control.Access_Point extends Efl.Loop_Consumer {
             set { }
             get { }
             values {
-                domains: iterator<string> @move; [[Iterator to user search domains]]
+                domains: iterator<string> @move @nullable; [[Iterator to user search domains. Can be $null.]]
             }
         }
 

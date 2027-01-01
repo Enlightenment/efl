@@ -167,28 +167,36 @@ def c_bodies():
     src = {f: open(f, errors='replace').read()
            for f in glob.glob(os.path.join(ROOT, 'src/**/*.c'), recursive=True)}
 
-    def body(name):
-        for f, text in src.items():
-            for m in re.finditer(r'\n' + re.escape(name) + r'\s*\(', text):
-                i = text.find(')', m.end())
-                while i != -1 and text[i + 1:].lstrip()[:1] != '{':
-                    i = text.find(')', i + 1)
-                    if i == -1 or i - m.end() > 2000:
-                        return None
-                if i == -1:
-                    return None
-                b = text.index('{', i)
-                depth, j = 0, b
-                while j < len(text):
-                    if text[j] == '{':
-                        depth += 1
-                    elif text[j] == '}':
-                        depth -= 1
-                        if depth == 0:
-                            return f, text[b:j + 1]
-                    j += 1
-        return None
-    return impls, body, (lambda f: src[f])
+    starts = collections.defaultdict(list)
+    for f, text in src.items():
+        for m in re.finditer(r'\n(\w+)\s*\(', text):
+            starts[m.group(1)].append((f, m.end()))
+
+    def bodies(name):
+        """Every definition: a backend picked at build time has one each."""
+        found = []
+        for f, start in starts[name]:
+            text = src[f]
+            i = text.find(')', start)
+            while i != -1 and text[i + 1:i + 200].lstrip()[:1] != '{':
+                i = text.find(')', i + 1)
+                if i - start > 2000:
+                    i = -1
+            if i == -1:
+                continue
+            b = text.index('{', i)
+            depth, j = 0, b
+            while j < len(text):
+                if text[j] == '{':
+                    depth += 1
+                elif text[j] == '}':
+                    depth -= 1
+                    if depth == 0:
+                        found.append((f, text[b:j + 1]))
+                        break
+                j += 1
+        return found
+    return impls, bodies, (lambda f: src[f])
 
 
 # Hooks that are guaranteed to run before anyone can read the object:
@@ -263,31 +271,27 @@ def main():
         elif says and not nullable:
             missing_annot.append((cname, name))
 
-    impls, body, src_text = c_bodies()
+    impls, bodies, src_text = c_bodies()
     missing_null = []
     # Parameters that claim to accept null while the code turns it away.
     over_annot = []
     for cname, name, nullable, _ in rows:
         if not nullable or name == '<return>':
             continue
-        bodies = [body(i) for i in impls.get(cname, [])]
-        bodies = [b for b in bodies if b]
-        if not bodies:
+        found = [b for i in impls.get(cname, []) for b in bodies(i)]
+        if not found:
             continue
         rejects = re.compile(r'EINA_SAFETY_ON_NULL_(RETURN|RETURN_VAL|GOTO)\s*\(\s*!?\s*'
                              + re.escape(name) + r'\b')
-        if all(rejects.search(b) for _, b in bodies):
+        if all(rejects.search(b) for _, b in found):
             over_annot.append((cname, name))
 
     missing_field = []
     for cname, nullable in sorted(returns.items()):
         if nullable or cname in ALLOWED_UNANNOTATED:
             continue
-        for impl in impls.get(cname, []):
-            fb = body(impl)
-            if not fb:
-                continue
-            f, b = fb
+        for impl, f, b in [(i, f, b) for i in impls.get(cname, [])
+                           for f, b in bodies(i)]:
             if returns_contract_null(b, strict.get(cname, ())):
                 missing_null.append((cname, impl))
                 break
