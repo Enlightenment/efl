@@ -2660,8 +2660,13 @@ _ecore_main_win32_select(Efl_Loop_Data  *pd,
      }
    if (ready > 0) res = 1;
 
-   // Remove event objects again
-   for (i = 0; i < events_nbr; i++) WSACloseEvent(objects[i]);
+   // Remove event objects again. With its event closed but still selected, a
+   // listening socket loses the connection: accept() fails with WSAENOTSOCK.
+   for (i = 0; i < events_nbr; i++)
+     {
+        WSAEventSelect(sockets[i].fd, NULL, 0);
+        WSACloseEvent(objects[i]);
+     }
 
    if (stdin_thread_done) stdin_wait_thread = INVALID_HANDLE_VALUE;
 

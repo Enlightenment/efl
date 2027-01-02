@@ -477,6 +477,47 @@ EFL_START_TEST(ecore_test_ecore_main_loop_win32_handler_rearm)
    CloseHandle(rearm.event);
 }
 EFL_END_TEST
+
+static Eina_Bool
+_win32_accept_cb(void *data, Ecore_Fd_Handler *handler)
+{
+   SOCKET *accepted = data;
+
+   *accepted = accept(ecore_main_fd_handler_fd_get(handler), NULL, NULL);
+   ck_assert_msg(*accepted != INVALID_SOCKET, "accept() failed: %d", WSAGetLastError());
+   return ECORE_CALLBACK_RENEW;
+}
+
+// The handler of a listening socket can accept the connection it is called for.
+EFL_START_TEST(ecore_test_ecore_main_loop_win32_fd_handler_accept)
+{
+   Ecore_Fd_Handler *handler;
+   struct sockaddr_in addr = { 0 };
+   int addrlen = sizeof(addr);
+   SOCKET server, client, accepted = INVALID_SOCKET;
+
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   server = socket(AF_INET, SOCK_STREAM, 0);
+   fail_if(server == INVALID_SOCKET);
+   fail_if(bind(server, (struct sockaddr *)&addr, addrlen) != 0);
+   fail_if(listen(server, 1) != 0);
+   fail_if(getsockname(server, (struct sockaddr *)&addr, &addrlen) != 0);
+   handler = ecore_main_fd_handler_add(server, ECORE_FD_READ,
+                                       _win32_accept_cb, &accepted, NULL, NULL);
+   fail_if(!handler);
+
+   client = socket(AF_INET, SOCK_STREAM, 0);
+   fail_if(client == INVALID_SOCKET);
+   fail_if(connect(client, (struct sockaddr *)&addr, addrlen) != 0);
+   while (accepted == INVALID_SOCKET) ecore_main_loop_iterate();
+
+   ecore_main_fd_handler_del(handler);
+   closesocket(accepted);
+   closesocket(client);
+   closesocket(server);
+}
+EFL_END_TEST
 #endif
 
 #ifndef _WIN32
@@ -3503,6 +3544,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_all_ready);
 #ifdef _WIN32
    tcase_add_test(tc, ecore_test_ecore_main_loop_win32_handler_rearm);
+   tcase_add_test(tc, ecore_test_ecore_main_loop_win32_fd_handler_accept);
 #endif
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler_high_pipe);
