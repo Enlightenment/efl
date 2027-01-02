@@ -86,6 +86,20 @@ evas_gl_span_grad_atlas_frame_begin(Span_Grad_Atlas *a)
    a->current_frame++;
 }
 
+void
+evas_gl_span_grad_atlas_draw_begin(Span_Grad_Atlas *a)
+{
+   if (!a) return;
+   a->current_draw++;
+}
+
+// Whether the row was handed out for the draw being prepared.
+static Eina_Bool
+_row_in_draw(const Span_Grad_Atlas *a, int row)
+{
+   return a->current_draw && (a->rows[row].draw == a->current_draw);
+}
+
 // Lazily create the GL texture on first use.  Returns 1 on success, 0 on
 // failure (caller marks atlas disabled).
 static int
@@ -182,6 +196,7 @@ _alloc_row(Span_Grad_Atlas *a)
    for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
      {
         if (a->rows[i].last_used == a->current_frame) continue; // pinned
+        if (_row_in_draw(a, i)) continue;
         if ((best < 0) || (a->rows[i].last_used < best_age))
           {
              best = i;
@@ -200,6 +215,7 @@ _alloc_row(Span_Grad_Atlas *a)
         a->flush_cb(a->flush_data);
         for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
           {
+             if (_row_in_draw(a, i)) continue;
              if (a->rows[i].last_used == a->current_frame)
                {
                   // current_frame is uint32_t; guard against underflow when this
@@ -211,11 +227,10 @@ _alloc_row(Span_Grad_Atlas *a)
                }
           }
 
-        best     = 0;
-        best_age = a->rows[0].last_used;
-        for (int i = 1; i < SPAN_GRAD_ATLAS_H; i++)
+        for (int i = 0; i < SPAN_GRAD_ATLAS_H; i++)
           {
-             if (a->rows[i].last_used < best_age)
+             if (_row_in_draw(a, i)) continue;
+             if ((best < 0) || (a->rows[i].last_used < best_age))
                {
                   best = i;
                   best_age = a->rows[i].last_used;
@@ -282,6 +297,7 @@ evas_gl_span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
    if (row >= 0)
      {
         a->rows[row].last_used = a->current_frame;
+        a->rows[row].draw      = a->current_draw;
         return row;
      }
 
@@ -296,6 +312,7 @@ evas_gl_span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
         a->rows[row].grad_id   = grad_id;
         a->rows[row].version   = version;
         a->rows[row].last_used = a->current_frame;
+        a->rows[row].draw      = a->current_draw;
         return row;
      }
 
@@ -308,6 +325,7 @@ evas_gl_span_grad_atlas_lookup(Span_Grad_Atlas *a, void *grad_id,
    a->rows[row].grad_id   = grad_id;
    a->rows[row].last_used = a->current_frame;
    a->rows[row].occupied  = EINA_TRUE;
+   a->rows[row].draw      = a->current_draw;
    return row;
 }
 

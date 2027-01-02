@@ -3500,6 +3500,8 @@ eng_ector_end(void *engine,
                 (Render_Engine_GL_Generic *)engine;
              Span_Grad_Atlas *atlas = re->grad_atlas;
 
+             // A fill and a stroke may each have a ramp of their own.
+             evas_gl_span_grad_atlas_draw_begin(atlas);
              if (_rsd)
                {
                   _compute_gradient_coeffs(sc_fill, atlas,

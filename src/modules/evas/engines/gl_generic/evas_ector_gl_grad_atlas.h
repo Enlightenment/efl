@@ -36,6 +36,7 @@ typedef struct _Span_Grad_Atlas_Row
    uint32_t hash;       // hash of 4096-byte ramp
    uint32_t version;    // last_uploaded_version, piggybacks gradient counter
    uint32_t last_used;  // render-frame counter for LRU
+   uint32_t draw;       // last draw the row was handed out for
    Eina_Bool occupied : 1; // EINA_FALSE = free row
 } Span_Grad_Atlas_Row;
 
@@ -49,6 +50,7 @@ struct _Span_Grad_Atlas
    Span_Grad_Atlas_Row  rows[SPAN_GRAD_ATLAS_H];
    GLuint               tex;                  // GL texture handle, 0 until allocated
    uint32_t             current_frame;        // monotonic, incremented per render pass
+   uint32_t             current_draw;         // 0 before the first draw_begin
    Eina_Bool            disabled : 1;         // alloc failed; gradient path skips
 #ifdef SPAN_GRAD_ATLAS_TEST_BUILD
    Eina_Bool            test_skip_gl : 1;     // bypass GL; uploads are no-ops
@@ -63,6 +65,10 @@ void evas_gl_span_grad_atlas_free(Span_Grad_Atlas *a);
 
 // Begin a new render pass - bumps the LRU frame counter.
 void evas_gl_span_grad_atlas_frame_begin(Span_Grad_Atlas *a);
+
+// Begin the lookups of one draw: the rows they return are not evicted until
+// the next draw begins, even by the flush which makes room for one of them.
+void evas_gl_span_grad_atlas_draw_begin(Span_Grad_Atlas *a);
 
 // Register a callback that drains any draw calls referencing atlas rows.
 // Called when every row has already been used in the current pass and a new

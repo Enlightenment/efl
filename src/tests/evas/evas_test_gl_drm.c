@@ -3766,6 +3766,58 @@ EFL_START_TEST(evas_test_gl_drm_shape_moves_down)
 }
 EFL_END_TEST
 
+static Evas_Vg_Node *
+_plain_gradient_add(Evas_Vg_Node *root, unsigned int rgb)
+{
+   Evas_Vg_Gradient_Stop stops[2] = {
+      { 0.0, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255 },
+      { 1.0, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 255 }
+   };
+   Evas_Vg_Node *gradient = evas_vg_gradient_linear_add(root);
+
+   evas_vg_gradient_stop_set(gradient, stops, 2);
+   evas_vg_gradient_linear_end_set(gradient, 10, 0);
+   return gradient;
+}
+
+/* More ramps than the atlas holds: the one of a stroke must not take the row
+ * of the fill drawn with it. */
+EFL_START_TEST(evas_test_gl_drm_vg_gradient_fill_and_stroke_atlas_full)
+{
+   Evas_Vg_Node *root, *shape;
+   Test_Canvas *c;
+   int i;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   _vg_add(c, &root);
+   for (i = 0; i < 64; i++)
+     {
+        shape = evas_vg_shape_add(root);
+        evas_vg_shape_append_rect(shape, (i % 16) * 8, (i / 16) * 8, 8, 8, 0, 0);
+        evas_vg_shape_fill_set(shape,
+                               _plain_gradient_add(root, i ? 0x00000000u + i : RED));
+     }
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 20, 40, 60, 48, 0, 0);
+   evas_vg_shape_fill_set(shape, _plain_gradient_add(root, RED));
+   evas_vg_shape_stroke_width_set(shape, 10);
+   evas_vg_shape_stroke_color_set(shape, 255, 255, 255, 255);
+   evas_vg_shape_stroke_fill_set(shape, _plain_gradient_add(root, GREEN));
+
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 50, 64, RED));
+   ck_assert(_pixel_is(c->held[0], 20, 64, GREEN));
+   ck_assert(_pixel_is(c->held[0], 4, 4, RED));
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm(TCase *tc)
 {
@@ -3829,4 +3881,5 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
+   tcase_add_test(tc, evas_test_gl_drm_vg_gradient_fill_and_stroke_atlas_full);
 }
