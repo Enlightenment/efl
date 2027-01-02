@@ -892,6 +892,23 @@ efreet_mime_shared_mimeinfo_magic_load(const char *file)
    eina_file_close(f);
 }
 
+/* Keeps magics sorted from the highest priority to the lowest, over all the
+ * files. Of the same priority, the first loaded stays first: the files are
+ * loaded in the order of precedence of their directories. */
+static void
+_efreet_mime_magic_insert(Efreet_Mime_Magic *mime)
+{
+   Efreet_Mime_Magic *m;
+   Eina_List *l;
+
+   EINA_LIST_REVERSE_FOREACH(magics, l, m)
+     {
+        if (m->priority >= mime->priority) break;
+     }
+   if (l) magics = eina_list_append_relative_list(magics, mime, l);
+   else magics = eina_list_prepend(magics, mime);
+}
+
 /**
  * @param data The data from the file
  * @return Returns no value
@@ -951,7 +968,6 @@ efreet_mime_shared_mimeinfo_magic_parse(char *data, int size)
              char *val, buf[512];
 
              mime = NEW(Efreet_Mime_Magic, 1);
-             magics = eina_list_append(magics, mime);
 
              val = ++ptr;
              while ((*val != ':')) val++;
@@ -959,6 +975,7 @@ efreet_mime_shared_mimeinfo_magic_parse(char *data, int size)
              buf[val - ptr] = '\0';
 
              mime->priority = atoi(buf);
+             _efreet_mime_magic_insert(mime);
              ptr = ++val;
 
              while ((*val != ']')) val++;

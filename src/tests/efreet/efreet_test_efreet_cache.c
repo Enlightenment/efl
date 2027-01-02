@@ -378,29 +378,41 @@ _env_restore(const char *name, char *value)
    free(value);
 }
 
-/* Starts efreet again with these magic rules and no other. */
+/* Starts efreet again with the magic rules of the user and of the system, if
+ * any, and no other. */
 static Eina_Tmpstr *
-_magic_enter(const void *magic, size_t len)
+_magic_files_enter(const void *user, size_t user_len,
+                   const void *sys, size_t sys_len)
 {
    char *old_home = eina_strdup(getenv("XDG_DATA_HOME"));
    char *old_dirs = eina_strdup(getenv("XDG_DATA_DIRS"));
    Eina_Tmpstr *data;
-   char path[PATH_MAX];
+   char path[PATH_MAX], sys_dir[PATH_MAX];
 
    eina_init();
    ck_assert(eina_file_mkdtemp("efreet_data_XXXXXX", &data));
    snprintf(path, sizeof(path), "%s/mime", data);
    ck_assert(ecore_file_mkpath(path));
-   _file_write(path, "magic", magic, len);
+   _file_write(path, "magic", user, user_len);
+   snprintf(sys_dir, sizeof(sys_dir), "%s/system", data);
+   snprintf(path, sizeof(path), "%s/system/mime", data);
+   ck_assert(ecore_file_mkpath(path));
+   if (sys) _file_write(path, "magic", sys, sys_len);
 
    setenv("XDG_DATA_HOME", data, 1);
-   setenv("XDG_DATA_DIRS", data, 1);
+   setenv("XDG_DATA_DIRS", sys_dir, 1);
    ck_assert_int_eq(efreet_shutdown(), 0);
    ck_assert_int_eq(efreet_init(), 1);
    _env_restore("XDG_DATA_HOME", old_home);
    _env_restore("XDG_DATA_DIRS", old_dirs);
    ck_assert(efreet_mime_init());
    return data;
+}
+
+static Eina_Tmpstr *
+_magic_enter(const void *magic, size_t len)
+{
+   return _magic_files_enter(magic, len, NULL, 0);
 }
 
 static void
@@ -528,6 +540,46 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_words_invalid)
 }
 EFL_END_TEST
 
+/* The priority of a magic rule counts over all the magic files, and the file of
+ * the user only comes first for the same priority. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_priority)
+{
+   static const char user[] =
+     "MIME-Magic\0\n"
+     "[60:application/x-user]\n"
+     ">0=\0\4SAME\n"
+     ">0=\0\4BOTH\n"
+     "[20:application/x-user-low]\n"
+     ">0=\0\3LOW\n";
+   static const char sys[] =
+     "MIME-Magic\0\n"
+     "[90:application/x-sys-high]\n"
+     ">0=\0\4HIGH\n"
+     "[70:application/x-sys]\n"
+     ">0=\0\4BOTH\n"
+     "[60:application/x-sys-same]\n"
+     ">0=\0\4SAME\n"
+     "[40:application/x-sys-mid]\n"
+     ">0=\0\3LOW\n"
+     "[10:application/x-sys-low]\n"
+     ">0=\0\4LAST\n";
+   Eina_Tmpstr *data = _magic_files_enter(user, sizeof(user) - 1, sys, sizeof(sys) - 1);
+   char path[PATH_MAX];
+
+   ck_assert_str_eq(_magic_type_get(data, "BOTH...."), "application/x-sys");
+   ck_assert_str_eq(_magic_type_get(data, "SAME...."), "application/x-user");
+   ck_assert_str_eq(_magic_type_get(data, "LOW...."), "application/x-sys-mid");
+   ck_assert_str_eq(_magic_type_get(data, "LAST...."), "application/x-sys-low");
+
+   /* The type of a file looks at the rules of a high priority apart. */
+   ck_assert_str_eq(_magic_type_get(data, "HIGH...."), "application/x-sys-high");
+   snprintf(path, sizeof(path), "%s/file", data);
+   ck_assert_str_eq(efreet_mime_type_get(path), "application/x-sys-high");
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
 /* Text is not only ASCII. */
 EFL_START_TEST(efreet_test_efreet_mime_fallback_text)
 {
@@ -570,6 +622,7 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_mime_magic_at_end);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words_invalid);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_priority);
    tcase_add_test(tc, efreet_test_efreet_mime_fallback_text);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
