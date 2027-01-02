@@ -3500,6 +3500,45 @@ EFL_START_TEST(ecore_test_ecore_fork_reset_callback_added_by_one)
 EFL_END_TEST
 #endif
 
+static void
+_thread_until_cancelled(void *data, Ecore_Thread *thread EINA_UNUSED)
+{
+   int *ran_to_end = data;
+   double end = ecore_time_get() + 0.5;
+
+   eina_thread_cancellable_set(EINA_TRUE, NULL);
+   while (ecore_time_get() < end)
+     {
+        eina_thread_cancel_checkpoint();
+        usleep(100);
+     }
+   *ran_to_end = 1;
+}
+
+/* A cancellable job is cancelled at any point of its start: the delays spread
+ * the cancels over it. */
+EFL_START_TEST(ecore_test_ecore_thread_cancel_while_starting)
+{
+   int ran_to_end = 0;
+   int i;
+
+   for (i = 0; i < 4000; i++)
+     {
+        Ecore_Thread *thread;
+        double start;
+
+        thread = ecore_thread_run(_thread_until_cancelled, NULL, NULL, &ran_to_end);
+        start = ecore_time_get() + ((i % 1000) / 2000000.0);
+        while (ecore_time_get() < start)
+          {
+          }
+        if (!ecore_thread_cancel(thread))
+          ck_assert(ecore_thread_wait(thread, 10.0));
+        ck_assert_msg(!ran_to_end, "job %d was not cancelled", i);
+     }
+}
+EFL_END_TEST
+
 void ecore_test_ecore(TCase *tc)
 {
 #ifndef _WIN32
@@ -3536,6 +3575,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_fork_reset_in_sync_call);
    tcase_add_test(tc, ecore_test_fork_reset_callback_prepend);
 #endif
+   tcase_add_test(tc, ecore_test_ecore_thread_cancel_while_starting);
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);
    tcase_add_test(tc, ecore_test_ecore_main_loop_fd_handler);

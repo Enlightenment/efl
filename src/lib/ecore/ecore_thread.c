@@ -427,8 +427,8 @@ _ecore_short_job(PH(thread))
 
    SLKL(work->cancel_mutex);
    cancel = work->cancel;
-   SLKU(work->cancel_mutex);
    work->self = thread;
+   SLKU(work->cancel_mutex);
 
    EINA_THREAD_CLEANUP_PUSH(_ecore_short_job_cleanup, work);
    if (!cancel)
@@ -490,8 +490,8 @@ _ecore_feedback_job(PH(thread))
 
    SLKL(work->cancel_mutex);
    cancel = work->cancel;
-   SLKU(work->cancel_mutex);
    work->self = thread;
+   SLKU(work->cancel_mutex);
 
    EINA_THREAD_CLEANUP_PUSH(_ecore_feedback_job_cleanup, work);
    if (!cancel)
@@ -1013,8 +1013,9 @@ ecore_thread_cancel(Ecore_Thread *thread)
 
    /* Delay the destruction */
 on_exit:
-   eina_thread_cancel(work->self); /* noop unless eina_thread_cancellable_set() was used by user */
+   /* A worker that starts the job has either set self, or will see cancel */
    SLKL(work->cancel_mutex);
+   eina_thread_cancel(work->self); /* noop unless eina_thread_cancellable_set() was used by user */
    work->cancel = EINA_TRUE;
    SLKU(work->cancel_mutex);
 
