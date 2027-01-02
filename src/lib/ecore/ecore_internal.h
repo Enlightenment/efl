@@ -29,6 +29,12 @@
 #endif
 
 EAPI void ecore_loop_arguments_send(int argc, const char **argv);
+
+/* The exit code of an Efl.Thread that the parent of a fork started, in the
+ * child after ecore_fork_reset(): it did not finish there, and must not look
+ * like a success. */
+#define EFL_THREAD_EXIT_CODE_FORKED 255
+
 EAPI Eina_Bool efl_loop_message_process(Eo *obj);
 
 static inline Eina_Value

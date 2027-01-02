@@ -475,6 +475,7 @@ void _efl_loop_message_send_info_set(Eo *obj, Eina_Inlist *node, Eo *loop, Efl_L
 void _efl_loop_message_unsend(Eo *obj);
 
 void _efl_thread_child_remove(Eo *loop, Efl_Loop_Data *pd, Eo *child);
+void _efl_thread_fork_reset(void);
 Eina_Bool _efl_thread_closer_always(Eina_Bool value);
 
 static inline Eina_Bool

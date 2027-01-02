@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define MY_CLASS EFL_THREAD_CLASS
 
@@ -75,6 +76,7 @@ struct _Efl_Thread_Data
    Eina_Bool exit_read : 1;
    Eina_Bool exit_called : 1;
    Eina_Bool run : 1;
+   Eina_Bool forked : 1;
 };
 
 /* A fork copies the object and not the thread: in the child the worker is
@@ -375,6 +377,107 @@ _thread_exit_eval(Eo *obj, Efl_Thread_Data *pd)
         if (pd->thdat) efl_threadio_outdata_set(obj, pd->thdat->outdata);
         efl_event_callback_call(obj, EFL_TASK_EVENT_EXIT, NULL);
         efl_del(obj);
+     }
+}
+
+/* The two ends of a pipe are one object for the kernel, whatever the
+ * numbers of the descriptors that hold them. */
+static Eina_Bool
+_pipe_ends_pair(int a, int b)
+{
+   struct stat sa, sb;
+
+   if ((a < 0) || (b < 0)) return EINA_FALSE;
+   if ((fstat(a, &sa) != 0) || (fstat(b, &sb) != 0)) return EINA_FALSE;
+   return (S_ISFIFO(sa.st_mode)) && (S_ISFIFO(sb.st_mode)) &&
+     (sa.st_dev == sb.st_dev) && (sa.st_ino == sb.st_ino);
+}
+
+/* Closes the end of a pipe that is the object's, and the end of its other
+ * side that the fork copied: a process that keeps it open holds back the end
+ * of file and the broken pipe that the thread of the parent gives its peer.
+ * The other side is the thread's, and it closes its end when it ends: the
+ * number in the copy of its data may be one that is free, or in use for
+ * something else by now, which is why only the end of the same pipe is
+ * closed. */
+static void
+_thread_fork_pipe_close(int *own, int *thread_end)
+{
+   if (_pipe_ends_pair(*own, *thread_end))
+     {
+        close(*thread_end);
+        *thread_end = -1;
+     }
+   if (*own >= 0) close(*own);
+   *own = -1;
+}
+
+static void
+_thread_fork_handlers_del(Efl_Thread_Data *pd)
+{
+   if (pd->fd.in_handler) efl_del(pd->fd.in_handler);
+   if (pd->fd.out_handler) efl_del(pd->fd.out_handler);
+   if (pd->ctrl.in_handler) efl_del(pd->ctrl.in_handler);
+   if (pd->ctrl.out_handler) efl_del(pd->ctrl.out_handler);
+   pd->fd.in_handler = NULL;
+   pd->fd.out_handler = NULL;
+   pd->ctrl.in_handler = NULL;
+   pd->ctrl.out_handler = NULL;
+}
+
+static Eina_Value
+_thread_fork_exited(Eo *obj, void *data EINA_UNUSED, const Eina_Value v)
+{
+   Efl_Thread_Data *pd = efl_data_scope_get(obj, MY_CLASS);
+
+   if (pd) _thread_exit_eval(obj, pd);
+   return v;
+}
+
+/* The thread of a parent is not in the child: for the child it exited. Its
+ * pipes are shared with the parent, who reads the ends and the exit that its
+ * thread gives, and the child must not: they are closed here, and the object
+ * reports the exit on the next iteration of the loop, as one whose thread
+ * exited does. It never finished in this process, so its exit code is
+ * EFL_THREAD_EXIT_CODE_FORKED, and not a success. */
+static void
+_thread_fork_reset(Eo *obj, Efl_Thread_Data *pd, Eo *loop)
+{
+   Thread_Data *thdat = pd->thdat;
+   Efl_Task_Data *td = efl_data_scope_get(obj, EFL_TASK_CLASS);
+   Eina_Bool had_output = pd->fd.out >= 0;
+
+   _thread_fork_handlers_del(pd);
+   _thread_fork_pipe_close(&pd->fd.out, &thdat->fd.in);
+   _thread_fork_pipe_close(&pd->fd.in, &thdat->fd.out);
+   _thread_fork_pipe_close(&pd->ctrl.out, &thdat->ctrl.in);
+   _thread_fork_pipe_close(&pd->ctrl.in, &thdat->ctrl.out);
+   pd->fd.can_read = EINA_FALSE;
+   pd->fd.can_write = EINA_FALSE;
+   if (had_output) pd->fd.eos_read = EINA_TRUE;
+   if (td) td->exit_code = EFL_THREAD_EXIT_CODE_FORKED;
+   pd->exit_read = EINA_TRUE;
+   pd->forked = EINA_TRUE;
+   efl_future_then(obj, efl_loop_job(loop), .success = _thread_fork_exited);
+}
+
+/* Only the Efl.Thread objects of the main loop: one started from inside an
+ * Efl.Appthread is not in its list, and keeps the pipe ends it has open. */
+void
+_efl_thread_fork_reset(void)
+{
+   Eina_List *l;
+   Eo *child;
+
+   if (!ML_OBJ) return;
+   EINA_LIST_FOREACH(ML_DAT->thread_children, l, child)
+     {
+        Efl_Thread_Data *pd = efl_data_scope_get(child, MY_CLASS);
+
+        if ((!pd) || (!_thread_orphaned(pd)) || (pd->forked) ||
+            (pd->exit_called))
+          continue;
+        _thread_fork_reset(child, pd, ML_OBJ);
      }
 }
 
@@ -1129,11 +1232,26 @@ _efl_thread_efl_io_writer_can_write_get(const Eo *obj EINA_UNUSED, Efl_Thread_Da
    return pd->fd.can_write;
 }
 
+/* A thread of another process has no pipe in this one, and the call is
+ * dropped as it is for a thread that was not run: only the second is a
+ * mistake of the caller. */
+static void
+_thread_call_unrun_warn(const Efl_Thread_Data *pd)
+{
+   if ((pd->ctrl.in < 0) && (!pd->forked))
+     WRN("Call to a thread that is not running: dropped.");
+}
+
 static void
 _threadio_call(int fd, void *func_data, EflThreadIOCall func, Eina_Free_Cb func_free_cb)
 {
    Control_Data cmd;
 
+   if (fd < 0)
+     {
+        if (func_free_cb) func_free_cb(func_data);
+        return;
+     }
    memset(&cmd, 0, sizeof(cmd));
    cmd.d.command = CMD_CALL;
    cmd.d.ptr[0] = func;
@@ -1154,6 +1272,7 @@ EOLIAN static void
 _efl_thread_efl_threadio_call(Eo *obj EINA_UNUSED, Efl_Thread_Data *pd,
                               void *func_data, EflThreadIOCall func, Eina_Free_Cb func_free_cb)
 {
+   _thread_call_unrun_warn(pd);
    _threadio_call(pd->ctrl.in, func_data, func, func_free_cb);
 }
 
@@ -1163,6 +1282,11 @@ _threadio_call_sync(int fd, void *func_data, EflThreadIOCallSync func, Eina_Free
    Control_Data cmd;
    Control_Reply rep;
 
+   if (fd < 0)
+     {
+        if (func_free_cb) func_free_cb(func_data);
+        return NULL;
+     }
    memset(&cmd, 0, sizeof(cmd));
    cmd.d.command = CMD_CALL_SYNC;
    cmd.d.ptr[0] = func;
@@ -1188,6 +1312,7 @@ EOLIAN static void *
 _efl_thread_efl_threadio_call_sync(Eo *obj EINA_UNUSED, Efl_Thread_Data *pd,
                                    void *func_data, EflThreadIOCallSync func, Eina_Free_Cb func_free_cb)
 {
+   _thread_call_unrun_warn(pd);
    return _threadio_call_sync(pd->ctrl.in, func_data, func, func_free_cb);
 }
 

@@ -8,6 +8,7 @@
 #ifndef _WIN32
 # include <sys/resource.h>
 # include <sys/wait.h>
+# include <fcntl.h>
 # include <signal.h>
 #endif
 #ifdef __linux__
@@ -18,6 +19,7 @@
 #include <Efl_Core.h>
 #include "efl_thread.eo.h"
 #include "efl_appthread.eo.h"
+#include "ecore_internal.h"
 #include "efl_app_suite.h"
 #include "../efl_check.h"
 
@@ -533,6 +535,143 @@ EFL_START_TEST(efl_app_test_thread_forked_child_deletes_its_copy)
    ck_assert(run.exited);
 }
 EFL_END_TEST
+
+/* Runs the main loop until something quits it, or the given time passes. */
+static void
+_loop_run_for(double seconds)
+{
+   Eo *timer;
+
+   timer = efl_add(EFL_LOOP_TIMER_CLASS, efl_main_loop_get(),
+                   efl_loop_timer_interval_set(efl_added, seconds),
+                   efl_event_callback_add(efl_added, EFL_LOOP_TIMER_EVENT_TIMER_TICK,
+                                          _quit_main_loop, NULL));
+   efl_loop_begin(efl_main_loop_get());
+   efl_del(timer);
+}
+
+static void
+_fork_exit_count(void *data, const Efl_Event *ev EINA_UNUSED)
+{
+   int *exits = data;
+
+   (*exits)++;
+}
+
+/* The output of a thread is read to its end by whoever listens to it. */
+static void
+_fork_drain(void *data EINA_UNUSED, const Efl_Event *ev)
+{
+   Eina_Bool *can_read = ev->info;
+   Eina_Rw_Slice slice;
+   char buffer[64];
+
+   if (!*can_read) return;
+   do
+     {
+        slice.mem = buffer;
+        slice.len = sizeof(buffer);
+     }
+   while ((!efl_io_reader_read(ev->object, &slice)) && (slice.len));
+}
+
+static Eina_Bool
+_fork_child_checks(Eo *thread, Thread_Run *run, int *exits)
+{
+   Thread_Run second = { 0 };
+   Eo *other;
+
+   /* the thread is not in this process: it behaves as one that exited */
+   if (!efl_io_closer_closed_get(thread)) return EINA_FALSE;
+   _loop_run_for(3.0);
+   if ((!run->exited) || (*exits != 1)) return EINA_FALSE;
+   /* it never finished here: not a success */
+   if (run->exit_code != EFL_THREAD_EXIT_CODE_FORKED) return EINA_FALSE;
+   _loop_run_for(0.1);
+   if (*exits != 1) return EINA_FALSE;
+
+   other = _thread_start(&second, "builder -x", _args_exit_main);
+   if (!efl_task_run(other)) return EINA_FALSE;
+   _loop_run_for(3.0);
+   return (second.exited) && (second.exit_code == 7) && (second.args_match);
+}
+
+/* A child of fork() has, after ecore_fork_reset(), the thread of its parent
+ * as one that exited, and its exit event comes once. It shares no descriptor with the
+ * thread that goes on in the parent: the parent gets the end of the output
+ * and the exit of the thread while the child is still there. */
+EFL_START_TEST(efl_app_test_thread_fork_reset)
+{
+   Thread_Run run = { 0 };
+   Eo *thread;
+   pid_t child;
+   int result_pipe[2];
+   int go_pipe[2];
+   int exits = 0;
+   Eina_Bool child_ok;
+
+   _thread_running = EINA_FALSE;
+   thread = efl_add(EFL_THREAD_CLASS, efl_main_loop_get(),
+                    efl_core_command_line_command_string_set(efl_added, "forked"),
+                    efl_task_flags_set(efl_added,
+                                       EFL_TASK_FLAGS_USE_STDOUT | EFL_TASK_FLAGS_USE_STDIN),
+                    efl_event_callback_add(efl_added, EFL_LOOP_EVENT_ARGUMENTS,
+                                           _running_main, &run),
+                    efl_event_callback_add(efl_added, EFL_IO_READER_EVENT_CAN_READ_CHANGED,
+                                           _fork_drain, NULL),
+                    efl_event_callback_add(efl_added, EFL_TASK_EVENT_EXIT,
+                                           _thread_exited, &run));
+   fail_if(!thread);
+   fail_if(!efl_task_run(thread));
+   _wait_thread_in_loop();
+   ck_assert(!efl_io_closer_closed_get(thread));
+
+   fail_if(pipe(result_pipe) != 0);
+   fail_if(pipe(go_pipe) != 0);
+   fcntl(result_pipe[0], F_SETFL, O_NONBLOCK);
+   child = fork();
+   if (child == 0)
+     {
+        Eina_Bool ok;
+
+        ecore_fork_reset();
+        close(result_pipe[0]);
+        close(go_pipe[1]);
+        efl_event_callback_add(thread, EFL_TASK_EVENT_EXIT, _fork_exit_count, &exits);
+        /* the thread of the parent ends before the loop of the child runs */
+        usleep(100000);
+        ok = _fork_child_checks(thread, &run, &exits);
+        if (write(result_pipe[1], ok ? "K" : "F", 1) != 1) _exit(1);
+        if (ok)
+          {
+             efl_add(EFL_LOOP_FD_CLASS, efl_main_loop_get(),
+                     efl_loop_fd_set(efl_added, go_pipe[0]),
+                     efl_event_callback_add(efl_added, EFL_LOOP_FD_EVENT_READ,
+                                            _quit_main_loop, NULL));
+             _loop_run_for(5.0);
+          }
+        _exit(0);
+     }
+   close(result_pipe[1]);
+   close(go_pipe[0]);
+   ck_assert_int_gt(child, 0);
+
+   /* the parent does not read for a while, which leaves to the child what it
+    * wrongly shares, and the child stays until the parent has the exit */
+   efl_task_end(thread);
+   usleep(300000);
+   child_ok = efl_test_fork_verdict_read(result_pipe[0]);
+   close(result_pipe[0]);
+   _loop_run_for(3.0);
+   if (write(go_pipe[1], "g", 1) != 1) child_ok = EINA_FALSE;
+   close(go_pipe[1]);
+   if (!child_ok) kill(child, SIGKILL);
+   waitpid(child, NULL, 0);
+   ck_assert(child_ok);
+   ck_assert(run.exited);
+   ck_assert_int_eq(run.exit_code, 0);
+}
+EFL_END_TEST
 #endif
 
 static void
@@ -619,6 +758,7 @@ efl_app_test_efl_thread(TCase *tc)
 #ifndef _WIN32
    tcase_add_test(tc, efl_app_test_thread_forked_child_does_not_wait_for_it);
    tcase_add_test(tc, efl_app_test_thread_forked_child_deletes_its_copy);
+   tcase_add_test(tc, efl_app_test_thread_fork_reset);
 #endif
 #ifndef _WIN32
    tcase_add_test(tc, efl_app_test_thread_run_fails_cleanly);
