@@ -586,6 +586,7 @@ ecore_fork_reset(void)
    eina_lock_new(&_thread_id_lock);
    eina_lock_new(&_thread_feedback_mutex);
    eina_condition_new(&_thread_feedback_cond, &_thread_feedback_mutex);
+   _ecore_main_loop_fork_reset();
    eina_lock_take(&_thread_safety);
 
    ecore_pipe_del(_thread_call);

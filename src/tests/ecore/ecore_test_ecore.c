@@ -3,12 +3,12 @@
 #endif
 
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #ifdef HAVE_MALLINFO2
 # include <malloc.h>
 #endif
 #ifndef _WIN32
-# include <pthread.h>
 # include <signal.h>
 # include <fcntl.h>
 # include <sys/resource.h>
@@ -2760,6 +2760,151 @@ EFL_END_TEST
 #endif
 
 #ifndef _WIN32
+/* What a child proves: a timer and a call a thread posts to its main loop
+ * both run, and rebuilding its loop did not log that it found its epoll set
+ * gone. It ends at once when it has proved it, or when it gave up: it was
+ * forked from inside the loop of the test, which it must not return to. */
+typedef struct
+{
+   int fd;
+   Eina_Bool timer_ran;
+   Eina_Bool call_ran;
+   Eina_Bool reinit_logged;
+} Fork_Child;
+
+static Fork_Child _fork_child;
+
+static void
+_fork_child_verdict(Eina_Bool ok)
+{
+   efl_test_fork_verdict_write(_fork_child.fd, ok);
+}
+
+static void
+_fork_child_done_check(void)
+{
+   if (!_fork_child.timer_ran || !_fork_child.call_ran) return;
+   _fork_child_verdict(!_fork_child.reinit_logged);
+}
+
+static Eina_Bool
+_fork_child_timer(void *data EINA_UNUSED)
+{
+   _fork_child.timer_ran = EINA_TRUE;
+   _fork_child_done_check();
+   return EINA_FALSE;
+}
+
+static Eina_Bool
+_fork_child_gave_up(void *data EINA_UNUSED)
+{
+   _fork_child_verdict(EINA_FALSE);
+   return EINA_FALSE;
+}
+
+static void
+_fork_child_call(void *data EINA_UNUSED)
+{
+   _fork_child.call_ran = EINA_TRUE;
+   _fork_child_done_check();
+}
+
+static void *
+_fork_child_poster(void *data EINA_UNUSED)
+{
+   ecore_main_loop_thread_safe_call_async(_fork_child_call, NULL);
+   return NULL;
+}
+
+static void
+_fork_child_log(const Eina_Log_Domain *domain EINA_UNUSED,
+                Eina_Log_Level level EINA_UNUSED,
+                const char *file EINA_UNUSED, const char *fnc EINA_UNUSED,
+                int line EINA_UNUSED, const char *fmt, void *data EINA_UNUSED,
+                va_list args EINA_UNUSED)
+{
+   if (strstr(fmt, "reinit")) _fork_child.reinit_logged = EINA_TRUE;
+}
+
+static pid_t _fork_reset_pid = 0;
+static int _fork_reset_fds[2];
+
+/* A plain fork() from a callback of the main loop, and ecore_fork_reset() in
+ * the child, which goes on in that callback: its loop must run on. */
+static void
+_fork_reset_in_callback(void)
+{
+   pthread_t thread;
+
+   _fork_reset_pid = fork();
+   if (_fork_reset_pid == 0)
+     {
+        eina_log_print_cb_set(_fork_child_log, NULL);
+        eina_log_domain_level_set("ecore", EINA_LOG_LEVEL_WARN);
+        ecore_fork_reset();
+        close(_fork_reset_fds[0]);
+        _fork_child.fd = _fork_reset_fds[1];
+        ecore_timer_add(0.01, _fork_child_timer, NULL);
+        ecore_timer_add(2.0, _fork_child_gave_up, NULL);
+        if (pthread_create(&thread, NULL, _fork_child_poster, NULL) != 0)
+          _exit(1);
+        return;
+     }
+   ecore_main_loop_quit();
+}
+
+static void
+_fork_reset_call(void *data EINA_UNUSED)
+{
+   _fork_reset_in_callback();
+}
+
+static void *
+_fork_reset_poster(void *data EINA_UNUSED)
+{
+   ecore_main_loop_thread_safe_call_async(_fork_reset_call, NULL);
+   return NULL;
+}
+
+static void
+_fork_reset_run(void)
+{
+   Ecore_Timer *timer;
+   pthread_t thread;
+   Eina_Bool ok;
+
+   _fork_reset_pid = -1;
+   ck_assert_int_eq(pipe(_fork_reset_fds), 0);
+   fcntl(_fork_reset_fds[0], F_SETFL, O_NONBLOCK);
+   ck_assert_int_eq(pthread_create(&thread, NULL, _fork_reset_poster, NULL), 0);
+   pthread_join(thread, NULL);
+   timer = ecore_timer_add(5.0, _quit_cb, NULL);
+   ecore_main_loop_begin();
+   ecore_timer_del(timer);
+   ck_assert_int_gt(_fork_reset_pid, 0);
+   close(_fork_reset_fds[1]);
+   ok = efl_test_fork_verdict_read(_fork_reset_fds[0]);
+   close(_fork_reset_fds[0]);
+   if (!ok) kill(_fork_reset_pid, SIGKILL);
+   waitpid(_fork_reset_pid, NULL, 0);
+   ck_assert_msg(ok, "child forked from a thread-safe call failed");
+}
+
+/* The pipe of the thread-safe calls is read by the callback that forks, and
+ * the deletion of that pipe, which ecore_fork_reset() replaces, is deferred
+ * until the callback returns. The child must still rebuild its epoll set
+ * before that, or it never hears from the new pipe. Only from a thread-safe
+ * call: the worker of an Ecore_Thread is still in EFL when its end callback
+ * forks, and forking while a thread of EFL works is not supported. */
+EFL_START_TEST(ecore_test_fork_reset_in_loop_callback)
+{
+   _fork_child = (Fork_Child){ -1, EINA_FALSE, EINA_FALSE, EINA_FALSE };
+   _fork_reset_run();
+}
+EFL_END_TEST
+#endif
+
+#ifndef _WIN32
 static int _late_resets;
 
 static void
@@ -2826,6 +2971,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_stuck_cancels_queued);
 # endif
    tcase_add_test(tc, ecore_test_fork_reset_keeps_parent_wakeups);
+   tcase_add_test(tc, ecore_test_fork_reset_in_loop_callback);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

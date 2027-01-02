@@ -449,6 +449,7 @@ void _ecore_job_shutdown(void);
 
 void _ecore_main_loop_init(void);
 void _ecore_main_loop_shutdown(void);
+void _ecore_main_loop_fork_reset(void);
 
 void _ecore_main_loop_iterate(Eo *obj, Efl_Loop_Data *pd);
 int  _ecore_main_loop_iterate_may_block(Eo *obj, Efl_Loop_Data *pd, int may_block);

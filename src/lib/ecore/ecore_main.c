@@ -841,6 +841,27 @@ _ecore_main_loop_init(void)
    _ecore_main_loop_setup(ML_OBJ, ML_DAT);
 }
 
+/* The epoll set of the parent and its timer fd are shared with the child, so
+ * the child drops its reference to the set without removing anything from it
+ * and makes its own. Left to the first use after the fork, a child forked
+ * from a callback of the pipe of thread-safe calls would watch nothing:
+ * deleting a handler that is being called is deferred, and the rest only
+ * finds the set gone once a handler it watched is closed. */
+void
+_ecore_main_loop_fork_reset(void)
+{
+   if (!ML_OBJ) return;
+#ifdef HAVE_SYS_EPOLL_H
+   if (ML_DAT->epoll_fd >= 0)
+     {
+        close(ML_DAT->epoll_fd);
+        ML_DAT->epoll_fd = -1;
+     }
+#endif
+   _ecore_main_loop_clear(ML_OBJ, ML_DAT);
+   _ecore_main_loop_setup(ML_OBJ, ML_DAT);
+}
+
 void
 _ecore_main_loop_shutdown(void)
 {
