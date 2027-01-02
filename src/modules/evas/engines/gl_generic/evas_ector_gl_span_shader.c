@@ -304,6 +304,10 @@ static const char _glsl_hp_mediump[] = "#define SPAN_HP mediump\n";
 // Widest variant (gradient + mask) resource usage, counted from the shader
 // source blocks: 5 common + 6 gradient + 2 mask attributes, and roughly 11
 // packed varying vectors.  GLES2 guarantees only 8 of each.
+// Both sides of a shape, split as much as they can be, fit in this width.
+#define SPAN_PAGE_W     1280
+#define SPAN_PAGE_H_MIN 1024
+
 #define SPAN_WIDE_MAX_ATTRIBS   13
 #define SPAN_WIDE_MAX_VARYINGS  11
 
@@ -319,7 +323,7 @@ static Span_Tier
 _span_tier_get(void)
 {
    const char *env;
-   GLint attribs = 0, varyings = 0;
+   GLint attribs = 0, varyings = 0, texture = 0;
 
    if (_span_tier_resolved >= 0) return (Span_Tier)_span_tier_resolved;
 
@@ -347,6 +351,7 @@ _span_tier_get(void)
           }
      }
 
+   glGetIntegerv(GL_MAX_TEXTURE_SIZE,    &texture);
    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,  &attribs);
 #ifdef GL_MAX_VARYING_VECTORS
    glGetIntegerv(GL_MAX_VARYING_VECTORS, &varyings);
@@ -373,6 +378,12 @@ _span_tier_get(void)
             "varying vectors, the span shaders need %d and %d",
             (int)attribs, (int)varyings,
             SPAN_WIDE_MAX_ATTRIBS, SPAN_WIDE_MAX_VARYINGS);
+        _span_tier_resolved = SPAN_TIER_OFF;
+     }
+   else if (texture < SPAN_PAGE_W)
+     {
+        INF("span path disabled: textures of %d at most, the page is %d wide",
+            (int)texture, SPAN_PAGE_W);
         _span_tier_resolved = SPAN_TIER_OFF;
      }
    else
@@ -685,11 +696,6 @@ _uniforms_bind_for(Span_Bind_Set bind)
 // Build fragment-shader source parts for the (kind, bind, mask) combination.
 // kind: 0=solid, 1=gradient; bind: Span_Bind_Set; mask: 0 or 1.
 //
-// Task 4: per-shape uniform blocks replaced by varying declarations.
-// The bind-specific uniform blocks still declare the span samplers and
-// the fill/stroke binding-set defines (#define u_has_stroke 0 etc.) so
-// dead-branch resolution works on strict GLSL ES 2.0 (V3D 4.2).
-//
 // Returns a heap-allocated array of static string pointers; caller
 // must free() the array (not the strings).
 static const char **
@@ -776,7 +782,8 @@ _span_vs_parts_build(int kind, int mask, int *out_count)
 // Bound with glBindAttribLocation before every link so that all twelve
 // programs agree.  Solid and gradient variants reuse 5 and 6 because no
 // variant declares both sets.  The widest variant (gradient + mask) uses
-// 13 of the 16 GLES2-guaranteed slots.
+// 13, and GLES2 only guarantees 8 (as it does varying vectors, of which the
+// programs need 11): where a device has less, the span path is not used.
 #define SPAN_ATTR_POSITION          0
 #define SPAN_ATTR_POS_FILL_OFF      1
 #define SPAN_ATTR_STROKE_OFF_FLAGS  2
@@ -1271,30 +1278,6 @@ evas_gl_span_page_pool_size(const Span_Page *page, int *w, int *h)
    if (h) *h = (t && t->pt) ? t->pt->h : 1;
 }
 
-// Walk every Span_Texture of every collector in the pass.  The two arrays
-// are indexed by shape and either may be shorter, so they are visited in
-// sequence rather than in lockstep.
-#define SPAN_PAGE_FOREACH(fills, nf, strokes, ns, scvar, texvar, body)   \
-   do {                                                                 \
-      int _a, _c, _t;                                                    \
-      for (_a = 0; _a < 2; _a++)                                         \
-        {                                                                \
-           void **_arr = _a ? (strokes) : (fills);                       \
-           int    _n   = _a ? (ns)      : (nf);                          \
-           if (!_arr) continue;                                          \
-           for (_c = 0; _c < _n; _c++)                                   \
-             {                                                           \
-                Span_Collector *scvar = (Span_Collector *)_arr[_c];      \
-                if (!scvar) continue;                                    \
-                for (_t = 0; _t < scvar->texture_count; _t++)            \
-                  {                                                      \
-                     Span_Texture *texvar = &scvar->textures[_t];        \
-                     body                                                \
-                  }                                                      \
-             }                                                           \
-        }                                                                \
-   } while (0)
-
 // Ensure the page texture can hold w x h texels, growing it if not.  The
 // texture is created through the Evas pool so that it lives in the same
 // atlas machinery as every other engine texture.
@@ -1315,7 +1298,6 @@ _span_page_ensure(Span_Page *page, Evas_Engine_GL_Context *gc, int w, int h)
      {
         evas_gl_common_texture_free(t, EINA_TRUE);
         page->evas_tex  = NULL;
-        page->prev_hash = 0;
      }
 
    ie = evas_cache_image_copied_data(evas_common_image_cache_get(), w, h,
@@ -1335,195 +1317,115 @@ _span_page_ensure(Span_Page *page, Evas_Engine_GL_Context *gc, int w, int h)
    return EINA_TRUE;
 }
 
-// One Span_Texture's worth of rows waiting to go into the page.
-typedef struct
+// The rows of tex, tightly packed and ended, in the scratch buffer.
+static const uint8_t *
+_span_rows_pack(const Span_Collector *sc, const Span_Texture *tex, int w)
 {
-   Span_Texture *tex;
-   int          *counts;
-   int           w;       // columns the shader will actually read
-   int           rows;
-   int           stride;  // source row stride in bytes
-   int           max_spans;
-} Span_Page_Entry;
+   size_t row_bytes = (size_t)w * 4;
+   uint8_t *packed = _span_pack_buf_get(row_bytes * sc->h);
+   int y;
 
-static int
-_entry_cmp_w_desc(const void *a, const void *b)
-{
-   const Span_Page_Entry *x = a, *y = b;
+   if (!packed) return NULL;
+   for (y = 0; y < sc->h; y++)
+     {
+        uint8_t *row = packed + (y * row_bytes);
+        int count = tex->span_counts[y];
 
-   if (x->w != y->w) return y->w - x->w;
-   return 0;
+        memcpy(row, tex->buffer + ((size_t)y * sc->stride), count * 4);
+        memset(row + (count * 4), 0, row_bytes - (count * 4));
+     }
+   return packed;
 }
 
-Eina_Bool
-evas_gl_span_page_upload(void *gc_ptr, Span_Page *page,
-                         void **fills, int nfills, void **strokes, int nstrokes)
+static void
+_span_rows_upload(const Evas_GL_Texture *pt, const Span_Slot *slot,
+                  const uint8_t *packed)
 {
-   Evas_Engine_GL_Context *gc = (Evas_Engine_GL_Context *)gc_ptr;
-   Evas_GL_Texture *pt;
-   Span_Page_Entry  stackbuf[64];
-   Span_Page_Entry *ent = stackbuf;
-   uint32_t hash = 2166136261u;
-   int      n = 0, cap = (int)(sizeof(stackbuf) / sizeof(stackbuf[0]));
-   int      i, page_w = 1, total_h = 0, row_at;
-   Eina_Bool ok = EINA_FALSE;
-
-   if ((!gc) || (!page)) return EINA_FALSE;
-
-   // Gather every Span_Texture of the pass.
-   SPAN_PAGE_FOREACH(fills, nfills, strokes, nstrokes, sc, tex,
-     {
-        int w = sc->actual_max_spans + 1;
-
-        if (w > sc->max_spans) w = sc->max_spans;
-        if (w < 1) w = 1;
-
-        if (n == cap)
-          {
-             int newcap = cap * 2;
-             Span_Page_Entry *grown = (ent == stackbuf)
-                ? malloc((size_t)newcap * sizeof(*grown))
-                : realloc(ent, (size_t)newcap * sizeof(*grown));
-             if (!grown) goto done;
-             if (ent == stackbuf) memcpy(grown, stackbuf, sizeof(stackbuf));
-             ent = grown;
-             cap = newcap;
-          }
-
-        ent[n].tex       = tex;
-        ent[n].w         = w;
-        ent[n].rows      = sc->h;
-        ent[n].stride    = sc->stride;
-        ent[n].max_spans = sc->max_spans;
-        ent[n].counts    = tex->span_counts;
-        n++;
-
-        total_h += sc->h;
-        if (w > page_w) page_w = w;
-     });
-
-   if ((!n) || (total_h <= 0)) goto done;
-
-   // Widest first.  One glTexSubImage2D covers a rectangle, so collectors
-   // sharing an upload also share its width - putting a 3-column shape in
-   // the same rectangle as a 40-column one would upload thirteen times the
-   // rows it needs.  Sorting lets similar widths group together below.
-   qsort(ent, (size_t)n, sizeof(*ent), _entry_cmp_w_desc);
-
-   for (i = 0; i < n; i++)
-     {
-        hash = (hash * 31) + ent[i].tex->rolling_hash;
-        hash = (hash * 31) + (uint32_t)ent[i].rows;
-        hash = (hash * 31) + (uint32_t)ent[i].w;
-     }
-
-   if (!_span_page_ensure(page, gc, page_w, total_h)) goto done;
-   pt = (Evas_GL_Texture *)page->evas_tex;
-
-   // Hand out page offsets.  This has to happen even when the upload is
-   // skipped, because the draw code reads them on every pass.
-   row_at = 0;
-   for (i = 0; i < n; i++)
-     {
-        ent[i].tex->page_x = pt->x;
-        ent[i].tex->page_y = pt->y + row_at;
-        ent[i].tex->dirty  = EINA_FALSE;
-        row_at += ent[i].rows;
-     }
-
-   ok = EINA_TRUE;
-
-   // Identical content and layout to the last pass: the rows are already
-   // there.  This is what keeps unchanging shapes free, and they are the
-   // common case - a pass re-runs whenever anything on the canvas changes,
-   // not only when the vector content does.
-   if (hash == page->prev_hash) goto done;
-   page->prev_hash = hash;
+   size_t need = (size_t)slot->w * slot->rows * 4;
 
    glBindTexture(GL_TEXTURE_2D, pt->pt->texture);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-   // The rows are packed tight below.  Evas' own upload paths leave
+   // The rows are packed tight.  Evas' own upload paths leave
    // GL_UNPACK_ROW_LENGTH set to the stride they used, so it has to be
    // cleared or the driver reads these rows with the wrong pitch.
    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 
-   // Walk the sorted entries in runs whose widths are within a factor of
-   // two, and upload one rectangle per run.  Uniform shapes - the common
-   // case - collapse to a single call; a mix costs one call per width class
-   // instead of one per collector, without inflating the bytes.
-   row_at = 0;
-   i = 0;
-   while (i < n)
+   if (_span_pbo_usable())
      {
-        int      g_start = i, g_w = ent[i].w, g_rows = 0;
-        size_t   row_bytes, need;
-        uint8_t *packed;
-        int      j, at;
-
-        while ((i < n) && ((ent[i].w * 2) >= g_w))
-          {
-             g_rows += ent[i].rows;
-             i++;
-          }
-
-        row_bytes = (size_t)g_w * 4;
-        need      = row_bytes * (size_t)g_rows;
-
-        packed = _span_pack_buf_get(need);
-        if (!packed) break;
-
-        at = 0;
-        for (j = g_start; j < i; j++)
-          {
-             Span_Texture *tex = ent[j].tex;
-             int y;
-
-             // Sentinel backstop: the collection phase memsets the tail of
-             // each row it touches, but chunked callbacks can leave a row
-             // without a clean terminator.  Rows with no spans were already
-             // zeroed by evas_gl_span_collector_clear.
-             for (y = 0; y < ent[j].rows; y++)
-               {
-                  int idx = ent[j].counts[y];
-                  if ((idx > 0) && (idx < ent[j].max_spans))
-                    tex->buffer[((size_t)y * ent[j].stride) +
-                                ((size_t)idx * 4) + 1] = 0;
-               }
-
-             for (y = 0; y < ent[j].rows; y++)
-               {
-                  memcpy(packed + ((size_t)(at + y) * row_bytes),
-                         tex->buffer + ((size_t)y * ent[j].stride),
-                         row_bytes);
-               }
-             at += ent[j].rows;
-          }
-
-        if (_span_pbo_usable())
-          {
-             _span_pbo_bind(need);
-             glBufferSubData(GL_PIXEL_UNPACK_BUFFER, 0, (GLsizeiptr)need, packed);
-             glTexSubImage2D(GL_TEXTURE_2D, 0, pt->x, pt->y + row_at,
-                             g_w, g_rows, pt->pt->format,
-                             GL_UNSIGNED_BYTE, (const void *)0);
-             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-          }
-        else
-          {
-             glTexSubImage2D(GL_TEXTURE_2D, 0, pt->x, pt->y + row_at,
-                             g_w, g_rows, pt->pt->format,
-                             GL_UNSIGNED_BYTE, packed);
-          }
-
-        row_at += g_rows;
+        _span_pbo_bind(need);
+        glBufferSubData(GL_PIXEL_UNPACK_BUFFER, 0, (GLsizeiptr)need, packed);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, pt->x + slot->x, pt->y + slot->y,
+                        slot->w, slot->rows, pt->pt->format,
+                        GL_UNSIGNED_BYTE, (const void *)0);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
      }
+   else
+     glTexSubImage2D(GL_TEXTURE_2D, 0, pt->x + slot->x, pt->y + slot->y,
+                     slot->w, slot->rows, pt->pt->format,
+                     GL_UNSIGNED_BYTE, packed);
+}
 
-   if (pt->pt->texture != gc->state.current.cur_tex)
-     glBindTexture(gc->state.current.tex_target, gc->state.current.cur_tex);
+static Eina_Bool
+_span_page_rows_get(Span_Page *page, const Span_Collector *sc, Span_Texture *tex)
+{
+   int w = MAX(1, MIN(sc->actual_max_spans + 1, sc->max_spans));
+   const uint8_t *packed = _span_rows_pack(sc, tex, w);
+   const Evas_GL_Texture *pt = page->evas_tex;
+   const Span_Slot *slot;
+   uint64_t key;
 
-done:
-   if (ent != stackbuf) free(ent);
-   return ok;
+   if (!packed) return EINA_FALSE;
+   key = ((uint64_t)tex->rolling_hash << 32) |
+      (uint32_t)eina_crc((const char *)packed, w * 4 * sc->h, 0xffffffff, EINA_TRUE);
+   slot = evas_gl_span_slots_find(&page->slots, key, w, sc->h);
+   if (!slot)
+     {
+        slot = evas_gl_span_slots_add(&page->slots, key, w, sc->h);
+        if (!slot) return EINA_FALSE;
+        _span_rows_upload(pt, slot, packed);
+     }
+   tex->page_x = pt->x + slot->x;
+   tex->page_y = pt->y + slot->y;
+   return EINA_TRUE;
+}
+
+Eina_Bool
+evas_gl_span_page_upload(void *gc_ptr, Span_Page *page,
+                         Span_Collector *fill, Span_Collector *stroke)
+{
+   Evas_Engine_GL_Context *gc = (Evas_Engine_GL_Context *)gc_ptr;
+   Span_Collector *sides[] = { fill, stroke };
+   Eina_Bool done = EINA_TRUE;
+   unsigned int i;
+   int t;
+
+   if ((!gc) || (!page) || (!page->evas_tex)) return EINA_FALSE;
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(sides); i++)
+     {
+        if (!sides[i]) continue;
+        for (t = 0; done && (t < sides[i]->texture_count); t++)
+          done = _span_page_rows_get(page, sides[i], &sides[i]->textures[t]);
+     }
+   // An upload bound the page: put back what the context thinks is bound.
+   glBindTexture(gc->state.current.tex_target, gc->state.current.cur_tex);
+   return done;
+}
+
+Eina_Bool
+evas_gl_span_page_restart(void *gc_ptr, Span_Page *page, int rows)
+{
+   Evas_Engine_GL_Context *gc = (Evas_Engine_GL_Context *)gc_ptr;
+
+   if (rows > gc->shared->info.max_texture_size)
+     {
+        ERR("A vector object of %i rows is over the texture size", rows);
+        return EINA_FALSE;
+     }
+   evas_gl_common_context_flush(gc);
+   if (!_span_page_ensure(page, gc, SPAN_PAGE_W, MAX(rows, SPAN_PAGE_H_MIN)))
+     return EINA_FALSE;
+   evas_gl_span_slots_reset(&page->slots, page->w, page->h);
+   return EINA_TRUE;
 }
 
 // ------------------------------------------------------------------
@@ -1720,7 +1622,7 @@ _span_pass_restore(Evas_Engine_GL_Context *gc)
 void
 evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
                        const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-                       Eina_Bool full,
+                       Eina_Bool clear, Eina_Bool full,
                        int clear_x, int clear_y, int clear_w, int clear_h)
 {
    int run_start;
@@ -1735,11 +1637,14 @@ evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
    glsym_glBindFramebuffer(GL_FRAMEBUFFER, target->tex->pt->fb);
    glViewport(target->tex->x, target->tex->y, target->w, target->h);
 
-   glEnable(GL_SCISSOR_TEST);
-   glScissor(clear_x, clear_y, clear_w, clear_h);
-   if (full) glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-   else glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-   glClear(GL_COLOR_BUFFER_BIT);
+   if (clear)
+     {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(clear_x, clear_y, clear_w, clear_h);
+        if (full) glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+        else glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+     }
    glDisable(GL_SCISSOR_TEST);
    gc->state.current.clip = 0;
    gc->state.current.cx = 0;

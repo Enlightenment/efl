@@ -12,6 +12,7 @@
 # ifndef SPAN_GRAD_ATLAS_GL_STUBS_DEFINED
 #  define SPAN_GRAD_ATLAS_GL_STUBS_DEFINED
 typedef unsigned int GLuint;
+typedef int GLint;
 # endif
 #endif
 

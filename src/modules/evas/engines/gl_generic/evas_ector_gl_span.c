@@ -933,16 +933,8 @@ evas_gl_span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method comp_metho
 // SW_FT_SpanFunc callback for composite fills.
 //
 // Delegates span packing to either evas_gl_span_collect_gradient() or
-// evas_gl_span_collect_solid() depending on sc->type.  The actual composite
-// math (matte alpha, mask add/sub) happens in the fragment shader at
-// draw time (Task 6), not here.  The engine binds both the shape's span
-// texture and the composite source's span texture; the shader applies the
-// operator per-pixel.
-//
-// When the composite source cannot be represented as a span buffer (e.g.,
-// a nested composite whose result is only available as a rasterised FBO),
-// eng_ector_end() detects this and falls back to the FBO pixel-buffer path
-// before calling this function.
+// evas_gl_span_collect_solid() depending on sc->type.  A mask is applied
+// by the fragment shader when the quad is drawn, from its surface.
 //
 // @p user_data must point to a Span_Data whose span_collector field holds
 // the active Span_Collector.

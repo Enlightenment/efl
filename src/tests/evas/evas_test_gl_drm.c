@@ -3818,6 +3818,102 @@ EFL_START_TEST(evas_test_gl_drm_vg_gradient_fill_and_stroke_atlas_full)
 }
 EFL_END_TEST
 
+/* More shapes than the page of span rows has room for, in content and in a
+ * mask of it: the page is emptied while they are drawn. */
+EFL_START_TEST(evas_test_gl_drm_vg_many_shapes)
+{
+   Test_Canvas *c;
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *mask, *masked;
+   int i, pass;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+
+   vg = evas_object_vg_add(c->evas);
+   evas_object_resize(vg, c->w, c->h);
+   evas_object_show(vg);
+   root = evas_vg_container_add(vg);
+   // 40 x 40 different squares in the top half, one every 2 x 1 pixels.
+   for (i = 0; i < 1100; i++)
+     _vg_shape_add(root, (i % 40) * 2, i / 40, 1 + ((i / 40) % 2), 1,
+                   (i % 2) ? RED : GREEN, 0);
+   mask = evas_vg_container_add(root);
+   for (i = 0; i < 1100; i++)
+     _vg_shape_add(mask, i % 100, 40 + (i / 100), 1, 1, 0x00ffffffu, 0);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(masked, 0, 40, c->w, 20, YELLOW, 0);
+   evas_object_vg_root_node_set(vg, root);
+
+   c->hold = EINA_TRUE;
+   for (pass = 0; pass < 2; pass++)
+     {
+        evas_object_color_set(c->top_left, 255, 0, 0, pass ? 254 : 255);
+        evas_damage_rectangle_add(c->evas, 0, 0, c->w, c->h);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        for (i = 0; i < 1100; i += 53)
+          ck_assert(_pixel_is(c->held[0], (i % 40) * 2, i / 40,
+                              (i % 2) ? RED : GREEN));
+        for (i = 0; i < 1100; i += 47)
+          ck_assert(_pixel_is(c->held[0], i % 100, 40 + (i / 100), YELLOW));
+        ck_assert(_pixel_is(c->held[0], 110, 45, BLUE));
+        _held_release_all(c);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* A hard stop of a ramp stretched until one of its texels is 8 pixels wide:
+ * the ramp stays interpolated after the textures the first vector object
+ * makes. */
+EFL_START_TEST(evas_test_gl_drm_vg_ramp_stays_interpolated)
+{
+   const Evas_Vg_Gradient_Stop stops[2] = {
+      { 0.5, 0, 0, 0, 255 }, { 0.5, 255, 255, 255, 255 }
+   };
+   Evas_Vg_Node *root, *shape, *gradient;
+   Test_Canvas *c;
+   int frame, x, grey;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   _vg_add(c, &root);
+   gradient = evas_vg_gradient_linear_add(root);
+   evas_vg_gradient_stop_set(gradient, stops, 2);
+   evas_vg_gradient_linear_start_set(gradient, 64 - 4096, 0);
+   evas_vg_gradient_linear_end_set(gradient, 64 + 4096, 0);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 0, 0, CANVAS_W, CANVAS_H, 0, 0);
+   evas_vg_shape_fill_set(shape, gradient);
+
+   for (frame = 0; frame < 2; frame++)
+     {
+        evas_damage_rectangle_add(c->evas, 0, 0, c->w, c->h);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        grey = 0;
+        for (x = 56; x < 72; x++)
+          {
+             const uint32_t blue = _pixel_get(c->held[0], x, 48) & 0xff;
+
+             if ((blue > 16) && (blue < 239)) grey++;
+          }
+        ck_assert_int_ge(grey, 4);
+        _held_release_all(c);
+     }
+
+   _canvas_free(c);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm(TCase *tc)
 {
@@ -3880,6 +3976,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_nothing_left);
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
+   tcase_add_test(tc, evas_test_gl_drm_vg_many_shapes);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
    tcase_add_test(tc, evas_test_gl_drm_vg_gradient_fill_and_stroke_atlas_full);
+   tcase_add_test(tc, evas_test_gl_drm_vg_ramp_stays_interpolated);
 }

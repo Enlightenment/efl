@@ -4,6 +4,7 @@ ector_suite_src = [
   'ector_test_init.c',
   'ector_test_span_collector.c',
   'ector_test_grad_atlas.c',
+  'ector_test_span_slots.c',
   'ector_test_software_clip.c',
   'ector_test_software_mask.c',
 ]
@@ -31,6 +32,8 @@ ector_suite_span_src = [
              'gl_generic', 'evas_ector_gl_span.c'),
   join_paths('..', '..', '..', 'modules', 'evas', 'engines',
              'gl_generic', 'evas_ector_gl_grad_atlas.c'),
+  join_paths('..', '..', '..', 'modules', 'evas', 'engines',
+             'gl_generic', 'evas_ector_gl_span_slots.c'),
 ]
 
 ector_suite = executable('ector_suite',

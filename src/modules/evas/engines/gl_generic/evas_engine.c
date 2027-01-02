@@ -2952,23 +2952,6 @@ eng_ector_begin(void *engine, void *surface,
    // Skip-collection is not yet implemented for the multi-collector
    // model - it would require per-collector hash storage.
 
-   // Collectors survive across passes and their Evas_GL_Textures are
-   // overwritten in place by evas_gl_span_page_upload.  If this
-   // surface already ran a pass whose draws are still queued, those
-   // uploads would land in the GL stream ahead of the draw that reads
-   // them, and the earlier pass would sample this pass's spans.
-   // Drain first.  In the normal single-pass case eng_ector_end's
-   // target_surface_set has already flushed, so this is a cheap
-   // no-op: evas_gl_common_context_flush stops at the first empty
-   // pipe.
-   if ((spd->span_collectors_fill_count > 0) ||
-       (spd->span_collectors_stroke_count > 0))
-     {
-        Evas_Engine_GL_Context *fgc =
-           gl_generic_context_find(engine, EINA_FALSE);
-        if (fgc) evas_gl_common_context_flush(fgc);
-     }
-
    // Reset counts - existing collectors are reused by the alloc cb.
    spd->span_collectors_fill_count   = 0;
    spd->span_collectors_stroke_count = 0;
@@ -3340,22 +3323,16 @@ eng_ector_end(void *engine,
                if (((Span_Collector *)stroke_arr[ci])->comp_method ==
                    EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
                  full = EINA_FALSE;
-             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0, full,
+             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0, EINA_TRUE, full,
                                     glim->tex ? glim->tex->x : 0,
                                     glim->tex ? glim->tex->y : 0,
                                     w, h);
              goto span_done;
           }
 
-        // Every collector of this pass shares one page and one
-        // upload.  On a tiled GPU the span upload cost is driven by
-        // the number of glTexSubImage2D calls, not their size.
         if (!gc->shared->span_page)
           gc->shared->span_page = evas_gl_span_page_new();
-        if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
-                                      fill_arr, fill_count,
-                                      stroke_arr, stroke_count))
-          goto span_done;
+        if (!gc->shared->span_page) goto span_done;
 
         // Collect this pass's quads and draw them in one go below,
         // without switching the pipe's target surface.  Switching it
@@ -3365,6 +3342,9 @@ eng_ector_end(void *engine,
         Span_Pipe_Params *_pass_q = NULL;
         GLfloat          *_pass_ndc = NULL;
         int               _pass_n = 0, _pass_alloc = 0;
+        // Whether the surface was already emptied for this object: the quads
+        // are drawn in several goes when the page has no room for them all.
+        Eina_Bool         cleared = EINA_FALSE;
 
         // Bump gradient atlas LRU frame counter for this render pass.
         evas_gl_span_grad_atlas_frame_begin(((Render_Engine_GL_Generic *)engine)->grad_atlas);
@@ -3461,6 +3441,7 @@ eng_ector_end(void *engine,
                   if (sc_fill || (!sc_stroke->own_fill))
                     {
                        _pass_n = 0;
+                       cleared = EINA_FALSE;
                        full = EINA_FALSE;
                     }
                   continue;
@@ -3521,6 +3502,21 @@ eng_ector_end(void *engine,
 
              // Skip gradient shapes when atlas lookup failed.
              if (fill_atlas_skip || stroke_atlas_skip) continue;
+
+             if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
+                                           sc_fill, sc_stroke))
+               {
+                  // The quads so far read the rows which are about to go.
+                  evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
+                                         !cleared, full, ox, oy, w, h);
+                  _pass_n = 0;
+                  cleared = EINA_TRUE;
+                  if (!evas_gl_span_page_restart(gc, gc->shared->span_page, h))
+                    break;
+                  if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
+                                                sc_fill, sc_stroke))
+                    continue;
+               }
 
              // Draw each spatial-split texture within this shape.
              // Most collectors have 1 texture; complex shapes that
@@ -3691,8 +3687,8 @@ eng_ector_end(void *engine,
           } // draw loop
 
         // Even with no quad left, the surface is cleared.
-        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n, full,
-                               ox, oy, w, h);
+        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
+                               !cleared, full, ox, oy, w, h);
         free(_pass_q);
         free(_pass_ndc);
      }

@@ -8,6 +8,8 @@ engine_src = files([
   'evas_ector_gl_grad_atlas.c',
   'evas_ector_gl_span.c',
   'evas_ector_gl_span_shader.c',
+  'evas_ector_gl_span_slots.h',
+  'evas_ector_gl_span_slots.c',
   join_paths('filters','gl_engine_filter.h'),
   join_paths('filters','gl_filter_blend.c'),
   join_paths('filters','gl_filter_blur.c'),

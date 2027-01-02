@@ -24,7 +24,9 @@
 // the GL path, so these are never reached.
 # define glGenTextures(n, ids)        ((void)0)
 # define glDeleteTextures(n, ids)     ((void)0)
-# define glBindTexture(t, id)         ((void)0)
+# define glBindTexture(t, id)         ((void)(id))
+# define glGetIntegerv(n, v)          ((void)0)
+# define GL_TEXTURE_BINDING_2D        0x8069
 # define glTexImage2D(...)            ((void)0)
 # define glTexSubImage2D(...)         ((void)0)
 # define glTexParameteri(...)         ((void)0)
@@ -111,6 +113,7 @@ _ensure_gl(Span_Grad_Atlas *a)
    if (a->tex) return 1;
    if (a->disabled) return 0;
 
+   GLint bound = 0;
    GLuint t = 0;
    glGenTextures(1, &t);
    if (!t)
@@ -118,6 +121,7 @@ _ensure_gl(Span_Grad_Atlas *a)
         a->disabled = EINA_TRUE;
         return 0;
      }
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
    glBindTexture(GL_TEXTURE_2D, t);
    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
                 SPAN_GRAD_ATLAS_W, SPAN_GRAD_ATLAS_H, 0,
@@ -126,6 +130,7 @@ _ensure_gl(Span_Grad_Atlas *a)
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,     GL_CLAMP_TO_EDGE);
    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,     GL_CLAMP_TO_EDGE);
+   glBindTexture(GL_TEXTURE_2D, bound);
    a->tex = t;
    return 1;
 }
@@ -274,10 +279,16 @@ _upload_row(Span_Grad_Atlas *a, int row, const uint8_t *bytes)
              p[2] =  c        & 0xFF; // B
              p[3] = (c >> 24) & 0xFF; // A
           }
+        // The context believes its own texture is bound and would draw its
+        // queued images with this one.
+        GLint bound = 0;
+
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
         glBindTexture(GL_TEXTURE_2D, a->tex);
         glTexSubImage2D(GL_TEXTURE_2D, 0,
                         0, row, SPAN_GRAD_ATLAS_W, 1,
                         GL_RGBA, GL_UNSIGNED_BYTE, staging);
+        glBindTexture(GL_TEXTURE_2D, bound);
      }
 #ifdef SPAN_GRAD_ATLAS_TEST_BUILD
 mirror_only:

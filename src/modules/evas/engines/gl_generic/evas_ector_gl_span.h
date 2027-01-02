@@ -4,7 +4,7 @@
 // callbacks replace the pixel-blending callbacks (_blend_argb,
 // _blend_gradient) and pack SW_FT_Span arrays into a row-major byte buffer
 // inside one or more Span_Texture slots.  eng_ector_begin()/eng_ector_end()
-// then upload the buffer as a GL texture and draw a quad with a span-lookup
+// then upload its rows into a page texture and draw a quad with a span-lookup
 // fragment shader.
 //
 // GL types (GLuint, etc.) are deliberately avoided here so that this header
@@ -25,6 +25,7 @@
 // need the full struct definition must include ector_software_private.h
 // themselves before including this header.
 #include "sw_ft_raster.h"
+#include "evas_ector_gl_span_slots.h"
 
 // Span_Page typedef, per-variant vertex types, SPAN_PIPE_MAX_QUADS and
 // SPAN_FILL_TYPE_*.  Single source of truth shared with gl_common (no
@@ -151,11 +152,9 @@ typedef struct _Span_Collector Span_Collector;
 // (1024x1 RGBA8) and per-pixel t-computation coefficients are passed as
 // shader uniforms.  No per-span color data is stored in the span buffer.
 //
-// The rows do not get a GPU texture of their own.  Every Span_Texture of
-// every collector in one render pass is packed into a single shared page
-// (Span_Page below) and uploaded in one call, because the span upload cost
-// on a tiled GPU is dominated by the number of glTexSubImage2D calls rather
-// than by the bytes they carry.  page_x/page_y are this texture's texel
+// The rows do not get a GPU texture of their own.  They are kept in a single
+// shared page (Span_Page below), where only those which are not already there
+// are uploaded.  page_x/page_y are this texture's texel
 // offset inside that page, and are what the shader receives as the fill or
 // stroke offset.  They are only valid after evas_gl_span_page_upload().
 struct _Span_Texture
@@ -173,7 +172,7 @@ struct _Span_Texture
    // fresh storage unit and the tail would then pad out to the next 8.  That
    // is 8 bytes per slot on an array of up to 1 + SPAN_COLLECTOR_MAX_SPLITS
    // slots, per collector, per shape.  page_y is a texel offset inside the
-   // page (pt->y plus a running row count, see evas_gl_span_page_upload) so it is
+   // page (pt->y plus that of its slot, see evas_gl_span_page_upload) so it is
    // never negative and 31 bits leaves ample headroom.
    int           page_y : 31;
    Eina_Bool     dirty : 1;   // EINA_TRUE if span data changed since last upload
@@ -186,8 +185,8 @@ struct _Span_Texture
 // Aggregates span data produced by the SW_FT_Raster into one or more
 // Span_Texture buffers ready for GPU upload.
 //
-// A single Span_Collector is created per eng_ector_begin() call and freed
-// (or cleared and reused) at eng_ector_end().
+// There is one collector for each fill and stroke drawn between
+// eng_ector_begin() and eng_ector_end().  They are kept and reused.
 struct _Span_Collector
 {
    Span_Texture  *textures;        // dynamic array of texture slots
@@ -334,37 +333,38 @@ Eina_Bool evas_gl_span_collector_supports_composite(Efl_Gfx_Vg_Composite_Method 
 // Texture management
 // ------------------------------------------------------------------
 
-// One GPU texture holding the span rows of every collector in a render pass.
+// One GPU texture holding the span rows of vector shapes.
 //
-// Owned by the engine and reused across passes, following the same
-// high-water discipline as the CPU-side buffers: it grows when a pass needs
-// more room and never shrinks.  Because it is shared, a pass overwrites the
-// previous pass's rows, which is why eng_ector_begin() drains queued draws
-// before collecting again.
+// Owned by the engine and shared by all vector objects.  Rows are kept under
+// their content and only ever appended, so that rows a queued draw reads never
+// change, and that a shape drawn again, or the same shape in another object,
+// uploads nothing.  When it is full it is emptied and starts over.
 struct _Span_Page
 {
-   void     *evas_tex;   // Evas_GL_Texture *; NULL until first upload
-   int       w, h;       // logical size currently allocated
-   uint32_t  prev_hash;  // combined hash of the last uploaded pass
+   void      *evas_tex;   // Evas_GL_Texture *; NULL until first used
+   int        w, h;       // logical size currently allocated
+   Span_Slots slots;
 };
 
 // Allocate an empty page.  No GL resource is taken until first upload.
 Span_Page *evas_gl_span_page_new(void);
 
-// Pack the span rows of every collector in @p fills and @p strokes into
-// @p page and upload them with a single glTexSubImage2D.
+// Put the rows of one shape in @p page, uploading those which are not there,
+// and set page_x/page_y of each of its Span_Texture.  Either collector may be
+// NULL.
 //
-// Each collector's Span_Texture gets its page_x/page_y assigned.  When the
-// combined content and layout match the previous pass the upload is skipped,
-// so unchanging shapes cost nothing.
-//
-// Must be called from the GL thread (i.e., inside eng_ector_end()).
+// Must be called from the GL thread.
 //
 // @param gc_ptr  Evas_Engine_GL_Context *.
-// @return EINA_TRUE when the page holds valid rows and page_x/page_y are set.
+// @return EINA_FALSE when there is no room: the caller has what is queued
+//         drawn, then calls evas_gl_span_page_restart().
 Eina_Bool evas_gl_span_page_upload(void *gc_ptr, Span_Page *page,
-                                   void **fills, int nfills,
-                                   void **strokes, int nstrokes);
+                                   Span_Collector *fill,
+                                   Span_Collector *stroke);
+
+// Forget all rows of @p page, once what was queued has read them, and make it
+// at least @p rows high.  EINA_FALSE when that is over what a texture holds.
+Eina_Bool evas_gl_span_page_restart(void *gc_ptr, Span_Page *page, int rows);
 
 // GL texture name backing @p page, or 0 if it has none yet.
 unsigned int evas_gl_span_page_tex_id(const Span_Page *page);
@@ -404,14 +404,14 @@ Eina_Bool evas_gl_span_path_usable(void);
 // object - and that flushes, which meant each object's composite quad was
 // drawn on its own instead of batching with the rest of the canvas.
 //
-// Clears (@p clear_x, @p clear_y, @p clear_w, @p clear_h) in framebuffer
-// coordinates first, to opaque white if @p full, to transparent else, then
-// draws @p n quads, grouping consecutive ones that share a program and
+// When @p clear, clears (@p clear_x, @p clear_y, @p clear_w, @p clear_h) in
+// framebuffer coordinates first, to opaque white if @p full, to transparent
+// else.  Then draws @p n quads, grouping consecutive ones that share a program and
 // bindings into single draws.  The pipe's framebuffer and viewport are
 // restored before returning; its queued contents are left untouched.
 void evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
                             const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-                            Eina_Bool full,
+                            Eina_Bool clear, Eina_Bool full,
                             int clear_x, int clear_y, int clear_w, int clear_h);
 
 // Debug helper: read a single pixel from a GL texture via a temp FBO.
