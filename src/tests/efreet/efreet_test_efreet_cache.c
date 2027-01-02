@@ -502,6 +502,32 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_words)
 }
 EFL_END_TEST
 
+/* A magic rule with a word size that can not be is ignored, with what is
+ * nested below it, and the others still work. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_words_invalid)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[50:application/x-words]\n"
+     ">0=\0\5FIRST\n"
+     ">0=\0\3BAD~3+2\n"
+     "1>3=\0\3abc\n"
+     ">0=\0\3ODD~2\n"
+     ">0=\0\4ZERO~0\n"
+     ">0=\0\4LAST\n";
+   Eina_Tmpstr *data = _magic_enter(magic, sizeof(magic) - 1);
+
+   ck_assert_str_eq(_magic_type_get(data, "FIRST...."), "application/x-words");
+   ck_assert_str_eq(_magic_type_get(data, "LAST...."), "application/x-words");
+   ck_assert_ptr_eq(_magic_type_get(data, "BADabc...."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, "ODD...."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, "ZERO...."), NULL);
+   ck_assert_ptr_eq(_magic_type_get(data, "other...."), NULL);
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
@@ -510,6 +536,7 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_mime_magic_nested);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_at_end);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_words_invalid);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
