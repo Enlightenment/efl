@@ -20,6 +20,9 @@ eet_dictionary_add(void)
    if (!ed) return NULL;
    memset(ed->hash, -1, sizeof(int) * 256);
    eina_rwlock_new(&ed->rwlock);
+#ifdef _WIN32
+   eina_lock_new(&ed->copy_lock);
+#endif
    return ed;
 }
 
@@ -30,6 +33,9 @@ eet_dictionary_free(Eet_Dictionary *ed)
 
    if (!ed) return;
    eina_rwlock_free(&ed->rwlock);
+#ifdef _WIN32
+   eina_lock_free(&ed->copy_lock);
+#endif
 
    if ((ed->all_allocated) && (ed->all))
      {
@@ -49,10 +55,18 @@ eet_dictionary_free(Eet_Dictionary *ed)
    eet_dictionary_mp_free(ed);
 }
 
+/* What is read is made by eet_dictionary_write_prepare(), that needs the write
+ * lock. A string added in between can ask for it again. */
 void
 eet_dictionary_lock_read(const Eet_Dictionary *ed)
 {
    eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   while (ed->add_hash)
+     {
+        eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
+        eet_dictionary_write_prepare((Eet_Dictionary *)ed);
+        eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+     }
 }
 
 void
@@ -200,14 +214,11 @@ eet_dictionary_string_add(Eet_Dictionary *ed,
         eina_rwlock_release(&ed->rwlock);
         return (int)(ret - 1);
      }
-   eina_rwlock_release(&ed->rwlock);
 
    // fall back - we converted/prepared the dict for writing so go to slow
    // mode - we still have a little cache for looking it up though
    hash = _eet_hash_gen_len(string, 8, &len);
    len++;
-
-   eina_rwlock_take_read(&ed->rwlock);
 
    idx = _eet_dictionary_lookup(ed, string, len, hash, &pidx);
    if (idx != -1)
@@ -219,8 +230,6 @@ eet_dictionary_string_add(Eet_Dictionary *ed,
    str = eina_stringshare_add(string);
    if (!str) goto on_error;
 
-   eina_rwlock_release(&ed->rwlock);
-   eina_rwlock_take_write(&ed->rwlock);
    if (ed->total == ed->count)
      {
         Eet_String *s;
@@ -284,8 +293,7 @@ eet_dictionary_string_get_size(Eet_Dictionary *ed,
 {
    int length;
 
-   eet_dictionary_write_prepare(ed);
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    length = eet_dictionary_string_get_size_unlocked(ed, idx);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return length;
@@ -324,8 +332,7 @@ eet_dictionary_string_get_hash(Eet_Dictionary *ed,
 {
    int hash;
 
-   eet_dictionary_write_prepare(ed);
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    hash = eet_dictionary_string_get_hash_unlocked(ed, idx);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return hash;
@@ -344,11 +351,13 @@ eet_dictionary_string_get_char_unlocked(const Eet_Dictionary *ed,
      {
 #ifdef _WIN32
         /* Windows file system could change the mmaped file when replacing a file. So we need to copy all string in memory to avoid bugs. */
+        eina_lock_take((Eina_Lock *)&ed->copy_lock);
         if (!(ed->all_allocated[idx >> 3] & (1 << (idx & 0x7))))
           {
              ed->all[idx].str = eina_stringshare_add(ed->all[idx].str);
              ed->all_allocated[idx >> 3] |= (1 << (idx & 0x7));
           }
+        eina_lock_release((Eina_Lock *)&ed->copy_lock);
 #endif /* ifdef _WIN32 */
         s = ed->all[idx].str;
      }
@@ -362,8 +371,7 @@ eet_dictionary_string_get_char(Eet_Dictionary *ed,
 {
    const char *s = NULL;
 
-   eet_dictionary_write_prepare(ed);
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    s = eet_dictionary_string_get_char_unlocked(ed, idx);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return s;
@@ -449,7 +457,7 @@ eet_dictionary_string_get_float_unlocked(const Eet_Dictionary *ed,
 
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   str = ed->all[idx].str;
+   str = eet_dictionary_string_get_char_unlocked(ed, idx);
    if (_eet_dictionary_string_get_float_cache(str, ed->all[idx].len, result))
      return EINA_TRUE;
    if (!eina_convert_atod(str, ed->all[idx].len, &mantisse, &exponent))
@@ -465,7 +473,7 @@ eet_dictionary_string_get_float(const Eet_Dictionary *ed,
 {
    Eina_Bool ret;
 
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    ret = eet_dictionary_string_get_float_unlocked(ed, idx, result);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return ret;
@@ -482,7 +490,7 @@ eet_dictionary_string_get_double_unlocked(const Eet_Dictionary *ed,
 
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   str = ed->all[idx].str;
+   str = eet_dictionary_string_get_char_unlocked(ed, idx);
    if (_eet_dictionary_string_get_double_cache(str, ed->all[idx].len, result))
      return EINA_TRUE;
    if (!eina_convert_atod(str, ed->all[idx].len, &mantisse, &exponent))
@@ -498,7 +506,7 @@ eet_dictionary_string_get_double(const Eet_Dictionary *ed,
 {
    Eina_Bool ret;
 
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    ret = eet_dictionary_string_get_double_unlocked(ed, idx, result);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return ret;
@@ -511,7 +519,8 @@ eet_dictionary_string_get_fp_unlocked(const Eet_Dictionary *ed,
 {
    if (!_eet_dictionary_test_unlocked(ed, idx, result)) return EINA_FALSE;
 
-   return eina_convert_atofp(ed->all[idx].str, ed->all[idx].len, result);
+   return eina_convert_atofp(eet_dictionary_string_get_char_unlocked(ed, idx),
+                             ed->all[idx].len, result);
 }
 
 Eina_Bool
@@ -521,7 +530,7 @@ eet_dictionary_string_get_fp(const Eet_Dictionary *ed,
 {
    Eina_Bool ret;
 
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    ret = eet_dictionary_string_get_fp_unlocked(ed, idx, result);
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return ret;
@@ -535,12 +544,14 @@ eet_dictionary_string_check(Eet_Dictionary *ed,
 
    if ((!ed) || (!string)) return 0;
 
-   eet_dictionary_write_prepare(ed);
-   eina_rwlock_take_read((Eina_RWLock *)&ed->rwlock);
+   eet_dictionary_lock_read(ed);
    if ((ed->start <= string) && (string < ed->end)) res = 1;
 
    if (!res)
      {
+#ifdef _WIN32
+        eina_lock_take(&ed->copy_lock);
+#endif
         for (i = 0; i < ed->count; i++)
           {
              if ((ed->all_allocated[i >> 3] & (1 << (i & 0x7))) && ed->all[i].str == string)
@@ -549,6 +560,9 @@ eet_dictionary_string_check(Eet_Dictionary *ed,
                   break;
                }
           }
+#ifdef _WIN32
+        eina_lock_release(&ed->copy_lock);
+#endif
      }
    eina_rwlock_release((Eina_RWLock *)&ed->rwlock);
    return res;

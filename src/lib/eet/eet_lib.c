@@ -332,6 +332,7 @@ eet_flush2(Eet_File *ef, Eina_Bool sync)
    int num;
    int i;
    int j;
+   Eina_Bool dictionary_locked = EINA_FALSE;
    unsigned char zeros[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 
    if (eet_check_pointer(ef))
@@ -383,7 +384,9 @@ eet_flush2(Eet_File *ef, Eina_Bool sync)
      }
    if (ef->ed)
      {
-        eet_dictionary_write_prepare(ef->ed);
+        /* Until all of it is written, as others can add strings to it */
+        eet_dictionary_lock_read(ef->ed);
+        dictionary_locked = EINA_TRUE;
         num_dictionary_entries = ef->ed->count;
 
         for (i = 0; i < num_dictionary_entries; ++i)
@@ -492,6 +495,8 @@ eet_flush2(Eet_File *ef, Eina_Bool sync)
           if (fwrite(ef->ed->all[j].str, ef->ed->all[j].len, 1, fp) != 1)
             goto write_error;
        }
+   if (dictionary_locked) eet_dictionary_unlock(ef->ed);
+   dictionary_locked = EINA_FALSE;
 
    if (data_pad > 0)
      {
@@ -542,6 +547,7 @@ eet_flush2(Eet_File *ef, Eina_Bool sync)
    return EET_ERROR_NONE;
 
 write_error:
+   if (dictionary_locked) eet_dictionary_unlock(ef->ed);
    if (ferror(fp))
      {
         ERR("Error during write on '%s'.", ef->path);
@@ -687,12 +693,10 @@ eet_sync(Eet_File *ef)
        (ef->mode != EET_FILE_MODE_READ_WRITE))
      return EET_ERROR_NOT_WRITABLE;
 
-   if (!ef->writes_pending)
-     return EET_ERROR_NONE;
-
    LOCK_FILE(ef);
 
-   ret = eet_flush2(ef, EINA_FALSE);
+   if (ef->writes_pending) ret = eet_flush2(ef, EINA_FALSE);
+   else ret = EET_ERROR_NONE;
 
    UNLOCK_FILE(ef);
    return ret;
@@ -710,12 +714,10 @@ eet_sync_sync(Eet_File *ef)
        (ef->mode != EET_FILE_MODE_READ_WRITE))
      return EET_ERROR_NOT_WRITABLE;
 
-   if (!ef->writes_pending)
-     return EET_ERROR_NONE;
-
    LOCK_FILE(ef);
 
-   ret = eet_flush2(ef, EINA_TRUE);
+   if (ef->writes_pending) ret = eet_flush2(ef, EINA_TRUE);
+   else ret = EET_ERROR_NONE;
 
    UNLOCK_FILE(ef);
    return ret;

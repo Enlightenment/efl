@@ -24,6 +24,9 @@ struct _Eet_Dictionary
    const char    *end;
 
    Eina_RWLock    rwlock;
+#ifdef _WIN32
+   Eina_Lock      copy_lock; /* for the strings that get copied, as readers do it */
+#endif
 
    int         size;
    int         offset;
