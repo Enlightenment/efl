@@ -3002,6 +3002,194 @@ EFL_START_TEST(ecore_test_fork_reset_in_loop_callback)
    _fork_reset_run();
 }
 EFL_END_TEST
+
+static int _fork_batch_fds[2];
+static pid_t _fork_batch_pid = 0;
+static pthread_t _fork_batch_threads[2];
+static int _fork_batch_threads_count = 0;
+static int _fork_batch_done = 0;
+static int _fork_batch_behind_ran = 0;
+#ifdef __linux__
+static int _fork_batch_tid = 0;
+#endif
+
+/* Each poster tells its thread id, posts its calls and waits for the main
+ * loop: it sleeps nowhere before its calls are queued. */
+static void
+_fork_batch_poster_started(void)
+{
+#ifdef __linux__
+   __atomic_store_n(&_fork_batch_tid, (int)syscall(SYS_gettid),
+                    __ATOMIC_RELEASE);
+#endif
+}
+
+/* Starts a poster and returns once it waits: its calls are then queued, and
+ * the loop, held here, runs them in one batch. */
+static void
+_fork_batch_poster_start(void *(*poster)(void *))
+{
+#ifdef __linux__
+   int tid;
+
+   __atomic_store_n(&_fork_batch_tid, 0, __ATOMIC_RELEASE);
+#endif
+   ck_assert_int_eq(pthread_create(&_fork_batch_threads
+                                   [_fork_batch_threads_count++],
+                                   NULL, poster, NULL), 0);
+#ifdef __linux__
+   while (!(tid = __atomic_load_n(&_fork_batch_tid, __ATOMIC_ACQUIRE)))
+     {
+        usleep(100);
+     }
+   ck_assert(efl_test_thread_sleep_wait(tid));
+#else
+   usleep(100000);
+#endif
+}
+
+static Eina_Bool
+_fork_batch_child_alive(void *data EINA_UNUSED)
+{
+   _fork_child_verdict(__atomic_load_n(&_fork_batch_behind_ran,
+                                       __ATOMIC_ACQUIRE));
+   return ECORE_CALLBACK_CANCEL;
+}
+
+static void
+_fork_batch_fork(void *data EINA_UNUSED)
+{
+   _fork_batch_pid = fork();
+   if (_fork_batch_pid == 0)
+     {
+        ecore_fork_reset();
+        close(_fork_batch_fds[0]);
+        _fork_child.fd = _fork_batch_fds[1];
+        ecore_timer_add(0.01, _fork_batch_child_alive, NULL);
+        ecore_timer_add(2.0, _fork_child_gave_up, NULL);
+     }
+}
+
+static void
+_fork_batch_behind(void *data EINA_UNUSED)
+{
+   __atomic_store_n(&_fork_batch_behind_ran, 1, __ATOMIC_RELEASE);
+}
+
+static void
+_fork_batch_main_loop_take(void)
+{
+   ecore_thread_main_loop_begin();
+   ecore_thread_main_loop_end();
+   __atomic_add_fetch(&_fork_batch_done, 1, __ATOMIC_RELEASE);
+}
+
+/* Runs the loop until the threads that busy starts are done with their calls,
+ * one of which forks, and gets the verdict of the child. */
+static Eina_Bool
+_fork_batch_run(Ecore_Task_Cb busy, int threads)
+{
+   double end = ecore_time_get() + 5.0;
+   Eina_Bool ok;
+   int i;
+
+   _fork_child = (Fork_Child){ -1, EINA_FALSE, EINA_FALSE, EINA_FALSE };
+   _fork_batch_pid = 0;
+   _fork_batch_threads_count = 0;
+   __atomic_store_n(&_fork_batch_done, 0, __ATOMIC_RELEASE);
+   __atomic_store_n(&_fork_batch_behind_ran, 0, __ATOMIC_RELEASE);
+   ck_assert_int_eq(pipe(_fork_batch_fds), 0);
+   fcntl(_fork_batch_fds[0], F_SETFL, O_NONBLOCK);
+   ck_assert(!!ecore_timer_add(0.0, busy, NULL));
+   while ((__atomic_load_n(&_fork_batch_done, __ATOMIC_ACQUIRE) < threads) &&
+          (ecore_time_get() < end))
+     {
+        ecore_main_loop_iterate();
+        if (_fork_child.fd >= 0) ecore_main_loop_begin();
+     }
+   for (i = 0; i < _fork_batch_threads_count; i++)
+     {
+        pthread_join(_fork_batch_threads[i], NULL);
+     }
+   ck_assert_int_gt(_fork_batch_pid, 0);
+   close(_fork_batch_fds[1]);
+   ok = efl_test_fork_verdict_read(_fork_batch_fds[0]);
+   close(_fork_batch_fds[0]);
+   if (!ok) kill(_fork_batch_pid, SIGKILL);
+   waitpid(_fork_batch_pid, NULL, 0);
+   return ok;
+}
+
+static void *
+_fork_batch_async_poster(void *data EINA_UNUSED)
+{
+   _fork_batch_poster_started();
+   ecore_main_loop_thread_safe_call_async(_fork_batch_fork, NULL);
+   ecore_main_loop_thread_safe_call_async(_fork_batch_behind, NULL);
+   _fork_batch_main_loop_take();
+   return NULL;
+}
+
+static Eina_Bool
+_fork_batch_async(void *data EINA_UNUSED)
+{
+   _fork_batch_poster_start(_fork_batch_async_poster);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* A thread posts a call that forks and, right behind it, another call and a
+ * request for the main loop: all are in the batch of calls the loop is
+ * running when it forks. The child has no thread that waits for the main
+ * loop: it must run the call, and not wait for that thread. */
+EFL_START_TEST(ecore_test_fork_reset_drops_waiting_calls_of_batch)
+{
+   ck_assert_msg(_fork_batch_run(_fork_batch_async, 1),
+                 "the child did not run on with the calls of its batch");
+}
+EFL_END_TEST
+
+static void *
+_fork_batch_sync_call(void *data)
+{
+   _fork_batch_fork(NULL);
+   return data;
+}
+
+static void *
+_fork_batch_sync_poster(void *data EINA_UNUSED)
+{
+   _fork_batch_poster_started();
+   ecore_main_loop_thread_safe_call_sync(_fork_batch_sync_call, NULL);
+   __atomic_add_fetch(&_fork_batch_done, 1, __ATOMIC_RELEASE);
+   return NULL;
+}
+
+static void *
+_fork_batch_behind_poster(void *data EINA_UNUSED)
+{
+   _fork_batch_poster_started();
+   ecore_main_loop_thread_safe_call_async(_fork_batch_behind, NULL);
+   _fork_batch_main_loop_take();
+   return NULL;
+}
+
+static Eina_Bool
+_fork_batch_sync(void *data EINA_UNUSED)
+{
+   _fork_batch_poster_start(_fork_batch_sync_poster);
+   _fork_batch_poster_start(_fork_batch_behind_poster);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* The same, with a sync call that forks: its thread is not in the child
+ * either, but it is the call the flush is running, which goes on with it.
+ * Dropping it like the others would skip the call behind it. */
+EFL_START_TEST(ecore_test_fork_reset_in_sync_call)
+{
+   ck_assert_msg(_fork_batch_run(_fork_batch_sync, 2),
+                 "the child did not run the call behind the sync call");
+}
+EFL_END_TEST
 #endif
 
 #ifndef _WIN32
@@ -3073,6 +3261,8 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_fork_reset_keeps_parent_wakeups);
    tcase_add_test(tc, ecore_test_fork_reset_keeps_ready_handlers);
    tcase_add_test(tc, ecore_test_fork_reset_in_loop_callback);
+   tcase_add_test(tc, ecore_test_fork_reset_drops_waiting_calls_of_batch);
+   tcase_add_test(tc, ecore_test_fork_reset_in_sync_call);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

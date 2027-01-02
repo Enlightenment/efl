@@ -101,6 +101,15 @@ static void _thread_callback(void        *data,
                              void        *buffer,
                              unsigned int nbyte);
 static Eina_List *_thread_cb = NULL;
+/* The calls a flush of _thread_cb is running, the innermost first: a call
+ * can run the loop, and so another flush. */
+typedef struct _Ecore_Flush_Batch Ecore_Flush_Batch;
+struct _Ecore_Flush_Batch
+{
+   Eina_List         *calls;
+   Ecore_Flush_Batch *outer;
+};
+static Ecore_Flush_Batch *_thread_flush_batch = NULL;
 static Ecore_Pipe *_thread_call = NULL;
 static Eina_Lock _thread_safety;
 static const int wakeup = 42;
@@ -570,9 +579,37 @@ ecore_fork_reset_callback_del(Ecore_Cb func, const void *data)
    return EINA_FALSE;
 }
 
+/* Drops from calls the ones that wait for a thread of the parent, but for
+ * running, the call that is being run. If something is suspended, the main
+ * loop is blocked until the thread calls ecore_thread_main_loop_end(); if
+ * something tries to join a thread as a callback, the thread is not there to
+ * be joined. The caller of a sync call is not in the child either: nobody
+ * waits for the result. The async calls stay: they were posted before the
+ * fork, and the child runs them like the parent does, as it does for the ones
+ * still queued. */
+static Eina_List *
+_ecore_thread_calls_without_waiters(Eina_List *calls, Ecore_Safe_Call *running)
+{
+   Eina_List *l, *ln;
+   Ecore_Safe_Call *call;
+
+   EINA_LIST_FOREACH_SAFE(calls, l, ln, call)
+     {
+        if (call == running) continue;
+        if (call->suspend || call->sync ||
+            (call->cb.async == (Ecore_Cb)&_ecore_thread_join))
+          {
+             calls = eina_list_remove_list(calls, l);
+             free(call);
+          }
+     }
+   return calls;
+}
+
 EAPI void
 ecore_fork_reset(void)
 {
+   Ecore_Flush_Batch *batch;
    Eina_List *l, *ln, *last;
    Ecore_Fork_Cb *fcb;
 
@@ -591,26 +628,18 @@ ecore_fork_reset(void)
 
    ecore_pipe_del(_thread_call);
    _thread_call = ecore_pipe_add(_thread_callback, NULL);
-   /* If there was something in the pipe, trigger a wakeup again */
-   if (_thread_cb)
+   _thread_cb = _ecore_thread_calls_without_waiters(_thread_cb, NULL);
+   /* The calls of the flushes the fork was made in, that come after the call
+    * each of them is running, are in the same case as the queued ones. The
+    * call a flush is running is the first of its list, and stays: the flush
+    * goes on with it when the callback returns. */
+   for (batch = _thread_flush_batch; batch; batch = batch->outer)
      {
-        Ecore_Safe_Call *call;
-
-        EINA_LIST_FOREACH_SAFE(_thread_cb, l, ln, call)
-          {
-             //if something is supsend, then the mainloop will be blocked until until thread is calling ecore_thread_main_loop_end()
-             //if something tries to join a thread as callback, ensure that we remove this
-             /* the caller of a sync call is not in the child: its lock may be
-              * held, and nobody waits for the result */
-             if (call->suspend || call->sync ||
-                 (call->cb.async == (Ecore_Cb)&_ecore_thread_join))
-               {
-                  _thread_cb = eina_list_remove_list(_thread_cb, l);
-                  free(call);
-               }
-          }
-        if (_thread_cb) ecore_pipe_write(_thread_call, &wakeup, sizeof (int));
+        batch->calls = _ecore_thread_calls_without_waiters
+           (batch->calls, eina_list_data_get(batch->calls));
      }
+   /* If there was something in the pipe, trigger a wakeup again */
+   if (_thread_cb) ecore_pipe_write(_thread_call, &wakeup, sizeof (int));
 
    eina_lock_release(&_thread_safety);
 
@@ -1096,15 +1125,17 @@ _thread_safe_cleanup(void *data)
 void
 _ecore_main_call_flush(void)
 {
+   Ecore_Flush_Batch batch;
    Ecore_Safe_Call *call;
-   Eina_List *callback;
 
    eina_lock_take(&_thread_safety);
-   callback = _thread_cb;
+   batch.calls = _thread_cb;
    _thread_cb = NULL;
    eina_lock_release(&_thread_safety);
 
-   EINA_LIST_FREE(callback, call)
+   batch.outer = _thread_flush_batch;
+   _thread_flush_batch = &batch;
+   EINA_LIST_FREE(batch.calls, call)
      {
         if (call->suspend)
           {
@@ -1145,6 +1176,7 @@ _ecore_main_call_flush(void)
              free(call);
           }
      }
+   _thread_flush_batch = batch.outer;
 }
 
 static void
