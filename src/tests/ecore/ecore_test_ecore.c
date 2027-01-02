@@ -1432,6 +1432,195 @@ EFL_START_TEST(ecore_test_ecore_thread_safe_call_sync_fork_reset)
 }
 EFL_END_TEST
 
+static int _retry_flush_stop = 0;
+static int _retry_flush_posted = 0;
+static int _retry_flush_cancels = 0;
+static struct rlimit _retry_flush_rlimit;
+static Eina_Bool _retry_flush_feedback;
+static Eina_Bool _retry_flush_returned;
+static Eina_Bool _retry_flush_ended_early;
+static Eina_Bool _retry_flush_second_ended;
+static int _retry_flush_ends;
+static Ecore_Thread *_retry_flush_ended_job;
+
+typedef enum
+{
+   RETRY_FLUSH_READY,
+   RETRY_FLUSH_SKIP,
+   RETRY_FLUSH_ERROR
+} Retry_Flush_State;
+
+static void _retry_flush_call(void *data);
+
+static void *
+_retry_flush_poster(void *data EINA_UNUSED)
+{
+   int i;
+
+   for (i = 0; (i < 50000) && !__atomic_load_n(&_retry_flush_stop, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(100);
+     }
+   ecore_main_loop_thread_safe_call_async(_retry_flush_call, NULL);
+   __atomic_store_n(&_retry_flush_posted, 1, __ATOMIC_RELEASE);
+   return NULL;
+}
+
+static void *
+_retry_flush_noop_thread(void *data EINA_UNUSED)
+{
+   return NULL;
+}
+
+/* Starts a thread that posts _retry_flush_call() to the main loop once released, then
+ * forbids new threads. Root and CAP_SYS_RESOURCE are not bound by the limit:
+ * then no thread creation fails, and the test is skipped. */
+static Retry_Flush_State
+_retry_flush_limit(pthread_t *poster)
+{
+   Retry_Flush_State state = RETRY_FLUSH_ERROR;
+   struct rlimit none;
+   pthread_t probe;
+
+   _retry_flush_stop = 0;
+   _retry_flush_posted = 0;
+   _retry_flush_cancels = 0;
+   if (pthread_create(poster, NULL, _retry_flush_poster, NULL) != 0)
+     return RETRY_FLUSH_ERROR;
+   if (getrlimit(RLIMIT_NPROC, &_retry_flush_rlimit) == 0)
+     {
+        none = _retry_flush_rlimit;
+        none.rlim_cur = 1;
+        if (setrlimit(RLIMIT_NPROC, &none) == 0)
+          {
+             if (pthread_create(&probe, NULL, _retry_flush_noop_thread, NULL) == 0)
+               {
+                  pthread_join(probe, NULL);
+                  setrlimit(RLIMIT_NPROC, &_retry_flush_rlimit);
+                  state = RETRY_FLUSH_SKIP;
+               }
+             else state = RETRY_FLUSH_READY;
+          }
+     }
+   if (state != RETRY_FLUSH_READY)
+     {
+        __atomic_store_n(&_retry_flush_stop, 1, __ATOMIC_RELEASE);
+        pthread_join(*poster, NULL);
+     }
+   return state;
+}
+
+/* Releases the poster, and waits (3 s at most) for its call to be posted. */
+static Eina_Bool
+_retry_flush_post(void)
+{
+   int i;
+
+   __atomic_store_n(&_retry_flush_stop, 1, __ATOMIC_RELEASE);
+   for (i = 0; (i < 30000) && !__atomic_load_n(&_retry_flush_posted, __ATOMIC_ACQUIRE); i++)
+     {
+        usleep(100);
+     }
+   return __atomic_load_n(&_retry_flush_posted, __ATOMIC_ACQUIRE);
+}
+
+static void
+_retry_flush_cancel(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _retry_flush_cancels++;
+}
+
+static void
+_retry_flush_job_end(void *data EINA_UNUSED, Ecore_Thread *thread)
+{
+   if (!_retry_flush_returned) _retry_flush_ended_early = EINA_TRUE;
+   _retry_flush_ended_job = thread;
+   _retry_flush_ends++;
+}
+
+static void
+_retry_flush_second_end(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
+{
+   _retry_flush_second_ended = EINA_TRUE;
+}
+
+static Ecore_Thread *
+_retry_flush_job_run(Ecore_Thread_Cb func_end)
+{
+   if (_retry_flush_feedback)
+     return ecore_thread_feedback_run(_thread_noop, NULL, func_end,
+                                      _retry_flush_cancel, NULL, EINA_FALSE);
+   return ecore_thread_run(_thread_noop, func_end, _retry_flush_cancel, NULL);
+}
+
+/* Lets threads be made again and starts a second job, whose worker would take
+ * the first one before it if it could, then runs the loop until the second
+ * job has ended. */
+static void
+_retry_flush_call(void *data EINA_UNUSED)
+{
+   double end = ecore_time_get() + 3.0;
+
+   setrlimit(RLIMIT_NPROC, &_retry_flush_rlimit);
+   if (!_retry_flush_job_run(_retry_flush_second_end)) return;
+   while (!_retry_flush_second_ended && (ecore_time_get() < end))
+     {
+        ecore_main_loop_iterate();
+        usleep(100);
+     }
+}
+
+/* When no thread can be created, the calls waiting for the main loop run,
+ * and a callback may start a job and run the loop. The job that waits for its
+ * thread must not be run, ended and freed before its handle is returned. */
+EFL_START_TEST(ecore_test_ecore_thread_run_retry_flush)
+{
+   pthread_t thread;
+   int feedback;
+
+   for (feedback = 0; feedback < 2; feedback++)
+     {
+        Retry_Flush_State state;
+        Ecore_Thread *job = NULL;
+        Eina_Bool posted;
+        double end;
+
+        _retry_flush_feedback = feedback;
+        _retry_flush_returned = EINA_FALSE;
+        _retry_flush_ended_early = EINA_FALSE;
+        _retry_flush_second_ended = EINA_FALSE;
+        _retry_flush_ends = 0;
+        state = _retry_flush_limit(&thread);
+        if (state == RETRY_FLUSH_SKIP)
+          {
+             fprintf(stderr, "thread_run_retry_flush: skipped, RLIMIT_NPROC is not enforced\n");
+             return;
+          }
+        ck_assert_int_eq(state, RETRY_FLUSH_READY);
+        posted = _retry_flush_post();
+        if (posted) job = _retry_flush_job_run(_retry_flush_job_end);
+        _retry_flush_returned = EINA_TRUE;
+        setrlimit(RLIMIT_NPROC, &_retry_flush_rlimit);
+        pthread_join(thread, NULL);
+        ck_assert(posted);
+        ck_assert_msg(_retry_flush_second_ended, "the flush did not run");
+        ck_assert_msg(!_retry_flush_ended_early,
+                      "the job ended before its handle was returned");
+        ck_assert_ptr_nonnull(job);
+        end = ecore_time_get() + 3.0;
+        while ((!_retry_flush_ends || ecore_thread_active_get()) &&
+               (ecore_time_get() < end))
+          {
+             ecore_main_loop_iterate();
+             usleep(100);
+          }
+        ck_assert_int_eq(_retry_flush_ends, 1);
+        ck_assert_ptr_eq(_retry_flush_ended_job, job);
+        ck_assert_int_eq(_retry_flush_cancels, 0);
+     }
+}
+EFL_END_TEST
+
 #ifdef __GLIBC__
 /* Runs scenario in a child that has no Ecore_Thread worker yet, and tells
  * whether it returned EINA_TRUE within timeout seconds. */
@@ -3258,6 +3447,7 @@ void ecore_test_ecore(TCase *tc)
 #  endif
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_stuck_cancels_queued);
 # endif
+   tcase_add_test(tc, ecore_test_ecore_thread_run_retry_flush);
    tcase_add_test(tc, ecore_test_fork_reset_keeps_parent_wakeups);
    tcase_add_test(tc, ecore_test_fork_reset_keeps_ready_handlers);
    tcase_add_test(tc, ecore_test_fork_reset_in_loop_callback);

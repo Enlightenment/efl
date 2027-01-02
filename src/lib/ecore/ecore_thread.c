@@ -901,16 +901,26 @@ retry:
         eina_threads_shutdown();
         return (Ecore_Thread *)work;
      }
-   /* Join the workers that left and try again. The lock is let go: the
-    * joins and the callbacks of the user take it. A worker could then take
-    * the job and have its end run by this flush, freeing it under the
-    * caller: only flush when none is left. */
+   /* Join the workers that left and try again, when none is left to take
+    * the job. The lock is let go: the joins and the callbacks of the user
+    * take it, and the callbacks may use Ecore_Thread. The job is out of its
+    * list meanwhile: a worker they start could take it and have its end run
+    * by a flush of theirs, freeing it before the handle is returned. */
    if (!tried && (_ecore_thread_count == 0))
      {
+        _ecore_pending_job_threads = eina_list_remove(_ecore_pending_job_threads, work);
         SLKU(_ecore_pending_job_threads_mutex);
         _ecore_main_call_flush();
         SLKL(_ecore_pending_job_threads_mutex);
+        _ecore_pending_job_threads = eina_list_append(_ecore_pending_job_threads, work);
         tried = EINA_TRUE;
+        /* The callbacks may have started threads. */
+        if (_ecore_thread_count >= _ecore_thread_count_max)
+          {
+             SLKU(_ecore_pending_job_threads_mutex);
+             eina_threads_shutdown();
+             return (Ecore_Thread *)work;
+          }
         goto retry;
      }
 
@@ -1212,10 +1222,25 @@ retry:
      }
    if (!tried && (_ecore_thread_count == 0))
      {
+        /* The callbacks of the flush may use Ecore_Thread. The job is out
+         * of its list meanwhile: a worker that took it could end it, and a
+         * flush run by a callback would free it before the handle is
+         * returned. */
+        _ecore_pending_job_threads_feedback = eina_list_remove(_ecore_pending_job_threads_feedback,
+                                                               worker);
         SLKU(_ecore_pending_job_threads_mutex);
         _ecore_main_call_flush();
         SLKL(_ecore_pending_job_threads_mutex);
+        _ecore_pending_job_threads_feedback = eina_list_append(_ecore_pending_job_threads_feedback,
+                                                               worker);
         tried = EINA_TRUE;
+        /* The callbacks may have started threads. */
+        if (_ecore_thread_count >= _ecore_thread_count_max)
+          {
+             SLKU(_ecore_pending_job_threads_mutex);
+             eina_threads_shutdown();
+             return (Ecore_Thread *)worker;
+          }
         goto retry;
      }
    SLKU(_ecore_pending_job_threads_mutex);
