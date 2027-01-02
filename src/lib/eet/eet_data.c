@@ -544,7 +544,11 @@ static const Eet_Data_Group_Type_Codec eet_group_codec[] =
    { eet_data_get_unknown, eet_data_put_unknown }
 };
 
-static int _eet_data_words_bigendian = -1;
+#ifdef WORDS_BIGENDIAN
+static const Eina_Bool _eet_data_words_bigendian = EINA_TRUE;
+#else
+static const Eina_Bool _eet_data_words_bigendian = EINA_FALSE;
+#endif
 
 /*---*/
 
@@ -2886,17 +2890,6 @@ _eet_data_dump_encode(int             parent_type,
    int child_type;
    Eet_Node *n;
 
-   if (_eet_data_words_bigendian == -1)
-     {
-        unsigned long int v;
-
-        v = eina_htonl(0x12345678);
-        if (v == 0x12345678)
-          _eet_data_words_bigendian = 1;
-        else
-          _eet_data_words_bigendian = 0;
-     }
-
    if (!node)
      return NULL;
 
@@ -3580,17 +3573,6 @@ _eet_data_descriptor_decode(Eet_Free_Context     *context,
    Eina_Bool need_free = EINA_FALSE;
 
    if (ed) eet_dictionary_write_prepare_unlocked((Eet_Dictionary *)ed);
-
-   if (_eet_data_words_bigendian == -1)
-     {
-        unsigned long int v;
-
-        v = eina_htonl(0x12345678);
-        if (v == 0x12345678)
-          _eet_data_words_bigendian = 1;
-        else
-          _eet_data_words_bigendian = 0;
-     }
 
    if (edd)
      {
@@ -5286,17 +5268,6 @@ _eet_data_descriptor_encode(Eet_Dictionary      *ed,
    void *cdata;
    int csize;
    int i;
-
-   if (_eet_data_words_bigendian == -1)
-     {
-        unsigned long int v;
-
-        v = eina_htonl(0x12345678);
-        if (v == 0x12345678)
-          _eet_data_words_bigendian = 1;
-        else
-          _eet_data_words_bigendian = 0;
-     }
 
    ds = eet_data_stream_new();
    for (i = 0; i < edd->elements.num; i++)
