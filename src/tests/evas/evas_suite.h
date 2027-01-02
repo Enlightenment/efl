@@ -30,6 +30,7 @@ void efl_test_canvas_animation(TCase *tc);
 void evas_test_map(TCase *tc);
 void evas_test_premul(TCase *tc);
 void evas_test_render_async(TCase *tc);
+void evas_test_fork(TCase *tc);
 void evas_test_scalecache(TCase *tc);
 #ifdef HAVE_NATIVE_ORIENT_TEST
 void evas_test_native_orient(TCase *tc);

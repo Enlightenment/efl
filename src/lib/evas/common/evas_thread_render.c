@@ -1,6 +1,7 @@
 #include "evas_common_private.h"
 
 #include "Ecore.h"
+#include <software/Ector_Software.h>
 #include <assert.h>
 
 static Eina_Thread evas_thread_worker;
@@ -193,6 +194,8 @@ out:
 static void
 evas_thread_fork_reset(void *data EINA_UNUSED)
 {
+   ector_software_fork_reset();
+
    if (!eina_lock_new(&evas_thread_exited_lock))
      {
         CRI("Could not create exit thread lock (%m)");

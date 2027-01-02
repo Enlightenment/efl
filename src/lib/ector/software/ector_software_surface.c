@@ -28,6 +28,21 @@ static Ector_Software_Thread *ths = NULL;
 static Eina_Thread_Queue *render_queue = NULL;
 static Ector_Software_Thread render_thread;
 
+/* Without its threads, a child does as a machine with a single cpu does, and
+ * ector_software_wait() runs each task itself, the pending ones included; one
+ * a thread of the parent had already run finds its data made. The threads of the parent and their queues are leaked, as a queue may hold the
+ * lock of a thread that is gone. */
+ECTOR_API void
+ector_software_fork_reset(void)
+{
+   if (!ths) return;
+   cpu_core = 0;
+   ths = NULL;
+   render_queue = NULL;
+   render_thread.queue = NULL;
+   ector_software_thread_init(&render_thread);
+}
+
 static void *
 _prepare_process(void *data, Eina_Thread t)
 {

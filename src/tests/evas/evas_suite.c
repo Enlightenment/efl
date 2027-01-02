@@ -35,6 +35,7 @@ static const Efl_Test_Case etc[] = {
   { "Map", evas_test_map },
   { "Premul", evas_test_premul },
   { "Render Async", evas_test_render_async },
+  { "Fork", evas_test_fork },
   { "Scale Cache", evas_test_scalecache },
   { "VG", evas_test_vg },
 #ifdef HAVE_NATIVE_ORIENT_TEST

@@ -18,4 +18,8 @@
 
 #endif
 
+/* Internal, for evas: to call in the child of a fork, which does not have the
+ * threads that prepare the shapes. */
+ECTOR_API void ector_software_fork_reset(void);
+
 #endif
