@@ -892,9 +892,8 @@ _numbers_read(void *data, Eina_Thread tid EINA_UNUSED)
 
 /* Several threads decode the numbers of one open file at once, which only
  * holds its dictionary for reading. Each round opens the file anew, so that
- * whatever a first read could leave in the dictionary is raced on. A
- * descriptor builds its tables on first use: each thread has its own, so
- * that only the file is shared. */
+ * whatever a first read could leave in the dictionary is raced on. Each thread
+ * has its own descriptor, so that only the file is shared. */
 EFL_START_TEST(eet_test_data_number_decode_threads)
 {
    Eet_Test_Numbers_Reader readers[NUMBER_THREADS];
@@ -1208,6 +1207,245 @@ EFL_START_TEST(eet_test_data_number_from_strings_no_dictionary)
 }
 EFL_END_TEST
 
+#define SHARED_THREADS 4
+#define SHARED_STRINGS 12
+#define SHARED_DECODE_ROUNDS 5000
+
+typedef struct _Eet_Test_Shared Eet_Test_Shared;
+struct _Eet_Test_Shared
+{
+   char *strings[SHARED_STRINGS];
+};
+
+typedef struct _Eet_Test_Shared_Run Eet_Test_Shared_Run;
+struct _Eet_Test_Shared_Run
+{
+   Eina_Barrier         barrier;
+   Eet_Data_Descriptor *edd;
+   void                *blob;
+   int                  size;
+   int                  bad;
+};
+
+static Eet_Data_Descriptor *
+_shared_descriptor_new(int count)
+{
+   static const char *names[SHARED_STRINGS] = {
+      "alpha", "beta", "gamma", "delta", "epsilon", "zeta",
+      "eta", "theta", "iota", "kappa", "lambda", "mu"
+   };
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd;
+   int i;
+
+   EET_EINA_FILE_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Shared);
+   edd = eet_data_descriptor_file_new(&eddc);
+   ck_assert_ptr_ne(edd, NULL);
+   for (i = 0; i < count; i++)
+     eet_data_descriptor_element_add(edd, names[i], EET_T_STRING, EET_G_UNKNOWN,
+                                     i * sizeof(char *), 0, NULL, NULL);
+   return edd;
+}
+
+static void
+_shared_fill(Eet_Test_Shared *shared, char buf[SHARED_STRINGS][32], int round)
+{
+   int i;
+
+   for (i = 0; i < SHARED_STRINGS; i++)
+     {
+        snprintf(buf[i], sizeof(buf[i]), "string %d of %d", i, round);
+        shared->strings[i] = buf[i];
+     }
+}
+
+static Eina_Bool
+_shared_check(const Eet_Test_Shared *shared, int round)
+{
+   char buf[SHARED_STRINGS][32];
+   Eet_Test_Shared wanted;
+   int i;
+
+   if (!shared) return EINA_FALSE;
+   _shared_fill(&wanted, buf, round);
+   for (i = 0; i < SHARED_STRINGS; i++)
+     {
+        if (!eina_streq(shared->strings[i], wanted.strings[i])) return EINA_FALSE;
+     }
+   return EINA_TRUE;
+}
+
+static void
+_shared_free(Eet_Test_Shared *shared)
+{
+   int i;
+
+   if (!shared) return;
+   for (i = 0; i < SHARED_STRINGS; i++)
+     eina_stringshare_del(shared->strings[i]);
+   free(shared);
+}
+
+static void
+_shared_threads_run(Eet_Test_Shared_Run *run, Eina_Thread *threads, Eina_Thread_Cb func)
+{
+   int i;
+
+   run->bad = 0;
+   ck_assert(eina_barrier_new(&run->barrier, SHARED_THREADS + 1));
+   for (i = 0; i < SHARED_THREADS; i++)
+     ck_assert(eina_thread_create(&threads[i], EINA_THREAD_NORMAL, -1, func, run));
+}
+
+static void
+_shared_threads_end(Eet_Test_Shared_Run *run, Eina_Thread *threads)
+{
+   int i;
+
+   for (i = 0; i < SHARED_THREADS; i++)
+     eina_thread_join(threads[i]);
+   eina_barrier_free(&run->barrier);
+}
+
+static void *
+_shared_decode(void *data, Eina_Thread tid EINA_UNUSED)
+{
+   Eet_Test_Shared_Run *run = data;
+   Eet_Test_Shared *shared;
+   int r;
+
+   for (r = 0; r < SHARED_DECODE_ROUNDS; r++)
+     {
+        eina_barrier_wait(&run->barrier);
+        shared = eet_data_descriptor_decode(run->edd, run->blob, run->size);
+        if (!_shared_check(shared, 0))
+          __atomic_add_fetch(&run->bad, 1, __ATOMIC_RELAXED);
+        _shared_free(shared);
+        eina_barrier_wait(&run->barrier);
+     }
+   return NULL;
+}
+
+/* Several threads decode with one descriptor, that is new each round: what a
+ * first decode could leave in it is raced on. */
+EFL_START_TEST(eet_test_data_descriptor_decode_threads)
+{
+   char buf[SHARED_STRINGS][32];
+   Eina_Thread threads[SHARED_THREADS];
+   Eet_Test_Shared_Run run = { 0 };
+   Eet_Test_Shared src;
+   int r;
+
+   _shared_fill(&src, buf, 0);
+   run.edd = _shared_descriptor_new(SHARED_STRINGS);
+   run.blob = eet_data_descriptor_encode(run.edd, &src, &run.size);
+   ck_assert_ptr_ne(run.blob, NULL);
+   eet_data_descriptor_free(run.edd);
+
+   _shared_threads_run(&run, threads, _shared_decode);
+   for (r = 0; r < SHARED_DECODE_ROUNDS; r++)
+     {
+        run.edd = _shared_descriptor_new(SHARED_STRINGS);
+        eina_barrier_wait(&run.barrier);
+        eina_barrier_wait(&run.barrier);
+        eet_data_descriptor_free(run.edd);
+     }
+   _shared_threads_end(&run, threads);
+   ck_assert_int_eq(run.bad, 0);
+   free(run.blob);
+}
+EFL_END_TEST
+
+/* A descriptor can get more elements after it was used to decode. */
+EFL_START_TEST(eet_test_data_descriptor_add_after_decode)
+{
+   char buf[SHARED_STRINGS][32];
+   Eet_Data_Descriptor *edd, *full;
+   Eet_Test_Shared src, *shared;
+   void *blob;
+   int size;
+
+   _shared_fill(&src, buf, 0);
+   full = _shared_descriptor_new(SHARED_STRINGS);
+   blob = eet_data_descriptor_encode(full, &src, &size);
+   ck_assert_ptr_ne(blob, NULL);
+
+   edd = _shared_descriptor_new(1);
+   shared = eet_data_descriptor_decode(edd, blob, size);
+   ck_assert_ptr_ne(shared, NULL);
+   ck_assert_str_eq(shared->strings[0], src.strings[0]);
+   ck_assert_ptr_eq(shared->strings[1], NULL);
+   _shared_free(shared);
+
+   eet_data_descriptor_element_add(edd, "beta", EET_T_STRING, EET_G_UNKNOWN,
+                                   sizeof(char *), 0, NULL, NULL);
+   shared = eet_data_descriptor_decode(edd, blob, size);
+   ck_assert_ptr_ne(shared, NULL);
+   ck_assert_str_eq(shared->strings[0], src.strings[0]);
+   ck_assert_str_eq(shared->strings[1], src.strings[1]);
+   _shared_free(shared);
+
+   free(blob);
+   eet_data_descriptor_free(edd);
+   eet_data_descriptor_free(full);
+}
+EFL_END_TEST
+
+typedef struct _Eet_Test_Pair Eet_Test_Pair;
+struct _Eet_Test_Pair
+{
+   int ab, ac;
+};
+
+/* Data without a dictionary has its names in the buffer, where the next data
+ * can have others at the same place. These two have the same hash. */
+EFL_START_TEST(eet_test_data_descriptor_buffer_reused)
+{
+   Eet_Data_Descriptor_Class eddc;
+   Eet_Data_Descriptor *edd, *edd_ab, *edd_ac;
+   Eet_Test_Pair src = { 1, 2 }, *pair;
+   void *ab, *ac;
+   char buffer[256];
+   int ab_size, ac_size;
+
+   EET_EINA_STREAM_DATA_DESCRIPTOR_CLASS_SET(&eddc, Eet_Test_Pair);
+   edd = eet_data_descriptor_stream_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(edd, Eet_Test_Pair, "ab", ab, EET_T_INT);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(edd, Eet_Test_Pair, "ac", ac, EET_T_INT);
+   edd_ab = eet_data_descriptor_stream_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(edd_ab, Eet_Test_Pair, "ab", ab, EET_T_INT);
+   edd_ac = eet_data_descriptor_stream_new(&eddc);
+   EET_DATA_DESCRIPTOR_ADD_BASIC(edd_ac, Eet_Test_Pair, "ac", ac, EET_T_INT);
+
+   ab = eet_data_descriptor_encode(edd_ab, &src, &ab_size);
+   ac = eet_data_descriptor_encode(edd_ac, &src, &ac_size);
+   ck_assert_ptr_ne(ab, NULL);
+   ck_assert_ptr_ne(ac, NULL);
+   ck_assert_int_le(ab_size, sizeof(buffer));
+   ck_assert_int_eq(ab_size, ac_size);
+
+   memcpy(buffer, ab, ab_size);
+   pair = eet_data_descriptor_decode(edd, buffer, ab_size);
+   ck_assert_ptr_ne(pair, NULL);
+   ck_assert_int_eq(pair->ab, 1);
+   ck_assert_int_eq(pair->ac, 0);
+   free(pair);
+
+   memcpy(buffer, ac, ac_size);
+   pair = eet_data_descriptor_decode(edd, buffer, ac_size);
+   ck_assert_ptr_ne(pair, NULL);
+   ck_assert_int_eq(pair->ab, 0);
+   ck_assert_int_eq(pair->ac, 2);
+   free(pair);
+
+   free(ab);
+   free(ac);
+   eet_data_descriptor_free(edd);
+   eet_data_descriptor_free(edd_ab);
+   eet_data_descriptor_free(edd_ac);
+}
+EFL_END_TEST
+
 void eet_test_data(TCase *tc)
 {
    tcase_add_test(tc, eet_test_data_basic_type_encoding_decoding);
@@ -1222,4 +1460,7 @@ void eet_test_data(TCase *tc)
    tcase_add_test(tc, eet_test_data_number_powers_of_two);
    tcase_add_test(tc, eet_test_data_number_from_strings);
    tcase_add_test(tc, eet_test_data_number_from_strings_no_dictionary);
+   tcase_add_test(tc, eet_test_data_descriptor_decode_threads);
+   tcase_add_test(tc, eet_test_data_descriptor_add_after_decode);
+   tcase_add_test(tc, eet_test_data_descriptor_buffer_reused);
 }

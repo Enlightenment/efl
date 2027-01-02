@@ -58,7 +58,6 @@ typedef struct _Eet_Data_Basic_Type_Codec Eet_Data_Basic_Type_Codec;
 typedef struct _Eet_Data_Group_Type_Codec Eet_Data_Group_Type_Codec;
 typedef struct _Eet_Data_Chunk            Eet_Data_Chunk;
 typedef struct _Eet_Data_Stream           Eet_Data_Stream;
-typedef struct _Eet_Data_Descriptor_Hash  Eet_Data_Descriptor_Hash;
 typedef struct _Eet_Data_Encode_Hash_Info Eet_Data_Encode_Hash_Info;
 typedef struct _Eet_Free                  Eet_Free;
 typedef struct _Eet_Free_Context          Eet_Free_Context;
@@ -118,17 +117,10 @@ struct _Eet_Data_Stream
    int   pos;
 };
 
-struct _Eet_Data_Descriptor_Hash
-{
-   Eet_Data_Element         *element;
-   Eet_Data_Descriptor_Hash *next;
-};
-
 struct _Eet_Data_Descriptor
 {
-   const char           *name;
-   const Eet_Dictionary *ed;
-   int                   size;
+   const char *name;
+   int         size;
    struct
    {
       void      * (*mem_alloc)(size_t size);
@@ -160,11 +152,7 @@ struct _Eet_Data_Descriptor
    {
       int               num;
       Eet_Data_Element *set;
-      struct
-      {
-         int                       size;
-         Eet_Data_Descriptor_Hash *buckets;
-      } hash;
+      int               buckets[1 << 6]; /* by hash of the name: 1 + the index in set, or 0 */
    } elements;
 
    Eina_Bool unified_type : 1;
@@ -176,11 +164,11 @@ struct _Eet_Data_Element
 {
    const char          *name;
    const char          *counter_name;
-   const char          *directory_name_ptr;
    Eet_Data_Descriptor *subtype;
    int                  offset;  /* offset in bytes from the base element */
    int                  count;  /* number of elements for a fixed array */
    int                  counter_offset;  /* for a variable array we need the offset of the count variable */
+   int                  next;  /* the next one in the same bucket, as buckets has it */
    unsigned char        type;  /* EET_T_XXX */
    unsigned char        group_type;  /* EET_G_XXX */
    Eina_Bool            subtype_free : 1;
@@ -1755,98 +1743,33 @@ on_error:
 /*---*/
 
 static void
-_eet_descriptor_hash_new(Eet_Data_Descriptor *edd)
+_eet_descriptor_hash_add(Eet_Data_Descriptor *edd, int idx)
 {
-   int i;
+   Eet_Data_Element *ede = &(edd->elements.set[idx]);
+   int *bucket = &(edd->elements.buckets[_eet_hash_gen(ede->name, 6)]);
 
-   edd->elements.hash.size = 1 << 6;
-   edd->elements.hash.buckets = calloc(
-       1,
-       sizeof(Eet_Data_Descriptor_Hash) *
-       edd->elements.hash.size);
-   for (i = 0; i < edd->elements.num; i++)
-     {
-        Eet_Data_Element *ede;
-        int hash;
-
-        ede = &(edd->elements.set[i]);
-        hash = _eet_hash_gen((char *)ede->name, 6);
-        if (!edd->elements.hash.buckets[hash].element)
-          edd->elements.hash.buckets[hash].element = ede;
-        else
-          {
-             Eet_Data_Descriptor_Hash *bucket;
-
-             bucket = calloc(1, sizeof(Eet_Data_Descriptor_Hash));
-             bucket->element = ede;
-             bucket->next = edd->elements.hash.buckets[hash].next;
-             edd->elements.hash.buckets[hash].next = bucket;
-          }
-     }
-}
-
-static void
-_eet_descriptor_hash_free(Eet_Data_Descriptor *edd)
-{
-   int i;
-
-   for (i = 0; i < edd->elements.hash.size; i++)
-     {
-        Eet_Data_Descriptor_Hash *bucket, *pbucket;
-
-        bucket = edd->elements.hash.buckets[i].next;
-        while (bucket)
-          {
-             pbucket = bucket;
-             bucket = bucket->next;
-             free(pbucket);
-          }
-     }
-   if (edd->elements.hash.buckets)
-     free(edd->elements.hash.buckets);
+   /* After the first one of the bucket, that stays the first looked at */
+   if (*bucket) bucket = &(edd->elements.set[*bucket - 1].next);
+   ede->next = *bucket;
+   *bucket = idx + 1;
 }
 
 static Eet_Data_Element *
-_eet_descriptor_hash_find(Eet_Data_Descriptor *edd,
-                          const char          *name,
-                          int                  hash)
+_eet_descriptor_hash_find(const Eet_Data_Descriptor *edd,
+                          const char                *name,
+                          int                        hash)
 {
-   Eet_Data_Descriptor_Hash *bucket;
+   int i;
 
    if (hash < 0)
      hash = _eet_hash_gen(name, 6);
    else
      hash &= 0x3f;
 
-   if (!edd->elements.hash.buckets[hash].element)
-     return NULL;  /*
-                      When we use the dictionary as a source for chunk name, we will always
-                      have the same pointer in name. It's a good idea to just compare pointer
-                      instead of running strcmp on both string.
-                    */
-
-   if (edd->elements.hash.buckets[hash].element->directory_name_ptr == name)
-     return edd->elements.hash.buckets[hash].element;
-
-   if (!strcmp(edd->elements.hash.buckets[hash].element->name, name))
+   for (i = edd->elements.buckets[hash]; i; i = edd->elements.set[i - 1].next)
      {
-        edd->elements.hash.buckets[hash].element->directory_name_ptr = name;
-        return edd->elements.hash.buckets[hash].element;
-     }
-
-   bucket = edd->elements.hash.buckets[hash].next;
-   while (bucket)
-     {
-        if (bucket->element->directory_name_ptr == name)
-          return bucket->element;
-
-        if (!strcmp(bucket->element->name, name))
-          {
-             bucket->element->directory_name_ptr = name;
-             return bucket->element;
-          }
-
-        bucket = bucket->next;
+        if (!strcmp(edd->elements.set[i - 1].name, name))
+          return &(edd->elements.set[i - 1]);
      }
    return NULL;
 }
@@ -2003,7 +1926,6 @@ _eet_data_descriptor_new(const Eet_Data_Descriptor_Class *eddc,
      return NULL;
 
    edd->name = eddc->name;
-   edd->ed = NULL;
    edd->size = eddc->size;
    edd->func.mem_alloc = _eet_mem_alloc;
    edd->func.mem_free = _eet_mem_free;
@@ -2121,7 +2043,6 @@ eet_data_descriptor_free(Eet_Data_Descriptor *edd)
    if (!edd)
      return;
 
-   _eet_descriptor_hash_free(edd);
    if (edd->elements.set)
      {
         int i;
@@ -2222,7 +2143,7 @@ eet_data_descriptor_element_add(Eet_Data_Descriptor *edd,
    edd->elements.set = tmp;
    ede = &(edd->elements.set[edd->elements.num - 1]);
    ede->name = name;
-   ede->directory_name_ptr = NULL;
+   _eet_descriptor_hash_add(edd, edd->elements.num - 1);
    ede->subtype_free = EINA_FALSE;
 
    /*
@@ -3568,7 +3489,7 @@ _eet_data_descriptor_decode(Eet_Free_Context     *context,
    Eet_Node *result = NULL;
    void *data = NULL;
    char *p;
-   int size, i;
+   int size;
    Eet_Data_Chunk chnk;
    Eina_Bool need_free = EINA_FALSE;
 
@@ -3589,13 +3510,6 @@ _eet_data_descriptor_decode(Eet_Free_Context     *context,
 
         if (!data)
           return NULL;
-
-        if (edd->ed != ed)
-          {
-             for (i = 0; i < edd->elements.num; i++)
-               edd->elements.set[i].directory_name_ptr = NULL;
-             edd->ed = ed;
-          }
      }
 
    _eet_freelist_all_ref(context);
@@ -3615,12 +3529,7 @@ _eet_data_descriptor_decode(Eet_Free_Context     *context,
    else
      size = size_in - (4 + 4 + chnk.len);
 
-   if (edd)
-     {
-        if (!edd->elements.hash.buckets)
-          _eet_descriptor_hash_new(edd);
-     }
-   else
+   if (!edd)
      {
         switch (chnk.group_type)
           {
