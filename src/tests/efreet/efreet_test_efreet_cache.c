@@ -528,6 +528,39 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_words_invalid)
 }
 EFL_END_TEST
 
+/* Text is not only ASCII. */
+EFL_START_TEST(efreet_test_efreet_mime_fallback_text)
+{
+   static const struct
+   {
+      const char *contents, *mime;
+   } files[] = {
+      { "plain\ttext\r\n", "text/plain" },
+      { "\303\251t\303\251\n", "text/plain" },
+      { "\346\227\245\346\234\254\350\252\236", "text/plain" },
+      { "\303\251\001", "application/octet-stream" },
+      { "text\033", "application/octet-stream" },
+   };
+   Eina_Tmpstr *dir;
+   char path[PATH_MAX];
+   unsigned int i;
+
+   eina_init();
+   ck_assert(efreet_mime_init());
+   ck_assert(eina_file_mkdtemp("efreet_text_XXXXXX", &dir));
+   snprintf(path, sizeof(path), "%s/file", dir);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(files); i++)
+     {
+        _file_write(dir, "file", files[i].contents, strlen(files[i].contents));
+        ck_assert_str_eq(efreet_mime_fallback_type_get(path), files[i].mime);
+     }
+   ecore_file_recursive_rm(dir);
+   eina_tmpstr_del(dir);
+   efreet_mime_shutdown();
+   eina_shutdown();
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
@@ -537,6 +570,7 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_mime_magic_at_end);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words_invalid);
+   tcase_add_test(tc, efreet_test_efreet_mime_fallback_text);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);

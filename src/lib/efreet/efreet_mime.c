@@ -817,7 +817,7 @@ static const char *
 efreet_mime_fallback_check(const char *file)
 {
    FILE *f = NULL;
-   char buf[32];
+   unsigned char buf[32];
    int i;
 
    if (ecore_file_can_exec(file))
