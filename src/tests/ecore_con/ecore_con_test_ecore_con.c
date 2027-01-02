@@ -724,6 +724,86 @@ EFL_START_TEST(ecore_test_efl_net_dialer_windows_del_closes)
    CloseHandle(server);
 }
 EFL_END_TEST
+
+static void *
+_slow_reader(void *data, Eina_Thread t EINA_UNUSED)
+{
+   HANDLE pipe = data;
+   char buf[8] = "";
+   DWORD len = 0;
+
+   Sleep(1000);
+   if ((!ReadFile(pipe, buf, sizeof(buf), &len, NULL)) || (len != 4)) return NULL;
+   return (void *)(uintptr_t)!memcmp(buf, "PING", 4);
+}
+
+/* Closing does not wait for the peer to read, which still gets everything. */
+EFL_START_TEST(ecore_test_efl_net_socket_windows_close_unread)
+{
+   char address[64], path[128];
+   Eina_Slice slice = EINA_SLICE_STR_LITERAL("PING");
+   Eina_Thread reader;
+   HANDLE server;
+   Eo *dialer;
+   double start;
+
+   snprintf(address, sizeof(address), "ecore_con_unread_%d", (int)getpid());
+   snprintf(path, sizeof(path), "\\\\.\\pipe\\%s", address);
+   server = CreateNamedPipe(path, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 1, 64, 64, 0, NULL);
+   ck_assert(server != INVALID_HANDLE_VALUE);
+
+   dialer = efl_add(EFL_NET_DIALER_WINDOWS_CLASS, efl_main_loop_get());
+   ck_assert_int_eq(efl_net_dialer_dial(dialer, address), 0);
+   ck_assert_int_eq(efl_io_writer_write(dialer, &slice, NULL), 0);
+   ck_assert(eina_thread_create(&reader, EINA_THREAD_NORMAL, -1, _slow_reader, server));
+
+   start = ecore_time_get();
+   ck_assert_int_eq(efl_io_closer_close(dialer), 0);
+   ck_assert_msg((ecore_time_get() - start) < 0.5, "close waited for the peer");
+   ck_assert_ptr_ne(eina_thread_join(reader), NULL);
+
+   efl_del(dialer);
+   CloseHandle(server);
+}
+EFL_END_TEST
+
+static void
+_client_keep_cb(void *data, const Efl_Event *event)
+{
+   Eo **client = data;
+
+   *client = efl_ref(event->info);
+}
+
+/* What a server wrote to a client before it closed it is still there to read. */
+EFL_START_TEST(ecore_test_efl_net_server_windows_client_close_unread)
+{
+   char address[64], path[128], buf[8] = "";
+   Eina_Slice slice = EINA_SLICE_STR_LITERAL("PONG");
+   Eo *server, *client = NULL;
+   HANDLE peer;
+   DWORD len = 0;
+
+   snprintf(address, sizeof(address), "ecore_con_pong_%d", (int)getpid());
+   snprintf(path, sizeof(path), "\\\\.\\pipe\\%s", address);
+   server = efl_add(EFL_NET_SERVER_WINDOWS_CLASS, efl_main_loop_get(),
+                    efl_event_callback_add(efl_added, EFL_NET_SERVER_EVENT_CLIENT_ADD, _client_keep_cb, &client));
+   ck_assert_int_eq(efl_net_server_serve(server, address), 0);
+   peer = CreateFile(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+   ck_assert(peer != INVALID_HANDLE_VALUE);
+   while (!client) ecore_main_loop_iterate();
+
+   ck_assert_int_eq(efl_io_writer_write(client, &slice, NULL), 0);
+   ck_assert_int_eq(efl_io_closer_close(client), 0);
+   ck_assert(ReadFile(peer, buf, sizeof(buf), &len, NULL));
+   ck_assert_int_eq(len, 4);
+   ck_assert(!memcmp(buf, "PONG", 4));
+
+   CloseHandle(peer);
+   efl_unref(client);
+   efl_del(server);
+}
+EFL_END_TEST
 #endif
 
 void ecore_con_test_ecore_con(TCase *tc)
@@ -746,6 +826,8 @@ void ecore_con_test_ecore_con(TCase *tc)
 #ifdef EFL_NET_SERVER_WINDOWS_CLASS
    tcase_add_test(tc, ecore_test_efl_net_server_windows_address_free_after_del);
    tcase_add_test(tc, ecore_test_efl_net_dialer_windows_del_closes);
+   tcase_add_test(tc, ecore_test_efl_net_socket_windows_close_unread);
+   tcase_add_test(tc, ecore_test_efl_net_server_windows_client_close_unread);
 #endif
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls);

@@ -124,34 +124,6 @@ _efl_net_windows_error_msg_get(DWORD win32err)
    }
 }
 
-static void
-_efl_net_socket_windows_handle_close(HANDLE h)
-{
-   if (!FlushFileBuffers(h))
-     {
-        DWORD win32err = GetLastError();
-        if (win32err != ERROR_PIPE_NOT_CONNECTED)
-          {
-             char *msg = _efl_net_windows_error_msg_get(GetLastError());
-             WRN("HANDLE=%p could not flush buffers: %s", h, msg);
-             free(msg);
-          }
-     }
-   if (!DisconnectNamedPipe(h))
-     {
-        DWORD win32err = GetLastError();
-        if ((win32err != ERROR_NOT_SUPPORTED) && /* dialer socket don't support it */
-            (win32err != ERROR_PIPE_NOT_CONNECTED))
-          {
-             char *msg = _efl_net_windows_error_msg_get(win32err);
-             WRN("HANDLE=%p could not disconnect: %s", h, msg);
-             free(msg);
-          }
-     }
-   CloseHandle(h);
-   DBG("HANDLE=%p closed", h);
-}
-
 static Eina_Bool _efl_net_socket_windows_operation_event(void *, Ecore_Win32_Handler *wh);
 
 Efl_Net_Socket_Windows_Operation *
@@ -702,12 +674,6 @@ _efl_net_socket_windows_efl_io_closer_close(Eo *o, Efl_Net_Socket_Windows_Data *
                     }
                }
           }
-        if (!FlushFileBuffers(pd->handle))
-          {
-             char *msg = _efl_net_windows_error_msg_get(GetLastError());
-             WRN("HANDLE=%p could not flush buffers: %s", pd->handle, msg);
-             free(msg);
-          }
         if (CancelIo(pd->handle))
           DBG("socket=%p CancelIo(%p)", o, pd->handle);
         else if (eina_log_domain_level_check(_ecore_con_log_dom, EINA_LOG_LEVEL_DBG))
@@ -727,7 +693,13 @@ _efl_net_socket_windows_efl_io_closer_close(Eo *o, Efl_Net_Socket_Windows_Data *
 
    h = InterlockedExchangePointer(&pd->handle, INVALID_HANDLE_VALUE);
    if (h != INVALID_HANDLE_VALUE)
-     _efl_net_socket_windows_handle_close(h);
+     {
+        /* The peer still reads what was written. FlushFileBuffers() would block
+         * until it does, and DisconnectNamedPipe() would discard it.
+         */
+        CloseHandle(h);
+        DBG("HANDLE=%p closed", h);
+     }
 
    efl_event_callback_call(o, EFL_IO_CLOSER_EVENT_CLOSED, NULL);
 
