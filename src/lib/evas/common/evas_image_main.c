@@ -435,13 +435,15 @@ evas_common_rgba_image_surface_munmap(void *data, unsigned int w, unsigned int h
 #endif
 }
 
-EVAS_API void
+EVAS_API Eina_Bool
 evas_common_image_init(void)
 {
    if (!eci) eci = evas_cache_image_init(&_evas_common_image_func);
+   if (!eci) return EINA_FALSE;
    reference++;
 
    evas_common_scalecache_init();
+   return EINA_TRUE;
 }
 
 EVAS_API void

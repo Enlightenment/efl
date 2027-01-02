@@ -3,7 +3,12 @@
 #endif
 
 #include <stdio.h>
+#ifndef _WIN32
+# include <sys/resource.h>
+#endif
 
+#include <Ecore.h>
+#include <Eet.h>
 #include <Evas.h>
 #include <Ecore_Evas.h>
 
@@ -67,9 +72,41 @@ EFL_START_TEST(evas_load_errors_after_evas_restart)
 }
 EFL_END_TEST
 
+#ifndef _WIN32
+/* With no file descriptor left, evas_init() fails after ecore_init(), on the
+ * pipe of the async events. The test holds eet and ecore, so that no init
+ * before that one runs for the first time and fails too. */
+EFL_START_TEST(evas_init_failure_unwinds_ecore)
+{
+   struct rlimit limit, none;
+   int users, inited;
+
+   ck_assert_int_eq(ecore_evas_shutdown(), 0);
+   while (evas_shutdown() > 0);
+   ck_assert_int_gt(eet_init(), 0);
+   users = ecore_init();
+   ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &limit), 0);
+   none = limit;
+   none.rlim_cur = 0;
+   ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &none), 0);
+   inited = evas_init();
+   ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &limit), 0);
+   ck_assert_int_eq(inited, 0);
+   ck_assert_int_eq(ecore_shutdown(), users - 1);
+
+   ck_assert_int_eq(evas_init(), 1);
+   ck_assert_int_eq(ecore_evas_init(), 1);
+   eet_shutdown();
+}
+EFL_END_TEST
+#endif
+
 void evas_test_init(TCase *tc)
 {
    tcase_add_test(tc, evas_simple);
    tcase_add_test(tc, evas_load_errors_after_eina_restart);
    tcase_add_test(tc, evas_load_errors_after_evas_restart);
+#ifndef _WIN32
+   tcase_add_test(tc, evas_init_failure_unwinds_ecore);
+#endif
 }

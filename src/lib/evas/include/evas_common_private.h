@@ -1043,7 +1043,7 @@ extern "C" {
 #endif
 
 /****/
-EVAS_API void evas_common_init                                   (void);
+EVAS_API Eina_Bool evas_common_init                            (void);
 EVAS_API void evas_common_shutdown                               (void);
 
 EVAS_API void evas_common_cpu_init                          (void);

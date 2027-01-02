@@ -107,16 +107,16 @@ _evas_common_draw_context_find(void)
    return dc;
 }
 
-EVAS_API void
+EVAS_API Eina_Bool
 evas_common_init(void)
 {
-   if (_init_count++) return;
+   if (_init_count++) return EINA_TRUE;
 
    SLKI(_ctx_spares_lock);
    evas_common_cpu_init();
 
    evas_common_blend_init();
-   evas_common_image_init();
+   if (!evas_common_image_init()) goto unlock_fail;
    evas_common_convert_init();
    evas_common_scale_init();
    evas_common_scale_sample_init();
@@ -126,6 +126,12 @@ evas_common_init(void)
    evas_common_font_init();
    evas_common_draw_init();
    evas_common_tilebuf_init();
+   return EINA_TRUE;
+
+ unlock_fail:
+   SLKD(_ctx_spares_lock);
+   _init_count--;
+   return EINA_FALSE;
 }
 
 EVAS_API void

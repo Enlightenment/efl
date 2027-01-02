@@ -117,14 +117,13 @@ evas_async_events_init(void)
    if (_init_evas_event++)
      return _init_evas_event;
 
-   ecore_fork_reset_callback_add(_evas_async_events_fork_handle, NULL);
-
    _async_pipe = ecore_pipe_add(_async_events_pipe_read_cb, NULL);
    if ( !_async_pipe )
      {
         _init_evas_event = 0;
         return 0;
      }
+   ecore_fork_reset_callback_add(_evas_async_events_fork_handle, NULL);
 
    _read_error = EINA_FALSE;
    _write_error = EINA_FALSE;

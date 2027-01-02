@@ -2,7 +2,7 @@
 #define _EVAS_IMAGE_H
 
 
-EVAS_API void              evas_common_image_init                      (void);
+EVAS_API Eina_Bool         evas_common_image_init                      (void);
 EVAS_API void              evas_common_image_shutdown                  (void);
 
 EVAS_API void              evas_common_image_image_all_unload          (void);

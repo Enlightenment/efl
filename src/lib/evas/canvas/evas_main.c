@@ -198,9 +198,9 @@ evas_init(void)
    evas_filter_init();
    evas_cache_vg_init();
 
-   EINA_SAFETY_ON_FALSE_GOTO(evas_thread_init(), shutdown_filter);
+   EINA_SAFETY_ON_FALSE_GOTO(evas_thread_init(), shutdown_vg);
 
-   evas_common_init();
+   if (!evas_common_init()) goto shutdown_thread;
 
    eina_log_timing(_evas_log_dom_global,
 		   EINA_LOG_STATE_STOP,
@@ -216,11 +216,16 @@ evas_init(void)
 
    return _evas_init_count;
 
- shutdown_filter:
+ shutdown_thread:
+   evas_thread_shutdown();
+ shutdown_vg:
+   evas_cache_vg_shutdown();
    evas_filter_shutdown();
    _evas_preload_thread_shutdown();
+   evas_async_events_shutdown();
 shutdown_module:
    evas_module_shutdown();
+   ecore_shutdown();
 shutdown_ecore:
    efl_object_shutdown();
 shutdown_eo:
