@@ -73,6 +73,7 @@ static Eina_Bool _ee_animators_setup = EINA_FALSE;
 #define CRI(...) EINA_LOG_DOM_CRIT(_ecore_anim_log_dom, __VA_ARGS__)
 
 static void _do_tick(void);
+static void _timer_tick_begin(void);
 static Eina_Bool _ecore_animator_run(void *data);
 
 static int animators_delete_me = 0;
@@ -427,7 +428,7 @@ _timer_tick_finished(void *data EINA_UNUSED, Ecore_Thread *thread EINA_UNUSED)
 /* A forked process has no tick thread, but it has the descriptors of the
  * one of its parent: shutting down would tell that thread to quit. */
 static void
-_timer_tick_fork_reset(void *data EINA_UNUSED)
+_timer_tick_forget(void)
 {
    if (timer_fd_read < 0) return;
    pipe_close(timer_fd_read);
@@ -438,6 +439,18 @@ _timer_tick_fork_reset(void *data EINA_UNUSED)
    timer_event_is_busy = 0;
    tick_queue_count = 0;
    eina_spinlock_free(&tick_queue_lock);
+}
+
+/* The animators of the parent are in the child. If they were ticking, the
+ * child makes the thread anew: nothing else would, as they began to tick
+ * already. */
+static void
+_timer_tick_fork_reset(void *data EINA_UNUSED)
+{
+   Eina_Bool was_ticking = !!timer_event_is_busy;
+
+   _timer_tick_forget();
+   if (was_ticking) _timer_tick_begin();
 }
 
 static void
@@ -481,7 +494,7 @@ _timer_tick_quit(void)
    /* a child that did not run its fork reset: the thread is its parent's */
    if (timer_thread_pid != getpid())
      {
-        _timer_tick_fork_reset(NULL);
+        _timer_tick_forget();
         return;
      }
    ecore_thread_cancel(timer_thread);

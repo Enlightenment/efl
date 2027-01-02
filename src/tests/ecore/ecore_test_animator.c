@@ -7,6 +7,7 @@
 #include <math.h>
 #ifndef _WIN32
 # include <dirent.h>
+# include <fcntl.h>
 # include <signal.h>
 # include <stdio.h>
 # include <stdlib.h>
@@ -506,6 +507,93 @@ EFL_END_TEST
 # endif
 #endif
 
+#ifndef _WIN32
+#define FORK_TICKS 10
+
+static int _fork_ticks = 0;
+static int _fork_verdict_fd = -1;
+
+static void
+_fork_child_verdict(Eina_Bool ok)
+{
+   efl_test_fork_verdict_write(_fork_verdict_fd, ok);
+}
+
+static Eina_Bool
+_fork_tick_cb(void *data EINA_UNUSED)
+{
+   _fork_ticks++;
+   if (_fork_verdict_fd >= 0)
+     {
+        if (_fork_ticks >= FORK_TICKS) _fork_child_verdict(EINA_TRUE);
+     }
+   else if (_fork_ticks >= 3) ecore_main_loop_quit();
+   return EINA_TRUE;
+}
+
+static Eina_Bool
+_fork_child_gave_up_cb(void *data EINA_UNUSED)
+{
+   _fork_child_verdict(EINA_FALSE);
+   return EINA_FALSE;
+}
+
+/* The animator of a parent that ticks stays registered in the child of a
+ * fork, and goes on ticking there, as it does in the parent: the thread that
+ * ticks it is not in the child, which makes it anew.
+ *
+ * The tick thread runs at the fork, which a process forked from an idle state
+ * allows here: ecore_fork_reset() makes anew every lock that it can hold. */
+EFL_START_TEST(ecore_test_animator_fork_ticking)
+{
+   Ecore_Animator *animator;
+   Ecore_Timer *give_up;
+   Eina_Bool ok;
+   int result_pipe[2];
+   pid_t child;
+
+   ecore_animator_source_set(ECORE_ANIMATOR_SOURCE_TIMER);
+   _fork_ticks = 0;
+   _fork_verdict_fd = -1;
+   animator = ecore_animator_add(_fork_tick_cb, NULL);
+   fail_if(!animator);
+   give_up = ecore_timer_add(2.0, _tick_give_up_cb, &give_up);
+   ecore_main_loop_begin();
+   if (give_up) ecore_timer_del(give_up);
+   fail_if(_fork_ticks < 3);
+
+   fail_if(pipe(result_pipe));
+   fcntl(result_pipe[0], F_SETFL, O_NONBLOCK);
+   child = fork();
+   fail_if(child < 0);
+   if (child == 0)
+     {
+        ecore_fork_reset();
+        close(result_pipe[0]);
+        _fork_verdict_fd = result_pipe[1];
+        _fork_ticks = 0;
+        ecore_timer_add(2.0, _fork_child_gave_up_cb, NULL);
+        ecore_main_loop_begin();
+        _exit(1);
+     }
+   close(result_pipe[1]);
+   ok = efl_test_fork_verdict_read(result_pipe[0]);
+   close(result_pipe[0]);
+   if (!ok) kill(child, SIGKILL);
+   fail_if(waitpid(child, NULL, 0) != child);
+   ck_assert_msg(ok, "the animator of the child did not tick %d times",
+                 FORK_TICKS);
+
+   _fork_ticks = 0;
+   give_up = ecore_timer_add(2.0, _tick_give_up_cb, &give_up);
+   ecore_main_loop_begin();
+   if (give_up) ecore_timer_del(give_up);
+   ecore_animator_del(animator);
+   fail_if(_fork_ticks < 3);
+}
+EFL_END_TEST
+#endif
+
 void ecore_test_animator(TCase *tc)
 {
   tcase_add_test(tc, ecore_test_animators);
@@ -520,5 +608,6 @@ void ecore_test_animator(TCase *tc)
   tcase_add_test(tc, ecore_test_animator_tick_thread_late);
 # endif
   tcase_add_test(tc, ecore_test_animator_fork_no_reset);
+  tcase_add_test(tc, ecore_test_animator_fork_ticking);
 #endif
 }
