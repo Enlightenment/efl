@@ -5,6 +5,9 @@
 #include "eldbus_suite.h"
 #include "../efl_check.h"
 #include <Eldbus.h>
+#ifdef _WIN32
+# include "../efl_test_dbus_win32.h"
+#endif
 
 static const Efl_Test_Case etc[] = {
   { "eldbus_init", eldbus_test_eldbus_init },
@@ -45,6 +48,14 @@ main(int argc, char **argv)
 
 #ifdef NEED_RUN_IN_TREE
    putenv("EFL_RUN_IN_TREE=1");
+#endif
+
+#ifdef _WIN32
+   if (!efl_test_dbus_suite_start())
+     {
+        fprintf(stderr, "no dbus-daemon could start\n");
+        return EXIT_FAILURE;
+     }
 #endif
 
    failed_count = _efl_suite_build_and_run(argc - 1, (const char **)argv + 1,
