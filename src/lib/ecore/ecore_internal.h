@@ -35,6 +35,15 @@ EAPI void ecore_loop_arguments_send(int argc, const char **argv);
  * like a success. */
 #define EFL_THREAD_EXIT_CODE_FORKED 255
 
+/**
+ * ecore_fork_reset_callback_add(), for a callback to run before the ones
+ * already added, whatever the order of the libraries is: eldbus uses it to
+ * deal with the inherited connections before the services that hold them.
+ *
+ * @internal
+ */
+EAPI Eina_Bool ecore_fork_reset_callback_prepend(Ecore_Cb func, const void *data);
+
 EAPI Eina_Bool efl_loop_message_process(Eo *obj);
 
 static inline Eina_Value

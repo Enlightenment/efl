@@ -31,6 +31,7 @@
 
 #include "ecore_suite.h"
 #include "ecore_private.h"
+#include "ecore_internal.h"
 #include "ecore_test_pipe.h"
 
 #define ECORE_EVENT_CUSTOM_1 1
@@ -3382,6 +3383,45 @@ EFL_END_TEST
 #endif
 
 #ifndef _WIN32
+static char _fork_order[3];
+static int _fork_order_count;
+
+static void
+_fork_order_note(void *data)
+{
+   if (_fork_order_count < 2)
+     _fork_order[_fork_order_count++] = *(const char *)data;
+}
+
+/* The prepended callback runs first, even though it was added last. */
+EFL_START_TEST(ecore_test_fork_reset_callback_prepend)
+{
+   int fds[2];
+   pid_t pid;
+   Eina_Bool ok;
+
+   ck_assert(ecore_fork_reset_callback_add(_fork_order_note, "a"));
+   ck_assert(ecore_fork_reset_callback_prepend(_fork_order_note, "b"));
+   ck_assert_int_eq(pipe(fds), 0);
+   fcntl(fds[0], F_SETFL, O_NONBLOCK);
+   pid = fork();
+   if (pid == 0)
+     {
+        ecore_fork_reset();
+        efl_test_fork_verdict_write(fds[1], !strcmp(_fork_order, "ba"));
+     }
+   ck_assert_int_gt(pid, 0);
+   close(fds[1]);
+   ok = efl_test_fork_verdict_read(fds[0]);
+   close(fds[0]);
+   if (!ok) kill(pid, SIGKILL);
+   waitpid(pid, NULL, 0);
+   ecore_fork_reset_callback_del(_fork_order_note, "a");
+   ecore_fork_reset_callback_del(_fork_order_note, "b");
+   ck_assert_msg(ok, "the prepended callback did not run first");
+}
+EFL_END_TEST
+
 static int _late_resets;
 
 static void
@@ -3453,6 +3493,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_fork_reset_in_loop_callback);
    tcase_add_test(tc, ecore_test_fork_reset_drops_waiting_calls_of_batch);
    tcase_add_test(tc, ecore_test_fork_reset_in_sync_call);
+   tcase_add_test(tc, ecore_test_fork_reset_callback_prepend);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
    tcase_add_test(tc, ecore_test_ecore_main_loop);

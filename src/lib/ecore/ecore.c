@@ -542,17 +542,36 @@ typedef struct _Ecore_Fork_Cb Ecore_Fork_Cb;
 static int fork_cbs_walking = 0;
 static Eina_List *fork_cbs = NULL;
 
-EAPI Eina_Bool
-ecore_fork_reset_callback_add(Ecore_Cb func, const void *data)
+static Ecore_Fork_Cb *
+_ecore_fork_cb_new(Ecore_Cb func, const void *data)
 {
    Ecore_Fork_Cb *fcb;
 
-   if (!func) return EINA_FALSE;
+   if (!func) return NULL;
    fcb = calloc(1, sizeof(Ecore_Fork_Cb));
-   if (!fcb) return EINA_FALSE;
+   if (!fcb) return NULL;
    fcb->func = func;
    fcb->data = (void *)data;
+   return fcb;
+}
+
+EAPI Eina_Bool
+ecore_fork_reset_callback_add(Ecore_Cb func, const void *data)
+{
+   Ecore_Fork_Cb *fcb = _ecore_fork_cb_new(func, data);
+
+   if (!fcb) return EINA_FALSE;
    fork_cbs = eina_list_append(fork_cbs, fcb);
+   return EINA_TRUE;
+}
+
+EAPI Eina_Bool
+ecore_fork_reset_callback_prepend(Ecore_Cb func, const void *data)
+{
+   Ecore_Fork_Cb *fcb = _ecore_fork_cb_new(func, data);
+
+   if (!fcb) return EINA_FALSE;
+   fork_cbs = eina_list_prepend(fork_cbs, fcb);
    return EINA_TRUE;
 }
 
