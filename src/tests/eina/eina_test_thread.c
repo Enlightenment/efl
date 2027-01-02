@@ -138,10 +138,57 @@ EFL_START_TEST(eina_thread_test_cancel)
 }
 EFL_END_TEST
 
+typedef struct
+{
+   Eina_Semaphore cancel_requested;
+   Eina_Bool ran_while_not_cancellable;
+   Eina_Bool ran_once_cancellable;
+} Early_Cancel;
+
+static void *
+thread_fn_cancellable_late(void *arg, Eina_Thread t EINA_UNUSED)
+{
+   Early_Cancel *early = arg;
+
+   eina_semaphore_lock(&early->cancel_requested);
+   eina_thread_cancel_checkpoint();
+   early->ran_while_not_cancellable = EINA_TRUE;
+
+   eina_thread_cancellable_set(EINA_TRUE, NULL);
+   eina_thread_cancel_checkpoint();
+   early->ran_once_cancellable = EINA_TRUE;
+
+   return NULL;
+}
+
+EFL_START_TEST(eina_thread_test_cancel_before_cancellable)
+{
+   Eina_Thread t;
+   Early_Cancel early = { .ran_while_not_cancellable = EINA_FALSE };
+   Eina_Bool requested;
+   void *ret;
+
+   ck_assert(eina_semaphore_new(&early.cancel_requested, 0));
+   ck_assert(eina_thread_create(&t, EINA_THREAD_NORMAL, -1, thread_fn_cancellable_late, &early));
+
+   requested = eina_thread_cancel(t);
+   eina_semaphore_release(&early.cancel_requested, 1);
+   ret = eina_thread_join(t);
+
+   ck_assert(requested);
+   ck_assert(early.ran_while_not_cancellable);
+   ck_assert(!early.ran_once_cancellable);
+   ck_assert_ptr_eq(ret, EINA_THREAD_JOIN_CANCELED);
+
+   eina_semaphore_free(&early.cancel_requested);
+}
+EFL_END_TEST
+
 void
 eina_test_thread(TCase *tc)
 {
    tcase_add_test(tc, eina_thread_test_cleanup_skip);
    tcase_add_test(tc, eina_thread_test_cleanup_execute);
    tcase_add_test(tc, eina_thread_test_cancel);
+   tcase_add_test(tc, eina_thread_test_cancel_before_cancellable);
 }

@@ -225,14 +225,11 @@ eina_thread_cancel(Eina_Thread t)
     Eina_Bool ret = EINA_FALSE;
     Thread_t *thr = (Thread_t *) t;
 
-    if (thr)
+    if (thr && (WaitForSingleObject(thr->handle, 0) == WAIT_TIMEOUT))
       {
          EnterCriticalSection(&thr->cancel_lock);
-         if (thr->cancellable)
-           {
-              thr->cancel = EINA_TRUE;
-              ret = EINA_TRUE;
-           }
+         thr->cancel = EINA_TRUE;
+         ret = EINA_TRUE;
          LeaveCriticalSection(&thr->cancel_lock);
       }
     return ret;
