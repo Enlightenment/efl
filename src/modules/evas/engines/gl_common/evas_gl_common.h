@@ -317,7 +317,6 @@ typedef struct _Span_Pipe_Params {
    int      pool_w, pool_h;       // pool texture dimensions
    int      x, y, w, h;          // draw rect in canvas space
    uint32_t mul_col;              // multiply color
-   float    fbo_off_x, fbo_off_y; // atlas FBO sub-region offset
    // Gradient ramp atlas (0 = atlas unavailable, gradient shapes are skipped)
    GLuint   grad_atlas_tex;       // GL texture name of the shared gradient ramp atlas
    // Composite mask parameters (0/NULL = no mask); comp_method is at the end

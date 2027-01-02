@@ -2034,10 +2034,8 @@ evas_gl_common_span_fill_vertices(void *out_buf, Span_Variant variant,
 
    // Build the common header once; pos is overwritten per vertex in the loop.
    Span_Vertex_Common common;
-   common.fbo_fill_off[0]     = p->fbo_off_x;
-   common.fbo_fill_off[1]     = p->fbo_off_y;
-   common.fbo_fill_off[2]     = p->fill.off_tx;
-   common.fbo_fill_off[3]     = p->fill.off_ty;
+   common.pos_fill_off[2]     = p->fill.off_tx;
+   common.pos_fill_off[3]     = p->fill.off_ty;
    common.stroke_off_flags[0] = p->stroke.off_tx;
    common.stroke_off_flags[1] = p->stroke.off_ty;
    common.stroke_off_flags[2] = (GLfloat)p->max_spans;
@@ -2056,6 +2054,9 @@ evas_gl_common_span_fill_vertices(void *out_buf, Span_Variant variant,
         const int corner = idx[v];
         common.pos[0] = ndc_quad[(corner * 2) + 0];
         common.pos[1] = ndc_quad[(corner * 2) + 1];
+        // In the object, whatever way the surface turns it.
+        common.pos_fill_off[0] = p->x + (((corner == 1) || (corner == 2)) ? p->w : 0);
+        common.pos_fill_off[1] = p->y + ((corner >= 2) ? p->h : 0);
 
         switch (variant)
           {

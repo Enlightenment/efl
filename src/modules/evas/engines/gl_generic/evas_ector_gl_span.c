@@ -852,7 +852,7 @@ evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data)
 // them per-pixel using:
 //   - a 1024x1 RGBA8 gradient ramp texture (uploaded by eng_ector_end)
 //   - three float coefficients (a, b, c) where t = a*px + b*py + c
-//     with px/py being FBO-space gl_FragCoord values.
+//     with px/py being the position in the object, at pixel centers.
 //
 // This function:
 //   1. Sets sc->type to the gradient fill type (Linear or Radial).

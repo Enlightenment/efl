@@ -84,7 +84,7 @@ typedef enum
 typedef struct
 {
    GLfloat pos[2];
-   GLfloat fbo_fill_off[4];
+   GLfloat pos_fill_off[4]; // position in the object, then fill row offset
    GLfloat stroke_off_flags[4];
    GLfloat x_min[2];
    GLfloat mul_col[4];

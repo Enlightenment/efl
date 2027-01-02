@@ -121,7 +121,7 @@ _span_pack_buf_get(size_t need)
 
 // Common varyings present in all variants.
 static const char _glsl_varyings_common[] =
-   "varying SPAN_HP vec2 v_fbo_off;\n"
+   "varying SPAN_HP vec2 v_pos;\n"
    "varying SPAN_HP vec2 v_fill_off;\n"
    "varying SPAN_HP vec2 v_stroke_off;\n"
    "varying SPAN_HP float v_max_spans;\n"
@@ -152,7 +152,7 @@ static const char _glsl_varyings_mask[] =
 
 static const char _glsl_attributes_common[] =
    "attribute highp vec2  a_position;\n"
-   "attribute highp vec4  a_fbo_fill_off;\n"
+   "attribute highp vec4  a_pos_fill_off;\n"
    "attribute highp vec4  a_stroke_off_flags;\n"
    "attribute highp vec2  a_x_min;\n"
    "attribute mediump vec4 a_mul_col;\n";
@@ -181,8 +181,8 @@ static const char _glsl_attributes_mask[] =
 static const char _glsl_vs_main_solid[] =
    "void main() {\n"
    "   gl_Position    = vec4(a_position, 0.0, 1.0);\n"
-   "   v_fbo_off      = a_fbo_fill_off.xy;\n"
-   "   v_fill_off     = a_fbo_fill_off.zw;\n"
+   "   v_pos          = a_pos_fill_off.xy;\n"
+   "   v_fill_off     = a_pos_fill_off.zw;\n"
    "   v_stroke_off   = a_stroke_off_flags.xy;\n"
    "   v_max_spans    = a_stroke_off_flags.z;\n"
    "   v_has_flags    = a_stroke_off_flags.w;\n"
@@ -200,8 +200,8 @@ static const char _glsl_vs_main_solid[] =
 static const char _glsl_vs_main_solid_mask[] =
    "void main() {\n"
    "   gl_Position    = vec4(a_position, 0.0, 1.0);\n"
-   "   v_fbo_off      = a_fbo_fill_off.xy;\n"
-   "   v_fill_off     = a_fbo_fill_off.zw;\n"
+   "   v_pos          = a_pos_fill_off.xy;\n"
+   "   v_fill_off     = a_pos_fill_off.zw;\n"
    "   v_stroke_off   = a_stroke_off_flags.xy;\n"
    "   v_max_spans    = a_stroke_off_flags.z;\n"
    "   v_has_flags    = a_stroke_off_flags.w;\n"
@@ -227,8 +227,8 @@ static const char _glsl_vs_main_solid_mask[] =
 static const char _glsl_vs_main_gradient[] =
    "void main() {\n"
    "   gl_Position    = vec4(a_position, 0.0, 1.0);\n"
-   "   v_fbo_off      = a_fbo_fill_off.xy;\n"
-   "   v_fill_off     = a_fbo_fill_off.zw;\n"
+   "   v_pos          = a_pos_fill_off.xy;\n"
+   "   v_fill_off     = a_pos_fill_off.zw;\n"
    "   v_stroke_off   = a_stroke_off_flags.xy;\n"
    "   v_max_spans    = a_stroke_off_flags.z;\n"
    "   v_has_flags    = a_stroke_off_flags.w;\n"
@@ -247,8 +247,8 @@ static const char _glsl_vs_main_gradient[] =
 static const char _glsl_vs_main_gradient_mask[] =
    "void main() {\n"
    "   gl_Position    = vec4(a_position, 0.0, 1.0);\n"
-   "   v_fbo_off      = a_fbo_fill_off.xy;\n"
-   "   v_fill_off     = a_fbo_fill_off.zw;\n"
+   "   v_pos          = a_pos_fill_off.xy;\n"
+   "   v_fill_off     = a_pos_fill_off.zw;\n"
    "   v_stroke_off   = a_stroke_off_flags.xy;\n"
    "   v_max_spans    = a_stroke_off_flags.z;\n"
    "   v_has_flags    = a_stroke_off_flags.w;\n"
@@ -383,8 +383,8 @@ done:
 }
 
 // Default precision: mediump for register pressure on tilers (V3D 4.2 / Mali).
-// Locals and uniforms that need fp32 (gradient coefficients, gl_FragCoord
-// arithmetic) are explicitly qualified highp at their declaration site.
+// Locals and uniforms that need fp32 (gradient coefficients, pixel
+// positions) are explicitly qualified highp at their declaration site.
 static const char _glsl_precision[] =
    "precision mediump float;\n";
 
@@ -401,7 +401,7 @@ typedef enum {
 
 // Always present, regardless of bindings.
 // #define MAX_SPANS must match SPAN_COLLECTOR_DEFAULT_MAX_SPANS (64).
-// Per-shape data (mul_col, fbo_offset, max_spans) are now varyings;
+// Per-shape data (mul_col, offsets, max_spans) are now varyings;
 // only the shared pool reciprocals and atlas sampler remain as uniforms.
 // u_mask_tex is also a uniform (sampler); only present in mask variants.
 static const char _glsl_uniforms_shared[] =
@@ -469,6 +469,7 @@ static const char _glsl_scan_spans[] =
    "         vec4 col = base_col * cov;\n"
    "         res.rgb = col.rgb + res.rgb * (1.0 - col.a);\n"
    "         res.a   = col.a  + res.a   * (1.0 - col.a);\n"
+   "         break;\n" // spans of a row never overlap
    "      }\n"
    "      sx += len;\n"
    "   }\n"
@@ -562,6 +563,7 @@ static const char _glsl_scan_gradient_spans[] =
    "         vec4 col = grad_col * cov;\n"
    "         res.rgb = col.rgb + res.rgb * (1.0 - col.a);\n"
    "         res.a   = col.a  + res.a   * (1.0 - col.a);\n"
+   "         break;\n" // spans of a row never overlap
    "      }\n"
    "      sx += len;\n"
    "   }\n"
@@ -579,8 +581,10 @@ static const char _glsl_main_solid_body[] =
    "   int has_s  = int(v_has_flags + 0.5) / 2;\n"
    "   int fill_xm = int(v_fill_x_min + 0.5);\n"
    "   int stk_xm  = int(v_stroke_x_min + 0.5);\n"
-   "   SPAN_HP float px = gl_FragCoord.x - v_fbo_off.x;\n"
-   "   SPAN_HP float py = gl_FragCoord.y - v_fbo_off.y;\n"
+   "   /* Interpolated values are only close to the pixel centers, and a\n"
+   "    * steep gradient shows it. */\n"
+   "   SPAN_HP float px = floor(v_pos.x) + 0.5;\n"
+   "   SPAN_HP float py = floor(v_pos.y) + 0.5;\n"
    "   vec4 result = vec4(0.0);\n"
    "\n"
    "   if (has_f == 1) {\n"
@@ -609,8 +613,10 @@ static const char _glsl_main_gradient_body[] =
    "   int fill_gspread = int(v_fill_grad_radial.w + 0.5);\n"
    "   int stk_gtype    = int(v_stroke_grad_def.w + 0.5);\n"
    "   int stk_gspread  = int(v_stroke_grad_radial.w + 0.5);\n"
-   "   SPAN_HP float px = gl_FragCoord.x - v_fbo_off.x;\n"
-   "   SPAN_HP float py = gl_FragCoord.y - v_fbo_off.y;\n"
+   "   /* Interpolated values are only close to the pixel centers, and a\n"
+   "    * steep gradient shows it. */\n"
+   "   SPAN_HP float px = floor(v_pos.x) + 0.5;\n"
+   "   SPAN_HP float py = floor(v_pos.y) + 0.5;\n"
    "   vec4 result = vec4(0.0);\n"
    "\n"
    "   if (has_f == 1) {\n"
@@ -772,7 +778,7 @@ _span_vs_parts_build(int kind, int mask, int *out_count)
 // variant declares both sets.  The widest variant (gradient + mask) uses
 // 13 of the 16 GLES2-guaranteed slots.
 #define SPAN_ATTR_POSITION          0
-#define SPAN_ATTR_FBO_FILL_OFF      1
+#define SPAN_ATTR_POS_FILL_OFF      1
 #define SPAN_ATTR_STROKE_OFF_FLAGS  2
 #define SPAN_ATTR_X_MIN             3
 #define SPAN_ATTR_MUL_COL           4
@@ -862,7 +868,7 @@ _span_attr_layout(Span_Variant variant, Span_Attr_Desc *out)
 #define A(l, c, o) do { out[n].loc = (l); out[n].cnt = (c); out[n].off = (int)(o); n++; } while (0)
 #define COMMON(base) \
    A(SPAN_ATTR_POSITION,         2, (base) + offsetof(Span_Vertex_Common, pos)); \
-   A(SPAN_ATTR_FBO_FILL_OFF,     4, (base) + offsetof(Span_Vertex_Common, fbo_fill_off)); \
+   A(SPAN_ATTR_POS_FILL_OFF,     4, (base) + offsetof(Span_Vertex_Common, pos_fill_off)); \
    A(SPAN_ATTR_STROKE_OFF_FLAGS, 4, (base) + offsetof(Span_Vertex_Common, stroke_off_flags)); \
    A(SPAN_ATTR_X_MIN,            2, (base) + offsetof(Span_Vertex_Common, x_min)); \
    A(SPAN_ATTR_MUL_COL,          4, (base) + offsetof(Span_Vertex_Common, mul_col))
@@ -996,7 +1002,7 @@ _link_program(Span_Shader *ss,
    // variant places a given semantic at the index _span_attr_layout() gives
    // it.
    glBindAttribLocation(ss->program, SPAN_ATTR_POSITION,         "a_position");
-   glBindAttribLocation(ss->program, SPAN_ATTR_FBO_FILL_OFF,     "a_fbo_fill_off");
+   glBindAttribLocation(ss->program, SPAN_ATTR_POS_FILL_OFF,     "a_pos_fill_off");
    glBindAttribLocation(ss->program, SPAN_ATTR_STROKE_OFF_FLAGS, "a_stroke_off_flags");
    glBindAttribLocation(ss->program, SPAN_ATTR_X_MIN,            "a_x_min");
    glBindAttribLocation(ss->program, SPAN_ATTR_MUL_COL,          "a_mul_col");

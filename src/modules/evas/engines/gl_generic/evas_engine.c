@@ -3007,8 +3007,8 @@ eng_ector_begin(void *engine, void *surface,
 //   ry = inv.yx*(x+0.5) + inv.yy*(y+0.5) + inv.yz
 //   t  = dx*rx + dy*ry + off
 //
-// The shader's px/py = gl_FragCoord.xy - fbo_offset already equal (x+0.5)
-// per the OpenGL spec (FragCoord centers at half-integer), so:
+// The shader's px/py are the position in the object, interpolated at pixel
+// centers, so they already equal (x+0.5):
 //   t = a*px + b*py + c
 //   a = dx*inv.xx + dy*inv.yx
 //   b = dx*inv.xy + dy*inv.yy
@@ -3038,9 +3038,8 @@ _span_gradient_linear_coeffs(Ector_Renderer_Software_Gradient_Data *gd,
    // here - otherwise the gradient slides across the shape by
    // (a*offx + b*offy) in ramp units.
    //
-   // The shader receives px = gl_FragCoord.x - fbo_offset which already
-   // equals (x + 0.5) per the OpenGL spec (FragCoord centers at half-integer),
-   // so span-local (x + 0.5) is px - offx.  t = a*px + b*py + c decomposes as:
+   // The shader's px is interpolated at pixel centers and already equals
+   // (x + 0.5), so span-local (x + 0.5) is px - offx.  t = a*px + b*py + c decomposes as:
    //   a = dx*inv.xx + dy*inv.yx
    //   b = dx*inv.xy + dy*inv.yy
    //   c = dx*inv.xz + dy*inv.yz + off - a*offx - b*offy
@@ -3057,7 +3056,7 @@ _span_gradient_linear_coeffs(Ector_Renderer_Software_Gradient_Data *gd,
 //
 // The software path (ector_software_gradient.c:fetch_radial_gradient)
 // transforms each pixel to gradient space then solves a quadratic for t.
-// We precompute two affine rows that map FragCoord -> gradient space minus
+// We precompute two affine rows that map px/py -> gradient space minus
 // focal, plus the quadratic parameters (a, dx, dy).
 //
 // With fradius = 0 (always in current EFL), sqrfr = 0 and dr*fradius = 0,
@@ -3084,7 +3083,7 @@ _span_gradient_radial_coeffs(Ector_Renderer_Software_Gradient_Data *gd,
    // origin (offx, offy) must be subtracted from the shader's surface-space
    // px/py.  Fold it into the constant terms.
    //
-   // The shader's px/py already include the +0.5 (gl_FragCoord centering),
+   // The shader's px/py already include the +0.5 (pixel centers),
    // so the constant terms are just inv.xz - fx and inv.yz - fy.
    *out_a = (float)inv->xx;
    *out_b = (float)inv->xy;
@@ -3567,8 +3566,6 @@ eng_ector_end(void *engine,
                   _spp.w          = w;
                   _spp.h          = h;
                   _spp.mul_col    = 0xFFFFFFFF;
-                  _spp.fbo_off_x  = (float)ox;
-                  _spp.fbo_off_y  = (float)oy;
 
                   _spp.grad_atlas_tex = (atlas && atlas->tex) ? atlas->tex : 0;
 
