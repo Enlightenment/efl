@@ -3799,17 +3799,6 @@ eng_gl_rotation_angle_get(void *data EINA_UNUSED)
 
 //------------------------------------------------//
 
-// Byte size of a cached ector surface, for the surface cache's memory
-// budget.  These are render targets, so they are always 32bpp.
-static size_t
-_ector_surface_cache_size(void *engine EINA_UNUSED, void *surface)
-{
-   Image_Entry *ie = surface;
-
-   if (!ie) return 0;
-   return (size_t)ie->w * (size_t)ie->h * 4;
-}
-
 /* The following function require that any engine
    inheriting from software generic to have at the
    top of their render engine structure a
@@ -3825,10 +3814,6 @@ eng_engine_new(void)
    engine = calloc(1, sizeof (Render_Engine_Software_Generic));
    if (!engine) return NULL;
 
-   engine->surface_cache = generic_cache_new(engine, eng_image_free);
-   generic_cache_size_func_set(engine->surface_cache,
-                               _ector_surface_cache_size);
-
    return engine;
 }
 
@@ -3837,8 +3822,6 @@ eng_engine_free(void *engine)
 {
    Render_Engine_Software_Generic *e = engine;
    Render_Output_Software_Generic *output;
-
-   generic_cache_destroy(e->surface_cache);
 
    EINA_LIST_FREE(e->outputs, output)
      ERR("Output %p not properly cleaned before engine destruction.", output);
@@ -4354,31 +4337,6 @@ eng_ector_surface_destroy(void *engine, void *surface)
 {
    if (!surface) return;
    eng_image_free(engine, surface);
-}
-
-static void
-eng_ector_surface_cache_set(void *engine, void *key , void *surface)
-{
-   Render_Engine_Software_Generic *e = engine;
-
-   generic_cache_data_set(e->surface_cache, key, surface);
-
-}
-
-static void *
-eng_ector_surface_cache_get(void *engine, void *key)
-{
-   Render_Engine_Software_Generic *e = engine;
-
-   return generic_cache_data_get(e->surface_cache, key);
-}
-
-static void
-eng_ector_surface_cache_drop(void *engine, void *key)
-{
-   Render_Engine_Software_Generic *e = engine;
-
-   generic_cache_data_drop(e->surface_cache, key);
 }
 
 static void
@@ -4912,9 +4870,6 @@ static Evas_Func func =
      eng_ector_surface_create,
      NULL, // ector_mask_surface_create - software has no atlas, regular path suffices
      eng_ector_surface_destroy,
-     eng_ector_surface_cache_set,
-     eng_ector_surface_cache_get,
-     eng_ector_surface_cache_drop,
      eng_gfx_filter_supports,
      eng_gfx_filter_process,
    /* FUTURE software generic calls go here */

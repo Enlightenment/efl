@@ -4321,6 +4321,130 @@ EFL_START_TEST(evas_test_gl_drm_vg_kept_split)
 EFL_END_TEST
 
 static void
+_changed_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *shape;
+
+   objects[0] = _vg_object_add(e, &root, 20, 20, 60, 50);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 10, 10, 30, 20, 0, 0);
+   evas_vg_node_color_set(shape, 255, 0, 0, 255);
+   objects[1] = (Evas_Object *)shape;
+   objects[2] = _cover_add(e);
+}
+
+// The tree changes while as much of it shows as before, or nothing.  It shows
+// again as the object grows, without another change.
+static void
+_changed_change(Evas_Object **objects, int frame)
+{
+   Evas_Vg_Node *shape = (Evas_Vg_Node *)objects[1];
+
+   switch (frame)
+     {
+      case 1:
+        evas_vg_node_color_set(shape, 0, 255, 0, 255);
+        break;
+      case 2:
+        evas_vg_node_origin_set(shape, 5, 7);
+        break;
+      case 3:
+        evas_vg_node_origin_set(shape, 65, 7);
+        evas_vg_node_color_set(shape, 0, 0, 255, 255);
+        break;
+      case 5:
+        evas_object_resize(objects[0], 108, 50);
+        break;
+     }
+   _cover_change(objects[2], frame);
+}
+
+// The tier is read again once the last canvas is gone.  Without fork, the tests
+// which follow need the former one back.
+static char *
+_span_tier_off(void)
+{
+   const char *tier = getenv("EVAS_GL_SPAN_TIER");
+   char *former = tier ? strdup(tier) : NULL;
+
+   setenv("EVAS_GL_SPAN_TIER", "off", 1);
+   return former;
+}
+
+static void
+_span_tier_restore(char *former)
+{
+   if (former) setenv("EVAS_GL_SPAN_TIER", former, 1);
+   else unsetenv("EVAS_GL_SPAN_TIER");
+   free(former);
+}
+
+// Without the span shader, each object is drawn on a surface of its own, which
+// is kept until its tree changes.
+EFL_START_TEST(evas_test_gl_drm_vg_without_span_shader)
+{
+   const Vg_Scene scenes[] = {
+      { _kept_build, _kept_change, 10 },
+      { _kept_page_build, _kept_page_change, 4 },
+      { _changed_build, _changed_change, 7 },
+      { _two_trees_build, _two_trees_change, 6 },
+      { _shared_tree_build, _shared_tree_change, 4 }
+   };
+   char *tier = _span_tier_off();
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(scenes); i++)
+     {
+        _vg_scene_check(&scenes[i]);
+     }
+   _span_tier_restore(tier);
+}
+EFL_END_TEST
+
+// The surface of an object outlives the GL context it was made with, as the
+// canvas makes a new one before freeing the old when its alpha changes.
+EFL_START_TEST(evas_test_gl_drm_vg_surface_across_contexts)
+{
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *shape;
+   Test_Canvas *c;
+   char *tier;
+
+   READBACK_OR_RETURN();
+   tier = _span_tier_off();
+   c = _canvas_new();
+   if (!c)
+     {
+        _span_tier_restore(tier);
+        return;
+     }
+   vg = _vg_object_add(c->evas, &root, 20, 20, 60, 50);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_rect(shape, 0, 0, 60, 50, 0, 0);
+   evas_vg_node_color_set(shape, 0, 255, 0, 255);
+
+   c->hold = EINA_TRUE;
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 40, 40, GREEN));
+   _held_release_all(c);
+
+   c->info->info.destination_alpha = EINA_TRUE;
+   c->info->info.format = DRM_FORMAT_ARGB8888;
+   ck_assert(evas_engine_info_set(c->evas, (Evas_Engine_Info *)c->info));
+   evas_damage_rectangle_add(c->evas, 0, 0, c->w, c->h);
+   _render(c);
+   ck_assert_uint_eq(c->held_count, 1);
+   ck_assert(_pixel_is(c->held[0], 40, 40, GREEN));
+   _held_release_all(c);
+
+   evas_object_del(vg);
+   _canvas_free(c);
+   _span_tier_restore(tier);
+}
+EFL_END_TEST
+
+static void
 _clipped_build(Evas *e, Evas_Object **objects)
 {
    Evas_Object *clip, *over;
@@ -4830,6 +4954,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_kept);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_two_trees);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_shared_tree);
+   tcase_add_test(tc, evas_test_gl_drm_vg_without_span_shader);
+   tcase_add_test(tc, evas_test_gl_drm_vg_surface_across_contexts);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_page);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_ramps);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_split);

@@ -3709,6 +3709,10 @@ EVAS_API Evas_Object *evas_object_rectangle_add(Evas *e) EINA_WARN_UNUSED_RESULT
  * the root node of the vg canvas and adding the hierarchy as child to the root
  * node.
  *
+ * A vector object is drawn again, shape by shape, each time the part of the
+ * canvas it is on is updated. To move a complex one often, give it an
+ * Evas_Map: it is then drawn once, and the map moves the result.
+ *
  * @param[in] e The given canvas.
  * @return The created vector object handle.
  *

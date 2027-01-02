@@ -165,8 +165,6 @@ _efl_canvas_vg_object_root_node_set(Eo *eo_obj, Efl_Canvas_Vg_Object_Data *pd, E
    // detach/free the old root_node
    if (pd->user_entry && pd->user_entry->root)
      {
-        // drop any surface cache attached to it.
-        ENFN->ector_surface_cache_drop(_evas_engine_context(obj->layer->evas), pd->user_entry->root);
         _efl_canvas_vg_object_root_node_detach(eo_obj, pd->user_entry->root);
         efl_replace(&pd->user_entry->root, NULL);
      }
@@ -182,7 +180,6 @@ _efl_canvas_vg_object_root_node_set(Eo *eo_obj, Efl_Canvas_Vg_Object_Data *pd, E
                   return;
                }
           }
-        else pd->user_entry->w = pd->user_entry->h = 0;
 
         efl_replace(&pd->user_entry->root, root_node);
         efl_canvas_vg_node_vg_obj_set(root_node, eo_obj, pd);
@@ -365,6 +362,11 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
    eina_array_flush(&pd->cleanup);
    free(pd->keep);
    pd->keep = NULL;
+   if (pd->surface)
+     {
+        ENFN->ector_surface_destroy(ENC, pd->surface);
+        pd->surface = NULL;
+     }
 
    efl_unref(pd->root);
    pd->root = NULL;
@@ -372,7 +374,6 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
    if (pd->user_entry)
      {
         Vg_User_Entry *user_entry = pd->user_entry;
-        ENFN->ector_surface_cache_drop(ENC, user_entry->root);
         if (user_entry->root)
           {
              _efl_canvas_vg_object_root_node_detach(eo_obj, user_entry->root);
@@ -382,14 +383,6 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
      }
    pd->user_entry = NULL;
 
-   //Drop cache buffers
-   if (pd->vg_entry)
-     {
-        if (pd->ckeys[0])
-          ENFN->ector_surface_cache_drop(_evas_engine_context(obj->layer->evas), pd->ckeys[0]);
-        if (pd->ckeys[1])
-          ENFN->ector_surface_cache_drop(_evas_engine_context(obj->layer->evas), pd->ckeys[1]);
-     }
    evas_cache_vg_entry_del(pd->vg_entry);
 
    efl_invalidate(efl_super(eo_obj, MY_CLASS));
@@ -411,8 +404,6 @@ _efl_canvas_vg_object_efl_object_constructor(Eo *eo_obj, Efl_Canvas_Vg_Object_Da
    /* default root node */
    pd->obj = obj;
    pd->root = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
-
-   pd->sync_render = EINA_FALSE;
 
    eina_array_step_set(&pd->cleanup, sizeof(pd->cleanup), 8);
 
@@ -618,118 +609,6 @@ _evas_vg_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
      }
 }
 
-//renders a vg_tree to an offscreen buffer and push it to the cache.
-static void *
-_render_to_buffer(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
-                  void *engine, Efl_VG *root, int x, int y, int w, int h, void *buffer, void *ckey,
-                  Eina_Bool do_async)
-{
-   Ector_Surface *ector;
-   RGBA_Draw_Context *context;
-   Evas_Ector_Target target;
-   int error = 0;
-   Eina_Bool buffer_created = EINA_FALSE;
-
-   ector = evas_ector_get(obj->layer->evas);
-   if (!ector) return NULL;
-
-   //create a buffer
-   if (!buffer)
-     {
-        buffer = ENFN->ector_surface_create(engine, w, h, &error);
-        if (error) return NULL;
-        buffer_created = EINA_TRUE;
-     }
-
-   //initialize buffer
-   context = evas_common_draw_context_new();
-   evas_common_draw_context_set_render_op(context, _EVAS_RENDER_COPY);
-   evas_common_draw_context_set_color(context, 255, 255, 255, 255);
-
-   //ector begin - end for drawing composite images.
-   pd->render_area = EINA_RECT(x, y, w, h);
-   pd->async_render = do_async;
-   _evas_vg_render_pre(obj, root, engine, buffer, context, ector, NULL, 255, NULL, 0);
-
-   if (pd->sync_render && do_async)
-     {
-        // The render thread draws the previous objects with the same surface.
-        evas_thread_queue_wait();
-        do_async = EINA_FALSE;
-     }
-
-   //Actual content drawing
-   target = (Evas_Ector_Target){
-      .area = { 0, 0, w, h }, .x = -x, .y = -y, .clear = EINA_TRUE
-   };
-   if (!ENFN->ector_begin(engine, buffer, context, ector, &target, do_async))
-     {
-        ERR("Failed ector begin!");
-        return NULL;
-     }
-
-   //draw on buffer
-   _evas_vg_render(obj, pd,
-                   engine, buffer,
-                   context, root,
-                   NULL,
-                   w, h, ector,
-                   NULL, do_async);
-
-   ENFN->image_dirty_region(engine, buffer, 0, 0, w, h);
-   ENFN->ector_end(engine, buffer, context, ector, do_async);
-   evas_common_draw_context_free(context);
-
-   if (buffer_created && ckey)
-     {
-        //Drop ex invalid cache buffers.
-        if (pd->frame_idx == 0 && ckey != pd->ckeys[0])
-          {
-             if (pd->ckeys[0])
-               ENFN->ector_surface_cache_drop(engine, pd->ckeys[0]);
-             pd->ckeys[0] = ckey;
-          }
-        else if (pd->frame_idx == (int) (evas_cache_vg_anim_frame_count_get(pd->vg_entry) - 1)
-                 && ckey != pd->ckeys[1])
-          {
-             if (pd->ckeys[1])
-               ENFN->ector_surface_cache_drop(engine, pd->ckeys[1]);
-             pd->ckeys[1] = ckey;
-          }
-        ENFN->ector_surface_cache_set(engine, ckey, buffer);
-     }
-
-   return buffer;
-}
-
-static void
-_render_buffer_to_screen(Evas_Object_Protected_Data *obj,
-                         void *engine, void *output, void *context, void *surface,
-                         void *buffer,
-                         int x, int y, int w, int h,
-                         Eina_Bool do_async, Eina_Bool cacheable)
-{
-   if (!buffer) return;
-
-   Eina_Bool async_unref;
-
-   //Draw the buffer as image to canvas
-   async_unref = ENFN->image_draw(engine, output, context, surface,
-                                                           buffer,
-                                                           0, 0, w, h,
-                                                           x, y, w, h,
-                                                           EINA_TRUE, do_async);
-   if (do_async && async_unref)
-     {
-        //Free buffer after drawing.
-        evas_cache_image_ref((Image_Entry *)buffer);
-        evas_unref_queue_image_put(obj->layer->evas, buffer);
-     }
-
-   //TODO: Reuse buffer if size is same?
-   if (!cacheable) ENFN->ector_surface_destroy(engine, buffer);
-}
-
 /* Add where the shapes under @p node are drawn to @p bounds.  The renderers
  * apply the transformations of a shape and its parents to its path only: its
  * stroke is as wide as ector makes it, and its position is not transformed.
@@ -908,7 +787,7 @@ _vg_flatten_needed(const Evas_Object_Protected_Data *obj,
      (area->x + area->w > w) || (area->y + area->h > h);
 }
 
-static void
+static Eina_Bool
 _vg_tree_draw(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
               void *engine, void *context, void *surface, Efl_VG *root,
               const Evas_Ector_Target *target, Eina_Bool do_async)
@@ -920,7 +799,7 @@ _vg_tree_draw(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                               target->area.y - target->y,
                               target->area.w, target->area.h);
 
-   if (!ector) return;
+   if (!ector) return EINA_FALSE;
 
    // The renderers point to the mask buffers, which another object sharing a
    // mask may have built again: prepare them again before drawing with them.
@@ -944,19 +823,22 @@ _vg_tree_draw(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
    _evas_vg_render_pre(obj, root, engine, surface, context, ector, NULL, 255, NULL, 0);
 
    if (!ENFN->ector_begin(engine, surface, context, ector, target, do_async))
-     return;
+     return EINA_FALSE;
    _evas_vg_render(obj, pd, engine, surface, context, root, NULL,
                    target->area.w, target->area.h, ector, NULL, do_async);
    ENFN->ector_end(engine, surface, context, ector, do_async);
    if (do_async) _vg_queued = EINA_TRUE;
+   return EINA_TRUE;
 }
 
 // Draws the tree on a surface of its own, then that surface on the canvas.
+// With @p keep, the surface stays there, and is only drawn again once it is
+// new or pd->surface_stale is set.
 static void
 _vg_tree_flatten(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                  void *engine, void *output, void *context, void *surface,
                  Efl_VG *root, const Evas_Ector_Target *canvas,
-                 Eina_Bool translucent_group, Eina_Bool do_async)
+                 Eina_Bool translucent_group, Eina_Bool do_async, void **keep)
 {
    Evas_Ector_Target target = {
       .area = { 0, 0, canvas->area.w, canvas->area.h },
@@ -964,23 +846,47 @@ _vg_tree_flatten(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
       .y = canvas->y - canvas->area.y,
       .clear = EINA_TRUE
    };
-   RGBA_Draw_Context *flat_context;
-   void *flat;
-   int error = 0;
+   void *flat = keep ? *keep : NULL;
+   int error = 0, w = 0, h = 0;
 
-   flat = ENFN->ector_surface_create(engine, target.area.w, target.area.h, &error);
-   if (error || !flat) return;
+   if (flat)
+     {
+        ENFN->image_size_get(engine, flat, &w, &h);
+        if ((w != target.area.w) || (h != target.area.h))
+          {
+             ENFN->ector_surface_destroy(engine, flat);
+             *keep = flat = NULL;
+          }
+     }
+   if (!flat)
+     {
+        flat = ENFN->ector_surface_create(engine, target.area.w, target.area.h, &error);
+        if (error || !flat) return;
+        pd->surface_stale = EINA_TRUE;
+     }
 
-   flat_context = evas_common_draw_context_new();
-   // The buffer of a translucent group is composed here, not by the render thread.
-   _vg_tree_draw(obj, pd, engine, flat_context, flat, root, &target,
-                 do_async && !translucent_group);
-   evas_common_draw_context_free(flat_context);
+   if (pd->surface_stale)
+     {
+        RGBA_Draw_Context *flat_context = evas_common_draw_context_new();
 
-   ENFN->image_draw(engine, output, context, surface, flat,
-                    0, 0, target.area.w, target.area.h,
-                    canvas->area.x, canvas->area.y, canvas->area.w, canvas->area.h,
-                    EINA_TRUE, do_async);
+        // The buffer of a translucent group is composed here, not by the
+        // render thread.
+        pd->surface_stale = !_vg_tree_draw(obj, pd, engine, flat_context, flat,
+                                           root, &target,
+                                           do_async && !translucent_group);
+        evas_common_draw_context_free(flat_context);
+     }
+
+   if (!pd->surface_stale)
+     ENFN->image_draw(engine, output, context, surface, flat,
+                      0, 0, target.area.w, target.area.h,
+                      canvas->area.x, canvas->area.y, canvas->area.w, canvas->area.h,
+                      EINA_TRUE, do_async);
+   if (keep)
+     {
+        *keep = flat;
+        return;
+     }
    // What is queued above reads the surface until the frame is done.
    if (do_async)
      {
@@ -1016,13 +922,23 @@ _vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
      {
         free(pd->keep);
         pd->keep = NULL;
+        if (pd->surface)
+          {
+             ENFN->ector_surface_destroy(engine, pd->surface);
+             pd->surface = NULL;
+          }
         pd->kept_root = root;
      }
 
-   if (_vg_flatten_needed(obj, paints, &target->area,
-                          engine, context, surface))
+   // An engine which can not draw on the canvas only draws on surfaces: one
+   // is kept per object, as making and filling it at each redraw is too slow.
+   if (!ENFN->ector_direct_get(engine))
      _vg_tree_flatten(obj, pd, engine, output, context, surface, root, target,
-                      paints->translucent_group, do_async);
+                      paints->translucent_group, do_async, &pd->surface);
+   else if (_vg_flatten_needed(obj, paints, &target->area,
+                               engine, context, surface))
+     _vg_tree_flatten(obj, pd, engine, output, context, surface, root, target,
+                      paints->translucent_group, do_async, NULL);
    else
      {
         Evas_Ector_Target canvas = *target;
@@ -1039,14 +955,11 @@ static void
 _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
                        Efl_Canvas_Vg_Object_Data *pd,
                        void *engine, void *output, void *context, void *surface,
-                       int x, int y, int w, int h, Eina_Bool do_async,
-                       Eina_Bool cacheable)
+                       int x, int y, int w, int h, Eina_Bool do_async)
 {
    Vg_Cache_Entry *vg_entry = pd->vg_entry;
    Efl_VG *root;
    Eina_Position2D offset = {0, 0};  //Offset after keeping aspect ratio.
-   void *buffer = NULL;
-   void *key = NULL;
 
    evas_cache_vg_entry_value_provider_update(pd->vg_entry, efl_key_data_get(obj->object, "_vg_value_providers"));
 
@@ -1079,26 +992,9 @@ _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
               size.h = h;
           }
 
-        //Size is changed, cached data is invalid.
+        //Size is changed, the entry is for another one.
         if ((size.w != vg_entry->w) || (size.h != vg_entry->h))
           {
-//Not necessary, but this might be helpful for precise caching.
-#if 0
-             if (cacheable)
-               {
-                  //if the size doesn't match, drop previous cache surface.
-                  key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, 0);
-                  if (key) ENFN->ector_surface_cache_drop(engine, key);
-
-                  //Animatable... Try to drop the last frame image.
-                  int last_frame = (int) (evas_cache_vg_anim_frame_count_get(pd->vg_entry) - 1);
-                  if (last_frame > 0)
-                    {
-                       key = evas_cache_vg_surface_key_get(pd->vg_entry->root, vg_entry->w, vg_entry->h, last_frame);
-                       if (key) ENFN->ector_surface_cache_drop(engine, key);
-                    }
-               }
-#endif
              vg_entry = evas_cache_vg_entry_resize(vg_entry, size.w, size.h);
              evas_cache_vg_entry_del(pd->vg_entry);
              pd->vg_entry = vg_entry;
@@ -1115,41 +1011,15 @@ _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
    root = evas_cache_vg_tree_get(vg_entry, pd->frame_idx);
    if (!root) return;
 
-   if (ENFN->ector_direct_get(engine))
-     {
-        Evas_Ector_Target target = {
-           .area = { x + offset.x, y + offset.y, w, h },
-           .x = x + offset.x,
-           .y = y + offset.y,
-           .output = output
-        };
+   Evas_Ector_Target target = {
+      .area = { x + offset.x, y + offset.y, w, h },
+      .x = x + offset.x,
+      .y = y + offset.y,
+      .output = output
+   };
 
-        _vg_tree_render(obj, pd, engine, output, context, surface, root,
-                        &target, do_async);
-        return;
-     }
-
-   if (cacheable)
-     {
-        key = evas_cache_vg_surface_key_get(root, w, h, pd->frame_idx);
-        if (key) buffer = ENFN->ector_surface_cache_get(engine, key);
-     }
-
-   if (!buffer)
-     {
-        buffer = _render_to_buffer(obj, pd, engine, root, 0, 0, w, h, NULL, key, do_async);
-     }
-   else
-     {
-        //cache reference was increased when we get the cache.
-        if (key) ENFN->ector_surface_cache_drop(engine, key);
-     }
-
-   _render_buffer_to_screen(obj,
-                            engine, output, context, surface,
-                            buffer,
-                            x + offset.x, y + offset.y, w, h,
-                            do_async, cacheable);
+   _vg_tree_render(obj, pd, engine, output, context, surface, root,
+                   &target, do_async);
 }
 
 static void
@@ -1191,86 +1061,26 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
         Eina_Rect visible = EINA_RECT(0, 0, w, h);
 
         if (!eina_rectangle_intersection(&render_rect.rect, &visible.rect))
-          {
-             // The cached surface does not show this content.
-             if (user_entry->w)
-               ENFN->ector_surface_cache_drop(engine, user_entry->root);
-             user_entry->w = user_entry->h = 0;
-             return;
-          }
+          return;
      }
 
-   if (ENFN->ector_direct_get(engine))
+   Evas_Ector_Target target = {
+      .area = { x + render_rect.x, y + render_rect.y,
+                render_rect.w, render_rect.h },
+      .x = x,
+      .y = y,
+      .output = output
+   };
+
+   if (pd->changed)
      {
-        Evas_Ector_Target target = {
-           .area = { x + render_rect.x, y + render_rect.y,
-                     render_rect.w, render_rect.h },
-           .x = x,
-           .y = y,
-           .output = output
-        };
+        Efl_Canvas_Vg_Node_Data *nd =
+           efl_data_scope_get(user_entry->root, EFL_CANVAS_VG_NODE_CLASS);
 
-        if (pd->changed)
-          {
-             Efl_Canvas_Vg_Node_Data *nd =
-                efl_data_scope_get(user_entry->root, EFL_CANVAS_VG_NODE_CLASS);
-
-             nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
-          }
-        _vg_tree_render(obj, pd, engine, output, context, surface,
-                        user_entry->root, &target, do_async);
-        return;
-     }
-
-   //if the size doesn't match, drop previous cache surface.
-   if ((user_entry->w != render_rect.w ) ||
-       (user_entry->h != render_rect.h))
-     {
-        ENFN->ector_surface_cache_drop(engine, user_entry->root);
-        user_entry->w = render_rect.w;
-        user_entry->h = render_rect.h;
-     }
-
-   //if the buffer is not created yet
-   void *buffer = NULL;
-
-   buffer = ENFN->ector_surface_cache_get(engine, user_entry->root);
-
-   /* The renderers point to the mask buffers, which another object sharing a
-    * mask may have replaced: prepare them again before drawing with them. */
-   if (!buffer || pd->changed)
-     {
-        Efl_Canvas_Vg_Node_Data *nd;
-
-        nd = efl_data_scope_get(user_entry->root, EFL_CANVAS_VG_NODE_CLASS);
         nd->flags = EFL_GFX_CHANGE_FLAG_ALL;
      }
-
-   if (!buffer)
-     {
-        // render to the buffer
-        buffer = _render_to_buffer(obj, pd, engine, user_entry->root,
-                                   render_rect.x, render_rect.y, render_rect.w, render_rect.h, buffer, user_entry->root, do_async);
-     }
-   else
-     {
-        // render to the buffer
-        if (pd->changed)
-          buffer = _render_to_buffer(obj, pd, engine,
-                                     user_entry->root,
-                                     render_rect.x, render_rect.y, render_rect.w, render_rect.h, buffer, NULL,
-                                     do_async);
-        //cache reference was increased when we get the cache.
-        ENFN->ector_surface_cache_drop(engine, user_entry->root);
-     }
-
-   _render_buffer_to_screen(obj,
-                            engine, output, context, surface,
-                            buffer,
-                            x + render_rect.x,
-                            y + render_rect.y,
-                            render_rect.w, render_rect.h,
-                            do_async, EINA_TRUE);
+   _vg_tree_render(obj, pd, engine, output, context, surface,
+                   user_entry->root, &target, do_async);
 }
 
 static void
@@ -1288,6 +1098,7 @@ _efl_canvas_vg_object_render(Evas_Object *eo_obj EINA_UNUSED,
      {
         free(pd->keep);
         pd->keep = NULL;
+        pd->surface_stale = EINA_TRUE;
      }
 
    /* render object to surface with context, and offxet by x,y */
@@ -1300,23 +1111,12 @@ _efl_canvas_vg_object_render(Evas_Object *eo_obj EINA_UNUSED,
    ENFN->context_anti_alias_set(engine, context, obj->cur->anti_alias);
    ENFN->context_render_op_set(engine, context, obj->cur->render_op);
 
-   //Cache surface?
-   Eina_Bool cacheable = EINA_FALSE;
-
-   /* Try caching buffer only for first and last frames
-      because it's an overhead task if it caches all frame images.
-      We assume the first and last frame images are the most resusable
-      in generic scenarios. */
-   if (pd->frame_idx == 0 ||
-       (pd->frame_idx == (int) (evas_cache_vg_anim_frame_count_get(pd->vg_entry) - 1)))
-     cacheable = EINA_TRUE;
-
    if (pd->vg_entry)
      {
         _cache_vg_entry_render(obj, pd,
                                engine, output, context, surface,
                                obj->cur->geometry.x + x, obj->cur->geometry.y + y,
-                               obj->cur->geometry.w, obj->cur->geometry.h, do_async, cacheable);
+                               obj->cur->geometry.w, obj->cur->geometry.h, do_async);
      }
    if (pd->user_entry)
      {

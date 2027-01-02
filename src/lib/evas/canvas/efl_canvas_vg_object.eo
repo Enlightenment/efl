@@ -24,7 +24,12 @@ enum @beta Efl.Canvas.Vg.Fill_Mode
 class @beta Efl.Canvas.Vg.Object extends Efl.Canvas.Object implements Efl.File, Efl.File_Save,
                             Efl.Gfx.Frame_Controller
 {
-   [[Efl vector graphics class]]
+   [[Efl vector graphics class
+
+     A vector object is drawn again, shape by shape, each time the part of the
+     canvas it is on is updated. To move a complex one often, give it a map
+     (see @Efl.Gfx.Mapping): it is then drawn once, and the map moves the
+     result.]]
    methods {
       @property fill_mode {
          [[Control how the viewbox is mapped to the vg canvas's viewport.]]

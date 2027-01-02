@@ -191,32 +191,6 @@ EFL_START_TEST(evas_vg_container_alpha_is_applied)
 }
 EFL_END_TEST
 
-// A surface cache too small for even one vector surface must still hand back
-// something usable.  The budget is advisory - the entry just stored is at the
-// head of the LRU and, when nothing else is cached, is also its tail, so a
-// trim that walks from the tail can otherwise free the surface the caller is
-// about to draw with.  That is invisible at any sane budget, which is why it
-// is provoked here rather than left to chance.
-EFL_START_TEST(evas_vg_tiny_surface_cache)
-{
-   const char **eng;
-   char prev[64] = "";
-   const char *old_env = getenv("EVAS_SURFACE_CACHE_SIZE");
-
-   if (old_env) snprintf(prev, sizeof(prev), "%s", old_env);
-   setenv("EVAS_SURFACE_CACHE_SIZE", "16", 1);   // 16 KB: smaller than one surface
-
-   for (eng = _engines; *eng; eng++)
-     {
-        unsigned int px = 0;
-        _scene_sample(*eng, _build_narrow_then_wide, 4, 128, 128, &px);
-     }
-
-   if (prev[0]) setenv("EVAS_SURFACE_CACHE_SIZE", prev, 1);
-   else         unsetenv("EVAS_SURFACE_CACHE_SIZE");
-}
-EFL_END_TEST
-
 // A radial gradient whose focal point lies outside its circle, with the
 // default pad spread, filling the whole canvas.
 //
@@ -3055,19 +3029,15 @@ EFL_START_TEST(evas_vg_gradient_interpolate_changes_stop_count)
 }
 EFL_END_TEST
 
-// The mask buffer is built for the area of whoever draws it: an object whose
-// surface is rendered again must not keep the one built for another object.
+// The mask buffer is built for the area of whoever draws it: an object which
+// is drawn again must not keep the one built for another object.
 EFL_START_TEST(evas_vg_mask_shared_by_two_objects)
 {
-   const char *old_env = getenv("EVAS_SURFACE_CACHE_SIZE");
-   char prev[64] = "";
    Eo *mask, *vg[2], *shape[2], *bg;
    unsigned int *frame;
    Ecore_Evas *ee;
    int i;
 
-   if (old_env) snprintf(prev, sizeof(prev), "%s", old_env);
-   setenv("EVAS_SURFACE_CACHE_SIZE", "1", 1);
    ee = _grad_ecore_evas_new();
    bg = evas_object_rectangle_add(ecore_evas_get(ee));
    evas_object_color_set(bg, 0, 0, 0, 255);
@@ -3111,8 +3081,6 @@ EFL_START_TEST(evas_vg_mask_shared_by_two_objects)
 
    efl_unref(mask);
    ecore_evas_free(ee);
-   if (prev[0]) setenv("EVAS_SURFACE_CACHE_SIZE", prev, 1);
-   else         unsetenv("EVAS_SURFACE_CACHE_SIZE");
 }
 EFL_END_TEST
 
@@ -4952,7 +4920,6 @@ void evas_test_vg(TCase *tc)
 {
    tcase_add_test(tc, evas_vg_mixed_sizes_group_opacity);
    tcase_add_test(tc, evas_vg_container_alpha_is_applied);
-   tcase_add_test(tc, evas_vg_tiny_surface_cache);
    tcase_add_test(tc, evas_vg_radial_without_solution_pads_to_first_stop);
    tcase_add_test(tc, evas_vg_gradient_changed_while_hidden_is_not_stale);
    tcase_add_test(tc, evas_vg_gradient_without_stops_draws_nothing);

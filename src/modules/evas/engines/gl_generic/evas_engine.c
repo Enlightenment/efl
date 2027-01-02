@@ -166,17 +166,6 @@ _span_grad_atlas_flush_cb(void *data)
    evas_gl_common_context_flush(re->vg_pass.gc);
 }
 
-// Byte size of a cached ector surface, for the surface cache's memory
-// budget.  These are render targets, so they are always 32bpp.
-static size_t
-_ector_surface_cache_size(void *engine EINA_UNUSED, void *surface)
-{
-   Evas_GL_Image *im = surface;
-
-   if ((!im) || (im->w <= 0) || (im->h <= 0)) return 0;
-   return (size_t)im->w * (size_t)im->h * 4;
-}
-
 static void *
 eng_engine_new(void)
 {
@@ -184,9 +173,6 @@ eng_engine_new(void)
 
    engine = calloc(1, sizeof (Render_Engine_GL_Generic));
    if (!engine) return NULL;
-   engine->software.surface_cache = generic_cache_new(engine, evas_gl_eng_image_free);
-   generic_cache_size_func_set(engine->software.surface_cache,
-                               _ector_surface_cache_size);
 
    // Gradient ramp atlas: NULL return means atlas unavailable - gradient
    // shapes will be skipped per the spec error table (no-op, non-fatal).
@@ -203,8 +189,6 @@ eng_engine_free(void *engine)
 {
    Render_Engine_GL_Generic *e = engine;
    Render_Output_GL_Generic *output;
-
-   generic_cache_destroy(e->software.surface_cache);
 
    if (e->grad_atlas) evas_gl_span_grad_atlas_free(e->grad_atlas);
    free(e->vg_pass.quads.params);
@@ -2777,31 +2761,6 @@ eng_ector_surface_destroy(void *engine, void *surface)
    evas_gl_eng_image_free(engine, surface);
 }
 
-static void
-eng_ector_surface_cache_set(void *engine, void *key , void *surface)
-{
-   Render_Engine_GL_Generic *e = engine;
-
-   generic_cache_data_set(e->software.surface_cache, key, surface);
-
-}
-
-static void *
-eng_ector_surface_cache_get(void *engine, void *key)
-{
-   Render_Engine_GL_Generic *e = engine;
-
-   return generic_cache_data_get(e->software.surface_cache, key);
-}
-
-static void
-eng_ector_surface_cache_drop(void *engine, void *key)
-{
-   Render_Engine_GL_Generic *e = engine;
-
-   generic_cache_data_drop(e->software.surface_cache, key);
-}
-
 // ------------------------------------------------------------------
 // Per-shape span collector allocation callback
 // ------------------------------------------------------------------
@@ -4679,9 +4638,6 @@ module_open(Evas_Module *em)
    ORD(ector_surface_create);
    ORD(ector_mask_surface_create);
    ORD(ector_surface_destroy);
-   ORD(ector_surface_cache_set);
-   ORD(ector_surface_cache_get);
-   ORD(ector_surface_cache_drop);
    ORD(gfx_filter_supports);
    ORD(gfx_filter_process);
    ORD(font_glyphs_gc_collect);

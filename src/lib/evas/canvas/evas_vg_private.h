@@ -13,7 +13,6 @@ typedef struct _Vg_Cache
 {
    Eina_Hash             *vfd_hash;
    Eina_Hash             *vg_entry_hash;
-   Eina_List             *vg_surface_keys;
    int                    ref;
 } Vg_Cache;
 
@@ -33,8 +32,6 @@ typedef struct _Vg_Cache_Entry
 // holds the vg tree info set by the user
 typedef struct _Vg_User_Entry
 {
-   int                   w; // current surface width
-   int                   h; // current surface height
    Eina_Rect             path_bounds;
    Efl_VG               *root;
    Eina_Bool             stretched_image : 1; // drawn over all of path_bounds
@@ -54,14 +51,14 @@ struct _Efl_Canvas_Vg_Object_Data
    double                     align_x, align_y;
    Efl_Canvas_Vg_Fill_Mode    fill_mode;
    int                        frame_idx;
-   void                      *ckeys[2];  //cache keys for first, last frames if animation
    unsigned int               mask_serial; //Last mask buffer the renderers were prepared for
    void                      *keep; //What the engine kept of the last drawing of the tree
-   Efl_VG                    *kept_root; //The tree keep is for, only to compare
+   Efl_VG                    *kept_root; //The tree keep or surface is for, only to compare
+   void                      *surface; //Holds the tree for an engine which can not draw it on the canvas
 
    Eina_Bool                  changed : 1;
-   Eina_Bool                  sync_render : 1;
    Eina_Bool                  async_render : 1; //The render thread may be using the ector surface
+   Eina_Bool                  surface_stale : 1; //The tree changed since surface was drawn
 };
 
 /* What a tree draws, as far as it decides how it can be drawn. */
@@ -177,7 +174,6 @@ Eina_Bool                   evas_cache_vg_anim_sector_set(const Vg_Cache_Entry* 
 Eina_Bool                   evas_cache_vg_anim_sector_get(const Vg_Cache_Entry* vg_entry, const char *name, int* startframe, int* endframe);
 unsigned int                evas_cache_vg_anim_frame_count_get(const Vg_Cache_Entry *vg_entry);
 Eina_Size2D                 evas_cache_vg_entry_default_size_get(const Vg_Cache_Entry *vg_entry);
-void *                      evas_cache_vg_surface_key_get(Efl_Canvas_Vg_Node *root, int w, int h, int frame_idx);
 // Forward declaration for the ector software surface GL composite accessor.
 // The implementation lives in src/lib/ector/software/ector_software_surface.c.
 // This allows canvas code (which cannot include ector_software_private.h) to
