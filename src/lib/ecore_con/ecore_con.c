@@ -761,6 +761,51 @@ efl_net_ip_resolve_async_new(const char *host, const char *port, const struct ad
    return NULL;
 }
 
+/* connect() for the threads ecore_thread_cancel() may cancel. Winsock's is not
+ * a cancellation point, and insists for 2 seconds on a port that refuses it.
+ */
+static int
+_efl_net_connect(SOCKET fd, const struct sockaddr *addr, socklen_t addrlen)
+{
+#ifdef _WIN32
+   u_long non_blocking = 1, blocking = 0;
+   int error = 0, error_len = sizeof(error);
+   int r;
+
+   if (ioctlsocket(fd, FIONBIO, &non_blocking) != 0) return SOCKET_ERROR;
+
+   r = connect(fd, addr, addrlen);
+   if ((r != 0) && (WSAGetLastError() != WSAEWOULDBLOCK)) return SOCKET_ERROR;
+
+   do
+     {
+        struct timeval cancel_latency = { 0, 20000 };
+        fd_set connected, failed;
+
+        eina_thread_cancel_checkpoint();
+
+        FD_ZERO(&connected);
+        FD_ZERO(&failed);
+        FD_SET(fd, &connected);
+        FD_SET(fd, &failed);
+        r = select(0, NULL, &connected, &failed, &cancel_latency);
+     }
+   while (r == 0);
+   if (r < 0) return SOCKET_ERROR;
+
+   if (getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&error, &error_len) != 0)
+     return SOCKET_ERROR;
+   if (error)
+     {
+        WSASetLastError(error);
+        return SOCKET_ERROR;
+     }
+   return ioctlsocket(fd, FIONBIO, &blocking);
+#else
+   return connect(fd, addr, addrlen);
+#endif
+}
+
 typedef struct _Efl_Net_Connect_Async_Data
 {
    Efl_Net_Connect_Async_Cb cb;
@@ -818,7 +863,7 @@ _efl_net_connect_async_run(void *data, Ecore_Thread *thread EINA_UNUSED)
 
    DBG("connecting fd=" SOCKET_FMT " to %s", d->sockfd, buf);
 
-   r = connect(d->sockfd, d->addr, d->addrlen);
+   r = _efl_net_connect(d->sockfd, d->addr, d->addrlen);
    if (r != 0)
      {
         SOCKET fd = d->sockfd;
@@ -983,7 +1028,7 @@ _efl_net_ip_connect(const struct addrinfo *addr, SOCKET *sockfd)
                DBG("connect fd=" SOCKET_FMT " to %s", fd, buf);
           }
 
-        r = connect(fd, addr->ai_addr, addr->ai_addrlen);
+        r = _efl_net_connect(fd, addr->ai_addr, addr->ai_addrlen);
         if (r == 0)
           {
              DBG("connected fd=" SOCKET_FMT " to %s", fd, buf);
