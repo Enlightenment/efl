@@ -2218,6 +2218,9 @@ EO_API int efl_callbacks_cmp(const Efl_Callback_Array_Item *a, const Efl_Callbac
  * Problems occur here in windows where you can't declare a static array with
  * external symbols in them. These addresses are only known at runtime.
  * This also allows for automatic sorting for better performance.
+ *
+ * Callbacks for the same event are called in the order they are listed. This is
+ * why they are not sorted with qsort(), which can move equal entries around.
  */
 #define EFL_CALLBACKS_ARRAY_DEFINE(Name, ...)                           \
   static Efl_Callback_Array_Item *                                      \
@@ -2228,9 +2231,17 @@ EO_API int efl_callbacks_cmp(const Efl_Callback_Array_Item *a, const Efl_Callbac
        { { 0, 0 } };         \
      if (internal[0].desc == NULL)                                      \
        {                                                                \
-          memcpy(internal, tmp, sizeof(tmp)); \
-          qsort(internal, EINA_C_ARRAY_LENGTH(internal) - 1, sizeof (internal[0]), \
-                (int(*)(const void*,const void*)) efl_callbacks_cmp);   \
+          unsigned int i, j;                                            \
+                                                                        \
+          for (i = 0; i < EINA_C_ARRAY_LENGTH(tmp); i++)                \
+            {                                                           \
+               for (j = i; j > 0; j--)                                  \
+                 {                                                      \
+                    if (efl_callbacks_cmp(&internal[j - 1], &tmp[i]) <= 0) break; \
+                    internal[j] = internal[j - 1];                      \
+                 }                                                      \
+               internal[j] = tmp[i];                                    \
+            }                                                           \
        }                                                                \
      return internal;                                                   \
   }
