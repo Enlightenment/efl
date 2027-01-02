@@ -167,8 +167,6 @@ BCRYPT_ALG_HANDLE _eina_bcrypt_provider;
    S(promise);
    S(vpath);
    S(abstract_content);
-   S(fork);
-   S(fork_groups);
 #undef S
 
 struct eina_desc_setup
@@ -181,8 +179,6 @@ struct eina_desc_setup
 static const struct eina_desc_setup _eina_desc_setup[] = {
 #define S(x) {# x, eina_ ## x ## _init, eina_ ## x ## _shutdown}
    /* log is a special case as it needs printf */
-   S(fork),
-   S(fork_groups),
    S(module),
    S(mempool),
    S(list),

@@ -11,7 +11,6 @@
 #include <unistd.h> /* execvp */
 #include <errno.h> /* errno */
 #include <sys/time.h>
-#include <time.h> /* nanosleep */
 
 #ifdef HAVE_FORK
 # ifdef HAVE_SYS_TYPES_H
@@ -24,15 +23,6 @@
 #endif
 
 #include <Eina.h>
-#ifdef HAVE_FORK
-# ifdef __cplusplus
-extern "C" {
-# endif
-# include <eina_internal.h>
-# ifdef __cplusplus
-}
-# endif
-#endif
 
 #ifndef EINA_UNUSED
 
@@ -203,93 +193,6 @@ _efl_test_use(int argc, const char **argv, const char *test_case)
 }
 
 #ifdef HAVE_FORK
-/* fork() as an eina user must do it: the locks of eina are held across it and
- * handed over to the child. */
-static EINA_UNUSED pid_t
-efl_test_fork_eina(void)
-{
-   pid_t pid;
-
-   eina_fork_prepare();
-   pid = fork();
-   if (pid) eina_fork_parent();
-   else eina_fork_child();
-   return pid;
-}
-
-#define EFL_TEST_FORK_CHILD_TIMEOUT_MS 5000
-
-/* Steps a child reports with efl_test_fork_step_write(), '1' to '9' on
- * the wire; any other byte is its verdict ('K' is good). */
-#define EFL_TEST_FORK_STEP_MAX 9
-
-/* How a forked child ended, filled by efl_test_fork_verdict_read_end()
- * and efl_test_fork_child_reap(). */
-typedef struct _Efl_Test_Fork_End
-{
-   char where[128];       /* /proc state, wchan and syscall when killed */
-   int status;            /* waitpid() status, once reaped */
-   unsigned char step;    /* last step reported, 0 if none */
-   char verdict;          /* verdict byte, 0 if none came */
-   Eina_Bool closed : 1;  /* the pipe closed with no verdict */
-   Eina_Bool killed : 1;  /* SIGKILL sent: no verdict or no exit in time */
-} Efl_Test_Fork_End;
-
-static EINA_UNUSED long long
-_efl_test_fork_now_ms(void)
-{
-   struct timespec now;
-
-   clock_gettime(CLOCK_MONOTONIC, &now);
-   return ((long long)now.tv_sec * 1000) + (now.tv_nsec / 1000000);
-}
-
-/* Reads step bytes, then the verdict, from the non blocking pipe of a
- * forked child, for up to EFL_TEST_FORK_CHILD_TIMEOUT_MS. @p end may be
- * NULL. Returns verdict == 'K'. */
-static EINA_UNUSED Eina_Bool
-efl_test_fork_verdict_read_end(int fd, Efl_Test_Fork_End *end)
-{
-   struct timespec pause = { 0, 1000 * 1000 };
-   Efl_Test_Fork_End local;
-   long long deadline;
-
-   if (!end) end = &local;
-   memset(end, 0, sizeof(*end));
-   deadline = _efl_test_fork_now_ms() + EFL_TEST_FORK_CHILD_TIMEOUT_MS;
-   while (_efl_test_fork_now_ms() < deadline)
-     {
-        char byte;
-        ssize_t n = read(fd, &byte, 1);
-
-        if ((n == 1) && (byte >= '1') && (byte <= ('0' + EFL_TEST_FORK_STEP_MAX)))
-          {
-             end->step = byte - '0';
-             continue;
-          }
-        if (n == 1)
-          {
-             end->verdict = byte;
-             return byte == 'K';
-          }
-        if ((n == 0) || ((n < 0) && (errno != EAGAIN)))
-          {
-             end->closed = EINA_TRUE;
-             return EINA_FALSE;
-          }
-        nanosleep(&pause, NULL);
-     }
-   return EINA_FALSE;
-}
-
-/* Reads the one byte verdict ('K' is good) a forked child writes to a
- * non blocking pipe, giving it EFL_TEST_FORK_CHILD_TIMEOUT_MS. */
-static EINA_UNUSED Eina_Bool
-efl_test_fork_verdict_read(int fd)
-{
-   return efl_test_fork_verdict_read_end(fd, NULL);
-}
-
 static int
 _efl_test_fork_has(SRunner *sr)
 {

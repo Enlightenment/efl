@@ -92,7 +92,6 @@ struct _Eina_Thread_Queue_Msg_Block
 static int _eina_thread_queue_log_dom = -1;
 static int _eina_thread_queue_block_pool_count = 0;
 static Eina_Spinlock _eina_thread_queue_block_pool_lock;
-static Eina_Fork_Participant *_eina_thread_queue_block_pool_fork_participant = NULL;
 static Eina_Thread_Queue_Msg_Block *_eina_thread_queue_block_pool = NULL;
 
 #ifdef ERR
@@ -219,28 +218,12 @@ _eina_thread_queue_msg_block_free_unused(Eina_Thread_Queue_Msg_Block *blk)
 static Eina_Bool
 _eina_thread_queue_msg_block_pool_init(void)
 {
-   if (!eina_spinlock_new(&_eina_thread_queue_block_pool_lock))
-     return EINA_FALSE;
-   /* Lock: _eina_thread_queue_block_pool_lock. Bounded: held around one
-    * push or pop of the pool of spare blocks, and at shutdown around freeing
-    * them. The locks of a queue and of its blocks belong to the queue, which
-    * its users own: they are not reachable from here. */
-   _eina_thread_queue_block_pool_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc,
-                                eina_fork_spinlock_prepare,
-                                eina_fork_spinlock_parent,
-                                eina_fork_spinlock_child,
-                                (void *)&_eina_thread_queue_block_pool_lock);
-   if (_eina_thread_queue_block_pool_fork_participant) return EINA_TRUE;
-   eina_spinlock_free(&_eina_thread_queue_block_pool_lock);
-   return EINA_FALSE;
+   return eina_spinlock_new(&_eina_thread_queue_block_pool_lock);
 }
 
 static void
 _eina_thread_queue_msg_block_pool_shutdown(void)
 {
-   eina_fork_participant_del(_eina_thread_queue_block_pool_fork_participant);
-   _eina_thread_queue_block_pool_fork_participant = NULL;
    eina_spinlock_take(&(_eina_thread_queue_block_pool_lock));
    while (_eina_thread_queue_block_pool)
      {

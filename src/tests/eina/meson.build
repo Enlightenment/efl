@@ -59,7 +59,6 @@ eina_test_src = files(
 'eina_test_abstract_content.c',
 'eina_test_thread.c',
 'eina_test_cpu.c',
-'eina_test_fork.c',
 )
 
 eina_test_builtin_lib = static_library('eina_test_builtin',

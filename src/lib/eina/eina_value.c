@@ -52,7 +52,6 @@ EINA_API Eina_Error EINA_ERROR_VALUE_FAILED = 0;
 static Eina_Mempool *_eina_value_mp = NULL;
 static Eina_Hash *_eina_value_inner_mps = NULL;
 static Eina_Lock _eina_value_inner_mps_lock;
-static Eina_Fork_Participant *_eina_value_fork_participant = NULL;
 static char *_eina_value_mp_choice = NULL;
 static int _eina_value_log_dom = -1;
 static Eina_Value _eina_value_empty;
@@ -5301,14 +5300,23 @@ struct _Eina_Value_Inner_Mp
 /**
  */
 
-/* Making and deleting a pool takes the fork registry (the mempool backends are
- * participants), which a fork holds while it waits for the lock of the pools:
- * neither is done with that lock held. */
-static inline Eina_Value_Inner_Mp *
-_eina_value_inner_mp_new(int size)
+static inline void
+_eina_value_inner_mp_dispose(int size, Eina_Value_Inner_Mp *imp)
 {
-   Eina_Value_Inner_Mp *imp = malloc(sizeof(Eina_Value_Inner_Mp));
+   EINA_SAFETY_ON_FALSE_RETURN(imp->references == 0);
 
+   eina_hash_del_by_key(_eina_value_inner_mps, &size);
+   eina_mempool_del(imp->mempool);
+   free(imp);
+}
+
+static inline Eina_Value_Inner_Mp *
+_eina_value_inner_mp_get(int size)
+{
+   Eina_Value_Inner_Mp *imp = eina_hash_find(_eina_value_inner_mps, &size);
+   if (imp) return imp;
+
+   imp = malloc(sizeof(Eina_Value_Inner_Mp));
    if (!imp)
      return NULL;
 
@@ -5325,59 +5333,55 @@ _eina_value_inner_mp_new(int size)
         return NULL;
      }
 
+   if (!eina_hash_add(_eina_value_inner_mps, &size, imp))
+     {
+        eina_mempool_del(imp->mempool);
+        free(imp);
+        return NULL;
+     }
+
    return imp;
 }
 
-static inline void
-_eina_value_inner_mp_del(Eina_Value_Inner_Mp *imp)
+static inline void *
+_eina_value_inner_alloc_internal(int size)
 {
-   eina_mempool_del(imp->mempool);
-   free(imp);
+   Eina_Value_Inner_Mp *imp;
+   void *mem;
+
+   imp = _eina_value_inner_mp_get(size);
+   if (!imp) return NULL;
+
+   mem = eina_mempool_malloc(imp->mempool, size);
+   if (mem) imp->references++;
+   else if (imp->references == 0) _eina_value_inner_mp_dispose(size, imp);
+
+   return mem;
+}
+
+static inline void
+_eina_value_inner_free_internal(int size, void *mem)
+{
+   Eina_Value_Inner_Mp *imp = eina_hash_find(_eina_value_inner_mps, &size);
+   EINA_SAFETY_ON_NULL_RETURN(imp);
+
+   eina_mempool_free(imp->mempool, mem);
+
+   imp->references--;
+   if (imp->references > 0) return;
+   _eina_value_inner_mp_dispose(size, imp);
 }
 
 EINA_API void *
 eina_value_inner_alloc(size_t size)
 {
-   Eina_Value_Inner_Mp *imp, *spare = NULL, *unused = NULL;
-   int key = size;
-   void *mem = NULL;
+   void *mem;
 
    if (size > 256) return malloc(size);
 
    eina_lock_take(&_eina_value_inner_mps_lock);
-   imp = eina_hash_find(_eina_value_inner_mps, &key);
-   if (!imp)
-     {
-        eina_lock_release(&_eina_value_inner_mps_lock);
-        spare = _eina_value_inner_mp_new(key);
-        if (!spare) return NULL;
-        eina_lock_take(&_eina_value_inner_mps_lock);
-        /* Another thread may have made it meanwhile. */
-        imp = eina_hash_find(_eina_value_inner_mps, &key);
-        if (!imp)
-          {
-             if (!eina_hash_add(_eina_value_inner_mps, &key, spare))
-               {
-                  eina_lock_release(&_eina_value_inner_mps_lock);
-                  _eina_value_inner_mp_del(spare);
-                  return NULL;
-               }
-             imp = spare;
-             spare = NULL;
-          }
-     }
-
-   mem = eina_mempool_malloc(imp->mempool, size);
-   if (mem) imp->references++;
-   else if (imp->references == 0)
-     {
-        eina_hash_del_by_key(_eina_value_inner_mps, &key);
-        unused = imp;
-     }
+   mem = _eina_value_inner_alloc_internal(size);
    eina_lock_release(&_eina_value_inner_mps_lock);
-
-   if (spare) _eina_value_inner_mp_del(spare);
-   if (unused) _eina_value_inner_mp_del(unused);
 
    return mem;
 }
@@ -5385,9 +5389,6 @@ eina_value_inner_alloc(size_t size)
 EINA_API void
 eina_value_inner_free(size_t size, void *mem)
 {
-   Eina_Value_Inner_Mp *imp, *unused = NULL;
-   int key = size;
-
    if (size > 256)
      {
         free(mem);
@@ -5395,21 +5396,8 @@ eina_value_inner_free(size_t size, void *mem)
      }
 
    eina_lock_take(&_eina_value_inner_mps_lock);
-   imp = eina_hash_find(_eina_value_inner_mps, &key);
-   EINA_SAFETY_ON_NULL_GOTO(imp, end);
-
-   eina_mempool_free(imp->mempool, mem);
-
-   imp->references--;
-   if (imp->references == 0)
-     {
-        eina_hash_del_by_key(_eina_value_inner_mps, &key);
-        unused = imp;
-     }
- end:
+   _eina_value_inner_free_internal(size, mem);
    eina_lock_release(&_eina_value_inner_mps_lock);
-
-   if (unused) _eina_value_inner_mp_del(unused);
 }
 
 /**
@@ -5467,19 +5455,6 @@ eina_value_init(void)
         ERR("Cannot create hash for inner mempools in value init.");
         goto on_init_fail_hash;
      }
-   /* Lock: _eina_value_inner_mps_lock. Bounded: held around the table of
-    * inner mempools, with hash and mempool calls and the logger. */
-   _eina_value_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc,
-                                eina_fork_lock_prepare,
-                                eina_fork_lock_parent,
-                                eina_fork_lock_child,
-                                (void *)&_eina_value_inner_mps_lock);
-   if (!_eina_value_fork_participant)
-     {
-        ERR("Cannot register the fork participant in value init.");
-        goto on_init_fail_participant;
-     }
 
    EINA_VALUE_TYPE_UCHAR       = _EINA_VALUE_TYPE_BASICS +  0;
    EINA_VALUE_TYPE_BOOL        = EINA_VALUE_TYPE_UCHAR;
@@ -5530,9 +5505,6 @@ eina_value_init(void)
 
    return EINA_TRUE;
 
- on_init_fail_participant:
-   eina_hash_free(_eina_value_inner_mps);
-   _eina_value_inner_mps = NULL;
  on_init_fail_hash:
    eina_lock_free(&_eina_value_inner_mps_lock);
  on_init_fail_lock:
@@ -5564,8 +5536,6 @@ eina_value_shutdown(void)
    Eina_Value_Inner_Mp *imp;
 #endif
 
-   eina_fork_participant_del(_eina_value_fork_participant);
-   _eina_value_fork_participant = NULL;
    eina_lock_take(&_eina_value_inner_mps_lock);
 
 #ifdef DEBUG

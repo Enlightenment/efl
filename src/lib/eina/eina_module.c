@@ -93,7 +93,6 @@ struct _Eina_Module
 #define EINA_MODULE_BUILTIN_PREFIX "builtin:"
 
 static Eina_Lock _builtin_lock;
-static Eina_Fork_Participant *_builtin_fork_participant = NULL;
 static Eina_List *_builtin_tables = NULL;
 
 typedef struct _Dir_List_Get_Cb_Data
@@ -281,20 +280,6 @@ eina_module_init(void)
    EINA_ERROR_MODULE_INIT_FAILED =
       eina_error_msg_static_register("Module initialization failed.");
    eina_lock_new(&_builtin_lock);
-   /* Lock: _builtin_lock. Bounded: held around walking the registered
-    * builtin tables, with malloc(), the list mempool and the logger. */
-   _builtin_fork_participant = eina_fork_participant_add(_eina_fork_group_misc,
-                                                         eina_fork_lock_prepare,
-                                                         eina_fork_lock_parent,
-                                                         eina_fork_lock_child,
-                                                         (void *)&_builtin_lock);
-   if (!_builtin_fork_participant)
-     {
-        eina_lock_free(&_builtin_lock);
-        eina_log_domain_unregister(EINA_MODULE_LOG_DOM);
-        EINA_MODULE_LOG_DOM = -1;
-        return EINA_FALSE;
-     }
    return EINA_TRUE;
 }
 
@@ -319,8 +304,6 @@ eina_module_shutdown(void)
    /* eina_list is shut down before eina_module: its nodes are gone with the
     * list mempool, freeing them here would read freed memory. */
    _builtin_tables = NULL;
-   eina_fork_participant_del(_builtin_fork_participant);
-   _builtin_fork_participant = NULL;
    eina_lock_free(&_builtin_lock);
 
    eina_log_domain_unregister(EINA_MODULE_LOG_DOM);

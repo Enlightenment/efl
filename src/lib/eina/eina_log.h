@@ -503,14 +503,6 @@ typedef enum _Eina_Log_State
  * @note MT: Given function @a cb will be called protected by mutex.
  *       This means you're safe from other calls but you should never
  *       call eina_log_print(), directly or indirectly.
- *
- * @note The log mutex is taken before a fork made with ecore_fork() (as
- *       elementary's quicklaunch does), after every other lock of the EFL,
- *       so the forking thread waits for a running callback to return and a
- *       callback must not call any EFL function that takes a lock:
- *       stringshare, eina_list or any other mempool-backed call, anything
- *       allocating from them, or the functions of ecore and evas that lock.
- *       It must not wait for the main loop or for another thread either.
  */
 EINA_API void eina_log_print_cb_set(Eina_Log_Print_Cb cb, void *data) EINA_ARG_NONNULL(1);
 

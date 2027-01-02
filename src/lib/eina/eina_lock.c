@@ -6,7 +6,6 @@
 #include <string.h>
 #include "eina_config.h"
 #include "Eina.h"
-#include "eina_internal.h"
 
 #ifdef EINA_HAVE_OSX_SPINLOCK
 
@@ -105,31 +104,6 @@ _eina_lock_new(Eina_Lock *mutex, Eina_Bool recursive)
 fail_release:
    pthread_mutexattr_destroy(&attr);
    return ok;
-}
-
-EINA_API void
-eina_lock_fork_reinit(Eina_Lock *mutex, Eina_Bool recursive)
-{
-#ifdef EINA_HAVE_DEBUG_THREADS
-   Eina_Inlist *node = EINA_INLIST_GET(mutex);
-   Eina_Inlist *l;
-
-   /* Neither locked nor the links of the node tell whether it is in the
-    * list: a thread of the parent may have stopped between setting locked
-    * and linking or unlinking the node, or waited on a condition, which
-    * unlinks the node of a lock still marked as taken. The list holds only
-    * the locks taken at fork time, so it is short. */
-   pthread_mutex_lock(&_eina_tracking_lock);
-   for (l = _eina_tracking; l; l = l->next)
-     {
-        if (l != node) continue;
-        _eina_tracking = eina_inlist_remove(_eina_tracking, node);
-        break;
-     }
-   pthread_mutex_unlock(&_eina_tracking_lock);
-#endif
-   if (recursive) eina_lock_recursive_new(mutex);
-   else eina_lock_new(mutex);
 }
 
 EINA_API void
@@ -274,16 +248,6 @@ _eina_spinlock_free(Eina_Spinlock *spinlock)
    (void) spinlock;
 #else
    eina_lock_free(spinlock);
-#endif
-}
-
-EINA_API void
-eina_spinlock_fork_reinit(Eina_Spinlock *spinlock)
-{
-#if defined(EINA_HAVE_POSIX_SPINLOCK) || defined(EINA_HAVE_OSX_SPINLOCK)
-   eina_spinlock_new(spinlock);
-#else
-   eina_lock_fork_reinit(spinlock, EINA_FALSE);
 #endif
 }
 

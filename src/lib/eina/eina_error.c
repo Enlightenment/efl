@@ -63,7 +63,6 @@ struct _Eina_Error_Message
 
 #ifdef EINA_HAVE_THREADS
 static Eina_Spinlock _eina_errno_msgs_lock;
-static Eina_Fork_Participant *_eina_errno_msgs_fork_participant = NULL;
 static Eina_Hash *_eina_errno_msgs = NULL;
 #endif
 static Eina_Error_Message *_eina_errors = NULL;
@@ -166,16 +165,6 @@ eina_error_init(void)
 
 #ifdef EINA_HAVE_THREADS
    if (!eina_spinlock_new(&_eina_errno_msgs_lock)) goto failed_lock;
-   /* Lock: _eina_errno_msgs_lock. Bounded: held around a hash lookup or
-    * insertion (mempool, malloc and the logger), never around strerror_r()
-    * or the stringshare. */
-   _eina_errno_msgs_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc,
-                                eina_fork_spinlock_prepare,
-                                eina_fork_spinlock_parent,
-                                eina_fork_spinlock_child,
-                                (void *)&_eina_errno_msgs_lock);
-   if (!_eina_errno_msgs_fork_participant) goto failed_participant;
    _eina_errno_msgs = eina_hash_int32_new(EINA_FREE_CB(eina_stringshare_del));
    if (!_eina_errno_msgs) goto failed_hash;
 #endif
@@ -184,9 +173,6 @@ eina_error_init(void)
 
 #ifdef EINA_HAVE_THREADS
  failed_hash:
-   eina_fork_participant_del(_eina_errno_msgs_fork_participant);
-   _eina_errno_msgs_fork_participant = NULL;
- failed_participant:
    eina_spinlock_free(&_eina_errno_msgs_lock);
  failed_lock:
    eina_tls_free(_eina_last_key);
@@ -226,8 +212,6 @@ eina_error_shutdown(void)
 #ifdef EINA_HAVE_THREADS
    eina_hash_free(_eina_errno_msgs);
    _eina_errno_msgs = NULL;
-   eina_fork_participant_del(_eina_errno_msgs_fork_participant);
-   _eina_errno_msgs_fork_participant = NULL;
    eina_spinlock_free(&_eina_errno_msgs_lock);
 #endif
 

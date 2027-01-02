@@ -24,10 +24,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#ifdef HAVE_FORK
-# include <errno.h>
-# include <unistd.h>
-#endif
 
 #include <Eina.h>
 
@@ -98,7 +94,6 @@ static const Efl_Test_Case etc[] = {
    { "Abstract Content", eina_test_abstract_content },
    { "thread", eina_test_thread },
    { "Cpu", eina_test_cpu },
-   { "Fork", eina_test_fork },
    { NULL, NULL }
 };
 
@@ -137,33 +132,6 @@ static const Efl_Test_Case mp_etc[] = {
    { NULL, NULL },
 };
 
-#ifdef HAVE_FORK
-/* The tests that need a debug session listen in (:usr.run:): a directory of
- * their own keeps them away from the runtime directory of the user, from
- * efl_debugd and from the other suites that run at the same time. */
-static char _private_run_dir[] = "/tmp/eina_suite_XXXXXX";
-
-static Eina_Bool
-_private_run_dir_make(void)
-{
-   if (!mkdtemp(_private_run_dir))
-     {
-        fprintf(stderr, "eina_suite: cannot make a private run directory: %s\n",
-                strerror(errno));
-        return EINA_FALSE;
-     }
-   setenv("XDG_RUNTIME_DIR", _private_run_dir, 1);
-   setenv("EINA_SUITE_RUN_DIR", _private_run_dir, 1);
-   return EINA_TRUE;
-}
-
-static void
-_private_run_dir_remove(void)
-{
-   rmdir(_private_run_dir);
-}
-#endif
-
 int
 main(int argc, char **argv)
 {
@@ -174,9 +142,6 @@ main(int argc, char **argv)
 
 #ifdef NEED_RUN_IN_TREE
    putenv("EFL_RUN_IN_TREE=1");
-#endif
-#ifdef HAVE_FORK
-   if (!_private_run_dir_make()) return 255;
 #endif
    /* force modules to be loaded in case they are not installed
     * this function does not require eina_init to be called
@@ -198,9 +163,6 @@ main(int argc, char **argv)
         eina_array_free(_modules);
      }
    eina_shutdown();
-#ifdef HAVE_FORK
-   _private_run_dir_remove();
-#endif
 
    return (failed_count == 0) ? 0 : 255;
 }

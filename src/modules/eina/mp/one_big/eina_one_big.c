@@ -62,7 +62,6 @@ typedef struct _One_Big One_Big;
 struct _One_Big
 {
    const char *name;
-   Eina_Fork_Participant *fork_participant;
 
    unsigned int item_size;
    int offset_to_item_inlist;
@@ -386,16 +385,6 @@ eina_one_big_init(const char *context,
    pool->self = eina_thread_self();
 #endif
    eina_lock_new(&pool->mutex);
-   /* Lock: pool->mutex. Bounded: held around pool bookkeeping and malloc,
-    * and the logger, bounded by its print callback contract. */
-   pool->fork_participant = eina_fork_lock_participant_add(_eina_fork_group_mempool,
-                                                           &pool->mutex);
-   if (!pool->fork_participant)
-     {
-        eina_lock_free(&pool->mutex);
-        free(pool);
-        return NULL;
-     }
 
 #ifndef NVALGRIND
    VALGRIND_CREATE_MEMPOOL(pool, 0, 1);
@@ -410,9 +399,6 @@ eina_one_big_shutdown(void *data)
    One_Big *pool = data;
 
    if (!pool) return;
-   /* Before taking the lock: a fork in another thread holds the registry
-    * and waits for this lock. */
-   eina_fork_participant_del(pool->fork_participant);
    if (!eina_lock_take(&pool->mutex))
      {
 #ifdef EINA_HAVE_DEBUG_THREADS

@@ -1717,62 +1717,6 @@ eina_log_threads_shutdown(void)
 #endif
 }
 
-#ifdef EINA_ENABLE_LOG
-static Eina_Fork_Participant *_log_fork_participant = NULL;
-static Eina_Bool _log_fork_locked = EINA_FALSE;
-
-/* Lock: _log_mutex. Bounded by the print callback contract in eina_log.h:
- * the callback must not call EFL functions that lock. The backtrace of ERR
- * and CRI with libunwind is the exception, see eina_fork.c. */
-static void
-_log_fork_prepare(EINA_UNUSED void *data)
-{
-   if (!_threads_enabled) return;
-   eina_spinlock_take(&_log_mutex);
-   _log_fork_locked = EINA_TRUE;
-}
-
-static void
-_log_fork_parent(EINA_UNUSED void *data)
-{
-   if (!_log_fork_locked) return;
-   _log_fork_locked = EINA_FALSE;
-   eina_spinlock_release(&_log_mutex);
-}
-
-static void
-_log_fork_child(EINA_UNUSED void *data)
-{
-   if (!_log_fork_locked) return;
-   _log_fork_locked = EINA_FALSE;
-   eina_spinlock_fork_reinit(&_log_mutex);
-}
-#endif
-
-Eina_Bool
-eina_log_fork_init(void)
-{
-#ifdef EINA_ENABLE_LOG
-   _log_fork_participant = eina_fork_participant_add(_eina_fork_group_log,
-                                                     _log_fork_prepare,
-                                                     _log_fork_parent,
-                                                     _log_fork_child, NULL);
-   return !!_log_fork_participant;
-#else
-   return EINA_TRUE;
-#endif
-}
-
-void
-eina_log_fork_shutdown(void)
-{
-#ifdef EINA_ENABLE_LOG
-   if (!_log_fork_participant) return;
-   eina_fork_participant_del(_log_fork_participant);
-   _log_fork_participant = NULL;
-#endif
-}
-
 /*============================================================================*
 *                                   API                                      *
 *============================================================================*/

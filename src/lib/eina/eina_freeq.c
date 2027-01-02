@@ -455,48 +455,6 @@ eina_freeq_free(Eina_FreeQ *fq)
    free(fq);
 }
 
-/* Lock: the lock of the main queue. Not taken because the free function of an
- * item runs under it, and it is the application's. In the child a queue
- * whose lock is still held by a thread that is gone is marked lost: it may be
- * in the middle of freeing an item that would then be freed again, so its
- * items are leaked in the child. An idle lock leaves the queue alone. */
-static void
-_eina_freeq_fork_child(EINA_UNUSED void *data)
-{
-   Eina_FreeQ *fq = _eina_freeq_main;
-
-   if (!fq || fq->unlocked) return;
-   if (eina_lock_take_try(&(fq->lock)) == EINA_LOCK_SUCCEED)
-     {
-        eina_lock_release(&(fq->lock));
-        return;
-     }
-   eina_lock_fork_reinit(&(fq->lock), EINA_TRUE);
-   fq->blocks = NULL;
-   fq->block_last = NULL;
-   fq->count = 0;
-   fq->mem_total = 0;
-}
-
-static Eina_Fork_Participant *_eina_freeq_fork_participant = NULL;
-
-Eina_Bool
-eina_freeq_fork_init(void)
-{
-   _eina_freeq_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc, NULL, NULL,
-                                _eina_freeq_fork_child, NULL);
-   return !!_eina_freeq_fork_participant;
-}
-
-void
-eina_freeq_fork_shutdown(void)
-{
-   if (!_eina_freeq_fork_participant) return;
-   eina_fork_participant_del(_eina_freeq_fork_participant);
-   _eina_freeq_fork_participant = NULL;
-}
-
 EINA_API Eina_FreeQ_Type
 eina_freeq_type_get(Eina_FreeQ *fq)
 {

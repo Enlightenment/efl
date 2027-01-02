@@ -96,7 +96,6 @@ static Eina_Mempool *_eina_rectangle_alloc_mp = NULL;
 static Eina_Mempool *_eina_rectangle_mp = NULL;
 
 static Eina_Spinlock _eina_spinlock;
-static Eina_Fork_Participant *_eina_rectangle_fork_participant = NULL;
 static Eina_Trash *_eina_rectangles = NULL;
 static unsigned int _eina_rectangles_count = 0;
 static int _eina_rectangle_log_dom = -1;
@@ -559,19 +558,6 @@ eina_rectangle_init(void)
      }
 
    eina_spinlock_new(&_eina_spinlock);
-   /* Lock: _eina_spinlock. Bounded: held around one push or pop of the
-    * list of spare rectangles, nothing else. */
-   _eina_rectangle_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc,
-                                eina_fork_spinlock_prepare,
-                                eina_fork_spinlock_parent,
-                                eina_fork_spinlock_child,
-                                (void *)&_eina_spinlock);
-   if (!_eina_rectangle_fork_participant)
-     {
-        eina_spinlock_free(&_eina_spinlock);
-        goto init_error;
-     }
 
    return EINA_TRUE;
 
@@ -587,8 +573,6 @@ eina_rectangle_shutdown(void)
 {
    Eina_Rectangle *del;
 
-   eina_fork_participant_del(_eina_rectangle_fork_participant);
-   _eina_rectangle_fork_participant = NULL;
    eina_spinlock_free(&_eina_spinlock);
    while ((del = eina_trash_pop(&_eina_rectangles)))
       eina_mempool_free(_eina_rectangle_mp, del);

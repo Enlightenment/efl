@@ -47,30 +47,18 @@ struct _Str
 };
 
 static Eina_Lock _mutex;
-static Eina_Fork_Participant *_tmpstr_fork_participant = NULL;
 static Str *strs = NULL;
 
 Eina_Bool
 eina_tmpstr_init(void)
 {
    if (!eina_lock_new(&_mutex)) return EINA_FALSE;
-   /* Lock: _mutex. Bounded: held around the list of managed strings, with
-    * free() of one string. */
-   _tmpstr_fork_participant = eina_fork_participant_add(_eina_fork_group_misc,
-                                                        eina_fork_lock_prepare,
-                                                        eina_fork_lock_parent,
-                                                        eina_fork_lock_child,
-                                                        (void *)&_mutex);
-   if (_tmpstr_fork_participant) return EINA_TRUE;
-   eina_lock_free(&_mutex);
-   return EINA_FALSE;
+   return EINA_TRUE;
 }
 
 Eina_Bool
 eina_tmpstr_shutdown(void)
 {
-   eina_fork_participant_del(_tmpstr_fork_participant);
-   _tmpstr_fork_participant = NULL;
    eina_lock_free(&_mutex);
    return EINA_TRUE;
 }

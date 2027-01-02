@@ -67,7 +67,6 @@ struct _Eina_Iterator_Rbtree_List
 
 static Eina_Array iterator_trash;
 static Eina_Spinlock iterator_trash_lock;
-static Eina_Fork_Participant *iterator_trash_fork_participant = NULL;
 
 static Eina_Iterator_Rbtree_List *
 _eina_rbtree_iterator_list_new(Eina_Iterator_Rbtree *it, const Eina_Rbtree *tree)
@@ -553,18 +552,7 @@ Eina_Bool
 eina_rbtree_init(void)
 {
    eina_array_step_set(&iterator_trash, sizeof(iterator_trash), 8);
-   if (!eina_spinlock_new(&iterator_trash_lock)) return EINA_FALSE;
-   /* Lock: iterator_trash_lock. Bounded: held around one push or pop of the
-    * array of spare iterators (realloc and the logger). */
-   iterator_trash_fork_participant =
-      eina_fork_participant_add(_eina_fork_group_misc,
-                                eina_fork_spinlock_prepare,
-                                eina_fork_spinlock_parent,
-                                eina_fork_spinlock_child,
-                                (void *)&iterator_trash_lock);
-   if (iterator_trash_fork_participant) return EINA_TRUE;
-   eina_spinlock_free(&iterator_trash_lock);
-   return EINA_FALSE;
+   return eina_spinlock_new(&iterator_trash_lock);
 }
 
 Eina_Bool
@@ -575,8 +563,6 @@ eina_rbtree_shutdown(void)
    while ((it = eina_array_pop(&iterator_trash)))
      _eina_rbtree_iterator_forced_free(it);
    eina_array_flush(&iterator_trash);
-   eina_fork_participant_del(iterator_trash_fork_participant);
-   iterator_trash_fork_participant = NULL;
    eina_spinlock_free(&iterator_trash_lock);
    return EINA_TRUE;
 }
