@@ -187,9 +187,9 @@ _pixels_check(const uint32_t *got, const uint32_t *expected, const char *what, i
 
    for (i = 0; i < PIXELS; i++)
      {
-        ck_assert_msg(got[i] == expected[i],
-                      "%s, method %d, pixel %d,%d: %08x instead of %08x",
-                      what, method, i % W, i / W, got[i], expected[i]);
+        if (got[i] == expected[i]) continue;
+        ck_abort_msg("%s, method %d, pixel %d,%d: %08x instead of %08x",
+                     what, method, i % W, i / W, got[i], expected[i]);
      }
 }
 
@@ -220,7 +220,9 @@ EFL_START_TEST(ector_software_matte_opaque_destination_stays_opaque)
 
                        for (i = 0; i < PIXELS; i++)
                          {
-                            ck_assert_uint_eq(sc.pixels[i] >> 24, 0xff);
+                            if ((sc.pixels[i] >> 24) == 0xff) continue;
+                            ck_abort_msg("gradient, method %d, pixel %d,%d: %08x is not opaque",
+                                         _matte_methods[m], i % W, i / W, sc.pixels[i]);
                          }
                     }
                   else
@@ -543,9 +545,9 @@ _pixels_near_check(const uint32_t *got, const uint32_t *expected, const char *wh
              const int diff = (int)((got[i] >> shift) & 0xff) -
                               (int)((expected[i] >> shift) & 0xff);
 
-             ck_assert_msg(abs(diff) <= 1,
-                           "%s, method %d, pixel %d,%d: %08x instead of %08x",
-                           what, method, i % W, i / W, got[i], expected[i]);
+             if (abs(diff) <= 1) continue;
+             ck_abort_msg("%s, method %d, pixel %d,%d: %08x instead of %08x",
+                          what, method, i % W, i / W, got[i], expected[i]);
           }
      }
 }
@@ -691,8 +693,9 @@ EFL_START_TEST(ector_software_gradient_wide_span)
              const int diff = (int)((pixels[x] >> shift) & 0xff) -
                               (int)((expected[x] >> shift) & 0xff);
 
-             ck_assert_msg(abs(diff) <= 1, "pixel %d,%d: %08x instead of %08x",
-                           x % WIDE, x / WIDE, pixels[x], expected[x]);
+             if (abs(diff) <= 1) continue;
+             ck_abort_msg("pixel %d,%d: %08x instead of %08x",
+                          x % WIDE, x / WIDE, pixels[x], expected[x]);
           }
      }
 

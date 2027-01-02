@@ -158,9 +158,9 @@ _clip_check(Eina_Bool gradient, int alpha, int rx, int ry)
              x = i % SURFACE_W;
              y = i / SURFACE_W;
              expected = _layout_contains(&_layouts[l], x, y) ? whole[i] : 0;
-             ck_assert_msg(_pixel_near(pixels[i], expected, tolerance),
-                           "layout %u, pixel %d,%d: %08x instead of %08x",
-                           l, x, y, pixels[i], expected);
+             if (_pixel_near(pixels[i], expected, tolerance)) continue;
+             ck_abort_msg("layout %u, pixel %d,%d: %08x instead of %08x",
+                          l, x, y, pixels[i], expected);
           }
      }
 
@@ -254,8 +254,9 @@ _cut_gradient_check(uint32_t *pixels, Ector_Renderer *shape, Ector_Renderer *fil
    _tiles_draw(shape);
    for (k = 0; k < WIDE_W * WIDE_H; k++)
      {
-        ck_assert_msg(pixels[k] == whole[k], "gradient %u, pixel %u,%u: %08x instead of %08x",
-                      which, k % WIDE_W, k / WIDE_W, pixels[k], whole[k]);
+        if (pixels[k] == whole[k]) continue;
+        ck_abort_msg("gradient %u, pixel %u,%u: %08x instead of %08x",
+                     which, k % WIDE_W, k / WIDE_W, pixels[k], whole[k]);
      }
    ector_renderer_shape_fill_set(shape, NULL);
    efl_unref(fill);
