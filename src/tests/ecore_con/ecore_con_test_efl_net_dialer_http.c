@@ -32,7 +32,7 @@ _http_client_can_read_changed(void *data EINA_UNUSED, const Efl_Event *ev)
 
    if (!efl_io_reader_can_read_get(ev->object)) return;
    if (efl_io_reader_read(ev->object, &rw)) return;
-   if (!memmem(buf, rw.len, "\r\n\r\n", 4)) return;
+   if (!eina_rw_slice_find(rw, (Eina_Slice)EINA_SLICE_STR_LITERAL("\r\n\r\n"))) return;
 
    efl_io_writer_write(ev->object, &slice, NULL);
    efl_io_closer_close(ev->object);
