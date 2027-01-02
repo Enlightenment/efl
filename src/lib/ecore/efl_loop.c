@@ -601,6 +601,41 @@ _efl_loop_messages_call(Eo *obj EINA_UNUSED, Efl_Loop_Data *pd, void *func, void
      }
 }
 
+static void
+_efl_loop_messages_move(Eina_Inlist **from, Eina_Inlist **to)
+{
+   while (*from)
+     {
+        Eina_Inlist *node = *from;
+
+        *from = eina_inlist_remove(*from, node);
+        *to = eina_inlist_append(*to, node);
+     }
+}
+
+/* A handler can iterate the loop until something that it just sent is done:
+ * what waits for the end of the walk of the queue, for the filters to see it,
+ * must not wait for the end of that handler. Returns what
+ * _efl_loop_messages_iterate_end() needs. */
+unsigned int
+_efl_loop_messages_iterate_begin(Efl_Loop_Data *pd)
+{
+   unsigned int walking = pd->message_walking;
+
+   pd->message_walking = 0;
+   _efl_loop_messages_move(&pd->message_pending_queue, &pd->message_queue);
+   return walking;
+}
+
+void
+_efl_loop_messages_iterate_end(Efl_Loop_Data *pd, unsigned int walking)
+{
+   pd->message_walking = walking;
+   /* The filters have not seen what is left */
+   if (walking > 0)
+     _efl_loop_messages_move(&pd->message_queue, &pd->message_pending_queue);
+}
+
 EOLIAN static Eina_Bool
 _efl_loop_message_process(Eo *obj, Efl_Loop_Data *pd)
 {
@@ -649,13 +684,7 @@ _efl_loop_message_process(Eo *obj, Efl_Loop_Data *pd)
              else free(msg);
           }
 
-        while (pd->message_pending_queue)
-          {
-             msg = (Message *)pd->message_pending_queue;
-             pd->message_pending_queue = eina_inlist_remove(pd->message_pending_queue,
-                                                            pd->message_pending_queue);
-             pd->message_queue = eina_inlist_append(pd->message_queue, EINA_INLIST_GET(msg));
-          }
+        _efl_loop_messages_move(&pd->message_pending_queue, &pd->message_queue);
      }
    return EINA_TRUE;
 }

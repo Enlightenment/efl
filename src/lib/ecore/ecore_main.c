@@ -939,7 +939,7 @@ _ecore_main_loop_iterate_may_block(Eo *obj, Efl_Loop_Data *pd, int may_block)
              _ecore_main_loop_iterate_internal(obj, pd, !may_block);
              in_main_loop--;
              pd->in_loop = in_main_loop;
-             return pd->message_queue ? 1 : 0;
+             return (pd->message_queue || pd->message_pending_queue) ? 1 : 0;
 #else
              return g_main_context_iteration(NULL, may_block);
 #endif
@@ -951,7 +951,7 @@ _ecore_main_loop_iterate_may_block(Eo *obj, Efl_Loop_Data *pd, int may_block)
         _update_loop_time(pd);
         _ecore_main_loop_iterate_internal(obj, pd, !may_block);
         pd->in_loop--;
-        return pd->message_queue ? 1 : 0;
+        return (pd->message_queue || pd->message_pending_queue) ? 1 : 0;
 #else
         return g_main_context_iteration(NULL, may_block);
 #endif
@@ -2112,6 +2112,7 @@ static void
 _ecore_main_loop_iterate_internal(Eo *obj, Efl_Loop_Data *pd, int once_only)
 {
    double next_time = -1.0;
+   unsigned int walking = _efl_loop_messages_iterate_begin(pd);
 
    if (obj == ML_OBJ)
      {
@@ -2253,6 +2254,7 @@ done: //-*****************************************************************
    if (!once_only)
      eina_slstr_local_clear(); // Free all short lived strings
 
+   _efl_loop_messages_iterate_end(pd, walking);
    if (obj == ML_OBJ)
      {
         in_main_loop--;

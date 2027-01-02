@@ -469,6 +469,8 @@ void _ecore_main_timechanges_stop(Eo *obj);
 Eina_Bool _ecore_event_do_filter(void *handler_pd, Eo *msg_handler, Eo *msg);
 void _ecore_event_filters_call(Eo *obj, Efl_Loop_Data *pd);
 void _efl_loop_messages_filter(Eo *obj, Efl_Loop_Data *pd, void *handler_pd);
+unsigned int _efl_loop_messages_iterate_begin(Efl_Loop_Data *pd);
+void _efl_loop_messages_iterate_end(Efl_Loop_Data *pd, unsigned int walking);
 void _efl_loop_messages_call(Eo *obj, Efl_Loop_Data *pd, void *func, void *data);
 
 void _efl_loop_message_send_info_set(Eo *obj, Eina_Inlist *node, Eo *loop, Efl_Loop_Data *loop_data);

@@ -145,6 +145,91 @@ EFL_START_TEST(ecore_test_job_iterate)
 }
 EFL_END_TEST
 
+#define NESTED_ITERATIONS 10
+
+typedef struct _Nested_Wait Nested_Wait;
+struct _Nested_Wait
+{
+   int type;
+   int filtered;
+   int iterations;
+   Eina_Bool done;
+};
+
+static void
+_nested_done_job(void *data)
+{
+   Nested_Wait *wait = data;
+
+   wait->done = EINA_TRUE;
+}
+
+static void
+_nested_wait_job(void *data)
+{
+   Nested_Wait *wait = data;
+
+   ecore_job_add(_nested_done_job, wait);
+   ecore_event_add(wait->type, malloc(1), NULL, NULL);
+   while ((!wait->done) && (wait->iterations++ < NESTED_ITERATIONS))
+     ecore_main_loop_iterate();
+}
+
+static Eina_Bool
+_nested_filter(void *data, void *loop_data EINA_UNUSED, int type, void *event EINA_UNUSED)
+{
+   Nested_Wait *wait = data;
+
+   if (type == wait->type) wait->filtered++;
+   return EINA_TRUE;
+}
+
+static Eina_Bool
+_nested_quit_handler(void *data EINA_UNUSED, int type EINA_UNUSED, void *event EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+static void
+_nested_begin_job(void *data)
+{
+   Nested_Wait *wait = data;
+
+   ecore_event_add(wait->type, malloc(1), NULL, NULL);
+   ecore_main_loop_begin();
+   wait->done = EINA_TRUE;
+}
+
+/* A job that iterates the main loop can wait there for another one that it
+ * added, and for an event. */
+EFL_START_TEST(ecore_test_job_iterate_added)
+{
+   Nested_Wait wait = { 0 };
+   Ecore_Event_Filter *filter;
+   Ecore_Event_Handler *handler;
+
+   wait.type = ecore_event_type_new();
+   filter = ecore_event_filter_add(NULL, _nested_filter, NULL, &wait);
+
+   ecore_job_add(_nested_wait_job, &wait);
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(wait.done, EINA_TRUE);
+   ck_assert_int_eq(wait.iterations, 1);
+   ck_assert_int_eq(wait.filtered, 1);
+
+   wait.done = EINA_FALSE;
+   handler = ecore_event_handler_add(wait.type, _nested_quit_handler, NULL);
+   ecore_job_add(_nested_begin_job, &wait);
+   ecore_main_loop_iterate();
+   ck_assert_int_eq(wait.done, EINA_TRUE);
+   ck_assert_int_eq(wait.filtered, 2);
+
+   ecore_event_handler_del(handler);
+   ecore_event_filter_del(filter);
+}
+EFL_END_TEST
+
 #ifndef _WIN32
 #define NUM_SIGNALS 2000
 /* A signal that finds no room in the signal pipes is lost. Five pipes of
@@ -310,6 +395,7 @@ void ecore_test_ecore_job(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_job);
    tcase_add_test(tc, ecore_test_job_iterate);
+   tcase_add_test(tc, ecore_test_job_iterate_added);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_job_signal);
 # if defined(__GLIBC__) && defined(F_SETPIPE_SZ)
