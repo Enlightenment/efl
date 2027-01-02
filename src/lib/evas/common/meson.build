@@ -79,7 +79,6 @@ evas_src += files([
   'evas_text_utils.h',
   'evas_font_ot.h',
   'evas_font_draw.h',
-  'evas_common_generic_cache.c',
   'region.c',
   'region.h'
 ])

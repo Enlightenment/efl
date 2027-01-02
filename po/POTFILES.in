@@ -2698,7 +2698,6 @@ src/lib/evas/common/evas_blend.h
 src/lib/evas/common/evas_blend_main.c
 src/lib/evas/common/evas_blend_private.h
 src/lib/evas/common/evas_blit_main.c
-src/lib/evas/common/evas_common_generic_cache.c
 src/lib/evas/common/evas_convert_color.c
 src/lib/evas/common/evas_convert_color.h
 src/lib/evas/common/evas_convert_colorspace.c
