@@ -841,7 +841,28 @@ _ecore_main_loop_init(void)
    _ecore_main_loop_setup(ML_OBJ, ML_DAT);
 }
 
-/* The epoll set of the parent and its timer fd are shared with the child, so
+/* Unlinks the handlers of a chain of ready handlers: it ends at the handler
+ * that points to itself. */
+static void
+_ecore_main_fd_handlers_ready_drop(Ecore_Fd_Handler *fdh)
+{
+   while (fdh)
+     {
+        Ecore_Fd_Handler *next = fdh->next_ready;
+
+        fdh->next_ready = NULL;
+        if (next == fdh) break;
+        fdh = next;
+     }
+}
+
+/* What the loop found ready before the fork belongs to the parent: the
+ * descriptors are shared with it, and the child that went on walking the
+ * ready handlers of the iteration it was forked in would read what the parent
+ * is about to read. Handlers that always run are queued again by the next
+ * iteration.
+ *
+ * The epoll set of the parent and its timer fd are shared with the child, so
  * the child drops its reference to the set without removing anything from it
  * and makes its own. Left to the first use after the fork, a child forked
  * from a callback of the pipe of thread-safe calls would watch nothing:
@@ -850,7 +871,18 @@ _ecore_main_loop_init(void)
 void
 _ecore_main_loop_fork_reset(void)
 {
+   Ecore_Fd_Handler *fdh;
+
    if (!ML_OBJ) return;
+   EINA_INLIST_FOREACH(ML_DAT->fd_handlers, fdh)
+     {
+        fdh->read_active = EINA_FALSE;
+        fdh->write_active = EINA_FALSE;
+        fdh->error_active = EINA_FALSE;
+     }
+   _ecore_main_fd_handlers_ready_drop(ML_DAT->fd_handlers_to_call_current);
+   _ecore_main_fd_handlers_ready_drop(ML_DAT->fd_handlers_to_call);
+   ML_DAT->fd_handlers_to_call = NULL;
 #ifdef HAVE_SYS_EPOLL_H
    if (ML_DAT->epoll_fd >= 0)
      {

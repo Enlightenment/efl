@@ -2757,6 +2757,106 @@ EFL_START_TEST(ecore_test_fork_reset_keeps_parent_wakeups)
    ecore_main_loop_iterate();
 }
 EFL_END_TEST
+
+#define FORK_READY_ROUNDS 20
+
+static int _fork_ready_fds[2][2];
+static unsigned long _fork_ready_got = 0;
+static pid_t _fork_ready_pid = 0;
+static Eina_Bool _fork_ready_forked = EINA_FALSE;
+static Eina_Bool _fork_ready_is_child = EINA_FALSE;
+
+/* The child leaves when the handlers that were ready in the iteration it was
+ * forked in have been walked, before it looks at its descriptors again: what
+ * it finds ready after that is its own business. */
+static Eina_Bool
+_fork_ready_child_exit(void *data EINA_UNUSED)
+{
+   _exit(0);
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Whichever handler the loop calls first forks, the other must be left to the
+ * parent. */
+static Eina_Bool
+_fork_ready_read(void *data, Ecore_Fd_Handler *fdh EINA_UNUSED)
+{
+   int *fds = data;
+   char c;
+
+   if (!_fork_ready_forked)
+     {
+        pid_t pid;
+
+        _fork_ready_forked = EINA_TRUE;
+        pid = fork();
+        if (pid == 0)
+          {
+             ecore_fork_reset();
+             _fork_ready_is_child = EINA_TRUE;
+             ecore_idle_enterer_add(_fork_ready_child_exit, NULL);
+             ecore_timer_add(0.05, _fork_ready_child_exit, NULL);
+             return ECORE_CALLBACK_RENEW;
+          }
+        _fork_ready_pid = pid;
+        /* The parent has work to do before it reads. */
+        usleep(20000);
+     }
+   while (read(fds[0], &c, 1) == 1)
+     {
+        if (!_fork_ready_is_child) _fork_ready_got++;
+     }
+   return ECORE_CALLBACK_RENEW;
+}
+
+/* A byte for the parent is ready on two descriptors in the same iteration of
+ * the loop, and the handler called first forks. The child goes on walking the
+ * handlers of that iteration and must not call the other one: it belongs to
+ * the parent. */
+EFL_START_TEST(ecore_test_fork_reset_keeps_ready_handlers)
+{
+   Ecore_Fd_Handler *handlers[2];
+   unsigned long sent = 0;
+   int round, i;
+
+   for (i = 0; i < 2; i++)
+     {
+        ck_assert_int_eq(pipe(_fork_ready_fds[i]), 0);
+        fcntl(_fork_ready_fds[i][0], F_SETFL, O_NONBLOCK);
+        handlers[i] = ecore_main_fd_handler_add(_fork_ready_fds[i][0],
+                                                ECORE_FD_READ,
+                                                _fork_ready_read,
+                                                _fork_ready_fds[i], NULL, NULL);
+        ck_assert_ptr_ne(handlers[i], NULL);
+     }
+   _fork_ready_got = 0;
+   _fork_ready_is_child = EINA_FALSE;
+
+   for (round = 0; round < FORK_READY_ROUNDS; round++)
+     {
+        _fork_ready_pid = 0;
+        _fork_ready_forked = EINA_FALSE;
+        for (i = 0; i < 2; i++)
+          {
+             ck_assert_int_eq(write(_fork_ready_fds[i][1], "x", 1), 1);
+          }
+        sent += 2;
+        ecore_main_loop_iterate();
+        if (_fork_ready_is_child) ecore_main_loop_begin();
+        ck_assert_int_gt(_fork_ready_pid, 0);
+        _fork_reap_ending(_fork_ready_pid);
+        ck_assert_msg(_fork_ready_got == sent,
+                      "the parent lost a byte in round %d", round);
+     }
+
+   for (i = 0; i < 2; i++)
+     {
+        ecore_main_fd_handler_del(handlers[i]);
+        close(_fork_ready_fds[i][0]);
+        close(_fork_ready_fds[i][1]);
+     }
+}
+EFL_END_TEST
 #endif
 
 #ifndef _WIN32
@@ -2971,6 +3071,7 @@ void ecore_test_ecore(TCase *tc)
    tcase_add_test(tc, ecore_test_ecore_thread_shutdown_stuck_cancels_queued);
 # endif
    tcase_add_test(tc, ecore_test_fork_reset_keeps_parent_wakeups);
+   tcase_add_test(tc, ecore_test_fork_reset_keeps_ready_handlers);
    tcase_add_test(tc, ecore_test_fork_reset_in_loop_callback);
 #endif
    tcase_add_test(tc, ecore_test_ecore_init);
