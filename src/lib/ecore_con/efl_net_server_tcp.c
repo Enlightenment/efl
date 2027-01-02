@@ -26,6 +26,13 @@
 
 #define MY_CLASS EFL_NET_SERVER_TCP_CLASS
 
+/* Windows refuses the clients over the backlog, others let them try again */
+#ifdef _WIN32
+# define LISTEN_BACKLOG SOMAXCONN
+#else
+# define LISTEN_BACKLOG 0
+#endif
+
 typedef struct _Efl_Net_Server_Tcp_Data
 {
    Ecore_Thread *resolver;
@@ -81,7 +88,7 @@ _efl_net_server_tcp_resolved_bind(Eo *o, Efl_Net_Server_Tcp_Data *pd EINA_UNUSED
         goto error;
      }
 
-   r = listen(fd, 0);
+   r = listen(fd, LISTEN_BACKLOG);
    if (r != 0)
      {
         err = efl_net_socket_error_get();
@@ -167,7 +174,7 @@ _efl_net_server_tcp_efl_net_server_fd_socket_activate(Eo *o, Efl_Net_Server_Tcp_
 
       if (!listening)
         {
-           if (listen(fd, 0) != 0)
+           if (listen(fd, LISTEN_BACKLOG) != 0)
              {
                 err = efl_net_socket_error_get();
                 DBG("listen(" SOCKET_FMT "): %s", fd, eina_error_msg_get(err));

@@ -675,6 +675,55 @@ EFL_START_TEST(ecore_test_efl_net_server_unix_path_too_long)
 EFL_END_TEST
 #endif
 
+#ifdef _WIN32
+static void
+_client_keep_cb(void *data, const Efl_Event *event)
+{
+   Eo **client = data;
+
+   *client = efl_ref(event->info);
+}
+
+static void
+_dialer_count_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   int *count = data;
+
+   (*count)++;
+}
+
+/* The clients a server at its limit has yet to accept are not refused. */
+EFL_START_TEST(ecore_test_efl_net_server_tcp_clients_wait)
+{
+   Eo *server, *client = NULL, *dialers[4];
+   int connected = 0, refused = 0;
+   int i;
+
+   server = efl_add(EFL_NET_SERVER_TCP_CLASS, efl_main_loop_get(),
+                    efl_net_server_clients_limit_set(efl_added, 1, EINA_FALSE),
+                    efl_event_callback_add(efl_added, EFL_NET_SERVER_EVENT_CLIENT_ADD, _client_keep_cb, &client));
+   ck_assert_int_eq(efl_net_server_serve(server, "127.0.0.1:0"), 0);
+   for (i = 0; i < 4; i++)
+     {
+        dialers[i] = efl_add(EFL_NET_DIALER_TCP_CLASS, efl_main_loop_get(),
+                             efl_net_dialer_proxy_set(efl_added, ""),
+                             efl_event_callback_add(efl_added, EFL_NET_DIALER_EVENT_DIALER_CONNECTED, _dialer_count_cb, &connected),
+                             efl_event_callback_add(efl_added, EFL_NET_DIALER_EVENT_DIALER_ERROR, _dialer_count_cb, &refused));
+        ck_assert_int_eq(efl_net_dialer_dial(dialers[i], efl_net_server_address_get(server)), 0);
+     }
+   while (((connected + refused) < 4) || (!client)) ecore_main_loop_iterate();
+   ck_assert_int_eq(refused, 0);
+
+   for (i = 0; i < 4; i++)
+     {
+        efl_del(dialers[i]);
+     }
+   efl_unref(client);
+   efl_del(server);
+}
+EFL_END_TEST
+#endif
+
 #ifdef EFL_NET_SERVER_WINDOWS_CLASS
 static void
 _error_get_cb(void *data, const Efl_Event *event)
@@ -811,14 +860,6 @@ EFL_START_TEST(ecore_test_efl_net_socket_windows_close_unread)
 }
 EFL_END_TEST
 
-static void
-_client_keep_cb(void *data, const Efl_Event *event)
-{
-   Eo **client = data;
-
-   *client = efl_ref(event->info);
-}
-
 /* What a server wrote to a client before it closed it is still there to read. */
 EFL_START_TEST(ecore_test_efl_net_server_windows_client_close_unread)
 {
@@ -922,6 +963,9 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_efl_net_server_unix_dir_in_the_way);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket_kept);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_path_too_long);
+#endif
+#ifdef _WIN32
+   tcase_add_test(tc, ecore_test_efl_net_server_tcp_clients_wait);
 #endif
 #ifdef EFL_NET_SERVER_WINDOWS_CLASS
    tcase_add_test(tc, ecore_test_efl_net_dialer_windows_busy_timeout);
