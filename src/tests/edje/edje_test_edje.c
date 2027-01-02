@@ -12,11 +12,19 @@
 
 #include "edje_suite.h"
 #include <Ecore_Evas.h>
+#include <Ecore_File.h>
 #include <Eet.h>
 #ifdef _WIN32
 # include <windows.h>
 #endif
 #define EVAS_DATA_DIR TESTS_SRC_DIR "/../../lib/evas"
+/* Next to the libedje of the build tree, where edje looks for installed modules */
+#define INSTALLED_MODULES_DIR TESTS_BUILD_DIR "/../../lib/edje/edje/modules"
+#ifdef _WIN32
+# define INSTALLED_MODULE_NAME "module.dll"
+#else
+# define INSTALLED_MODULE_NAME "module.so"
+#endif
 
 EFL_START_TEST(edje_test_edje_init)
 {
@@ -1034,12 +1042,63 @@ EFL_START_TEST(edje_test_module_load_in_tree)
    free(dir);
 }
 EFL_END_TEST
+
+static unsigned int
+_available_module_count(const char *name)
+{
+   const Eina_List *l;
+   const char *module;
+   unsigned int count = 0;
+
+   EINA_LIST_FOREACH(edje_available_modules_get(), l, module)
+     {
+        if (!strcmp(module, name)) count++;
+     }
+   return count;
+}
+
+static Eina_Bool
+_module_install(const char *name)
+{
+   char path[PATH_MAX];
+
+   snprintf(path, sizeof(path), INSTALLED_MODULES_DIR "/%s/" MODULE_ARCH, name);
+   if (!ecore_file_mkpath(path)) return EINA_FALSE;
+   eina_strlcat(path, "/" INSTALLED_MODULE_NAME, sizeof(path));
+   return ecore_file_cp(EDJE_TEST_MODULE_PATH, path);
+}
+
+/* The build tree only has the externals of the EFL: the ones of other projects
+ * are installed, and those of the EFL that are installed are not for it. */
+EFL_START_TEST(edje_test_module_installed_in_tree)
+{
+   Eina_Bool installed, loaded, missing_loaded;
+   unsigned int third_party, elm, emotion;
+
+   installed = _module_install("edje_test_third_party") && _module_install("elm");
+   third_party = _available_module_count("edje_test_third_party");
+   elm = _available_module_count("elm");
+   emotion = _available_module_count("emotion");
+   loaded = edje_module_load("edje_test_third_party");
+   missing_loaded = edje_module_load("edje_test_missing");
+
+   ecore_file_recursive_rm(INSTALLED_MODULES_DIR);
+
+   fail_unless(installed);
+   fail_unless(loaded);
+   fail_if(missing_loaded);
+   ck_assert_uint_eq(third_party, 1);
+   ck_assert_uint_eq(elm, 1);
+   ck_assert_uint_eq(emotion, 1);
+}
+EFL_END_TEST
 #endif
 
 void edje_test_edje(TCase *tc)
 {
 #ifndef EFL_STATIC
    tcase_add_test(tc, edje_test_module_load_in_tree);
+   tcase_add_test(tc, edje_test_module_installed_in_tree);
 #endif
    tcase_add_test(tc, edje_test_edje_init);
    tcase_add_test(tc, edje_test_load_simple_layout);

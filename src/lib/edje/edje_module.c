@@ -27,6 +27,22 @@ _edje_module_register(const char *module, const char *file)
    return NULL;
 }
 
+static Eina_Bool
+_edje_module_in_tree_path_get(char *path, size_t maxlen, const char *module)
+{
+#if defined(NEED_RUN_IN_TREE) && !defined(EFL_STATIC)
+#if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
+   if (getuid() != geteuid()) return EINA_FALSE;
+#endif
+   return bs_edje_external_get(path, maxlen, module);
+#else
+   (void)path;
+   (void)maxlen;
+   (void)module;
+   return EINA_FALSE;
+#endif
+}
+
 EAPI Eina_Bool
 edje_module_load(const char *module)
 {
@@ -37,6 +53,7 @@ edje_module_load(const char *module)
 Eina_Module *
 _edje_module_handle_load(const char *module)
 {
+   char in_tree[PATH_MAX];
    const char *path;
    Eina_List *l;
    Eina_Module *em = NULL;
@@ -46,18 +63,9 @@ _edje_module_handle_load(const char *module)
    em = (Eina_Module *)eina_hash_find(_registered_modules, module);
    if (em) return em;
 
-#if defined(NEED_RUN_IN_TREE) && !defined(EFL_STATIC)
-#if defined(HAVE_GETUID) && defined(HAVE_GETEUID)
-   if (getuid() == geteuid())
-#endif
-     {
-        char tmp[PATH_MAX];
-
-        /* an installed module would bring a second libedje with it */
-        if (bs_edje_external_get(tmp, sizeof(tmp), module))
-          return _edje_module_register(module, tmp);
-     }
-#endif
+   /* the installed one is made for the installed EFL */
+   if (_edje_module_in_tree_path_get(in_tree, sizeof(in_tree), module))
+     return _edje_module_register(module, in_tree);
 
    EINA_LIST_FOREACH(_modules_paths, l, path)
      {
@@ -133,6 +141,9 @@ _edje_module_shutdown(void)
 EAPI const Eina_List *
 edje_available_modules_get(void)
 {
+   static const char *const efl_modules[] = { "elm", "emotion" };
+   char in_tree[PATH_MAX];
+   unsigned int i;
    Eina_File_Direct_Info *info;
    Eina_Iterator *it;
    Eina_List *l;
@@ -147,6 +158,13 @@ edje_available_modules_get(void)
           eina_stringshare_del(path);
      }
 
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(efl_modules); i++)
+     {
+        if (_edje_module_in_tree_path_get(in_tree, sizeof(in_tree), efl_modules[i]) &&
+            ecore_file_exists(in_tree))
+          result = eina_list_append(result, eina_stringshare_add(efl_modules[i]));
+     }
+
    buf = eina_strbuf_new();
    EINA_LIST_FOREACH(_modules_paths, l, path)
      {
@@ -154,6 +172,10 @@ edje_available_modules_get(void)
 
         EINA_ITERATOR_FOREACH(it, info)
           {
+             if (_edje_module_in_tree_path_get(in_tree, sizeof(in_tree),
+                                               info->path + info->name_start))
+               continue;
+
              eina_strbuf_append_printf(buf, "%s/%s/" EDJE_MODULE_NAME, info->path, MODULE_ARCH);
 
              if (ecore_file_exists(eina_strbuf_string_get(buf)))

@@ -40,7 +40,10 @@ bs_edje_external_get(char *path, size_t maxlen, const char *name)
    if (!getenv("EFL_RUN_IN_TREE")) return EINA_FALSE;
 
    // the externals of elementary are the "elm" module
-   dir = !strcmp(name, "elm") ? "elementary" : name;
+   if (!strcmp(name, "elm")) dir = "elementary";
+   else if (!strcmp(name, "emotion")) dir = name;
+   else return EINA_FALSE;
+
    snprintf(path, maxlen, PACKAGE_BUILD_DIR"/src/edje_external/%s/lib%s"MOD_SUFFIX, dir, dir);
 
    return EINA_TRUE;

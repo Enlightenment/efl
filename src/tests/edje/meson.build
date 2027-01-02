@@ -21,6 +21,12 @@ edje_suite_src = [
   'efl_test_layout3.c',
 ]
 
+edje_test_module = shared_module('edje_test_module',
+  'edje_test_module.c',
+  dependencies: [eina],
+  name_suffix : sys_mod_extension
+)
+
 edje_suite = executable('edje_suite',
   edje_suite_src, edje_vg_model_src, themes,
   dependencies: [check, eina, eet, ecore_evas, edje, efreet, elementary,
@@ -29,12 +35,14 @@ edje_suite = executable('edje_suite',
   include_directories : config_dir,
   c_args : [
   '-DEDJE_CC_PATH="'+edje_cc.full_path()+'"',
+  '-DEDJE_TEST_MODULE_PATH="'+edje_test_module.full_path()+'"',
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"']
 )
 
 test('edje-suite', edje_suite,
   env : test_env,
+  depends : edje_test_module,
   timeout : master_timeout
 )
 

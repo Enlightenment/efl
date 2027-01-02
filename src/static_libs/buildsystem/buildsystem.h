@@ -33,6 +33,7 @@ Eina_Bool bs_mod_dir_get(char *path, size_t maxlen, const char *subsystem, const
 
 /*
  * Fills the provided buffer with the path to the module of the edje external of
- * a given name
+ * a given name. Fails for the externals that are not part of the EFL: the build
+ * tree does not have them.
  */
 Eina_Bool bs_edje_external_get(char *path, size_t maxlen, const char *name);
