@@ -1042,9 +1042,9 @@ efreet_mime_shared_mimeinfo_magic_parse(char *data, int size)
 
                    if (efreet_mime_endianess == EFREET_ENDIAN_LITTLE)
                      {
-                        int j;
+                        unsigned int j;
 
-                        for (j = 0; j < entry->value_len; j += entry->word_size)
+                        for (j = 0; j < entry->value_len / entry->word_size; j++)
                           {
                              if (entry->word_size == 2)
                                {

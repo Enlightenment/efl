@@ -473,6 +473,35 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_at_end)
 }
 EFL_END_TEST
 
+/* The words of a magic rule are big endian in the magic file, and match the
+ * ones a file has in the order of the machine. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_words)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[50:application/x-short]\n"
+     ">0=\0\6ABCDEF~2\n"
+     "[50:application/x-int]\n"
+     ">0=\0\10abcdefgh~4\n"
+     "[50:application/x-mask]\n"
+     ">0=\0\4PQR\100&\377\377\377\360~2\n";
+   static const uint16_t shorts[] = { 0x4142, 0x4344, 0x4546, 0 };
+   static const uint16_t shorts_other[] = { 0x4142, 0x4344, 0x4645, 0 };
+   static const uint32_t ints[] = { 0x61626364, 0x65666768, 0 };
+   static const uint16_t masked[] = { 0x5051, 0x5245, 0 };
+   static const uint16_t masked_other[] = { 0x5051, 0x5255, 0 };
+   Eina_Tmpstr *data = _magic_enter(magic, sizeof(magic) - 1);
+
+   ck_assert_str_eq(_magic_type_get(data, (const char *)shorts), "application/x-short");
+   ck_assert_ptr_eq(_magic_type_get(data, (const char *)shorts_other), NULL);
+   ck_assert_str_eq(_magic_type_get(data, (const char *)ints), "application/x-int");
+   ck_assert_str_eq(_magic_type_get(data, (const char *)masked), "application/x-mask");
+   ck_assert_ptr_eq(_magic_type_get(data, (const char *)masked_other), NULL);
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
 void efreet_test_efreet_cache(TCase *tc)
 {
    tcase_add_test(tc, efreet_test_efreet_cache_init);
@@ -480,6 +509,7 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_cache_mime_without_cache);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_nested);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_at_end);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_words);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
    tcase_add_test(tc, efreet_test_efreet_cache_builders_not_regular);
