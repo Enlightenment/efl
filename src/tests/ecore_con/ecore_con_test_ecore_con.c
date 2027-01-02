@@ -677,6 +677,50 @@ EFL_END_TEST
 
 #ifdef EFL_NET_SERVER_WINDOWS_CLASS
 static void
+_error_get_cb(void *data, const Efl_Event *event)
+{
+   Eina_Error *err = event->info;
+
+   *((Eina_Error *)data) = *err;
+   ecore_main_loop_quit();
+}
+
+static void
+_connected_cb(void *data EINA_UNUSED, const Efl_Event *event EINA_UNUSED)
+{
+   ck_abort_msg("connected to a busy pipe");
+}
+
+/* A dialer waits for a busy pipe, no longer than it is told to. */
+EFL_START_TEST(ecore_test_efl_net_dialer_windows_busy_timeout)
+{
+   char address[64], path[128];
+   Eina_Error err = 0;
+   HANDLE server, client;
+   Eo *dialer;
+
+   snprintf(address, sizeof(address), "ecore_con_busy_%d", (int)getpid());
+   snprintf(path, sizeof(path), "\\\\.\\pipe\\%s", address);
+   server = CreateNamedPipe(path, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 1, 64, 64, 0, NULL);
+   ck_assert(server != INVALID_HANDLE_VALUE);
+   client = CreateFile(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+   ck_assert(client != INVALID_HANDLE_VALUE);
+
+   dialer = efl_add(EFL_NET_DIALER_WINDOWS_CLASS, efl_main_loop_get(),
+                    efl_net_dialer_timeout_dial_set(efl_added, 0.1),
+                    efl_event_callback_add(efl_added, EFL_NET_DIALER_EVENT_DIALER_ERROR, _error_get_cb, &err),
+                    efl_event_callback_add(efl_added, EFL_NET_DIALER_EVENT_DIALER_CONNECTED, _connected_cb, NULL));
+   ck_assert_int_eq(efl_net_dialer_dial(dialer, address), 0);
+   ecore_main_loop_begin();
+   ck_assert_int_eq(err, ETIMEDOUT);
+
+   efl_del(dialer);
+   CloseHandle(client);
+   CloseHandle(server);
+}
+EFL_END_TEST
+
+static void
 _server_error_cb(void *data EINA_UNUSED, const Efl_Event *event)
 {
    Eina_Error *err = event->info;
@@ -824,6 +868,7 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_efl_net_server_unix_path_too_long);
 #endif
 #ifdef EFL_NET_SERVER_WINDOWS_CLASS
+   tcase_add_test(tc, ecore_test_efl_net_dialer_windows_busy_timeout);
    tcase_add_test(tc, ecore_test_efl_net_server_windows_address_free_after_del);
    tcase_add_test(tc, ecore_test_efl_net_dialer_windows_del_closes);
    tcase_add_test(tc, ecore_test_efl_net_socket_windows_close_unread);

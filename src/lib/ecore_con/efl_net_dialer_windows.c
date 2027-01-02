@@ -17,10 +17,14 @@
 
 #define MY_CLASS EFL_NET_DIALER_WINDOWS_CLASS
 
+#define BUSY_RETRY_DELAY 0.01
+
 typedef struct _Efl_Net_Dialer_Windows_Data
 {
    Eina_Stringshare *address_dial;
+   Eina_Future *busy_retry;
    double timeout_dial;
+   double dial_start;
    Eina_Bool connected;
 } Efl_Net_Dialer_Windows_Data;
 
@@ -32,21 +36,35 @@ _efl_net_dialer_windows_efl_object_destructor(Eo *o, Efl_Net_Dialer_Windows_Data
    eina_stringshare_replace(&pd->address_dial, NULL);
 }
 
-EOLIAN static Eina_Error
-_efl_net_dialer_windows_efl_net_dialer_dial(Eo *o, Efl_Net_Dialer_Windows_Data *pd, const char *address)
+static Eina_Error _efl_net_dialer_windows_connect(Eo *o, Efl_Net_Dialer_Windows_Data *pd);
+
+static Eina_Value
+_efl_net_dialer_windows_busy_retry(Eo *o, void *data EINA_UNUSED, const Eina_Value v)
 {
+   Efl_Net_Dialer_Windows_Data *pd = efl_data_scope_get(o, MY_CLASS);
+   Eina_Error err;
+
+   efl_ref(o); /* emits events, which call the user who may delete us */
+
+   err = _efl_net_dialer_windows_connect(o, pd);
+   if (err)
+     {
+        efl_io_reader_eos_set(o, EINA_TRUE);
+        efl_event_callback_call(o, EFL_NET_DIALER_EVENT_DIALER_ERROR, &err);
+     }
+
+   efl_unref(o);
+   return v;
+}
+
+static Eina_Error
+_efl_net_dialer_windows_connect(Eo *o, Efl_Net_Dialer_Windows_Data *pd)
+{
+   const char *address = efl_net_dialer_address_dial_get(o);
    Eina_Error err;
    HANDLE h;
    char cstr[256], sstr[256];
    ULONG cpid, spid;
-
-   EINA_SAFETY_ON_NULL_RETURN_VAL(address, EINVAL);
-   EINA_SAFETY_ON_TRUE_RETURN_VAL(strchr(address, '/') != NULL, EINVAL);
-   EINA_SAFETY_ON_TRUE_RETURN_VAL(strchr(address, '\\') != NULL, EINVAL);
-   EINA_SAFETY_ON_TRUE_RETURN_VAL(strlen(PIPE_NS) + strlen(address) >= 256, EINVAL);
-   EINA_SAFETY_ON_TRUE_RETURN_VAL(efl_net_dialer_connected_get(o), EISCONN);
-
-   efl_net_dialer_address_dial_set(o, address);
 
    h = CreateFile(pd->address_dial,
                   FILE_READ_ATTRIBUTES | FILE_READ_DATA |
@@ -64,7 +82,17 @@ _efl_net_dialer_windows_efl_net_dialer_dial(Eo *o, Efl_Net_Dialer_Windows_Data *
            case ERROR_SHARING_VIOLATION: return EINVAL;
            case ERROR_FILE_EXISTS: return EEXIST;
            case ERROR_FILE_NOT_FOUND: return ENOENT;
-           case ERROR_PIPE_BUSY: return EBUSY;
+           /* The server has yet to offer another instance of its pipe.
+            * WaitNamedPipe() would block the loop it may run in.
+            */
+           case ERROR_PIPE_BUSY:
+              if ((pd->timeout_dial > 0.0) &&
+                  (ecore_time_get() - pd->dial_start >= pd->timeout_dial))
+                return ETIMEDOUT;
+              efl_future_then(o, efl_loop_timeout(efl_loop_get(o), BUSY_RETRY_DELAY),
+                              .success = _efl_net_dialer_windows_busy_retry,
+                              .storage = &pd->busy_retry);
+              return 0;
            case ERROR_INVALID_NAME: return EADDRNOTAVAIL;
            default:
              {
@@ -108,6 +136,22 @@ _efl_net_dialer_windows_efl_net_dialer_dial(Eo *o, Efl_Net_Dialer_Windows_Data *
    return _efl_net_socket_windows_io_start(o);
 }
 
+EOLIAN static Eina_Error
+_efl_net_dialer_windows_efl_net_dialer_dial(Eo *o, Efl_Net_Dialer_Windows_Data *pd, const char *address)
+{
+   EINA_SAFETY_ON_NULL_RETURN_VAL(address, EINVAL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(strchr(address, '/') != NULL, EINVAL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(strchr(address, '\\') != NULL, EINVAL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(strlen(PIPE_NS) + strlen(address) >= 256, EINVAL);
+   EINA_SAFETY_ON_TRUE_RETURN_VAL(efl_net_dialer_connected_get(o), EISCONN);
+
+   if (pd->busy_retry) eina_future_cancel(pd->busy_retry);
+   efl_net_dialer_address_dial_set(o, address);
+   pd->dial_start = ecore_time_get();
+
+   return _efl_net_dialer_windows_connect(o, pd);
+}
+
 EOLIAN static void
 _efl_net_dialer_windows_efl_net_dialer_address_dial_set(Eo *o EINA_UNUSED, Efl_Net_Dialer_Windows_Data *pd, const char *address)
 {
@@ -149,8 +193,9 @@ _efl_net_dialer_windows_efl_net_dialer_timeout_dial_get(const Eo *o EINA_UNUSED,
 }
 
 EOLIAN static Eina_Error
-_efl_net_dialer_windows_efl_io_closer_close(Eo *o, Efl_Net_Dialer_Windows_Data *pd EINA_UNUSED)
+_efl_net_dialer_windows_efl_io_closer_close(Eo *o, Efl_Net_Dialer_Windows_Data *pd)
 {
+   if (pd->busy_retry) eina_future_cancel(pd->busy_retry);
    efl_net_dialer_connected_set(o, EINA_FALSE);
    return efl_io_closer_close(efl_super(o, MY_CLASS));
 }
