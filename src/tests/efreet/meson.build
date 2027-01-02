@@ -5,9 +5,11 @@ efreet_suite_src = [
   'efreet_test_efreet_cache.c'
 ]
 
+# The suite starts efreetd, which needs eio. On Windows, meson only puts in the
+# PATH of a test the directories of the libraries the test itself depends on.
 efreet_suite = executable('efreet_suite',
   efreet_suite_src,
-  dependencies: [check, efreet, ecore_file],
+  dependencies: [check, efreet, ecore_file, eio],
   include_directories : config_dir,
   c_args : [
   '-DTESTS_BUILD_DIR="'+meson.current_build_dir()+'"',
