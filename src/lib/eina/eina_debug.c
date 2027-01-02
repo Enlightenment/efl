@@ -273,8 +273,15 @@ eina_debug_session_terminate(Eina_Debug_Session *session)
 {
    /* Close fd here so the thread terminates its own session by itself */
    if (!session) return;
-   close(session->fd);
    eina_lock_take(&session->lock);
+   /* A session stays in the list after it is terminated: forgetting the fd
+    * keeps the next terminate from closing a number that was given to
+    * something else since. */
+   if (session->fd >= 0)
+     {
+        close(session->fd);
+        session->fd = -1;
+     }
    if (session->deleted)
      {
         eina_lock_release(&session->lock);
@@ -741,6 +748,7 @@ eina_debug_shutdown(void)
 
    EINA_LIST_FREE(sessions, session)
      eina_debug_session_terminate(session);
+   _last_local_session = NULL;
 
    _eina_debug_timer_shutdown();
    _eina_debug_bt_shutdown();

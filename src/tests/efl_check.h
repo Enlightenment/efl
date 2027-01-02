@@ -11,6 +11,7 @@
 #include <unistd.h> /* execvp */
 #include <errno.h> /* errno */
 #include <sys/time.h>
+#include <time.h> /* clock_gettime, nanosleep */
 
 #ifdef HAVE_FORK
 # ifdef HAVE_SYS_TYPES_H
@@ -191,6 +192,43 @@ _efl_test_use(int argc, const char **argv, const char *test_case)
        return 1;
    return 0;
 }
+
+#ifdef HAVE_FORK
+# define EFL_TEST_FORK_CHILD_TIMEOUT_MS 5000
+
+/* Writes the verdict of a forked child to its pipe, 'K' if ok, and ends the
+ * child. */
+static EINA_UNUSED void
+efl_test_fork_verdict_write(int fd, Eina_Bool ok)
+{
+   if (write(fd, ok ? "K" : "F", 1) != 1) _exit(1);
+   _exit(0);
+}
+
+/* Reads the verdict of a forked child from a non blocking pipe, giving it
+ * EFL_TEST_FORK_CHILD_TIMEOUT_MS. Returns whether it is 'K'. */
+static EINA_UNUSED Eina_Bool
+efl_test_fork_verdict_read(int fd)
+{
+   struct timespec pause = { 0, 1000 * 1000 }, now, end;
+   char verdict = 0;
+
+   clock_gettime(CLOCK_MONOTONIC, &end);
+   end.tv_sec += EFL_TEST_FORK_CHILD_TIMEOUT_MS / 1000;
+   for (;;)
+     {
+        ssize_t n = read(fd, &verdict, 1);
+
+        if (n == 1) return verdict == 'K';
+        if ((n == 0) || ((n < 0) && (errno != EAGAIN))) return EINA_FALSE;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if ((now.tv_sec > end.tv_sec) ||
+            ((now.tv_sec == end.tv_sec) && (now.tv_nsec >= end.tv_nsec)))
+          return EINA_FALSE;
+        nanosleep(&pause, NULL);
+     }
+}
+#endif
 
 #ifdef HAVE_FORK
 static int
