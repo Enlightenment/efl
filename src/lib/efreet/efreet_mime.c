@@ -111,7 +111,7 @@ struct Efreet_Mime_Icon_Entry
 };
 
 static void efreet_mime_shared_mimeinfo_magic_load(const char *file);
-static void efreet_mime_shared_mimeinfo_magic_parse(char *data, int size);
+static Eina_Bool efreet_mime_shared_mimeinfo_magic_parse(const char *data, size_t size);
 static const char *efreet_mime_magic_check_priority(const char *file,
                                                     unsigned int start,
                                                     unsigned int end);
@@ -849,24 +849,6 @@ efreet_mime_fallback_check(const char *file)
 
 /**
  * @internal
- * @param in Number to count the digits
- * @return Returns number of digits
- * @brief Calculates and returns the number of digits
- * in a number.
- */
-static int
-efreet_mime_count_digits(int in)
-{
-   int i = 1, j = in;
-
-   if (j < 10) return 1;
-   while ((j /= 10) > 0) ++i;
-
-   return i;
-}
-
-/**
- * @internal
  * @param file File to parse
  * @return Returns no value
  * @brief Loads a magic file and adds information to magics list
@@ -885,7 +867,8 @@ efreet_mime_shared_mimeinfo_magic_load(const char *file)
    data = eina_file_map_all(f, EINA_FILE_WILLNEED);
    if (!data) goto end;
 
-   efreet_mime_shared_mimeinfo_magic_parse(data, eina_file_size_get(f));
+   if (!efreet_mime_shared_mimeinfo_magic_parse(data, eina_file_size_get(f)))
+     WRN("The magic file '%s' is damaged, what follows the damage is ignored", file);
 
    eina_file_map_free(f, data);
  end:
@@ -909,9 +892,159 @@ _efreet_mime_magic_insert(Efreet_Mime_Magic *mime)
    else magics = eina_list_prepend(magics, mime);
 }
 
+/* The functions that parse take what they look for at *ptr and move it after
+ * that. They fail if it is not there, or not whole before end. */
+
+static Eina_Bool
+_efreet_mime_magic_char_parse(const char **ptr, const char *end, char c)
+{
+   if ((*ptr >= end) || (**ptr != c)) return EINA_FALSE;
+   (*ptr)++;
+   return EINA_TRUE;
+}
+
+static Eina_Bool
+_efreet_mime_magic_number_parse(const char **ptr, const char *end, unsigned int *number)
+{
+   const char *p;
+   unsigned int n = 0;
+
+   for (p = *ptr; (p < end) && (*p >= '0') && (*p <= '9'); p++)
+     {
+        if (n > (INT_MAX - 9) / 10) return EINA_FALSE;
+        n = (n * 10) + (*p - '0');
+     }
+   if (p == *ptr) return EINA_FALSE;
+
+   *ptr = p;
+   *number = n;
+   return EINA_TRUE;
+}
+
+static char *
+_efreet_mime_magic_bytes_parse(const char **ptr, const char *end, unsigned int len)
+{
+   char *bytes;
+
+   if ((size_t)(end - *ptr) < len) return NULL;
+   bytes = (char *)eina_memdup((unsigned char *)*ptr, len, EINA_TRUE);
+   *ptr += len;
+   return bytes;
+}
+
+static void
+_efreet_mime_magic_words_swap(char *bytes, unsigned int len, unsigned int word_size)
+{
+   unsigned int word, i;
+
+   for (word = 0; word < len; word += word_size)
+     {
+        for (i = 0; i < word_size / 2; i++)
+          {
+             char c = bytes[word + i];
+
+             bytes[word + i] = bytes[word + word_size - 1 - i];
+             bytes[word + word_size - 1 - i] = c;
+          }
+     }
+}
+
+/* Returns the new section, that is in magics, or NULL. */
+static Efreet_Mime_Magic *
+_efreet_mime_magic_section_parse(const char **ptr, const char *end)
+{
+   Efreet_Mime_Magic *mime;
+   const char *type, *type_end;
+   unsigned int priority;
+
+   if (!_efreet_mime_magic_char_parse(ptr, end, '[') ||
+       !_efreet_mime_magic_number_parse(ptr, end, &priority) ||
+       !_efreet_mime_magic_char_parse(ptr, end, ':'))
+     return NULL;
+
+   type = *ptr;
+   type_end = memchr(type, ']', end - type);
+   if (!type_end || memchr(type, '\0', type_end - type)) return NULL;
+   *ptr = type_end + 1;
+   if (!_efreet_mime_magic_char_parse(ptr, end, '\n')) return NULL;
+
+   mime = NEW(Efreet_Mime_Magic, 1);
+   if (!mime) return NULL;
+   mime->priority = priority;
+   mime->mime = eina_stringshare_add_length(type, type_end - type);
+   _efreet_mime_magic_insert(mime);
+   return mime;
+}
+
+/* Adds the rule to the section, even one it fails on. */
+static Eina_Bool
+_efreet_mime_magic_entry_parse(Efreet_Mime_Magic *mime, const char **ptr, const char *end)
+{
+   Efreet_Mime_Magic_Entry *entry;
+   const unsigned char *len;
+
+   entry = NEW(Efreet_Mime_Magic_Entry, 1);
+   if (!entry) return EINA_FALSE;
+   entry->word_size = 1;
+   entry->range_len = 1;
+   mime->entries = eina_list_append(mime->entries, entry);
+
+   if ((**ptr != '>') &&
+       !_efreet_mime_magic_number_parse(ptr, end, &entry->indent))
+     return EINA_FALSE;
+   if (!_efreet_mime_magic_char_parse(ptr, end, '>') ||
+       !_efreet_mime_magic_number_parse(ptr, end, &entry->offset) ||
+       !_efreet_mime_magic_char_parse(ptr, end, '='))
+     return EINA_FALSE;
+
+   if (end - *ptr < 2) return EINA_FALSE;
+   len = (const unsigned char *)*ptr;
+   entry->value_len = (len[0] << 8) | len[1];
+   *ptr += 2;
+   entry->value = _efreet_mime_magic_bytes_parse(ptr, end, entry->value_len);
+   if (!entry->value) return EINA_FALSE;
+
+   if (_efreet_mime_magic_char_parse(ptr, end, '&'))
+     {
+        entry->mask = _efreet_mime_magic_bytes_parse(ptr, end, entry->value_len);
+        if (!entry->mask) return EINA_FALSE;
+     }
+   if (_efreet_mime_magic_char_parse(ptr, end, '~') &&
+       !_efreet_mime_magic_number_parse(ptr, end, &entry->word_size))
+     return EINA_FALSE;
+   if (_efreet_mime_magic_char_parse(ptr, end, '+') &&
+       !_efreet_mime_magic_number_parse(ptr, end, &entry->range_len))
+     return EINA_FALSE;
+   if (*ptr >= end) return EINA_FALSE;
+
+   /* What follows the parts we know is an extension of the format, and the
+    * specification asks to ignore the line then. */
+   if ((**ptr != '\n') ||
+       ((entry->word_size != 1) &&
+        (entry->word_size != 2) &&
+        (entry->word_size != 4)) ||
+       (entry->value_len % entry->word_size))
+     {
+        /* Stays in the tree for what is nested below it, but with nowhere to
+         * look it never matches. */
+        entry->range_len = 0;
+        *ptr = memchr(*ptr, '\n', end - *ptr);
+        if (!*ptr) return EINA_FALSE;
+     }
+   else if (efreet_mime_endianess == EFREET_ENDIAN_LITTLE)
+     {
+        _efreet_mime_magic_words_swap(entry->value, entry->value_len, entry->word_size);
+        if (entry->mask)
+          _efreet_mime_magic_words_swap(entry->mask, entry->value_len, entry->word_size);
+     }
+   (*ptr)++;
+   return EINA_TRUE;
+}
+
 /**
  * @param data The data from the file
- * @return Returns no value
+ * @param size The size of the data
+ * @return Returns EINA_FALSE if the file is damaged
  * @brief Parses a magic file
  * @note Format:
  *
@@ -946,177 +1079,38 @@ _efreet_mime_magic_insert(Efreet_Mime_Magic *mime)
  * and the mask to all 'one' bits.  In our case, mask is null as it is
  * quicker, uses less memory and will achieve the same exact effect.
  */
-static void
-efreet_mime_shared_mimeinfo_magic_parse(char *data, int size)
+static Eina_Bool
+efreet_mime_shared_mimeinfo_magic_parse(const char *data, size_t size)
 {
+   static const char header[] = "MIME-Magic\0\n";
+   const size_t header_len = sizeof(header) - 1;
    Efreet_Mime_Magic *mime = NULL;
-   Efreet_Mime_Magic_Entry *entry = NULL;
-   char *ptr;
-
-   ptr = data;
+   const char *ptr, *end = data + size;
 
    /* make sure we're a magic file */
-   if (!ptr || (size < 12) || strncmp(ptr, "MIME-Magic\0\n", 12))
-     return;
+   if ((size < header_len) || memcmp(data, header, header_len))
+     return EINA_FALSE;
 
-   ptr += 12;
-
-   for (; (ptr - data) < size; )
+   ptr = data + header_len;
+   while (ptr < end)
      {
         if (*ptr == '[')
           {
-             char *val, buf[512];
-
-             mime = NEW(Efreet_Mime_Magic, 1);
-
-             val = ++ptr;
-             while ((*val != ':')) val++;
-             memcpy(&buf, ptr, val - ptr);
-             buf[val - ptr] = '\0';
-
-             mime->priority = atoi(buf);
-             _efreet_mime_magic_insert(mime);
-             ptr = ++val;
-
-             while ((*val != ']')) val++;
-             memcpy(&buf, ptr, val - ptr);
-             buf[val - ptr] = '\0';
-
-             mime->mime = eina_stringshare_add(buf);
-             ptr = ++val;
-
-             while (*ptr != '\n') ptr++;
-             ptr++;
+             mime = _efreet_mime_magic_section_parse(&ptr, end);
+             if (!mime) return EINA_FALSE;
           }
-        else
+        else if (!mime)
+          return EINA_FALSE;
+        else if (!_efreet_mime_magic_entry_parse(mime, &ptr, end))
           {
-             short tshort;
-
-             if (!mime) continue;
-             if (!entry)
-               {
-                  if (!(entry = NEW(Efreet_Mime_Magic_Entry, 1)))
-                    {
-                       IF_FREE_LIST(magics, efreet_mime_magic_free);
-                       return;
-                    }
-
-                  entry->indent = 0;
-                  entry->offset = 0;
-                  entry->value_len = 0;
-                  entry->word_size = 1;
-                  entry->range_len = 1;
-                  entry->mask = NULL;
-                  entry->value = NULL;
-
-                  mime->entries = eina_list_append(mime->entries, entry);
-               }
-
-             switch(*ptr)
-               {
-                case '>':
-                   ptr ++;
-                   entry->offset = atoi(ptr);
-                   ptr += efreet_mime_count_digits(entry->offset);
-                   break;
-
-                case '=':
-                   ptr++;
-
-                   tshort = 0;
-                   memcpy(&tshort, ptr, sizeof(short));
-                   entry->value_len = eina_ntohs(tshort);
-                   ptr += 2;
-
-                   entry->value = NEW(char, entry->value_len);
-                   memcpy(entry->value, ptr, entry->value_len);
-                   ptr += entry->value_len;
-                   break;
-
-                case '&':
-                   ptr++;
-                   entry->mask = NEW(char, entry->value_len);
-                   memcpy(entry->mask, ptr, entry->value_len);
-                   ptr += entry->value_len;
-                   break;
-
-                case '~':
-                   ptr++;
-                   entry->word_size = atoi(ptr);
-                   if (((entry->word_size != 1) &&
-                        (entry->word_size != 2) &&
-                        (entry->word_size != 4)) ||
-                       (entry->value_len % entry->word_size))
-                     {
-                        /* Stays in the tree for what is nested below it, but
-                         * with nowhere to look it never matches. */
-                        entry->range_len = 0;
-                        entry = NULL;
-
-                        while (*ptr != '\n') ptr++;
-                        ptr++;
-                        break;
-                     }
-
-                   if (efreet_mime_endianess == EFREET_ENDIAN_LITTLE)
-                     {
-                        unsigned int j;
-
-                        for (j = 0; j < entry->value_len / entry->word_size; j++)
-                          {
-                             if (entry->word_size == 2)
-                               {
-                                  ((short*)entry->value)[j] =
-                                     eina_ntohs(((short*)entry->value)[j]);
-
-                                  if (entry->mask)
-                                    ((short*)entry->mask)[j] =
-                                       eina_ntohs(((short*)entry->mask)[j]);
-                               }
-                             else if (entry->word_size == 4)
-                               {
-                                  ((int*)entry->value)[j] =
-                                     eina_ntohl(((int*)entry->value)[j]);
-
-                                  if (entry->mask)
-                                    ((int*)entry->mask)[j] =
-                                       eina_ntohl(((int*)entry->mask)[j]);
-                               }
-                          }
-                     }
-
-                   ptr += efreet_mime_count_digits(entry->word_size);
-                   break;
-
-                case '+':
-                   ptr++;
-                   entry->range_len = atoi(ptr);
-                   ptr += efreet_mime_count_digits(entry->range_len);
-                   break;
-
-                case '\n':
-                   ptr++;
-                   entry = NULL;
-                   break;
-
-                default:
-                   if (isdigit(*ptr))
-                     {
-                        entry->indent = atoi(ptr);
-                        ptr += efreet_mime_count_digits(entry->indent);
-                     }
-                   break;
-               }
+             /* Without the rules nested below it, a rule matches too much, so
+              * the whole section goes. */
+             magics = eina_list_remove(magics, mime);
+             efreet_mime_magic_free(mime);
+             return EINA_FALSE;
           }
      }
-   /*
-      if (entry)
-      {
-      IF_FREE(entry->value);
-      IF_FREE(entry->mask);
-      FREE(entry);
-      }
-    */
+   return EINA_TRUE;
 }
 
 static Eina_Bool

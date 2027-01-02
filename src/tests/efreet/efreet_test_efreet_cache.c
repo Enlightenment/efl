@@ -580,6 +580,115 @@ EFL_START_TEST(efreet_test_efreet_mime_magic_priority)
 }
 EFL_END_TEST
 
+/* A line that goes on after what is known of the format is an extension of it,
+ * and is ignored. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_extension)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[50:application/x-known]\n"
+     ">0=\0\3NEW!later>0=\n"
+     "1>3=\0\3abc\n"
+     ">0=\0\3OLD\n";
+   Eina_Tmpstr *data = _magic_enter(magic, sizeof(magic) - 1);
+
+   ck_assert_str_eq(_magic_type_get(data, "OLD...."), "application/x-known");
+   ck_assert_ptr_eq(_magic_type_get(data, "NEWabc...."), NULL);
+
+   _magic_leave(data);
+}
+EFL_END_TEST
+
+/* A magic file cut anywhere gives the sections that are whole, and nothing of
+ * the one that is not. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_cut)
+{
+   static const char magic[] =
+     "MIME-Magic\0\n"
+     "[60:application/x-first]\n"
+     ">0=\0\5FIRST\n"
+     "[50:application/x-second]\n"
+     ">0=\0\5OUTER\n";
+   static const char rule[] = "1>12=\0\4WXYZ&\377\377\377\377~2+34\n";
+   const size_t magic_len = sizeof(magic) - 1, rule_len = sizeof(rule) - 1;
+   char file[sizeof(magic) + sizeof(rule)];
+   size_t len;
+
+   memcpy(file, magic, magic_len);
+   memcpy(file + magic_len, rule, rule_len);
+   for (len = 1; len < rule_len; len++)
+     {
+        Eina_Tmpstr *data = _magic_enter(file, magic_len + len);
+
+        ck_assert_str_eq(_magic_type_get(data, "FIRST...."), "application/x-first");
+        ck_assert_ptr_eq(_magic_type_get(data, "OUTER...."), NULL);
+        ck_assert_ptr_eq(_magic_type_get(data, "other...."), NULL);
+
+        _magic_leave(data);
+     }
+}
+EFL_END_TEST
+
+/* What is wrong in a magic file ends it, and leaves what comes before. */
+EFL_START_TEST(efreet_test_efreet_mime_magic_damaged)
+{
+#define GOOD "[60:application/x-good]\n>0=\0\4GOOD\n"
+#define REST ">0=\0\3BAD\n"
+   static const struct
+   {
+      const char *data;
+      size_t len;
+   } damages[] = {
+#define DAMAGE(x) { x, sizeof(x) - 1 }
+      DAMAGE("[50"),
+      DAMAGE("[50:application/x-bad"),
+      DAMAGE("[50:application/x-bad]"),
+      DAMAGE("[:application/x-bad]\n" REST),
+      DAMAGE("[50:application/x\0-bad]\n" REST),
+      DAMAGE("[50:application/x-bad]" REST),
+      DAMAGE("[50:application/x-bad]\n" REST "?" REST),
+      DAMAGE("[50:application/x-bad]\n" REST ">=\0\3BAD\n"),
+      DAMAGE("[50:application/x-bad]\n" REST ">99999999999=\0\3BAD\n"),
+      DAMAGE("[50:application/x-bad]\n" REST ">0=\377\377BAD\n"),
+      DAMAGE("[50:application/x-bad]\n" REST ">0=\0\3BAD&\377\n"),
+#undef DAMAGE
+   };
+   static const char start[] = "MIME-Magic\0\n" GOOD;
+   static const char orphan[] = "MIME-Magic\0\n" REST GOOD;
+   const size_t start_len = sizeof(start) - 1;
+   char file[256], longer[2048];
+   Eina_Tmpstr *data;
+   unsigned int i;
+   int len;
+
+   memcpy(file, start, start_len);
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(damages); i++)
+     {
+        memcpy(file + start_len, damages[i].data, damages[i].len);
+        data = _magic_enter(file, start_len + damages[i].len);
+        ck_assert_msg(!_magic_type_get(data, "BAD...."), "damage %u", i);
+        ck_assert_str_eq(_magic_type_get(data, "GOOD...."), "application/x-good");
+        _magic_leave(data);
+     }
+
+   /* A rule of no type */
+   data = _magic_enter(orphan, sizeof(orphan) - 1);
+   ck_assert_ptr_eq(_magic_type_get(data, "BAD...."), NULL);
+   _magic_leave(data);
+
+   /* A long name is no damage */
+   memcpy(longer, start, start_len);
+   len = snprintf(longer + start_len, sizeof(longer) - start_len,
+                  "[50:application/x-%01000d]\n", 0);
+   memcpy(longer + start_len + len, REST, sizeof(REST) - 1);
+   data = _magic_enter(longer, start_len + len + sizeof(REST) - 1);
+   ck_assert_int_eq(strlen(_magic_type_get(data, "BAD....")), 1014);
+   _magic_leave(data);
+#undef GOOD
+#undef REST
+}
+EFL_END_TEST
+
 /* Text is not only ASCII. */
 EFL_START_TEST(efreet_test_efreet_mime_fallback_text)
 {
@@ -623,6 +732,9 @@ void efreet_test_efreet_cache(TCase *tc)
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_words_invalid);
    tcase_add_test(tc, efreet_test_efreet_mime_magic_priority);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_extension);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_cut);
+   tcase_add_test(tc, efreet_test_efreet_mime_magic_damaged);
    tcase_add_test(tc, efreet_test_efreet_mime_fallback_text);
 #ifndef _WIN32
    tcase_add_test(tc, efreet_test_efreet_cache_builders_start_no_daemon);
