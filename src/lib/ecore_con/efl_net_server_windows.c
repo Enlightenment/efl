@@ -214,7 +214,8 @@ _efl_net_server_windows_client_new(Eo *o, Efl_Net_Server_Windows_Data *pd)
                        (pd->first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE |
                        (pd->allow_remote ? PIPE_ACCEPT_REMOTE_CLIENTS : PIPE_REJECT_REMOTE_CLIENTS),
-                       (pd->clients_limit > 0 ? pd->clients_limit : PIPE_UNLIMITED_INSTANCES),
+                       /* clients over the limit connect too, to be queued or rejected */
+                       PIPE_UNLIMITED_INSTANCES,
                        4096, 4096, INFINITE, NULL);
    if (h == INVALID_HANDLE_VALUE)
      {

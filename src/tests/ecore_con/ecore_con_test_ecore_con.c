@@ -848,6 +848,62 @@ EFL_START_TEST(ecore_test_efl_net_server_windows_client_close_unread)
    efl_del(server);
 }
 EFL_END_TEST
+
+static void
+_client_rejected_cb(void *data, const Efl_Event *event EINA_UNUSED)
+{
+   int *rejected = data;
+
+   (*rejected)++;
+   ecore_main_loop_quit();
+}
+
+static Eina_Bool
+_loop_quit_cb(void *data EINA_UNUSED)
+{
+   ecore_main_loop_quit();
+   return ECORE_CALLBACK_CANCEL;
+}
+
+/* Each client over the limit is rejected: the pipe does not run out of
+ * instances to tell them so. */
+EFL_START_TEST(ecore_test_efl_net_server_windows_clients_limit)
+{
+   char address[64];
+   Eo *server, *client = NULL, *dialers[3];
+   Ecore_Timer *timeout;
+   int rejected = 0;
+   int i;
+
+   snprintf(address, sizeof(address), "ecore_con_limit_%d", (int)getpid());
+   server = efl_add(EFL_NET_SERVER_WINDOWS_CLASS, efl_main_loop_get(),
+                    efl_net_server_clients_limit_set(efl_added, 1, EINA_TRUE),
+                    efl_event_callback_add(efl_added, EFL_NET_SERVER_EVENT_CLIENT_ADD, _client_keep_cb, &client),
+                    efl_event_callback_add(efl_added, EFL_NET_SERVER_EVENT_CLIENT_REJECTED, _client_rejected_cb, &rejected));
+   ck_assert_int_eq(efl_net_server_serve(server, address), 0);
+
+   for (i = 0; i < 3; i++)
+     {
+        dialers[i] = efl_add(EFL_NET_DIALER_WINDOWS_CLASS, efl_main_loop_get());
+        ck_assert_int_eq(efl_net_dialer_dial(dialers[i], address), 0);
+     }
+   timeout = ecore_timer_add(5.0, _loop_quit_cb, NULL);
+   for (i = 0; i < 2; i++)
+     {
+        ecore_main_loop_begin();
+     }
+   ck_assert_int_eq(rejected, 2);
+   ck_assert_int_eq(efl_net_server_clients_count_get(server), 1);
+
+   ecore_timer_del(timeout);
+   for (i = 0; i < 3; i++)
+     {
+        efl_del(dialers[i]);
+     }
+   efl_unref(client);
+   efl_del(server);
+}
+EFL_END_TEST
 #endif
 
 void ecore_con_test_ecore_con(TCase *tc)
@@ -873,6 +929,7 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_efl_net_dialer_windows_del_closes);
    tcase_add_test(tc, ecore_test_efl_net_socket_windows_close_unread);
    tcase_add_test(tc, ecore_test_efl_net_server_windows_client_close_unread);
+   tcase_add_test(tc, ecore_test_efl_net_server_windows_clients_limit);
 #endif
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls);
