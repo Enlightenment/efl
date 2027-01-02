@@ -35,6 +35,7 @@ evas_suite_src = [
   'evas_test_map.c',
   'evas_test_premul.c',
   'evas_test_render_async.c',
+  'evas_test_scalecache.c',
 ]
 
 test('evas-loader-copy', evas_loader_python,

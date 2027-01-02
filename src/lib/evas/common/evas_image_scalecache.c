@@ -785,10 +785,8 @@ evas_common_rgba_image_scalecache_do_cbs(Image_Entry *ie, RGBA_Image *dst,
              SLKU(cache_lock);
              SLKU(im->cache.lock);
 
-             SLKL(cache_lock);
              if (im->cache_entry.space == EVAS_COLORSPACE_ARGB8888)
                evas_cache_image_load_data(&im->cache_entry);
-             SLKU(cache_lock);
 
              SLKL(im->cache.lock);
              SLKL(cache_lock);
