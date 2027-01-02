@@ -32,6 +32,7 @@ ecore_con_local_path_new(Eina_Bool is_system, const char *name, int port)
 {
 #if _WIN32
    char buf[256 - sizeof(PIPE_NS)] = "";
+   char *itr;
 
    /* note: using '!' instead of '|' since at least on wine '|' causes
     * ERROR_INVALID_NAME
@@ -58,6 +59,12 @@ ecore_con_local_path_new(Eina_Bool is_system, const char *name, int port)
           snprintf(buf, sizeof(buf), "ecore_service!%s", name);
         else
           snprintf(buf, sizeof(buf), "ecore_service!%s!%d", name, port);
+     }
+
+   /* the name may be the path of a socket, and a pipe has no directories */
+   for (itr = buf; *itr != '\0'; itr++)
+     {
+        if ((*itr == '/') || (*itr == '\\')) *itr = '!';
      }
    return strdup(buf);
 #else
