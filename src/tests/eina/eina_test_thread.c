@@ -56,6 +56,35 @@ thread_fn_skip(void *arg, Eina_Thread t EINA_UNUSED)
 
 typedef struct
 {
+   int outer;
+   int outer_before_its_pop;
+   int inner;
+} Cleanup_Nested;
+
+static int null_cleanup_count;
+
+static void
+thread_cleanup_null_fn(void *arg)
+{
+   if (!arg) null_cleanup_count++;
+}
+
+static void *
+thread_fn_cleanup_null(void *arg, Eina_Thread t EINA_UNUSED)
+{
+   Cleanup_Nested *nested = arg;
+
+   EINA_THREAD_CLEANUP_PUSH(thread_cleanup_fn, &nested->outer);
+   EINA_THREAD_CLEANUP_PUSH(thread_cleanup_null_fn, NULL);
+   EINA_THREAD_CLEANUP_POP(1);
+   nested->inner = null_cleanup_count;
+   nested->outer_before_its_pop = nested->outer;
+   EINA_THREAD_CLEANUP_POP(1);
+   return NULL;
+}
+
+typedef struct
+{
    Eina_Lock lock;
    Eina_Condition cond;
    Eina_Bool waiting_to_be_cancelled;
@@ -109,6 +138,21 @@ EFL_START_TEST(eina_thread_test_cleanup_skip)
    ck_assert(eina_thread_create(&t, EINA_THREAD_NORMAL, -1, thread_fn_skip, &flag));
    eina_thread_join(t);
    ck_assert_uint_eq(flag, 2);
+}
+EFL_END_TEST
+
+/* A cleanup without data is popped as any other, not the one around it. */
+EFL_START_TEST(eina_thread_test_cleanup_null_data)
+{
+   Eina_Thread t;
+   Cleanup_Nested nested = { 0 };
+
+   null_cleanup_count = 0;
+   ck_assert(eina_thread_create(&t, EINA_THREAD_NORMAL, -1, thread_fn_cleanup_null, &nested));
+   eina_thread_join(t);
+   ck_assert_int_eq(nested.inner, 1);
+   ck_assert_int_eq(nested.outer_before_its_pop, 0);
+   ck_assert_int_eq(nested.outer, 1);
 }
 EFL_END_TEST
 
@@ -189,6 +233,7 @@ eina_test_thread(TCase *tc)
 {
    tcase_add_test(tc, eina_thread_test_cleanup_skip);
    tcase_add_test(tc, eina_thread_test_cleanup_execute);
+   tcase_add_test(tc, eina_thread_test_cleanup_null_data);
    tcase_add_test(tc, eina_thread_test_cancel);
    tcase_add_test(tc, eina_thread_test_cancel_before_cancellable);
 }

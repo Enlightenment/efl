@@ -22,7 +22,7 @@
 
 #include "eina_types.h"
 #include "eina_config.h"
-#include "eina_array.h"
+#include "eina_inarray.h"
 #include "eina_thread.h"
 #include "eina_main.h"
 #include "eina_debug_private.h"
@@ -35,6 +35,12 @@
 #define RTNICENESS 1
 #define NICENESS 5
 
+typedef struct
+{
+   Eina_Thread_Cleanup_Cb fn;
+   void *arg;
+} Thread_Cleanup;
+
 /*
  * The underlying type of Eina_Thread
  */
@@ -45,8 +51,7 @@ struct Thread
    HANDLE handle; /* thread handle */
    void *data; /* on entry, the thread function argument, on exit, the return value */
    Eina_Thread_Cb fn; /* the thread function */
-   Eina_Array *cleanup_fn;
-   Eina_Array *cleanup_arg;
+   Eina_Inarray *cleanups; /* Thread_Cleanup, the last pushed at the end */
    unsigned id; /* thread id */
    Eina_Bool free_on_exit; /* free the structure when thread exit */
    volatile Eina_Bool cancel; /* the cancel event handle */
@@ -72,8 +77,7 @@ free_thread(void)
    Thread_t *t = TlsGetValue(tls_thread_self);
    if (t && t->free_on_exit)
      {
-        if (t) eina_array_free(t->cleanup_fn);
-        if (t) eina_array_free(t->cleanup_arg);
+        eina_inarray_free(t->cleanups);
         free(t);
      }
 }
@@ -108,8 +112,7 @@ eina_thread_self(void)
          self->handle = GetCurrentThread();
          self->id = GetCurrentThreadId();
          self->free_on_exit = EINA_TRUE;
-         self->cleanup_fn = eina_array_new(4);
-         self->cleanup_arg = eina_array_new(4);
+         self->cleanups = eina_inarray_new(sizeof(Thread_Cleanup), 4);
          if (tls_thread_self)
             TlsSetValue(tls_thread_self, self);
       }
@@ -163,9 +166,8 @@ eina_thread_create(Eina_Thread *t, Eina_Thread_Priority prio,
    if (!thr->id)
       goto fail;
 
-   thr->cleanup_fn = eina_array_new(4);
-   thr->cleanup_arg = eina_array_new(4);
-   if ((!thr->cleanup_fn) || (!thr->cleanup_arg))
+   thr->cleanups = eina_inarray_new(sizeof(Thread_Cleanup), 4);
+   if (!thr->cleanups)
       goto fail;
 
    InitializeCriticalSection(&thr->cancel_lock);
@@ -183,8 +185,7 @@ fail:
    if (thr)
      {
         if (thr->handle) CloseHandle(thr->handle);
-        if (thr->cleanup_fn) eina_array_free(thr->cleanup_fn);
-        if (thr->cleanup_arg) eina_array_free(thr->cleanup_arg);
+        eina_inarray_free(thr->cleanups);
         free(thr);
      }
    return EINA_FALSE;
@@ -203,8 +204,7 @@ eina_thread_join(Eina_Thread t)
 
    DeleteCriticalSection(&thr->cancel_lock);
    CloseHandle(thr->handle);
-   eina_array_free(thr->cleanup_fn);
-   eina_array_free(thr->cleanup_arg);
+   eina_inarray_free(thr->cleanups);
    free(thr);
 
    return data;
@@ -248,6 +248,17 @@ eina_thread_cancellable_set(Eina_Bool cancellable, Eina_Bool *was_cancellable)
    return EINA_TRUE;
 }
 
+static void
+_thread_cleanup_pop(Thread_t *t, Eina_Bool execute)
+{
+   Thread_Cleanup *last, cleanup;
+
+   last = eina_inarray_pop(t->cleanups);
+   if (!last) return;
+   cleanup = *last;
+   if (execute && cleanup.fn) cleanup.fn(cleanup.arg);
+}
+
 EINA_API void
 eina_thread_cancel_checkpoint(void)
 {
@@ -261,13 +272,9 @@ eina_thread_cancel_checkpoint(void)
    if (cancel)
      {
         t->data = (void *) EINA_THREAD_JOIN_CANCELED;
-        while (eina_array_count(t->cleanup_fn))
+        while (eina_inarray_count(t->cleanups))
           {
-             Eina_Thread_Cleanup_Cb fn = (Eina_Thread_Cleanup_Cb) eina_array_pop(t->cleanup_fn);
-             void *arg = eina_array_pop(t->cleanup_arg);
-
-             if (fn)
-               fn(arg);
+             _thread_cleanup_pop(t, EINA_TRUE);
           }
 
         ExitThread(0);
@@ -278,18 +285,10 @@ EINA_API Eina_Bool
 eina_thread_cleanup_push(Eina_Thread_Cleanup_Cb fn, void *data)
 {
    Thread_t *t = TlsGetValue(tls_thread_self);
+   Thread_Cleanup cleanup = { fn, data };
    assert(t);
 
-   if (!eina_array_push(t->cleanup_fn, fn))
-      return EINA_FALSE;
-
-   if (!eina_array_push(t->cleanup_arg, data))
-     {
-        eina_array_pop(t->cleanup_fn);
-        return EINA_FALSE;
-     }
-
-   return EINA_TRUE;
+   return eina_inarray_push(t->cleanups, &cleanup) >= 0;
 }
 
 EINA_API void
@@ -298,14 +297,7 @@ eina_thread_cleanup_pop(int execute)
    Thread_t *t = TlsGetValue(tls_thread_self);
    assert(t);
 
-   if (eina_array_count(t->cleanup_fn))
-     {
-        Eina_Thread_Cleanup_Cb fn = (Eina_Thread_Cleanup_Cb) eina_array_pop(t->cleanup_fn);
-        void *arg = eina_array_pop(t->cleanup_arg);
-
-        if (execute && fn)
-           fn(arg);
-     }
+   _thread_cleanup_pop(t, !!execute);
 }
 
 EINA_API const void *EINA_THREAD_JOIN_CANCELED = (void *) -1L;
@@ -375,8 +367,7 @@ eina_thread_init(void)
    main_thread.id = GetCurrentThreadId();
 
    InitializeCriticalSection(&main_thread.cancel_lock);
-   main_thread.cleanup_fn = eina_array_new(2);
-   main_thread.cleanup_arg = eina_array_new(2);
+   main_thread.cleanups = eina_inarray_new(sizeof(Thread_Cleanup), 2);
 
    GetModuleFileNameA(NULL, main_thread.name, sizeof(main_thread.name)/sizeof(main_thread.name[0]));
 
@@ -387,8 +378,7 @@ EINA_API Eina_Bool
 eina_thread_shutdown(void)
 {
    DeleteCriticalSection(&main_thread.cancel_lock);
-   eina_array_free(main_thread.cleanup_fn);
-   eina_array_free(main_thread.cleanup_arg);
+   eina_inarray_free(main_thread.cleanups);
    TlsFree(tls_thread_self);
    return EINA_TRUE;
 }
