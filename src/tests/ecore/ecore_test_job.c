@@ -40,6 +40,111 @@ EFL_START_TEST(ecore_test_job)
 }
 EFL_END_TEST
 
+static void
+_error_count_cb(const Eina_Log_Domain *d, Eina_Log_Level level,
+                const char *file, const char *fnc, int line,
+                const char *fmt, void *data, va_list args)
+{
+   int *errors = data;
+
+   if (level <= EINA_LOG_LEVEL_ERR) (*errors)++;
+   eina_log_print_cb_stderr(d, level, file, fnc, line, fmt, NULL, args);
+}
+
+static void
+_order_add(void *data, char c)
+{
+   eina_strbuf_append_char(data, c);
+}
+
+static void
+_iterate_job(void *data)
+{
+   _order_add(data, '(');
+   ecore_main_loop_iterate();
+   _order_add(data, ')');
+}
+
+static void
+_plain_job(void *data)
+{
+   _order_add(data, 'j');
+}
+
+static Eina_Bool
+_iterate_handler(void *data, int type EINA_UNUSED, void *event EINA_UNUSED)
+{
+   _order_add(data, '[');
+   ecore_main_loop_iterate();
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+static Eina_Bool
+_second_handler(void *data, int type EINA_UNUSED, void *event EINA_UNUSED)
+{
+   _order_add(data, ']');
+   return ECORE_CALLBACK_PASS_ON;
+}
+
+static void
+_event_free(void *data, void *event)
+{
+   _order_add(data, 'f');
+   free(event);
+}
+
+static void
+_self_del_job(void *data)
+{
+   Ecore_Job **job = data;
+
+   ecore_job_del(*job);
+   *job = NULL;
+   ecore_main_loop_iterate();
+}
+
+/* A job or an event handler can iterate the main loop: that runs what comes
+ * after it in the queue, and not itself again. */
+EFL_START_TEST(ecore_test_job_iterate)
+{
+   Eina_Strbuf *order = eina_strbuf_new();
+   Ecore_Event_Handler *first, *second;
+   Ecore_Job *job;
+   int errors = 0, type = ecore_event_type_new();
+
+   eina_log_print_cb_set(_error_count_cb, &errors);
+
+   ecore_job_add(_iterate_job, order);
+   ecore_job_add(_plain_job, order);
+   ecore_main_loop_iterate();
+   ck_assert_str_eq(eina_strbuf_string_get(order), "(j)");
+
+   eina_strbuf_reset(order);
+   first = ecore_event_handler_add(type, _iterate_handler, order);
+   second = ecore_event_handler_add(type, _second_handler, order);
+   ecore_event_add(type, malloc(1), _event_free, order);
+   ecore_job_add(_plain_job, order);
+   ecore_event_add(type, malloc(1), _event_free, order);
+   ecore_main_loop_iterate();
+   ck_assert_str_eq(eina_strbuf_string_get(order), "[j[]f]f");
+   ecore_event_handler_del(first);
+   ecore_event_handler_del(second);
+
+   job = ecore_job_add(_self_del_job, &job);
+   ecore_main_loop_iterate();
+   ck_assert_ptr_eq(job, NULL);
+
+   eina_strbuf_reset(order);
+   ecore_job_add(_plain_job, order);
+   ecore_main_loop_iterate();
+   ck_assert_str_eq(eina_strbuf_string_get(order), "j");
+
+   eina_log_print_cb_set(eina_log_print_cb_stderr, NULL);
+   ck_assert_int_eq(errors, 0);
+   eina_strbuf_free(order);
+}
+EFL_END_TEST
+
 #ifndef _WIN32
 #define NUM_SIGNALS 2000
 /* A signal that finds no room in the signal pipes is lost. Five pipes of
@@ -204,6 +309,7 @@ EFL_END_TEST
 void ecore_test_ecore_job(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_job);
+   tcase_add_test(tc, ecore_test_job_iterate);
 #ifndef _WIN32
    tcase_add_test(tc, ecore_test_job_signal);
 # if defined(__GLIBC__) && defined(F_SETPIPE_SZ)

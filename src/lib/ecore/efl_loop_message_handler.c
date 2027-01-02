@@ -72,40 +72,14 @@ _efl_loop_message_handler_message_send(Eo *obj, Efl_Loop_Message_Handler_Data *p
 }
 
 EOLIAN static void
-_efl_loop_message_handler_message_call(Eo *obj, Efl_Loop_Message_Handler_Data *pd, Efl_Loop_Message *message)
+_efl_loop_message_handler_message_call(Eo *obj, Efl_Loop_Message_Handler_Data *pd EINA_UNUSED, Efl_Loop_Message *message)
 {
-   Message *msg;
-   unsigned int n = 0;
-   Eina_Bool found = EINA_FALSE;
-
-   if (!pd->loop) return;
-   EINA_INLIST_FOREACH(pd->loop_data->message_queue, msg)
-     {
-        n++;
-        if (msg->message != message) continue;
-        found = EINA_TRUE;
-        msg->message = NULL;
-        msg->handler = NULL;
-        _efl_loop_message_send_info_set(message, NULL, NULL, NULL);
-        if ((pd->loop_data->message_walking == 0) || (n == 1))
-          {
-             pd->loop_data->message_queue =
-               eina_inlist_remove(pd->loop_data->message_queue,
-                                  EINA_INLIST_GET(msg));
-             free(msg);
-          }
-        else
-          msg->delete_me = EINA_TRUE;
-        break;
-     }
    efl_event_callback_call(message, EFL_LOOP_MESSAGE_EVENT_MESSAGE,
                            message);
    efl_event_callback_call(obj, EFL_LOOP_MESSAGE_HANDLER_EVENT_MESSAGE,
                            message);
    // XXX: implement message object cache...
    if (message) efl_del(message);
-   if (found) return;
-   ERR("Cannot find message called object %p on message queue", message);
 }
 
 EOLIAN static Eina_Bool

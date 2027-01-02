@@ -60,9 +60,7 @@ external_elm_shutdown(void)
      }
    elm_shutdown();
    /* The real shutdown iterates the main loop, which must not happen from the
-    * destructor of an object. Not from a job either: a job is an ecore event,
-    * and ecore dispatches an event again when its handler iterates the loop. A
-    * timer can become a job once that is fixed in ecore. */
+    * destructor of an object. */
    release_timer = ecore_timer_add(0.0, _external_elm_release_cb, NULL);
 }
 

@@ -611,7 +611,18 @@ _efl_loop_message_process(Eo *obj, Efl_Loop_Data *pd)
      {
         Message *msg = (Message *)pd->message_queue;
         if (!msg->delete_me)
-          efl_loop_message_handler_message_call(msg->handler, msg->message);
+          {
+             Eo *handler = msg->handler, *message = msg->message;
+
+             /* Out of the queue first: what it calls can iterate the loop,
+              * which comes here again and must not find it. */
+             pd->message_queue =
+               eina_inlist_remove(pd->message_queue,
+                                  pd->message_queue);
+             free(msg);
+             _efl_loop_message_send_info_set(message, NULL, NULL, NULL);
+             efl_loop_message_handler_message_call(handler, message);
+          }
         else
           {
              if (msg->message) efl_del(msg->message);
