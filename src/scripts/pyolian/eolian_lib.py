@@ -19,7 +19,7 @@ search_in = [
 if 'EOLIAN_SO_DIR' in os.environ:
     search_in.insert(0, os.environ['EOLIAN_SO_DIR'])
 
-search_names = ('libeolian.so', 'eolian.dll')
+search_names = ('libeolian.so', 'eolian.dll', 'libeolian-1.dll')
 
 file_path = None
 for lib_dir in search_in:
@@ -31,7 +31,24 @@ for lib_dir in search_in:
 if not file_path:
     raise RuntimeError('Error: cannot find a built eolian lib in source tree')
 
+# In a build tree each library has its own directory, and Windows does not
+# search PATH for the ones eolian needs.
+if os.name == 'nt':
+    libs_dir = os.path.dirname(os.path.dirname(os.path.abspath(file_path)))
+    for name in ('eina', 'evil'):
+        dll_dir = os.path.join(libs_dir, name)
+        if os.path.isdir(dll_dir):
+            os.add_dll_directory(dll_dir)
+
 lib = CDLL(file_path)
+
+# Windows only finds in a library what the library itself exports: take the
+# functions of eina and of the C runtime from where they are.
+if os.name == 'nt':
+    eina = CDLL(os.path.basename(file_path).replace('eolian', 'eina'))
+    for name in ('eina_iterator_next', 'eina_iterator_free', 'eina_stringshare_del'):
+        setattr(lib, name, getattr(eina, name))
+    lib.free = CDLL('ucrtbase').free
 
 
 # EAPI int eolian_init(void);
