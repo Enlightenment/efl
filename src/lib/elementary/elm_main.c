@@ -21,6 +21,7 @@
 
 #include "eina_internal.h"
 #include "ecore_internal.h"
+#include "eldbus_internal.h"
 
 #include "elm_priv.h"
 #include "elm_interface_scrollable.h"
@@ -1199,7 +1200,12 @@ elm_quicklaunch_fork(int    argc,
      }
    INF("Main function found (legacy: %p, efl: %p)",
        qr_main, qre_main);
+   /* The child is another program for the buses, and gets connections of its
+    * own: eldbus is told until the services have reset themselves in it. */
+   eldbus_fork_forget_set(EINA_TRUE);
    child = fork();
+   if (child != 0)
+     eldbus_fork_forget_set(EINA_FALSE);
    if (child > 0) return child;
    else if (child < 0)
      {
@@ -1211,6 +1217,7 @@ elm_quicklaunch_fork(int    argc,
 
    eina_main_loop_define();
    ecore_fork_reset();
+   eldbus_fork_forget_set(EINA_FALSE);
 
    if (quicklaunch_on)
      {

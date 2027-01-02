@@ -113,14 +113,27 @@ elementary_suite_src = [
   'elm_test_view_list.c',
   'elm_test_widget_focus.c',
   'elm_test_widget_basics.c',
-  'elm_test_store.c'
+  'elm_test_store.c',
+  'elm_test_quicklaunch.c'
 ]
 
-elementary_suite_deps = [check, eina, elementary, elementary_deps, intl]
+elementary_suite_deps = [check, eina, eldbus, elementary, elementary_deps, intl]
 
 if get_option('wl')
   elementary_suite_src += 'elm_test_wl_cursor.c'
   elementary_suite_deps += [wayland_protocol, dependency('wayland-server'), dependency('xkbcommon')]
+endif
+
+# The main function a quicklaunch child of elm_test_quicklaunch.c runs
+elementary_suite_modules = []
+if sys_windows == false
+  elm_quicklaunch_test_module = shared_module('elm_quicklaunch_test_main',
+    'elm_test_quicklaunch_main.c',
+    name_prefix : '',
+    dependencies: [eina, eldbus, elementary, elementary_deps],
+    include_directories : [config_dir] + [elementary_config_dir],
+  )
+  elementary_suite_modules += elm_quicklaunch_test_module
 endif
 
 elementary_suite = executable('elementary_suite',
@@ -132,6 +145,7 @@ elementary_suite = executable('elementary_suite',
   '-DTESTS_SRC_DIR="'+meson.current_source_dir()+'"',
   '-DELM_IMAGE_DATA_DIR="'+join_paths(meson.project_source_root(), 'data', 'elementary')+'"',
   '-DELM_TEST_DATA_DIR="'+join_paths(meson.build_root(), 'data', 'elementary')+'"',
+  '-DELM_QUICKLAUNCH_TEST_MODULE="'+join_paths(meson.current_build_dir(), 'elm_quicklaunch_test_main.so')+'"',
   ]
 )
 
@@ -226,6 +240,7 @@ executable('efl_ui_window_cnp_dnd_slave',
 )
 
 test('elementary-suite', elementary_suite,
+  depends : elementary_suite_modules,
   env : test_env,
   timeout : master_timeout
 )

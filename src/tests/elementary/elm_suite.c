@@ -93,6 +93,7 @@ static const Efl_Test_Case etc[] = {
 #ifdef HAVE_ELEMENTARY_WL2
   { "elm_wl_cursor", elm_test_wl_cursor},
 #endif
+  { "elm_quicklaunch", elm_test_quicklaunch},
   { NULL, NULL }
 };
 
