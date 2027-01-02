@@ -71,6 +71,7 @@ eldbus_header_src = [
 eldbus_src = files([
   'eldbus_private.h',
   'eldbus_private_types.h',
+  'eldbus_internal.h',
   'eldbus_model_private.h',
   'eldbus_proxy_model_private.h',
   'eldbus_object_model_private.h',

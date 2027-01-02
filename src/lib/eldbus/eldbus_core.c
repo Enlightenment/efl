@@ -4,6 +4,8 @@
 
 #include "eldbus_private.h"
 #include "eldbus_private_types.h"
+#include "ecore_internal.h"
+#include "eldbus_internal.h"
 
 #define ELDBUS_CONNECTION_CHECK(conn)                        \
   do                                                        \
@@ -81,6 +83,7 @@ static void *shared_connections[ELDBUS_CONNECTION_TYPE_LAST - 1];
 static Eina_Hash *address_connections = NULL;
 /* every connection that is not freed yet, private ones included */
 static Eina_Inlist *connections = NULL;
+static Eina_Bool _fork_forget = EINA_FALSE;
 
 static void _eldbus_connection_event_callback_call(Eldbus_Connection *conn, Eldbus_Connection_Event_Type type, const void *event_info);
 static void _eldbus_connection_context_event_cb_del(Eldbus_Connection_Context_Event *ce, Eldbus_Connection_Context_Event_Cb *ctx);
@@ -104,6 +107,37 @@ eldbus_fd_handler_del(Eldbus_Handler_Data *hd)
    free(hd);
 }
 
+/* Closes the child's side of a connection of its parent. libdbus removes the
+ * watches and the timeouts when their functions are unset, and drops what is
+ * queued, and whatever is sent later, once the connection is closed. Nothing
+ * dispatches it any more: its callbacks run only if a holder unrefs it, as
+ * for any unref. */
+static void
+_eldbus_connection_forget(Eldbus_Connection *conn)
+{
+   Eldbus_Handler_Data *fd_handler;
+   Eina_Inlist *list;
+
+   dbus_connection_set_dispatch_status_function(conn->dbus_conn,
+                                                NULL, NULL, NULL);
+   dbus_connection_set_watch_functions(conn->dbus_conn,
+                                       NULL, NULL, NULL, NULL, NULL);
+   /* A watch that was toggled off has no handler, so eldbus_fd_handler_del()
+    * left its data in the list: the close below frees the watch it points to,
+    * and a later reset, or the free of the connection, would use it. */
+   EINA_INLIST_FOREACH_SAFE(conn->fd_handlers, list, fd_handler)
+     {
+        conn->fd_handlers = eina_inlist_remove(conn->fd_handlers,
+                                               EINA_INLIST_GET(fd_handler));
+        free(fd_handler);
+     }
+   dbus_connection_set_timeout_functions(conn->dbus_conn,
+                                         NULL, NULL, NULL, NULL, NULL);
+   if (conn->idle_enterer) ecore_idle_enterer_del(conn->idle_enterer);
+   conn->idle_enterer = NULL;
+   dbus_connection_close(conn->dbus_conn);
+}
+
 static void
 _eldbus_fork_reset(void *data EINA_UNUSED)
 {
@@ -115,12 +149,23 @@ _eldbus_fork_reset(void *data EINA_UNUSED)
         Eina_Inlist *list;
         Eldbus_Handler_Data *fd_handler;
 
+        if (_fork_forget)
+          {
+             _eldbus_connection_forget(conn);
+             continue;
+          }
         EINA_INLIST_FOREACH_SAFE(conn->fd_handlers, list, fd_handler)
           dbus_watch_set_data(fd_handler->watch, NULL, NULL);
      }
    memset(shared_connections, 0, sizeof(shared_connections));
    if (address_connections) eina_hash_free(address_connections);
    address_connections = NULL;
+}
+
+EAPI void
+eldbus_fork_forget_set(Eina_Bool forget)
+{
+   _fork_forget = !!forget;
 }
 
 EAPI int
@@ -178,7 +223,7 @@ eldbus_init(void)
    if (!eldbus_object_init()) goto object_failed;
    if (!eldbus_proxy_init()) goto proxy_failed;
    if (!eldbus_service_init()) goto service_failed;
-   ecore_fork_reset_callback_add(_eldbus_fork_reset, NULL);
+   ecore_fork_reset_callback_prepend(_eldbus_fork_reset, NULL);
    return _eldbus_init_count;
 
 service_failed:
