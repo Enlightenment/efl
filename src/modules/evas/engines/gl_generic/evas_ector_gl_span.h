@@ -389,8 +389,8 @@ void evas_gl_span_page_pool_size(const Span_Page *page, int *w, int *h);
 // @return EINA_TRUE on success, EINA_FALSE if compilation fails.
 Eina_Bool evas_gl_span_shader_init(void);
 
-// EINA_TRUE when the span rendering path may be used: the tier setting
-// permits it and the shaders linked.  When EINA_FALSE the caller must not
+// EINA_TRUE when the span rendering path may be used: the device has
+// what the shaders need and they linked.  When EINA_FALSE the caller must not
 // install span collectors.
 Eina_Bool evas_gl_span_path_usable(void);
 

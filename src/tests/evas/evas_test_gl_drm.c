@@ -2865,15 +2865,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_masked_mask)
 }
 EFL_END_TEST
 
-/* The CPU fallback, used without the span shaders, does not combine masks. */
-static Eina_Bool
-_span_path_off(void)
-{
-   const char *tier = getenv("EVAS_GL_SPAN_TIER");
-
-   return tier && (!strcmp(tier, "off"));
-}
-
 /* The masks of a layer the way the JSON loader builds them: the content is
  * masked by a base group, itself masked by the first mask with its method,
  * itself masked by the second one with its own, which is inside it. */
@@ -2960,7 +2951,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_stack)
    int failures = 0;
 
    READBACK_OR_RETURN();
-   if (_span_path_off()) return;
    c = _canvas_new();
    if (!c) return;
    c->hold = EINA_TRUE;
@@ -3058,7 +3048,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_stack_edges)
    int i;
 
    READBACK_OR_RETURN();
-   if (_span_path_off()) return;
    c = _canvas_new();
    if (!c) return;
    c->hold = EINA_TRUE;
@@ -3244,7 +3233,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_nested_groups)
    int stack;
 
    READBACK_OR_RETURN();
-   if (_span_path_off()) return;
    c = _canvas_new();
    if (!c) return;
    c->hold = EINA_TRUE;
@@ -3339,7 +3327,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_mask_nested_tree)
       *masked, *inner_mask;
 
    READBACK_OR_RETURN();
-   if (_span_path_off()) return;
    c = _canvas_new();
    if (!c) return;
    c->hold = EINA_TRUE;
@@ -4359,88 +4346,11 @@ _changed_change(Evas_Object **objects, int frame)
    _cover_change(objects[2], frame);
 }
 
-// The tier is read again once the last canvas is gone.  Without fork, the tests
-// which follow need the former one back.
-static char *
-_span_tier_off(void)
+EFL_START_TEST(evas_test_gl_drm_vg_changed)
 {
-   const char *tier = getenv("EVAS_GL_SPAN_TIER");
-   char *former = tier ? strdup(tier) : NULL;
+   const Vg_Scene scene = { _changed_build, _changed_change, 7 };
 
-   setenv("EVAS_GL_SPAN_TIER", "off", 1);
-   return former;
-}
-
-static void
-_span_tier_restore(char *former)
-{
-   if (former) setenv("EVAS_GL_SPAN_TIER", former, 1);
-   else unsetenv("EVAS_GL_SPAN_TIER");
-   free(former);
-}
-
-// Without the span shader, each object is drawn on a surface of its own, which
-// is kept until its tree changes.
-EFL_START_TEST(evas_test_gl_drm_vg_without_span_shader)
-{
-   const Vg_Scene scenes[] = {
-      { _kept_build, _kept_change, 10 },
-      { _kept_page_build, _kept_page_change, 4 },
-      { _changed_build, _changed_change, 7 },
-      { _two_trees_build, _two_trees_change, 6 },
-      { _shared_tree_build, _shared_tree_change, 4 }
-   };
-   char *tier = _span_tier_off();
-   unsigned int i;
-
-   for (i = 0; i < EINA_C_ARRAY_LENGTH(scenes); i++)
-     {
-        _vg_scene_check(&scenes[i]);
-     }
-   _span_tier_restore(tier);
-}
-EFL_END_TEST
-
-// The surface of an object outlives the GL context it was made with, as the
-// canvas makes a new one before freeing the old when its alpha changes.
-EFL_START_TEST(evas_test_gl_drm_vg_surface_across_contexts)
-{
-   Evas_Object *vg;
-   Evas_Vg_Node *root, *shape;
-   Test_Canvas *c;
-   char *tier;
-
-   READBACK_OR_RETURN();
-   tier = _span_tier_off();
-   c = _canvas_new();
-   if (!c)
-     {
-        _span_tier_restore(tier);
-        return;
-     }
-   vg = _vg_object_add(c->evas, &root, 20, 20, 60, 50);
-   shape = evas_vg_shape_add(root);
-   evas_vg_shape_append_rect(shape, 0, 0, 60, 50, 0, 0);
-   evas_vg_node_color_set(shape, 0, 255, 0, 255);
-
-   c->hold = EINA_TRUE;
-   _render(c);
-   ck_assert_uint_eq(c->held_count, 1);
-   ck_assert(_pixel_is(c->held[0], 40, 40, GREEN));
-   _held_release_all(c);
-
-   c->info->info.destination_alpha = EINA_TRUE;
-   c->info->info.format = DRM_FORMAT_ARGB8888;
-   ck_assert(evas_engine_info_set(c->evas, (Evas_Engine_Info *)c->info));
-   evas_damage_rectangle_add(c->evas, 0, 0, c->w, c->h);
-   _render(c);
-   ck_assert_uint_eq(c->held_count, 1);
-   ck_assert(_pixel_is(c->held[0], 40, 40, GREEN));
-   _held_release_all(c);
-
-   evas_object_del(vg);
-   _canvas_free(c);
-   _span_tier_restore(tier);
+   _vg_scene_check(&scene);
 }
 EFL_END_TEST
 
@@ -4801,8 +4711,6 @@ EFL_START_TEST(evas_test_gl_drm_vg_masked_inside_is_drawn_on_the_canvas)
    Test_Canvas *c;
 
    READBACK_OR_RETURN();
-   // The CPU fallback draws each shape as an image.
-   if (_span_path_off()) return;
    c = _canvas_new();
    if (!c) return;
 
@@ -4954,8 +4862,7 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_vg_kept);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_two_trees);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_shared_tree);
-   tcase_add_test(tc, evas_test_gl_drm_vg_without_span_shader);
-   tcase_add_test(tc, evas_test_gl_drm_vg_surface_across_contexts);
+   tcase_add_test(tc, evas_test_gl_drm_vg_changed);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_page);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_ramps);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_split);

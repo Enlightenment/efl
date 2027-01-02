@@ -311,45 +311,15 @@ static const char _glsl_hp_mediump[] = "#define SPAN_HP mediump\n";
 #define SPAN_WIDE_MAX_ATTRIBS   13
 #define SPAN_WIDE_MAX_VARYINGS  11
 
-typedef enum {
-   SPAN_TIER_AUTO = 0,
-   SPAN_TIER_WIDE = 1,
-   SPAN_TIER_OFF  = 2
-} Span_Tier;
+static int _span_device_capable = -1; // -1 until a GL context could tell
 
-static int _span_tier_resolved = -1;  // -1 unresolved, else Span_Tier
-
-static Span_Tier
-_span_tier_get(void)
+// EINA_TRUE when the device has what the widest variant needs.
+static Eina_Bool
+_span_device_capable_get(void)
 {
-   const char *env;
    GLint attribs = 0, varyings = 0, texture = 0;
 
-   if (_span_tier_resolved >= 0) return (Span_Tier)_span_tier_resolved;
-
-   env = getenv("EVAS_GL_SPAN_TIER");
-   if (env)
-     {
-        if (!strcmp(env, "wide"))
-          {
-             _span_tier_resolved = SPAN_TIER_WIDE;
-             goto done;
-          }
-        if (!strcmp(env, "off"))
-          {
-             _span_tier_resolved = SPAN_TIER_OFF;
-             goto done;
-          }
-        if (!strcmp(env, "compact"))
-          {
-             ERR("EVAS_GL_SPAN_TIER=compact is not implemented yet "
-                 "(Stage 2); falling back to auto");
-          }
-        else if (strcmp(env, "auto"))
-          {
-             ERR("EVAS_GL_SPAN_TIER: unknown value '%s'; falling back to auto", env);
-          }
-     }
+   if (_span_device_capable >= 0) return _span_device_capable;
 
    glGetIntegerv(GL_MAX_TEXTURE_SIZE,    &texture);
    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS,  &attribs);
@@ -364,33 +334,27 @@ _span_tier_get(void)
      {
         // Both queries came back 0: this means glGetIntegerv failed (e.g. no
         // current GL context yet), not that the device genuinely reports 0
-        // attributes/varyings.  Do not memoize - leave _span_tier_resolved
-        // unresolved so the next call (once a context is current) retries.
-        INF("span tier query returned 0/0; assuming no current GL context, "
+        // attributes/varyings.  Do not memoize, so that the next call (once a
+        // context is current) retries.
+        INF("span device query returned 0/0; assuming no current GL context, "
             "will retry on next call");
-        return SPAN_TIER_OFF;
+        return EINA_FALSE;
      }
 
+   _span_device_capable = EINA_FALSE;
    if ((attribs  < SPAN_WIDE_MAX_ATTRIBS) ||
        (varyings < SPAN_WIDE_MAX_VARYINGS))
-     {
-        INF("span path disabled: device reports %d vertex attributes and %d "
-            "varying vectors, the span shaders need %d and %d",
-            (int)attribs, (int)varyings,
-            SPAN_WIDE_MAX_ATTRIBS, SPAN_WIDE_MAX_VARYINGS);
-        _span_tier_resolved = SPAN_TIER_OFF;
-     }
+     INF("span path disabled: device reports %d vertex attributes and %d "
+         "varying vectors, the span shaders need %d and %d",
+         (int)attribs, (int)varyings,
+         SPAN_WIDE_MAX_ATTRIBS, SPAN_WIDE_MAX_VARYINGS);
    else if (texture < SPAN_PAGE_W)
-     {
-        INF("span path disabled: textures of %d at most, the page is %d wide",
-            (int)texture, SPAN_PAGE_W);
-        _span_tier_resolved = SPAN_TIER_OFF;
-     }
+     INF("span path disabled: textures of %d at most, the page is %d wide",
+         (int)texture, SPAN_PAGE_W);
    else
-     _span_tier_resolved = SPAN_TIER_WIDE;
+     _span_device_capable = EINA_TRUE;
 
-done:
-   return (Span_Tier)_span_tier_resolved;
+   return _span_device_capable;
 }
 
 // Default precision: mediump for register pressure on tilers (V3D 4.2 / Mali).
@@ -1069,7 +1033,7 @@ evas_gl_span_shader_init(void)
    if (_span_shader_state == SPAN_SHADER_OK)     return EINA_TRUE;
    if (_span_shader_state == SPAN_SHADER_FAILED) return EINA_FALSE;
 
-   if (_span_tier_get() == SPAN_TIER_OFF)
+   if (!_span_device_capable_get())
      {
         _span_shader_state = SPAN_SHADER_FAILED;
         return EINA_FALSE;
@@ -1125,7 +1089,7 @@ evas_gl_span_shader_init(void)
 Eina_Bool
 evas_gl_span_path_usable(void)
 {
-   if (_span_tier_get() == SPAN_TIER_OFF) return EINA_FALSE;
+   if (!_span_device_capable_get()) return EINA_FALSE;
    return evas_gl_span_shader_init();
 }
 
@@ -1135,7 +1099,7 @@ evas_gl_span_shader_shutdown(void)
    int v;
 
    _span_shader_state = SPAN_SHADER_UNTRIED;
-   _span_tier_resolved = -1;
+   _span_device_capable = -1;
    _span_fs_highp = -1;
 
    for (v = 0; v < SPAN_VARIANT_COUNT; v++)
