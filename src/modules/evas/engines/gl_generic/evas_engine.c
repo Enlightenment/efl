@@ -161,6 +161,7 @@ _span_grad_atlas_flush_cb(void *data)
    Render_Engine_GL_Generic *re = data;
 
    if (!re->vg_pass.gc) return;
+   re->vg_pass.split = EINA_TRUE;
    _ector_pass_draw(re);
    evas_gl_common_context_flush(re->vg_pass.gc);
 }
@@ -2885,6 +2886,34 @@ _span_collector_alloc(void *data, int h,
    return (*arr_ptr)[idx];
 }
 
+static unsigned int
+_context_mul_col_get(const RGBA_Draw_Context *dc)
+{
+   return dc->mul.use ? dc->mul.col : 0xffffffff;
+}
+
+static Evas_Engine_GL_Context *
+_ector_target_context_get(Render_Engine_GL_Generic *re, const Evas_Ector_Target *target)
+{
+   return target->output ? gl_generic_context_get(target->output, EINA_TRUE)
+                         : gl_generic_context_find(re, EINA_TRUE);
+}
+
+static void
+_ector_pass_start(Render_Engine_GL_Generic *re, Evas_Engine_GL_Context *gc,
+                  void *surface, void *context, const Evas_Ector_Target *target)
+{
+   gc->dc = context;
+   evas_gl_common_context_target_surface_set(gc, surface);
+   re->vg_pass.gc = gc;
+   re->vg_pass.dc = context;
+   re->vg_pass.target = *target;
+   re->vg_pass.quads.count = 0;
+   re->vg_pass.cleared = EINA_FALSE;
+   re->vg_pass.split = EINA_FALSE;
+   re->vg_pass.mul_col = _context_mul_col_get(context);
+}
+
 static Eina_Bool
 eng_ector_begin(void *engine, void *surface,
                 void *context, Ector_Surface *ector,
@@ -2928,8 +2957,7 @@ eng_ector_begin(void *engine, void *surface,
 
    if ((w <= 0) || (h <= 0)) return EINA_FALSE;
 
-   gc = target->output ? gl_generic_context_get(target->output, EINA_TRUE)
-                       : gl_generic_context_find(re, EINA_TRUE);
+   gc = _ector_target_context_get(re, target);
    if (!gc) return EINA_FALSE;
 
    // Point the ector surface at a scratch buffer big enough for this
@@ -3002,13 +3030,7 @@ eng_ector_begin(void *engine, void *surface,
 
    ector_surface_reference_point_set(ector, x, y);
 
-   gc->dc = context;
-   evas_gl_common_context_target_surface_set(gc, surface);
-   re->vg_pass.gc = gc;
-   re->vg_pass.dc = context;
-   re->vg_pass.target = *target;
-   re->vg_pass.quads.count = 0;
-   re->vg_pass.cleared = EINA_FALSE;
+   _ector_pass_start(re, gc, surface, context, target);
    return EINA_TRUE;
 }
 
@@ -3278,7 +3300,7 @@ eng_ector_direct_get(void *engine EINA_UNUSED)
 // Quads of a vector tree
 // ------------------------------------------------------------------
 
-static void
+static Eina_Bool
 _span_quads_add(Span_Quads *quads, const Span_Pipe_Params *quad)
 {
    if (quads->count == quads->alloc)
@@ -3286,11 +3308,12 @@ _span_quads_add(Span_Quads *quads, const Span_Pipe_Params *quad)
         int alloc = quads->alloc ? (quads->alloc * 2) : 8;
         Span_Pipe_Params *params = realloc(quads->params, alloc * sizeof(*params));
 
-        if (!params) return;
+        if (!params) return EINA_FALSE;
         quads->params = params;
         quads->alloc = alloc;
      }
    quads->params[quads->count++] = *quad;
+   return EINA_TRUE;
 }
 
 // Which program a quad needs.  A plain colour rides in the gradient variant,
@@ -3493,6 +3516,155 @@ _ector_pass_draw(Render_Engine_GL_Generic *re)
    re->vg_pass.quads.count = 0;
 }
 
+// ------------------------------------------------------------------
+// Quads kept of the drawing of a tree, to draw it again
+// ------------------------------------------------------------------
+
+typedef struct _Kept_Quad
+{
+   Span_Pipe_Params params;
+   uint32_t         fill_ramp, stroke_ramp; // hashes of their rows of the ramp atlas
+} Kept_Quad;
+
+// What the quads read, in the page and in the ramp atlas, may go at any time:
+// the rest is there to tell whether it did.
+typedef struct _Kept_Quads
+{
+   Evas_Engine_GL_Context *gc;
+   unsigned int            generation; // of the slots of the page
+   uint32_t                mul_col;
+   int                     w, h, count;
+   Kept_Quad               quads[];
+} Kept_Quads;
+
+static Span_Grad_Atlas_Row *
+_ramp_row_get(Span_Grad_Atlas *atlas, const Span_Channel_Params *side)
+{
+   if ((!atlas) || (!side->tex) || (side->type < SPAN_FILL_TYPE_GRADIENT_MIN))
+     return NULL;
+   return &atlas->rows[(int)(side->grad_ramp_y * SPAN_GRAD_ATLAS_H)];
+}
+
+static uint32_t
+_ramp_hash_get(Span_Grad_Atlas *atlas, const Span_Channel_Params *side)
+{
+   const Span_Grad_Atlas_Row *row = _ramp_row_get(atlas, side);
+
+   return row ? row->hash : 0;
+}
+
+static Eina_Bool
+_ramp_still_there(Span_Grad_Atlas *atlas, const Span_Channel_Params *side, uint32_t hash)
+{
+   const Span_Grad_Atlas_Row *row = _ramp_row_get(atlas, side);
+
+   return (!row) || (row->occupied && (row->hash == hash));
+}
+
+static void
+_ramp_use(Span_Grad_Atlas *atlas, const Span_Channel_Params *side)
+{
+   Span_Grad_Atlas_Row *row = _ramp_row_get(atlas, side);
+
+   if (row) row->last_used = atlas->current_frame;
+}
+
+/* Keep the quads collected for the canvas, or forget what was kept of an
+ * earlier drawing of the tree when they are not all there. */
+static void
+_kept_quads_update(Render_Engine_GL_Generic *re, Eina_Bool keep)
+{
+   Evas_Engine_GL_Context *gc = re->vg_pass.gc;
+   void **where = re->vg_pass.target.keep;
+   const Span_Pipe_Params *quads = re->vg_pass.quads.params;
+   int count = re->vg_pass.quads.count;
+   Kept_Quads *kept = NULL;
+   int i;
+
+   if (!where) return;
+   keep = keep && (!re->vg_pass.split) && (count > 0);
+   // The content of a mask is not covered by the checks.
+   for (i = 0; keep && (i < count); i++)
+     {
+        keep = !quads[i].mask;
+     }
+
+   if (keep) kept = realloc(*where, sizeof(Kept_Quads) + (count * sizeof(Kept_Quad)));
+   if (!kept)
+     {
+        free(*where);
+        *where = NULL;
+        return;
+     }
+   *where = kept;
+   kept->gc = gc;
+   kept->generation = gc->shared->span_page->slots.generation;
+   kept->mul_col = re->vg_pass.mul_col;
+   kept->w = re->vg_pass.target.area.w;
+   kept->h = re->vg_pass.target.area.h;
+   kept->count = count;
+   for (i = 0; i < count; i++)
+     {
+        kept->quads[i].params = quads[i];
+        kept->quads[i].fill_ramp = _ramp_hash_get(re->grad_atlas, &quads[i].fill);
+        kept->quads[i].stroke_ramp = _ramp_hash_get(re->grad_atlas, &quads[i].stroke);
+     }
+}
+
+static Eina_Bool
+_kept_quads_valid(Render_Engine_GL_Generic *re, const Kept_Quads *kept,
+                  Evas_Engine_GL_Context *gc, const Evas_Ector_Target *target,
+                  uint32_t mul_col)
+{
+   int i;
+
+   // The page is only looked at once the context is known to be alive.
+   if ((kept->gc != gc) || (!gc->shared->span_page) ||
+       (kept->generation != gc->shared->span_page->slots.generation))
+     return EINA_FALSE;
+   if ((kept->w != target->area.w) || (kept->h != target->area.h)) return EINA_FALSE;
+   if (kept->mul_col != mul_col) return EINA_FALSE;
+   for (i = 0; i < kept->count; i++)
+     {
+        const Kept_Quad *quad = &kept->quads[i];
+
+        if (!_ramp_still_there(re->grad_atlas, &quad->params.fill, quad->fill_ramp))
+          return EINA_FALSE;
+        if (!_ramp_still_there(re->grad_atlas, &quad->params.stroke, quad->stroke_ramp))
+          return EINA_FALSE;
+     }
+   return EINA_TRUE;
+}
+
+static Eina_Bool
+eng_ector_replay(void *engine, void *surface, void *context,
+                 const Evas_Ector_Target *target)
+{
+   Render_Engine_GL_Generic *re = engine;
+   const Kept_Quads *kept = *target->keep;
+   Evas_Engine_GL_Context *gc = _ector_target_context_get(re, target);
+   int i;
+
+   if ((!gc) ||
+       (!_kept_quads_valid(re, kept, gc, target, _context_mul_col_get(context))))
+     return EINA_FALSE;
+
+   _ector_pass_start(re, gc, surface, context, target);
+   // The rows which a queued draw reads have to stay in the atlas.
+   if (!gc->state.span_queued)
+     evas_gl_span_grad_atlas_frame_begin(re->grad_atlas);
+   for (i = 0; i < kept->count; i++)
+     {
+        _ramp_use(re->grad_atlas, &kept->quads[i].params.fill);
+        _ramp_use(re->grad_atlas, &kept->quads[i].params.stroke);
+        _span_quads_add(&re->vg_pass.quads, &kept->quads[i].params);
+     }
+   _ector_pass_draw(re);
+   re->vg_pass.gc = NULL;
+   re->vg_pass.dc = NULL;
+   return EINA_TRUE;
+}
+
 // Shrinks a quad to the pixels of the spans it reads, EINA_FALSE when none is
 // left. The split textures of a shape share these bounds.
 static Eina_Bool
@@ -3581,6 +3753,7 @@ eng_ector_end(void *engine,
    if (gc)
      {
         int w = re->vg_pass.target.area.w, h = re->vg_pass.target.area.h;
+        Eina_Bool complete = EINA_TRUE;
         int ci;
 
         if (!evas_gl_span_shader_init()) goto span_done;
@@ -3745,12 +3918,17 @@ eng_ector_end(void *engine,
                }
 
              // Skip gradient shapes when atlas lookup failed.
-             if (fill_atlas_skip || stroke_atlas_skip) continue;
+             if (fill_atlas_skip || stroke_atlas_skip)
+               {
+                  complete = EINA_FALSE;
+                  continue;
+               }
 
              if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
                                            sc_fill, sc_stroke))
                {
                   // The quads so far read the rows which are about to go.
+                  re->vg_pass.split = EINA_TRUE;
                   _ector_pass_draw(re);
                   if (!evas_gl_span_page_restart(gc, gc->shared->span_page, h))
                     break;
@@ -3879,10 +4057,13 @@ eng_ector_end(void *engine,
                        _spp.w = MIN(st->x_max + 1, w) - _spp.x;
                     }
 
-                  _span_quads_add(&re->vg_pass.quads, &_spp);
+                  // A set which lacks a quad is not one to draw again.
+                  if (!_span_quads_add(&re->vg_pass.quads, &_spp))
+                    complete = EINA_FALSE;
                }
           } // draw loop
 
+        _kept_quads_update(re, complete);
         // Even with no quad left, a surface is cleared.
         _ector_pass_draw(re);
      }
@@ -4494,6 +4675,7 @@ module_open(Evas_Module *em)
    ORD(ector_renderer_draw);
    ORD(ector_end);
    ORD(ector_direct_get);
+   ORD(ector_replay);
    ORD(ector_surface_create);
    ORD(ector_mask_surface_create);
    ORD(ector_surface_destroy);

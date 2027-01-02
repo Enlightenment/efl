@@ -45,6 +45,8 @@ struct _Render_Engine_GL_Generic
       Span_Quads              quads;   // not pushed yet, from the top left of the area
       Eina_Bool               cleared; // the area of a surface to clear was
       Eina_Bool               full;    // it is cleared to opaque white
+      Eina_Bool               split;   // quads were drawn before all were collected
+      uint32_t                mul_col; // of the draw context
    } vg_pass;
 
    struct {

@@ -363,6 +363,8 @@ _efl_canvas_vg_object_efl_object_invalidate(Eo *eo_obj, Efl_Canvas_Vg_Object_Dat
         _cleanup_reference(pd, NULL);
      }
    eina_array_flush(&pd->cleanup);
+   free(pd->keep);
+   pd->keep = NULL;
 
    efl_unref(pd->root);
    pd->root = NULL;
@@ -1001,7 +1003,15 @@ _vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
      _vg_tree_flatten(obj, pd, engine, output, context, surface, root, target,
                       paints->translucent_group, do_async);
    else
-     _vg_tree_draw(obj, pd, engine, context, surface, root, target, do_async);
+     {
+        Evas_Ector_Target canvas = *target;
+
+        canvas.keep = &pd->keep;
+        if (pd->keep && ENFN->ector_replay &&
+            ENFN->ector_replay(engine, surface, context, &canvas))
+          return;
+        _vg_tree_draw(obj, pd, engine, context, surface, root, &canvas, do_async);
+     }
 }
 
 static void
@@ -1250,6 +1260,14 @@ _efl_canvas_vg_object_render(Evas_Object *eo_obj EINA_UNUSED,
                              int x, int y, Eina_Bool do_async)
 {
    Efl_Canvas_Vg_Object_Data *pd = type_private_data;
+
+   // What was kept shows the tree as it was. Not only a draw of the tree
+   // clears pd->changed: nothing of it may show.
+   if (pd->changed)
+     {
+        free(pd->keep);
+        pd->keep = NULL;
+     }
 
    /* render object to surface with context, and offxet by x,y */
    ENFN->context_color_set(engine, context, 255, 255, 255, 255);

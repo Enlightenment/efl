@@ -904,6 +904,7 @@ typedef struct _Evas_Ector_Target
    Eina_Rectangle  area;  /* of the surface that the tree covers, nothing is drawn outside */
    int             x, y;  /* of the origin of the tree on the surface */
    void           *output; /* showing the surface, NULL when it is off screen */
+   void          **keep;  /* for what ector_replay draws again, freed with free(), or NULL */
    Eina_Bool       clear : 1; /* the surface only holds this tree: empty the area first */
 } Evas_Ector_Target;
 
@@ -1114,6 +1115,9 @@ struct _Evas_Func
    void  (*ector_end)                    (void *engine, void *output, void *context, Ector_Surface *ector, Eina_Bool do_async);
    /* Whether vector trees can be drawn on any surface of the canvas. */
    Eina_Bool  (*ector_direct_get)        (void *engine);
+   /* Draws on the canvas what was kept in target->keep by the drawing of an
+    * unchanged tree, or returns EINA_FALSE. NULL when nothing is ever kept. */
+   Eina_Bool  (*ector_replay)            (void *engine, void *surface, void *context, const Evas_Ector_Target *target);
 
    void *(*ector_surface_create)         (void *engine, int w, int h, int *error);
    void *(*ector_mask_surface_create)    (void *engine, int w, int h, int *error);

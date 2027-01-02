@@ -4050,6 +4050,194 @@ EFL_START_TEST(evas_test_gl_drm_vg_direct_gradients)
 }
 EFL_END_TEST
 
+// A translucent rectangle over the whole canvas, which changes each frame: the
+// objects under it are drawn again without having changed.
+static Evas_Object *
+_cover_add(Evas *e)
+{
+   Evas_Object *o = evas_object_rectangle_add(e);
+
+   evas_object_geometry_set(o, 0, 0, 128, 96);
+   evas_object_color_set(o, 0, 0, 32, 32);
+   evas_object_show(o);
+   return o;
+}
+
+static void
+_cover_change(Evas_Object *o, int frame)
+{
+   evas_object_color_set(o, 0, 0, 32 + (frame & 1), 32 + (frame & 1));
+}
+
+static void
+_kept_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *shape;
+
+   objects[0] = _vg_object_add(e, &root, 4, 4, 56, 56);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_circle(shape, 28, 28, 26);
+   evas_vg_node_color_set(shape, 255, 128, 0, 255);
+   objects[1] = _vg_object_add(e, &root, 64, 4, 56, 56);
+   _vg_gradient_add(root, 0, 0, 56, 56, RED, GREEN);
+   objects[2] = evas_object_rectangle_add(e);
+   evas_object_geometry_set(objects[2], 0, 0, 128, 96);
+   evas_object_show(objects[2]);
+   evas_object_clip_set(objects[1], objects[2]);
+   objects[3] = _cover_add(e);
+   // Grown later: nothing of its tree changes then, only how much shows.
+   evas_object_resize(objects[0], 30, 40);
+}
+
+static void
+_kept_change(Evas_Object **objects, int frame)
+{
+   switch (frame)
+     {
+      case 2:
+        evas_object_color_set(objects[0], 128, 128, 128, 128);
+        break;
+      case 4:
+        evas_object_move(objects[0], 20, 36);
+        break;
+      case 6:
+        evas_object_geometry_set(objects[2], 70, 10, 30, 30);
+        break;
+      case 8:
+        evas_object_resize(objects[0], 56, 56);
+        break;
+     }
+   _cover_change(objects[3], frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept)
+{
+   const Vg_Scene scene = { _kept_build, _kept_change, 10 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+// Shapes which no other frame had: they fill the page of spans.
+static void
+_circles_set(Evas_Vg_Node *root, int frame)
+{
+   Evas_Vg_Node *shape;
+   int i;
+
+   for (i = 0; i < 200; i++)
+     {
+        shape = evas_vg_shape_add(root);
+        evas_vg_shape_append_circle(shape, 10 + (i % 20) * 5.3,
+                                    10 + (i / 20) * 2.1,
+                                    3 + (i * 0.031) + (frame * 0.47));
+        evas_vg_node_color_set(shape, 0, (i * 7) % 256, 255, 255);
+     }
+}
+
+static void
+_kept_page_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *shape;
+
+   objects[0] = _vg_object_add(e, &root, 2, 2, 40, 40);
+   shape = evas_vg_shape_add(root);
+   evas_vg_shape_append_circle(shape, 20, 20, 18);
+   evas_vg_node_color_set(shape, 255, 128, 0, 255);
+   objects[1] = _vg_object_add(e, &root, 2, 48, 124, 46);
+   _circles_set(root, 0);
+   objects[2] = _cover_add(e);
+}
+
+static void
+_kept_page_change(Evas_Object **objects, int frame)
+{
+   Evas_Vg_Node *root = evas_vg_container_add(objects[1]);
+
+   _circles_set(root, frame);
+   evas_object_vg_root_node_set(objects[1], root);
+   _cover_change(objects[2], frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept_page)
+{
+   const Vg_Scene scene = { _kept_page_build, _kept_page_change, 12 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+// Gradients which no other frame had: they take the rows of the ramp atlas.
+static void
+_ramps_set(Evas_Vg_Node *root, int frame)
+{
+   int i;
+
+   for (i = 0; i < 40; i++)
+     _vg_gradient_add(root, (i % 20) * 6, (i / 20) * 20, 6, 20,
+                      (i * 6) | ((frame * 40) << 16), (frame * 20) << 8);
+}
+
+static void
+_kept_ramps_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root;
+
+   objects[0] = _vg_object_add(e, &root, 2, 2, 40, 40);
+   _vg_gradient_add(root, 0, 0, 40, 40, RED, GREEN);
+   objects[1] = _vg_object_add(e, &root, 2, 48, 124, 46);
+   _ramps_set(root, 0);
+   objects[2] = _cover_add(e);
+}
+
+static void
+_kept_ramps_change(Evas_Object **objects, int frame)
+{
+   Evas_Vg_Node *root = evas_vg_container_add(objects[1]);
+
+   _ramps_set(root, frame);
+   evas_object_vg_root_node_set(objects[1], root);
+   // Its ramp is taken by others while it is not drawn.
+   if (frame == 2) evas_object_hide(objects[0]);
+   if (frame == 5) evas_object_show(objects[0]);
+   _cover_change(objects[2], frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept_ramps)
+{
+   const Vg_Scene scene = { _kept_ramps_build, _kept_ramps_change, 8 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+static void
+_kept_split_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root;
+   int i;
+
+   objects[0] = _vg_object_add(e, &root, 2, 2, 124, 92);
+   for (i = 0; i < 70; i++)
+     _vg_gradient_add(root, (i % 10) * 12, (i / 10) * 13, 11, 12,
+                      (i * 3) << 16, (i * 3) << 8);
+   objects[1] = _cover_add(e);
+}
+
+static void
+_kept_split_change(Evas_Object **objects, int frame)
+{
+   _cover_change(objects[1], frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept_split)
+{
+   const Vg_Scene scene = { _kept_split_build, _kept_split_change, 3 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
 static void
 _clipped_build(Evas *e, Evas_Object **objects)
 {
@@ -4338,6 +4526,47 @@ EFL_START_TEST(evas_test_gl_drm_vg_tight_split)
 }
 EFL_END_TEST
 
+static void
+_kept_foreign_mask_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *mask, *masked;
+
+   objects[0] = _vg_object_add(e, &root, 2, 2, 60, 60);
+   mask = evas_vg_container_add(root);
+   _vg_shape_add(mask, 4, 4, 40, 40, 0x00ffffffu, 0);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(masked, 0, 0, 60, 60, RED, 0);
+   // Masked by the mask of the first object.
+   objects[1] = _vg_object_add(e, &root, 66, 2, 56, 56);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_shape_add(masked, 0, 0, 56, 56, GREEN, 0);
+   objects[2] = _cover_add(e);
+}
+
+static void
+_kept_foreign_mask_change(Evas_Object **objects, int frame)
+{
+   // The mask is built again for the first object, at another size.
+   evas_object_resize(objects[0], 60 + (frame * 4), 60 + (frame * 4));
+   _cover_change(objects[2], frame);
+}
+
+// What was drawn under the mask of another object is not drawn again from
+// what was kept of it.
+EFL_START_TEST(evas_test_gl_drm_vg_kept_foreign_mask)
+{
+   const Vg_Scene scene = {
+      _kept_foreign_mask_build, _kept_foreign_mask_change, 6
+   };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
 /* How many images the canvas draws: a flattened vector object is one. */
 static unsigned int _image_draws;
 static Eina_Bool (*_image_draw)(void *engine, void *data, void *context,
@@ -4516,12 +4745,17 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_vg_many_shapes);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_page);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_ramps);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_split);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_gradients);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_clipped);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_order);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_many_gradients);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_direct_faded_mask);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_foreign_mask);
    tcase_add_test(tc, evas_test_gl_drm_vg_tight_masks);
    tcase_add_test(tc, evas_test_gl_drm_vg_tight_split);
    tcase_add_test(tc, evas_test_gl_drm_vg_masked_inside_is_drawn_on_the_canvas);

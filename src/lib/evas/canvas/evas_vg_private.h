@@ -56,6 +56,7 @@ struct _Efl_Canvas_Vg_Object_Data
    int                        frame_idx;
    void                      *ckeys[2];  //cache keys for first, last frames if animation
    unsigned int               mask_serial; //Last mask buffer the renderers were prepared for
+   void                      *keep; //What the engine kept of the last drawing of the tree
 
    Eina_Bool                  changed : 1;
    Eina_Bool                  sync_render : 1;
