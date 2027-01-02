@@ -675,6 +675,57 @@ EFL_START_TEST(ecore_test_efl_net_server_unix_path_too_long)
 EFL_END_TEST
 #endif
 
+#ifdef EFL_NET_SERVER_WINDOWS_CLASS
+static void
+_server_error_cb(void *data EINA_UNUSED, const Efl_Event *event)
+{
+   Eina_Error *err = event->info;
+
+   ck_abort_msg("server error: %s", eina_error_msg_get(*err));
+}
+
+/* Nothing of a deleted server keeps its address taken. */
+EFL_START_TEST(ecore_test_efl_net_server_windows_address_free_after_del)
+{
+   char address[64];
+   int i;
+
+   snprintf(address, sizeof(address), "ecore_con_reuse_%d", (int)getpid());
+   for (i = 0; i < 2; i++)
+     {
+        Eo *server;
+
+        server = efl_add(EFL_NET_SERVER_WINDOWS_CLASS, efl_main_loop_get(),
+                         efl_event_callback_add(efl_added, EFL_NET_SERVER_EVENT_SERVER_ERROR, _server_error_cb, NULL));
+        ck_assert_int_eq(efl_net_server_serve(server, address), 0);
+        efl_del(server);
+     }
+}
+EFL_END_TEST
+
+/* A deleted dialer disconnects, without being told to close. */
+EFL_START_TEST(ecore_test_efl_net_dialer_windows_del_closes)
+{
+   char address[64], path[128];
+   HANDLE server;
+   Eo *dialer;
+
+   snprintf(address, sizeof(address), "ecore_con_del_%d", (int)getpid());
+   snprintf(path, sizeof(path), "\\\\.\\pipe\\%s", address);
+   server = CreateNamedPipe(path, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 1, 64, 64, 0, NULL);
+   ck_assert(server != INVALID_HANDLE_VALUE);
+
+   dialer = efl_add(EFL_NET_DIALER_WINDOWS_CLASS, efl_main_loop_get());
+   ck_assert_int_eq(efl_net_dialer_dial(dialer, address), 0);
+   ck_assert(PeekNamedPipe(server, NULL, 0, NULL, NULL, NULL));
+   efl_del(dialer);
+   ck_assert(!PeekNamedPipe(server, NULL, 0, NULL, NULL, NULL));
+
+   CloseHandle(server);
+}
+EFL_END_TEST
+#endif
+
 void ecore_con_test_ecore_con(TCase *tc)
 {
    tcase_add_test(tc, ecore_test_ecore_con_local_user);
@@ -691,6 +742,10 @@ void ecore_con_test_ecore_con(TCase *tc)
    tcase_add_test(tc, ecore_test_efl_net_server_unix_dir_in_the_way);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_stale_socket_kept);
    tcase_add_test(tc, ecore_test_efl_net_server_unix_path_too_long);
+#endif
+#ifdef EFL_NET_SERVER_WINDOWS_CLASS
+   tcase_add_test(tc, ecore_test_efl_net_server_windows_address_free_after_del);
+   tcase_add_test(tc, ecore_test_efl_net_dialer_windows_del_closes);
 #endif
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp);
    tcase_add_test(tc, ecore_test_ecore_con_remote_tcp_tls);

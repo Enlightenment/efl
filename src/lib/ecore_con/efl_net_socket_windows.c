@@ -629,6 +629,7 @@ EOLIAN static Eo *
 _efl_net_socket_windows_efl_object_constructor(Eo *o, Efl_Net_Socket_Windows_Data *pd)
 {
    pd->handle = INVALID_HANDLE_VALUE;
+   pd->close_on_invalidate = EINA_TRUE;
 
    return efl_constructor(efl_super(o, MY_CLASS));
 }

@@ -24,7 +24,6 @@ class @beta Efl.Net.Server_Windows extends Efl.Loop_Consumer implements Efl.Net.
     implements {
         Efl.Object.constructor;
         Efl.Object.invalidate;
-        Efl.Object.destructor;
         Efl.Net.Server.address { get; set; }
         Efl.Net.Server.clients_count { get; set; }
         Efl.Net.Server.clients_limit { get; set; }

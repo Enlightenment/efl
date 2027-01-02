@@ -4,10 +4,14 @@ class @beta Efl.Net.Socket_Windows extends Efl.Loop_Consumer implements Efl.Net.
       This is the common class and takes an existing file HANDLE,
       usually created by an dialer (CreatFile()) or server
       (CreateNamedPipe()).
+
+      @Efl.Io.Closer.close_on_invalidate is respected and defaults to
+      $true.
     ]]
 
     implements {
         Efl.Object.constructor;
+        Efl.Object.invalidate;
         Efl.Object.destructor;
         Efl.Io.Closer.close;
         Efl.Io.Closer.closed { get; }

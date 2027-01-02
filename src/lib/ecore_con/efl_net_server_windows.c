@@ -152,7 +152,7 @@ _efl_net_server_windows_client_listen_failure(void *data, Eo *client EINA_UNUSED
       case ERROR_OPERATION_ABORTED: err = ECANCELED; break;
      }
 
-   if (err)
+   if ((err) && (!efl_invalidating_get(o)))
      efl_event_callback_call(o, EFL_NET_SERVER_EVENT_SERVER_ERROR, &err);
 
    // TODO: create a new one on failure?
@@ -283,12 +283,6 @@ _efl_net_server_windows_efl_object_invalidate(Eo *o, Efl_Net_Server_Windows_Data
 {
    pd->next_client = NULL;
 
-   efl_invalidate(efl_super(o, MY_CLASS));
-}
-
-EOLIAN static void
-_efl_net_server_windows_efl_object_destructor(Eo *o, Efl_Net_Server_Windows_Data *pd)
-{
    while (pd->pending_clients)
      {
         Eo *client = pd->pending_clients->data;
@@ -296,7 +290,7 @@ _efl_net_server_windows_efl_object_destructor(Eo *o, Efl_Net_Server_Windows_Data
         efl_del(client);
      }
 
-   efl_destructor(efl_super(o, MY_CLASS));
+   efl_invalidate(efl_super(o, MY_CLASS));
 }
 
 EOLIAN static void
