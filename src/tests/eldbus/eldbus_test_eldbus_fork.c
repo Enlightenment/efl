@@ -15,7 +15,6 @@
 #include "eldbus_internal.h"
 
 #include "eldbus_suite.h"
-#include "../efl_test_dbus.h"
 
 #ifdef HAVE_FORK
 # include <poll.h>
@@ -23,6 +22,7 @@
 # include <fcntl.h>
 # include <sys/resource.h>
 # include <sys/wait.h>
+# include "../efl_test_dbus.h"
 
 # define FORK_PATH "/org/efl/test/Fork"
 # define FORK_IFACE "org.efl.test.Fork"
