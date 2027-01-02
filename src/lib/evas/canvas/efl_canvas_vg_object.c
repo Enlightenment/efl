@@ -990,6 +990,20 @@ _vg_tree_flatten(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
    ENFN->ector_surface_destroy(engine, flat);
 }
 
+// An object draws two trees when it has a file and a tree of the user, and is
+// not told of the changes of its tree once that was given to another object.
+static Eina_Bool
+_vg_kept_usable(const Evas_Object_Protected_Data *obj,
+                const Efl_Canvas_Vg_Object_Data *pd, const Efl_VG *root)
+{
+   const Efl_Canvas_Vg_Node_Data *nd;
+
+   if (pd->kept_root != root) return EINA_FALSE;
+   if (!pd->user_entry || (pd->user_entry->root != root)) return EINA_TRUE;
+   nd = efl_data_scope_get(root, EFL_CANVAS_VG_NODE_CLASS);
+   return nd->vg_obj == obj->object;
+}
+
 static void
 _vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                 void *engine, void *output, void *context, void *surface,
@@ -997,6 +1011,13 @@ _vg_tree_render(Evas_Object_Protected_Data *obj, Efl_Canvas_Vg_Object_Data *pd,
                 Eina_Bool do_async)
 {
    const Vg_Paints *paints = _vg_tree_paints_get(root);
+
+   if (!_vg_kept_usable(obj, pd, root))
+     {
+        free(pd->keep);
+        pd->keep = NULL;
+        pd->kept_root = root;
+     }
 
    if (_vg_flatten_needed(obj, paints, &target->area,
                           engine, context, surface))

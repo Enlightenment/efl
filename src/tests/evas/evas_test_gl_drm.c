@@ -4118,6 +4118,88 @@ EFL_START_TEST(evas_test_gl_drm_vg_kept)
 }
 EFL_END_TEST
 
+static Evas_Vg_Node *
+_triangle_add(Evas_Vg_Node *root)
+{
+   Evas_Vg_Node *shape = evas_vg_shape_add(root);
+
+   evas_vg_shape_append_move_to(shape, 0, 0);
+   evas_vg_shape_append_line_to(shape, 60, 60);
+   evas_vg_shape_append_line_to(shape, 0, 60);
+   evas_vg_shape_append_close(shape);
+   evas_vg_node_color_set(shape, 255, 0, 0, 255);
+   return shape;
+}
+
+// A file does not replace the tree of the user: both are drawn.
+static void
+_two_trees_build(Evas *e, Evas_Object **objects)
+{
+   static const char svg[] =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'"
+      " viewBox='0 0 60 60'>"
+      "<rect x='0' y='0' width='60' height='60' fill='#0000ff'/></svg>";
+   Evas_Vg_Node *root;
+   Eina_File *f;
+
+   objects[0] = _vg_object_add(e, &root, 10, 10, 60, 60);
+   objects[1] = (Evas_Object *)_triangle_add(root);
+   objects[2] = _cover_add(e);
+   f = eina_file_virtualize("vg-two-trees.svg", svg, sizeof(svg) - 1, EINA_FALSE);
+   ck_assert_ptr_ne(f, NULL);
+   ck_assert_int_eq(efl_file_simple_mmap_load(objects[0], f, NULL), EINA_TRUE);
+   eina_file_close(f);
+}
+
+static void
+_two_trees_change(Evas_Object **objects, int frame)
+{
+   if (frame == 2)
+     evas_vg_node_color_set((Evas_Vg_Node *)objects[1], 0, 255, 0, 255);
+   else if (frame == 4) efl_file_unload(objects[0]);
+   _cover_change(objects[2], frame);
+}
+
+// Only the last object given a tree is told of its changes.
+static void
+_shared_tree_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root;
+   Evas_Object *second;
+
+   objects[0] = _vg_object_add(e, &root, 2, 10, 60, 60);
+   objects[1] = (Evas_Object *)_triangle_add(root);
+   second = evas_object_vg_add(e);
+   evas_object_geometry_set(second, 64, 10, 60, 60);
+   evas_object_show(second);
+   evas_object_vg_root_node_set(second, root);
+   objects[2] = _cover_add(e);
+}
+
+static void
+_shared_tree_change(Evas_Object **objects, int frame)
+{
+   if (frame == 2)
+     evas_vg_node_color_set((Evas_Vg_Node *)objects[1], 0, 255, 0, 255);
+   _cover_change(objects[2], frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept_two_trees)
+{
+   const Vg_Scene scene = { _two_trees_build, _two_trees_change, 6 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+EFL_START_TEST(evas_test_gl_drm_vg_kept_shared_tree)
+{
+   const Vg_Scene scene = { _shared_tree_build, _shared_tree_change, 4 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
 // Shapes which no other frame had: they fill the page of spans.
 static void
 _circles_set(Evas_Vg_Node *root, int frame)
@@ -4746,6 +4828,8 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_vg_many_shapes);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_two_trees);
+   tcase_add_test(tc, evas_test_gl_drm_vg_kept_shared_tree);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_page);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_ramps);
    tcase_add_test(tc, evas_test_gl_drm_vg_kept_split);
