@@ -34,6 +34,7 @@ static const Efl_Test_Case etc[] = {
   { "Efl Canvas Animation", efl_test_canvas_animation },
   { "Map", evas_test_map },
   { "Premul", evas_test_premul },
+  { "Render Async", evas_test_render_async },
   { "VG", evas_test_vg },
 #ifdef HAVE_NATIVE_ORIENT_TEST
   { "Native Orient", evas_test_native_orient },

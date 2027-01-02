@@ -2916,17 +2916,28 @@ _evas_render_cutout_add(Evas_Public_Data *evas, void *context,
    ENFN->context_cutout_add(ENC, context, cox + off_x, coy + off_y, cow, coh);
 }
 
+/* Returns once the asynchronous render of the canvas is over, however long
+ * that takes: what the callers free or replace next is what the render
+ * thread draws from and into.
+ *
+ * A callback of the render does not wait here for the render it is called
+ * from. evas_render_wakeup() marks the canvas as no longer rendering before
+ * it calls anything back. EVAS_CALLBACK_RENDER_FLUSH_PRE is called before
+ * the render thread is given the frame, which it would never end: there is
+ * nothing to wait for then. */
 void
 evas_render_rendering_wait(Evas_Public_Data *evas)
 {
    double t0 = ecore_time_get();
-   while (evas->rendering)
+   Eina_Bool warned = EINA_FALSE;
+
+   while ((evas->rendering) && (!evas->render_unflushed))
      {
         evas_async_events_process_blocking();
-        if ((ecore_time_get() - t0) > 0.2)
+        if ((!warned) && ((ecore_time_get() - t0) > 1.0))
           {
-             ERR("timeout waiting for async rendering");
-             break;
+             WRN("async rendering takes more than a second, still waiting");
+             warned = EINA_TRUE;
           }
      }
 }
@@ -3913,7 +3924,9 @@ evas_render_updates_internal(Evas *eo_e,
                   efl_ref(eo_e);
                   _rendering_evases = eina_list_prepend(_rendering_evases, e);
                   e->rendering = _rendering_evases;
+                  e->render_unflushed = EINA_TRUE;
                   _cb_always_call(eo_e, e, EVAS_CALLBACK_RENDER_FLUSH_PRE, NULL);
+                  e->render_unflushed = EINA_FALSE;
                   evas_thread_queue_flush((Evas_Thread_Command_Cb)evas_render_pipe_wakeup, e);
                   eina_evlog("-render_output_async_flush", eo_e, 0.0, NULL);
                }

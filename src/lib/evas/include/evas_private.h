@@ -507,6 +507,7 @@ struct _Evas_Public_Data
    unsigned char  cleanup : 1;
    Eina_Bool      is_frozen : 1;
    Eina_Bool      inside_post_render : 1;
+   Eina_Bool      render_unflushed : 1; /* an async render is queued and the render thread was not given it yet */
    Eina_Bool      devices_modified : 1;
    Eina_Bool      cb_render_pre : 1;
 

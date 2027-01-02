@@ -34,6 +34,7 @@ evas_suite_src = [
   'efl_canvas_animation.c',
   'evas_test_map.c',
   'evas_test_premul.c',
+  'evas_test_render_async.c',
 ]
 
 test('evas-loader-copy', evas_loader_python,
