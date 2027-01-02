@@ -903,6 +903,7 @@ typedef struct _Evas_Ector_Target
 {
    Eina_Rectangle  area;  /* of the surface that the tree covers, nothing is drawn outside */
    int             x, y;  /* of the origin of the tree on the surface */
+   void           *output; /* showing the surface, NULL when it is off screen */
    Eina_Bool       clear : 1; /* the surface only holds this tree: empty the area first */
 } Evas_Ector_Target;
 

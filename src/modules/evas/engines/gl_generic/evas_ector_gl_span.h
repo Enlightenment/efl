@@ -212,6 +212,7 @@ struct _Span_Collector
    int            stride;          // bytes per row = (max_spans + 1) * 4
                                    // The +1 reserves a dedicated sentinel slot.
    uint32_t       color;           // premultiplied ARGB (0xAARRGGBB) for SPAN_TYPE_SOLID fills
+   uint32_t       mul_col;         // multiplies what is drawn, premultiplied ARGB
 
    // Ector surface offset captured during evas_gl_span_collect_gradient().
    // These are the x/y values passed to ector_surface_reference_point_set().
@@ -227,6 +228,9 @@ struct _Span_Collector
    // For a stroke, the fills of the pass collected before it.  Fills and
    // strokes are kept apart, and this is what orders one against the other.
    int            fills_before;
+
+   // The pixels the spans cover, right and bottom excluded.
+   int            left, right, top, bottom;
 
    // X-coordinates at which the canvas is split into separate textures.
    // split_points[i] is the x_min of texture i+1 (i.e., the exclusive
@@ -390,29 +394,12 @@ Eina_Bool evas_gl_span_shader_init(void);
 // install span collectors.
 Eina_Bool evas_gl_span_path_usable(void);
 
-// evas_gl_span_pass_draw() uses Evas_Engine_GL_Context which is only
-// available when evas_gl_common.h has been included before this header.
-// Guard the declaration so non-GL translation units (e.g., unit tests)
-// can still include this header without the full GL context definition.
+// Guard the declarations which need the GL context so that non-GL translation
+// units (e.g., unit tests) can still include this header.
 #ifdef EVAS_GL_COMMON_H
 
-// Render one VG object's span quads straight into @p target's framebuffer.
-//
-// Deliberately does not go through a pipe entry.  A pipe entry is flushed
-// with whatever surface the pipe is targeting, so putting the VG pass there
-// forced evas_gl_common_context_target_surface_set() around every vector
-// object - and that flushes, which meant each object's composite quad was
-// drawn on its own instead of batching with the rest of the canvas.
-//
-// When @p clear, clears (@p clear_x, @p clear_y, @p clear_w, @p clear_h) in
-// framebuffer coordinates first, to opaque white if @p full, to transparent
-// else.  Then draws @p n quads, grouping consecutive ones that share a program and
-// bindings into single draws.  The pipe's framebuffer and viewport are
-// restored before returning; its queued contents are left untouched.
-void evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
-                            const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-                            Eina_Bool clear, Eina_Bool full,
-                            int clear_x, int clear_y, int clear_w, int clear_h);
+// The program of @p variant, for the pipe entries of its quads.
+Evas_GL_Program *evas_gl_span_program_get(Span_Variant variant);
 
 // Debug helper: read a single pixel from a GL texture via a temp FBO.
 // Logs the RGBA values with a caller-supplied label.  Throttled to avoid

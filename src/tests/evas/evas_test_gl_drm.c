@@ -35,7 +35,10 @@
 #include <GLES2/gl2ext.h>
 
 #include <Evas.h>
+#include <Ecore_Evas.h>
 
+#include "../../lib/evas/include/evas_common_private.h"
+#include "../../lib/evas/include/evas_private.h"
 #include "../../modules/evas/engines/gl_drm/Evas_Engine_GL_Drm.h"
 
 #include "evas_suite.h"
@@ -3914,6 +3917,542 @@ EFL_START_TEST(evas_test_gl_drm_vg_ramp_stays_interpolated)
 }
 EFL_END_TEST
 
+/* A scene drawn by the software engine and by this one, frame after frame. */
+typedef struct
+{
+   void (*build)(Evas *e, Evas_Object **objects);
+   void (*change)(Evas_Object **objects, int frame);
+   int frames;
+} Vg_Scene;
+
+static Evas_Object *
+_vg_object_add(Evas *e, Evas_Vg_Node **root, int x, int y, int w, int h)
+{
+   Evas_Object *vg = evas_object_vg_add(e);
+
+   evas_object_geometry_set(vg, x, y, w, h);
+   evas_object_show(vg);
+   *root = evas_vg_container_add(vg);
+   evas_object_vg_root_node_set(vg, *root);
+   return vg;
+}
+
+static void
+_vg_gradient_add(Evas_Vg_Node *root, int x, int y, int w, int h,
+                 unsigned int from, unsigned int to)
+{
+   Evas_Vg_Gradient_Stop stops[2] = {
+      { 0.0, (from >> 16) & 0xff, (from >> 8) & 0xff, from & 0xff, 255 },
+      { 1.0, (to >> 16) & 0xff, (to >> 8) & 0xff, to & 0xff, 255 }
+   };
+   Evas_Vg_Node *gradient = evas_vg_gradient_linear_add(root);
+   Evas_Vg_Node *shape = evas_vg_shape_add(root);
+
+   // 30 degrees
+   evas_vg_gradient_stop_set(gradient, stops, 2);
+   evas_vg_gradient_linear_start_set(gradient, x, y);
+   evas_vg_gradient_linear_end_set(gradient, x + (w * 0.866), y + (h * 0.5));
+   evas_vg_shape_append_rect(shape, x, y, w, h, 0, 0);
+   evas_vg_shape_fill_set(shape, gradient);
+}
+
+static void
+_vg_scene_check(const Vg_Scene *scene)
+{
+   Evas_Object *drawn[8] = { NULL }, *expected[8] = { NULL };
+   Test_Canvas *c, sw = { 0 };
+   const uint32_t *pixels;
+   Ecore_Evas *ee;
+   int frame, x, y;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+
+   ecore_evas_init();
+   ee = ecore_evas_buffer_new(c->w, c->h);
+   ck_assert_ptr_nonnull(ee);
+   ecore_evas_show(ee);
+   ecore_evas_manual_render_set(ee, EINA_TRUE);
+   sw.evas = ecore_evas_get(ee);
+   sw.w = c->w;
+   sw.h = c->h;
+   _scene_build(&sw);
+
+   scene->build(c->evas, drawn);
+   scene->build(sw.evas, expected);
+   c->hold = EINA_TRUE;
+   for (frame = 0; frame < scene->frames; frame++)
+     {
+        int off = 0;
+
+        if (frame)
+          {
+             scene->change(drawn, frame);
+             scene->change(expected, frame);
+          }
+        _render(c);
+        ecore_evas_manual_render(ee);
+        pixels = ecore_evas_buffer_pixels_get(ee);
+        ck_assert_uint_eq(c->held_count, 1);
+        for (y = 0; y < c->h; y++)
+          {
+             for (x = 0; x < c->w; x++)
+               {
+                  uint32_t got = _pixel_get(c->held[0], x, y);
+                  uint32_t want = pixels[(y * c->w) + x];
+                  int shift;
+
+                  for (shift = 0; shift < 24; shift += 8)
+                    {
+                       if (abs((int)((got >> shift) & 0xff) -
+                               (int)((want >> shift) & 0xff)) <= 3) continue;
+                       if (!off)
+                         fprintf(stderr, "frame %d: pixel %d,%d is %06x, expected %06x\n",
+                                 frame, x, y, got, want & 0x00ffffff);
+                       off++;
+                       break;
+                    }
+               }
+          }
+        ck_assert_int_eq(off, 0);
+        _held_release_all(c);
+     }
+
+   ecore_evas_free(ee);
+   ecore_evas_shutdown();
+   _canvas_free(c);
+}
+
+static void
+_gradients_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *group;
+
+   // Where a surface turned upside down would show.
+   objects[0] = _vg_object_add(e, &root, 8, 30, 64, 64);
+   _vg_gradient_add(root, 0, 0, 64, 64, RED, GREEN);
+   // The color of an object and the alpha of a group apply to gradients.
+   objects[1] = _vg_object_add(e, &root, 76, 2, 48, 40);
+   _vg_gradient_add(root, 0, 0, 48, 40, YELLOW, RED);
+   evas_object_color_set(objects[1], 128, 128, 128, 128);
+   objects[2] = _vg_object_add(e, &root, 76, 48, 48, 40);
+   group = evas_vg_container_add(root);
+   evas_vg_node_color_set(group, 128, 128, 128, 128);
+   _vg_gradient_add(group, 0, 0, 48, 40, GREEN, YELLOW);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_gradients)
+{
+   const Vg_Scene scene = { _gradients_build, NULL, 1 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+static void
+_clipped_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Object *clip, *over;
+   Evas_Vg_Node *root;
+
+   // Over the border of the canvas.
+   objects[0] = _vg_object_add(e, &root, -20, -10, 80, 60);
+   _vg_gradient_add(root, 0, 0, 80, 60, RED, BLUE);
+   _vg_shape_add(root, 30, 20, 20, 20, YELLOW, 0);
+   // Clipped, with something opaque over its middle.
+   objects[1] = _vg_object_add(e, &root, 50, 30, 70, 60);
+   _vg_gradient_add(root, 0, 0, 70, 60, GREEN, RED);
+   clip = evas_object_rectangle_add(e);
+   evas_object_geometry_set(clip, 56, 34, 50, 44);
+   evas_object_show(clip);
+   evas_object_clip_set(objects[1], clip);
+   over = evas_object_rectangle_add(e);
+   evas_object_geometry_set(over, 70, 44, 24, 20);
+   evas_object_show(over);
+   objects[2] = over;
+}
+
+static void
+_clipped_change(Evas_Object **objects, int frame)
+{
+   // A partial update which cuts through both objects.
+   evas_object_move(objects[2], 70 - (frame * 14), 44 - (frame * 9));
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_clipped)
+{
+   const Vg_Scene scene = { _clipped_build, _clipped_change, 4 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+static void
+_order_build(Evas *e, Evas_Object **objects)
+{
+   static uint32_t data[32 * 32];
+   Evas_Vg_Node *root;
+   int i;
+
+   for (i = 0; i < 32 * 32; i++)
+     data[i] = 0xff000000u | ((i % 32) * 8);
+   objects[0] = _vg_object_add(e, &root, 10, 10, 50, 50);
+   _vg_shape_add(root, 0, 0, 50, 50, RED, 0);
+   objects[1] = evas_object_image_filled_add(e);
+   evas_object_image_size_set(objects[1], 32, 32);
+   evas_object_image_data_copy_set(objects[1], data);
+   evas_object_geometry_set(objects[1], 40, 25, 32, 32);
+   evas_object_show(objects[1]);
+   objects[2] = _vg_object_add(e, &root, 55, 35, 50, 50);
+   _vg_shape_add(root, 0, 0, 50, 50, GREEN, 0);
+   // Through a proxy, and through a map which leaves it where it is.
+   objects[3] = evas_object_image_filled_add(e);
+   evas_object_image_source_set(objects[3], objects[2]);
+   evas_object_geometry_set(objects[3], 5, 64, 50, 30);
+   evas_object_show(objects[3]);
+   objects[4] = _vg_object_add(e, &root, 70, 4, 50, 28);
+   _vg_gradient_add(root, 0, 0, 50, 28, YELLOW, BLUE);
+}
+
+static void
+_order_change(Evas_Object **objects, int frame)
+{
+   if (frame == 1)
+     {
+        Evas_Map *map = evas_map_new(4);
+
+        evas_map_util_points_populate_from_object(map, objects[4]);
+        evas_object_map_set(objects[4], map);
+        evas_object_map_enable_set(objects[4], EINA_TRUE);
+        evas_map_free(map);
+     }
+   else evas_object_move(objects[1], 40 - (frame * 6), 25);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_order)
+{
+   const Vg_Scene scene = { _order_build, _order_change, 4 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+/* More gradients in one frame than the ramp atlas has rows, in objects of one
+ * each and in a single object. */
+static void
+_many_gradients_build(Evas *e, Evas_Object **objects EINA_UNUSED)
+{
+   Evas_Vg_Node *root;
+   int i;
+
+   for (i = 0; i < 80; i++)
+     {
+        _vg_object_add(e, &root, (i % 16) * 8, (i / 16) * 8, 8, 8);
+        _vg_gradient_add(root, 0, 0, 8, 8, (i * 3) << 16, 0x00ff00u - (i << 9));
+     }
+   _vg_object_add(e, &root, 0, 48, 128, 48);
+   for (i = 0; i < 80; i++)
+     _vg_gradient_add(root, (i % 16) * 8, (i / 16) * 8, 8, 8,
+                      0x0000ffu + (i << 17), (i * 3) << 8);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_many_gradients)
+{
+   const Vg_Scene scene = { _many_gradients_build, NULL, 1 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+static void
+_mask_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *mask, *masked;
+
+   objects[0] = _vg_object_add(e, &root, 20, 16, 80, 64);
+   mask = evas_vg_container_add(root);
+   objects[1] = (Evas_Object *)_vg_shape_add(mask, 10, 10, 30, 30, 0x00ffffffu, 0);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   _vg_gradient_add(masked, 0, 0, 80, 64, RED, GREEN);
+}
+
+static void
+_mask_change(Evas_Object **objects, int frame)
+{
+   Evas_Vg_Node *shape = (Evas_Vg_Node *)objects[1];
+
+   evas_vg_shape_reset(shape);
+   evas_vg_shape_append_rect(shape, 10 + (frame * 9), 10 + (frame * 5), 30, 30, 0, 0);
+   evas_object_move(objects[0], 20 - (frame * 3), 16 + frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_mask)
+{
+   const Vg_Scene scene = { _mask_build, _mask_change, 4 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+// The mask is kept while the color of the object changes, which must not be in
+// it.  An object of a single shape is not flattened for its color.
+static void
+_faded_mask_build(Evas *e, Evas_Object **objects)
+{
+   _mask_build(e, objects);
+   evas_object_color_set(objects[0], 64, 64, 64, 64);
+}
+
+static void
+_faded_mask_change(Evas_Object **objects, int frame)
+{
+   int alpha = MIN(64 * (frame + 1), 255);
+
+   evas_object_color_set(objects[0], alpha, alpha, alpha, alpha);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_direct_faded_mask)
+{
+   const Vg_Scene scene = { _faded_mask_build, _faded_mask_change, 4 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+/* A shape with a fill and a stroke which reaches around it. */
+static void
+_stroked_add(Evas_Vg_Node *root, int x, int y, int w, int h)
+{
+   Evas_Vg_Node *shape = _vg_shape_add(root, x, y, w, h, 0x00c08040u, 0);
+
+   evas_vg_shape_stroke_width_set(shape, 5);
+   evas_vg_shape_stroke_color_set(shape, 32, 128, 64, 160);
+}
+
+/* Each composite method, with a mask reaching where the shape it applies to
+ * does not paint and the other way round. */
+static void
+_tight_masks_build(Evas *e, Evas_Object **objects)
+{
+   static const Efl_Gfx_Vg_Composite_Method methods[] = {
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA,
+      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA_INVERSE,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT,
+      EFL_GFX_VG_COMPOSITE_METHOD_MASK_DIFFERENCE,
+   };
+   Evas_Vg_Node *root, *mask, *masked;
+   unsigned int i;
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(methods); i++)
+     {
+        objects[i] = _vg_object_add(e, &root, 2 + ((i % 4) * 31), 2 + ((i / 4) * 46),
+                                    30, 44);
+        // Where the mask paints without the shape, the object has to be larger
+        // than both.
+        _vg_shape_add(root, 0, 0, 1, 1, 0x00ffffffu, 0);
+        _vg_shape_add(root, 29, 43, 1, 1, 0x00ffffffu, 0);
+        mask = evas_vg_container_add(root);
+        _vg_mask_shape_add(mask, 10, 16, 18, 26, 192);
+        masked = evas_vg_container_add(root);
+        efl_canvas_vg_node_comp_method_set(masked, mask, methods[i]);
+        _stroked_add(masked, 4, 5, 14, 20);
+     }
+   // Without a mask, and a stroke alone.
+   objects[6] = _vg_object_add(e, &root, 64, 48, 62, 46);
+   _stroked_add(root, 8, 8, 16, 12);
+   _vg_shape_add(root, 34, 22, 18, 14, 0, 0x00ff00ffu);
+   _vg_gradient_add(root, 5, 30, 20, 12, RED, GREEN);
+}
+
+static void
+_tight_masks_change(Evas_Object **objects, int frame)
+{
+   int i;
+
+   for (i = 0; i < 7; i++)
+     {
+        int x, y;
+
+        evas_object_geometry_get(objects[i], &x, &y, NULL, NULL);
+        evas_object_move(objects[i], x + 1, y + ((frame & 1) ? 1 : -1));
+     }
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_tight_masks)
+{
+   const Vg_Scene scene = { _tight_masks_build, _tight_masks_change, 3 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+/* Bars between pixels: more spans in each row than one texture holds. */
+static Evas_Vg_Node *
+_bars_add(Evas_Vg_Node *root, int x, int y, int h)
+{
+   Evas_Vg_Node *shape = evas_vg_shape_add(root);
+   int i;
+
+   for (i = 0; i < 44; i++)
+     evas_vg_shape_append_rect(shape, x + 0.3 + (i * 2.7), y + (i % 3), 1.4, h, 0, 0);
+   evas_vg_node_color_set(shape, 255, 255, 255, 255);
+   return shape;
+}
+
+static void
+_tight_split_build(Evas *e, Evas_Object **objects)
+{
+   Evas_Vg_Node *root, *mask, *masked;
+
+   objects[0] = _vg_object_add(e, &root, 3, 3, 122, 44);
+   _bars_add(root, 0, 0, 36);
+   objects[1] = _vg_object_add(e, &root, 3, 49, 122, 44);
+   evas_vg_shape_stroke_width_set(_bars_add(root, 1, 3, 30), 2);
+   // Such a shape as a mask, and under one.
+   objects[2] = _vg_object_add(e, &root, 3, 27, 122, 44);
+   mask = evas_vg_container_add(root);
+   _bars_add(mask, 0, 2, 30);
+   masked = evas_vg_container_add(root);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT);
+   _bars_add(masked, 1, 12, 28);
+}
+
+static void
+_tight_split_change(Evas_Object **objects, int frame)
+{
+   evas_object_move(objects[0], 3 + frame, 3);
+   evas_object_move(objects[1], 3, 49 - frame);
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_tight_split)
+{
+   const Vg_Scene scene = { _tight_split_build, _tight_split_change, 3 };
+
+   _vg_scene_check(&scene);
+}
+EFL_END_TEST
+
+/* How many images the canvas draws: a flattened vector object is one. */
+static unsigned int _image_draws;
+static Eina_Bool (*_image_draw)(void *engine, void *data, void *context,
+                                void *surface, void *image,
+                                int sx, int sy, int sw, int sh,
+                                int dx, int dy, int dw, int dh,
+                                int smooth, Eina_Bool do_async);
+
+static Eina_Bool
+_counting_image_draw(void *engine, void *data, void *context, void *surface,
+                     void *image, int sx, int sy, int sw, int sh,
+                     int dx, int dy, int dw, int dh,
+                     int smooth, Eina_Bool do_async)
+{
+   _image_draws++;
+   return _image_draw(engine, data, context, surface, image, sx, sy, sw, sh,
+                      dx, dy, dw, dh, smooth, do_async);
+}
+
+// A masked object needs no surface of its own while the canvas holds all of it.
+EFL_START_TEST(evas_test_gl_drm_vg_masked_inside_is_drawn_on_the_canvas)
+{
+   Evas_Object *objects[2] = { NULL };
+   Evas_Public_Data *canvas;
+   Evas_Func counting, *func;
+   Test_Canvas *c;
+
+   READBACK_OR_RETURN();
+   // The CPU fallback draws each shape as an image.
+   if (_span_path_off()) return;
+   c = _canvas_new();
+   if (!c) return;
+
+   canvas = efl_data_scope_get(c->evas, EVAS_CANVAS_CLASS);
+   func = canvas->engine.func;
+   counting = *func;
+   _image_draw = func->image_draw;
+   counting.image_draw = _counting_image_draw;
+   canvas->engine.func = &counting;
+
+   _mask_build(c->evas, objects);
+   _image_draws = 0;
+   _render(c);
+   ck_assert_uint_eq(_image_draws, 0);
+
+   // Partly outside of the canvas, it does.
+   evas_object_move(objects[0], -20, -16);
+   _render(c);
+   ck_assert_uint_ge(_image_draws, 1);
+
+   canvas->engine.func = func;
+   _canvas_free(c);
+}
+EFL_END_TEST
+
+/* The masked content sits at "off" in its object, and with it the mask. */
+static Evas_Object *
+_shared_mask_user_add(Test_Canvas *c, Efl_VG *mask, int x, int off,
+                      Evas_Vg_Node **shape)
+{
+   Evas_Object *vg;
+   Evas_Vg_Node *root, *moved, *masked;
+   Eina_Matrix3 m;
+
+   vg = _vg_add(c, &root);
+   evas_object_move(vg, x, 0);
+   evas_object_resize(vg, 48, 48);
+   moved = evas_vg_container_add(root);
+   eina_matrix3_identity(&m);
+   eina_matrix3_translate(&m, off, off);
+   evas_vg_node_transformation_set(moved, &m);
+   masked = evas_vg_container_add(moved);
+   efl_canvas_vg_node_comp_method_set(masked, mask,
+                                      EFL_GFX_VG_COMPOSITE_METHOD_MATTE_ALPHA);
+   *shape = _vg_shape_add(masked, 0, 0, 48 - off, 48 - off, RED, 0);
+   return vg;
+}
+
+EFL_START_TEST(evas_test_gl_drm_vg_shared_mask_of_two_transforms)
+{
+   Evas_Vg_Node *shape[2];
+   Test_Canvas *c;
+   Efl_VG *mask;
+   int frame;
+
+   READBACK_OR_RETURN();
+   c = _canvas_new();
+   if (!c) return;
+   c->hold = EINA_TRUE;
+
+   mask = efl_add_ref(EFL_CANVAS_VG_CONTAINER_CLASS, NULL);
+   _vg_shape_add(mask, 0, 0, 20, 20, 0x00ffffffu, 0);
+   _shared_mask_user_add(c, mask, 0, 0, &shape[0]);
+   _shared_mask_user_add(c, mask, 64, 20, &shape[1]);
+   _render(c);
+   _held_release_all(c);
+
+   // One object changes, the other is only drawn again.
+   for (frame = 0; frame < 4; frame++)
+     {
+        evas_vg_node_color_set(shape[frame & 1], 0, 255, 0, 255);
+        evas_damage_rectangle_add(c->evas, 0, 0, c->w, c->h);
+        _render(c);
+        ck_assert_uint_eq(c->held_count, 1);
+        ck_assert(_pixel_is(c->held[0], 10, 10, GREEN));
+        ck_assert(_pixel_is(c->held[0], 64 + 30, 30,
+                            (frame < 1) ? RED : GREEN));
+        _held_release_all(c);
+     }
+
+   _canvas_free(c);
+   efl_unref(mask);
+}
+EFL_END_TEST
+
 void
 evas_test_gl_drm(TCase *tc)
 {
@@ -3977,7 +4516,17 @@ evas_test_gl_drm(TCase *tc)
    tcase_add_test(tc, evas_test_gl_drm_gradient_stops_change);
    tcase_add_test(tc, evas_test_gl_drm_shape_moves_down);
    tcase_add_test(tc, evas_test_gl_drm_vg_many_shapes);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_gradients);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_clipped);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_order);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_many_gradients);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_mask);
+   tcase_add_test(tc, evas_test_gl_drm_vg_direct_faded_mask);
+   tcase_add_test(tc, evas_test_gl_drm_vg_tight_masks);
+   tcase_add_test(tc, evas_test_gl_drm_vg_tight_split);
+   tcase_add_test(tc, evas_test_gl_drm_vg_masked_inside_is_drawn_on_the_canvas);
    tcase_add_test(tc, evas_test_gl_drm_no_node);
    tcase_add_test(tc, evas_test_gl_drm_vg_gradient_fill_and_stroke_atlas_full);
    tcase_add_test(tc, evas_test_gl_drm_vg_ramp_stays_interpolated);
+   tcase_add_test(tc, evas_test_gl_drm_vg_shared_mask_of_two_transforms);
 }

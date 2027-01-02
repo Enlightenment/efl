@@ -28,11 +28,11 @@
 // zero-length sentinel (byte[1] == 0) that terminates the shader scan loop.
 //
 // sc->color is a premultiplied ARGB uniform - it is NOT written into the
-// span buffer.  The callback sets sc->color = DRAW_MUL4_SYM(sd->color,
-// sd->mul_col) before packing spans.
+// span buffer.  The callback sets sc->color and sc->mul_col from sd before
+// packing spans.
 //
 // To drive evas_gl_span_collect_solid in the test binary we set:
-//   sd.mul_col = 0xFFFFFFFF   - identity, so sc->color == sd.color
+//   sd.mul_col = 0xFFFFFFFF   - identity
 //   sd.color   = desired_color
 //   sd.offx    = sd.offy = 0  - no ector surface offset
 //
@@ -56,8 +56,7 @@
 
 // Initialise a Span_Data for solid-fill span tests.
 //
-// Sets the identity multiplier so that sc->color == sd.color after the
-// DRAW_MUL4_SYM call inside evas_gl_span_collect_solid.
+// Sets the identity multiplier.
 //
 // @param sd    Span_Data to initialise (zeroed first).
 // @param sc    Active collector.
@@ -68,7 +67,7 @@ _sd_init_solid(Span_Data *sd, Span_Collector *sc, uint32_t color)
    memset(sd, 0, sizeof(*sd));
    sd->span_collector = sc;
    sd->color          = color;
-   sd->mul_col        = 0xFFFFFFFF; // identity: DRAW_MUL4_SYM(c, 0xFFFFFFFF) == c
+   sd->mul_col        = 0xFFFFFFFF; // identity
    sd->type           = SPAN_TYPE_SOLID;
    // offx, offy default to 0 - no ector surface translation
 }
@@ -136,8 +135,7 @@ _reconstruct_spans(Span_Texture *tex, int y, int stride, int max_ent,
 //   entry byte[2]    == 50   (gap from x_min=0, so gap == x)
 //   entry byte[3]    == 0    (reserved)
 //
-// sc->color is set via DRAW_MUL4_SYM(sd.color, sd.mul_col) - not written
-// to the buffer, so we do NOT assert buffer bytes against color values.
+// sc->color is not written to the buffer, so we do NOT assert buffer bytes against color values.
 EFL_START_TEST(span_collector_solid_single)
 {
    Span_Collector *sc;
@@ -166,6 +164,26 @@ EFL_START_TEST(span_collector_solid_single)
    ck_assert_int_eq(entry[1],  30); // length
    ck_assert_int_eq(entry[2],  50); // gap (x - x_min = 50 - 0 = 50)
    ck_assert_int_eq(entry[3],   0); // reserved
+
+   evas_gl_span_collector_free(sc);
+}
+EFL_END_TEST
+
+EFL_START_TEST(span_collector_keeps_the_multiplier_apart)
+{
+   Span_Collector *sc;
+   Span_Data       sd;
+   SW_FT_Span      span = { .x = 5, .y = 1, .len = 3, .coverage = 255 };
+
+   sc = evas_gl_span_collector_new(4, 32, SPAN_TYPE_SOLID);
+   ck_assert_ptr_nonnull(sc);
+   _sd_init_solid(&sd, sc, 0xFFFF8040);
+   sd.mul_col = 0x80808080;
+
+   evas_gl_span_collect_solid(1, &span, &sd);
+
+   ck_assert_uint_eq(sc->color, 0xFFFF8040);
+   ck_assert_uint_eq(sc->mul_col, 0x80808080);
 
    evas_gl_span_collector_free(sc);
 }
@@ -850,6 +868,7 @@ void
 ector_test_span_collector(TCase *tc)
 {
    tcase_add_test(tc, span_collector_solid_single);
+   tcase_add_test(tc, span_collector_keeps_the_multiplier_apart);
    tcase_add_test(tc, span_collector_solid_sentinel);
    tcase_add_test(tc, span_collector_solid_multi_span);
    tcase_add_test(tc, span_collector_solid_oob);

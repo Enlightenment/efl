@@ -149,7 +149,8 @@ _masks_stale(Efl_VG *node, unsigned int serial, unsigned int walk)
    if (cd->comp_target)
      {
         mask_cd = efl_data_scope_get(cd->comp_target, MY_CLASS);
-        if (mask_cd->comp.buffer && (mask_cd->comp.serial > serial))
+        if ((mask_cd->comp.buffer || mask_cd->comp.gl_surface) &&
+            (mask_cd->comp.serial > serial))
           return EINA_TRUE;
         if (_masks_stale(cd->comp_target, serial, walk)) return EINA_TRUE;
      }
@@ -271,6 +272,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
    const Eina_Matrix3 *passed = ptransform;
    int passed_opacity = p_opacity;
    Efl_Canvas_Vg_Container_Data *outer = NULL;
+   RGBA_Draw_Context *mask_context;
    Eina_Matrix3 transform;
    Eina_List *stack;
    Efl_VG *stacked;
@@ -420,7 +422,7 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
 
         if (ENFN->ector_begin(ENC, mask_surface, dc, surface, &target, EINA_FALSE))
           {
-             _draw_comp(obj, comp_target, surface, engine, mask_surface, context,
+             _draw_comp(obj, comp_target, surface, engine, mask_surface, dc,
                         outer, EFL_GFX_VG_COMPOSITE_METHOD_NONE);
              pd->comp.generation++;
              // Without a surface, the method tells what the stack starts from.
@@ -435,6 +437,8 @@ _prepare_comp(Evas_Object_Protected_Data *obj,     //vector object
           }
 
         evas_common_draw_context_free(dc);
+
+        pd->comp.serial = od->mask_serial = ++_mask_serial;
 
         // Signal to the caller that there is no CPU comp buffer.
         // The mask FBO reference lives on pd->comp.gl_surface, where
@@ -527,19 +531,13 @@ gl_mask_fallback:
    ector_buffer_pixels_set(surface, pd->comp.pixels, size.w, size.h, pd->comp.stride,
                            EFL_GFX_COLORSPACE_ARGB8888, EINA_TRUE);
    ector_surface_reference_point_set(surface, area.x, area.y);
-   if (ENFN->gl_surface_read_pixels)
-     _draw_comp(obj, comp_target, surface, engine, output, context, NULL,
-                EFL_GFX_VG_COMPOSITE_METHOD_NONE);
-   else
-     {
-        // Neither the clips nor the colors of the canvas apply to a mask.
-        RGBA_Draw_Context *dc = evas_common_draw_context_new();
-
-        evas_common_draw_context_set_clip(dc, 0, 0, size.w, size.h);
-        _draw_comp(obj, comp_target, surface, engine, NULL, dc, NULL,
-                   EFL_GFX_VG_COMPOSITE_METHOD_NONE);
-        evas_common_draw_context_free(dc);
-     }
+   // Neither the clips nor the colors of the canvas apply to a mask.
+   mask_context = evas_common_draw_context_new();
+   evas_common_draw_context_set_clip(mask_context, 0, 0, size.w, size.h);
+   _draw_comp(obj, comp_target, surface, engine,
+              ENFN->gl_surface_read_pixels ? output : NULL, mask_context, NULL,
+              EFL_GFX_VG_COMPOSITE_METHOD_NONE);
+   evas_common_draw_context_free(mask_context);
 
    pd->comp.serial = od->mask_serial = ++_mask_serial;
    return pd->comp.buffer;

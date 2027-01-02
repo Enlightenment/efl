@@ -1373,6 +1373,7 @@ evas_gl_common_context_free(Evas_Engine_GL_Context *gc)
              PIPE_FREE(gc->pipe[i].array.mask);
              PIPE_FREE(gc->pipe[i].array.masksam);
              FREE(gc->pipe[i].array.filter_data);
+             FREE(gc->pipe[i].array.span);
           }
      }
 
@@ -2127,6 +2128,74 @@ evas_gl_common_span_fill_vertices(void *out_buf, Span_Variant variant,
            default: break;
           }
      }
+}
+
+void *
+evas_gl_common_context_span_push(Evas_Engine_GL_Context *gc, Evas_GL_Program *prog,
+                                 Evas_GL_Texture *page, Evas_GL_Texture *mask, GLuint ramps,
+                                 unsigned char combine, size_t size, int x, int y, int w, int h)
+{
+   void *room;
+   int pn;
+
+   // The blend function of a quad combined into a mask is not part of what
+   // tells the pipes apart: only one is queued at a time.
+   if (gc->state.span_queued && (gc->state.span_combine != combine))
+     shader_array_flush(gc);
+
+   pn = _evas_gl_common_context_push(SHD_SPAN, gc, page, mask, prog, x, y, w, h,
+                                     EINA_TRUE, EINA_FALSE, 0, 0, 0, 0, 0, EINA_FALSE);
+   if (gc->pipe[pn].array.num == 0)
+     {
+        gc->pipe[pn].region.type = SHD_SPAN;
+        gc->pipe[pn].shader.prog = prog;
+        gc->pipe[pn].shader.cur_tex = page->pt->texture;
+        gc->pipe[pn].shader.cur_texm = mask ? mask->pt->texture : 0;
+        gc->pipe[pn].shader.tex_target = GL_TEXTURE_2D;
+        gc->pipe[pn].shader.blend = EINA_TRUE;
+        gc->pipe[pn].shader.smooth = EINA_FALSE;
+        gc->pipe[pn].shader.mask_smooth = EINA_FALSE;
+        gc->pipe[pn].shader.render_op = gc->dc->render_op;
+        gc->pipe[pn].shader.clip = 0;
+        gc->pipe[pn].shader.cx = 0;
+        gc->pipe[pn].shader.cy = 0;
+        gc->pipe[pn].shader.cw = 0;
+        gc->pipe[pn].shader.ch = 0;
+        gc->pipe[pn].array.line = 0;
+        gc->pipe[pn].array.use_vertex = 1;
+        gc->pipe[pn].array.use_color = 0;
+        gc->pipe[pn].array.use_texuv = 0;
+        gc->pipe[pn].array.use_texuv2 = 0;
+        gc->pipe[pn].array.use_texuv3 = 0;
+        gc->pipe[pn].array.use_texa = 0;
+        gc->pipe[pn].array.use_texsam = 0;
+        gc->pipe[pn].array.use_masksam = 0;
+        gc->pipe[pn].array.use_mask = 0;
+        gc->pipe[pn].array.span_size = 0;
+        gc->pipe[pn].array.span_ramps = 0;
+        gc->pipe[pn].array.span_page_w = page->pt->w;
+        gc->pipe[pn].array.span_page_h = page->pt->h;
+     }
+   // There is one ramp atlas, none until a gradient is drawn.
+   if (ramps) gc->pipe[pn].array.span_ramps = ramps;
+
+   if (gc->pipe[pn].array.span_size + size > gc->pipe[pn].array.span_alloc)
+     {
+        size_t alloc = (gc->pipe[pn].array.span_size + size) * 2;
+        void *span = realloc(gc->pipe[pn].array.span, alloc);
+
+        if (!span) return NULL;
+        gc->pipe[pn].array.span = span;
+        gc->pipe[pn].array.span_alloc = alloc;
+     }
+   pipe_region_expand(gc, pn, x, y, w, h);
+   PIPE_GROW(gc, pn, 6);
+   PUSH_6_VERTICES(pn, x, y, w, h);
+   room = (char *)gc->pipe[pn].array.span + gc->pipe[pn].array.span_size;
+   gc->pipe[pn].array.span_size += size;
+   gc->state.span_queued = EINA_TRUE;
+   gc->state.span_combine = combine;
+   return room;
 }
 
 #define SWAP(a, b, tmp) \
@@ -4487,6 +4556,18 @@ shader_array_flush(Evas_Engine_GL_Context *gc)
                }
           }
 
+        if (gc->pipe[i].region.type == SHD_SPAN)
+          {
+             evas_gl_span_pipe_draw(gc, i);
+             gc->state.current.clip = gc->pipe[i].shader.clip;
+             PIPE_FREE(gc->pipe[i].array.vertex);
+             gc->pipe[i].array.span_size = 0;
+             gc->pipe[i].array.num = 0;
+             gc->pipe[i].array.alloc = 0;
+             memset(&gc->pipe[i].region, 0, sizeof(gc->pipe[i].region));
+             continue;
+          }
+
         unsigned char *vertex_ptr = NULL;
         unsigned char *color_ptr = NULL;
         unsigned char *texuv_ptr = NULL;
@@ -4943,6 +5024,7 @@ shader_array_flush(Evas_Engine_GL_Context *gc)
         if (pipe_done > 0) printf("DONE (pipes): %i\n", pipe_done);
      }
    gc->havestuff = EINA_FALSE;
+   gc->state.span_queued = EINA_FALSE;
 }
 
 EMODAPI int

@@ -12,6 +12,13 @@
 typedef struct _Render_Engine_GL_Generic Render_Engine_GL_Generic;
 typedef struct _Render_Output_GL_Generic Render_Output_GL_Generic;
 typedef struct _Context_3D Context_3D;
+typedef struct _Span_Quads Span_Quads;
+
+struct _Span_Quads
+{
+   Span_Pipe_Params *params;
+   int               count, alloc;
+};
 
 typedef void (*Window_Use)(Outbuf *ob);
 typedef Evas_Engine_GL_Context *(*Window_GL_Context_Get)(Outbuf *ob);
@@ -29,6 +36,16 @@ struct _Render_Engine_GL_Generic
    // NULL if evas_gl_span_grad_atlas_new() failed - gradient shapes are skipped per
    // the spec error table (one-shot ERR logged at allocation time).
    Span_Grad_Atlas          *grad_atlas;
+
+   // The vector tree being drawn, from eng_ector_begin() to eng_ector_end().
+   struct {
+      Evas_Engine_GL_Context *gc;
+      RGBA_Draw_Context      *dc;
+      Evas_Ector_Target       target;
+      Span_Quads              quads;   // not pushed yet, from the top left of the area
+      Eina_Bool               cleared; // the area of a surface to clear was
+      Eina_Bool               full;    // it is cleared to opaque white
+   } vg_pass;
 
    struct {
       Evas_Object_Image_Pixels_Get_Cb  get_pixels;

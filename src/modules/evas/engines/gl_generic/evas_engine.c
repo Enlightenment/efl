@@ -152,11 +152,17 @@ void evas_gl_eng_image_free(void *engine, void *image);
 
 // Drain span draws that reference atlas rows, so a row can be safely
 // overwritten.  See _alloc_row in evas_ector_gl_grad_atlas.c.
+static void _ector_pass_draw(Render_Engine_GL_Generic *re);
+
+/* All the rows of the ramp atlas are in use: have what reads them drawn. */
 static void
 _span_grad_atlas_flush_cb(void *data)
 {
-   Evas_Engine_GL_Context *gc = gl_generic_context_find(data, EINA_FALSE);
-   if (gc) evas_gl_common_context_flush(gc);
+   Render_Engine_GL_Generic *re = data;
+
+   if (!re->vg_pass.gc) return;
+   _ector_pass_draw(re);
+   evas_gl_common_context_flush(re->vg_pass.gc);
 }
 
 // Byte size of a cached ector surface, for the surface cache's memory
@@ -200,6 +206,7 @@ eng_engine_free(void *engine)
    generic_cache_destroy(e->software.surface_cache);
 
    if (e->grad_atlas) evas_gl_span_grad_atlas_free(e->grad_atlas);
+   free(e->vg_pass.quads.params);
 
    EINA_LIST_FREE(e->software.outputs, output)
      ERR("Output %p not properly cleaned before engine destruction.", output);
@@ -710,6 +717,13 @@ eng_image_size_get(void *engine EINA_UNUSED, void *image, int *w, int *h)
         return;
      }
    im = image;
+   // The canvas is drawn on through a placeholder of one pixel.
+   if (im->gc && (im == im->gc->def_surface))
+     {
+        *w = im->gc->w;
+        *h = im->gc->h;
+        return;
+     }
    if (im->orient == EVAS_IMAGE_ORIENT_90 ||
        im->orient == EVAS_IMAGE_ORIENT_270 ||
        im->orient == EVAS_IMAGE_FLIP_TRANSPOSE ||
@@ -2655,14 +2669,14 @@ eng_ector_buffer_new(void *engine, Evas *evas, int w, int h,
 }
 
 static void
-eng_ector_renderer_draw(void *engine EINA_UNUSED, void *surface,
+eng_ector_renderer_draw(void *engine, void *surface,
                         void *context, Ector_Renderer *renderer,
                         Eina_Array *clips EINA_UNUSED, Eina_Bool do_async EINA_UNUSED)
 {
    int w, h;
    Eina_Rectangle *r;
    Eina_Array *c = eina_array_new(4);
-   Evas_GL_Image *glimg = surface;
+   Render_Engine_GL_Generic *re = engine;
    RGBA_Draw_Context *dc = context;
    // Carry the draw context's multiplier through as the shape's mul_col.
    // It is how group opacity reaches the span path: a vector container with
@@ -2670,7 +2684,14 @@ eng_ector_renderer_draw(void *engine EINA_UNUSED, void *surface,
    // a CPU blend buffer the GL path never reads back.
    unsigned int mul_col = (dc && dc->mul.use) ? dc->mul.col : 0xffffffff;
 
-   eng_image_size_get(engine, glimg, &w, &h);
+   // The surface of the span path can be the canvas, the tree only covers
+   // a part of it.
+   if (evas_gl_span_path_usable())
+     {
+        w = re->vg_pass.target.area.w;
+        h = re->vg_pass.target.area.h;
+     }
+   else eng_image_size_get(engine, surface, &w, &h);
    eina_array_push(c, eina_rectangle_new(0, 0, w, h));
 
    ector_renderer_draw(renderer, EFL_GFX_RENDER_OP_BLEND, c, mul_col);
@@ -2866,11 +2887,11 @@ _span_collector_alloc(void *data, int h,
 
 static Eina_Bool
 eng_ector_begin(void *engine, void *surface,
-                void *context EINA_UNUSED, Ector_Surface *ector,
+                void *context, Ector_Surface *ector,
                 const Evas_Ector_Target *target, Eina_Bool do_async EINA_UNUSED)
 {
-   // The surface only holds the tree being drawn.
-   const int x = -target->x, y = -target->y;
+   // The collectors keep rows from the top left of the area.
+   const int x = target->area.x - target->x, y = target->area.y - target->y;
 
    if (!evas_gl_span_path_usable())
      {
@@ -2896,16 +2917,20 @@ eng_ector_begin(void *engine, void *surface,
         return EINA_TRUE;
      }
 
-   Evas_GL_Image *glim = surface;
+   Render_Engine_GL_Generic *re = engine;
+   Evas_Engine_GL_Context *gc;
    Ector_Software_Surface_Data *spd =
       efl_data_scope_get(ector, ECTOR_SOFTWARE_SURFACE_CLASS);
    Ector_Software_Buffer_Base_Data *bbd =
       efl_data_scope_get(ector, ECTOR_SOFTWARE_BUFFER_BASE_MIXIN);
    size_t row, needed;
-   int w, h;
+   int w = target->area.w, h = target->area.h;
 
-   eng_image_size_get(engine, glim, &w, &h);
    if ((w <= 0) || (h <= 0)) return EINA_FALSE;
+
+   gc = target->output ? gl_generic_context_get(target->output, EINA_TRUE)
+                       : gl_generic_context_find(re, EINA_TRUE);
+   if (!gc) return EINA_FALSE;
 
    // Point the ector surface at a scratch buffer big enough for this
    // object, for the rasterizer's clipping bounds.
@@ -2976,6 +3001,14 @@ eng_ector_begin(void *engine, void *surface,
      }
 
    ector_surface_reference_point_set(ector, x, y);
+
+   gc->dc = context;
+   evas_gl_common_context_target_surface_set(gc, surface);
+   re->vg_pass.gc = gc;
+   re->vg_pass.dc = context;
+   re->vg_pass.target = *target;
+   re->vg_pass.quads.count = 0;
+   re->vg_pass.cleared = EINA_FALSE;
    return EINA_TRUE;
 }
 
@@ -3238,7 +3271,261 @@ typedef char _span_fill_type_matches_span_data_type[
 static Eina_Bool
 eng_ector_direct_get(void *engine EINA_UNUSED)
 {
-   return EINA_FALSE;
+   return evas_gl_span_path_usable();
+}
+
+// ------------------------------------------------------------------
+// Quads of a vector tree
+// ------------------------------------------------------------------
+
+static void
+_span_quads_add(Span_Quads *quads, const Span_Pipe_Params *quad)
+{
+   if (quads->count == quads->alloc)
+     {
+        int alloc = quads->alloc ? (quads->alloc * 2) : 8;
+        Span_Pipe_Params *params = realloc(quads->params, alloc * sizeof(*params));
+
+        if (!params) return;
+        quads->params = params;
+        quads->alloc = alloc;
+     }
+   quads->params[quads->count++] = *quad;
+}
+
+// Which program a quad needs.  A plain colour rides in the gradient variant,
+// so only a genuine gradient on either side selects it.
+static Span_Variant
+_span_variant_of(const Span_Pipe_Params *quad)
+{
+   Eina_Bool grad =
+      (quad->fill.tex && (quad->fill.type >= SPAN_FILL_TYPE_GRADIENT_MIN)) ||
+      (quad->stroke.tex && (quad->stroke.type >= SPAN_FILL_TYPE_GRADIENT_MIN));
+
+   if (grad) return quad->mask ? SPAN_VARIANT_GRADIENT_MASK : SPAN_VARIANT_GRADIENT;
+   return quad->mask ? SPAN_VARIANT_SOLID_MASK : SPAN_VARIANT_SOLID;
+}
+
+/* How a quad combines with what is under it.  The method of a masked quad is
+ * applied by its shader instead. */
+static unsigned char
+_span_combine_of(const Span_Pipe_Params *quad)
+{
+   return quad->mask ? EFL_GFX_VG_COMPOSITE_METHOD_NONE : quad->comp_method;
+}
+
+static Eina_Bool
+_span_quads_same_draw(const Span_Pipe_Params *a, const Span_Pipe_Params *b)
+{
+   return (_span_variant_of(a) == _span_variant_of(b)) &&
+     (a->mask == b->mask) &&
+     (a->grad_atlas_tex == b->grad_atlas_tex) &&
+     (_span_combine_of(a) == _span_combine_of(b));
+}
+
+/* Evas applies this matrix in its vertex shaders: it turns and flips for the
+ * window, and flips back for a surface. */
+static void
+_canvas_to_ndc(const GLfloat *m, float x, float y, GLfloat *ndc)
+{
+   float w = (m[3] * x) + (m[7] * y) + m[15];
+
+   ndc[0] = ((m[0] * x) + (m[4] * y) + m[12]) / w;
+   ndc[1] = ((m[1] * x) + (m[5] * y) + m[13]) / w;
+}
+
+/* Cut @p quad, in the area of the tree, to @p clip, on the surface. */
+static Eina_Bool
+_span_quad_clip(Span_Pipe_Params *quad, const Eina_Rectangle *clip,
+                const Eina_Rectangle *area)
+{
+   Eina_Rectangle r;
+
+   EINA_RECTANGLE_SET(&r, area->x + quad->x, area->y + quad->y, quad->w, quad->h);
+   if (!eina_rectangle_intersection(&r, clip)) return EINA_FALSE;
+   quad->x = r.x - area->x;
+   quad->y = r.y - area->y;
+   quad->w = r.w;
+   quad->h = r.h;
+   return EINA_TRUE;
+}
+
+static void
+_span_quad_vertices_set(Evas_Engine_GL_Context *gc, void *vertices, Span_Variant variant,
+                        const Span_Pipe_Params *quad, const Eina_Rectangle *area)
+{
+   const GLfloat *m = gc->shared->proj;
+   int x = area->x + quad->x, y = area->y + quad->y;
+   GLfloat ndc[8];
+
+   _canvas_to_ndc(m, x, y, ndc);
+   _canvas_to_ndc(m, x + quad->w, y, ndc + 2);
+   _canvas_to_ndc(m, x + quad->w, y + quad->h, ndc + 4);
+   _canvas_to_ndc(m, x, y + quad->h, ndc + 6);
+   evas_gl_common_span_fill_vertices(vertices, variant, quad, ndc);
+}
+
+/* Queue what of the quads shows in @p clip. */
+static void
+_span_quads_clipped_push(Render_Engine_GL_Generic *re, const Eina_Rectangle *clip)
+{
+   Evas_Engine_GL_Context *gc = re->vg_pass.gc;
+   const Eina_Rectangle *area = &re->vg_pass.target.area;
+   const Span_Pipe_Params *quads = re->vg_pass.quads.params;
+   Evas_GL_Texture *page = gc->shared->span_page->evas_tex;
+   int count = re->vg_pass.quads.count;
+   int start, end, i, n;
+
+   for (start = 0; start < count; start = end)
+     {
+        Span_Variant variant = _span_variant_of(&quads[start]);
+        size_t size = span_vertex_size(variant) * 6;
+        char *room;
+
+        for (end = start, n = 0;
+             (end < count) && _span_quads_same_draw(&quads[start], &quads[end]);
+             end++)
+          {
+             Span_Pipe_Params quad = quads[end];
+
+             if (_span_quad_clip(&quad, clip, area)) n++;
+          }
+        if (!n) continue;
+
+        room = evas_gl_common_context_span_push(gc, evas_gl_span_program_get(variant),
+                                                page, quads[start].mask,
+                                                quads[start].grad_atlas_tex,
+                                                _span_combine_of(&quads[start]),
+                                                size * n,
+                                                clip->x, clip->y, clip->w, clip->h);
+        if (!room) return;
+        for (i = start; i < end; i++)
+          {
+             Span_Pipe_Params quad = quads[i];
+
+             if (!_span_quad_clip(&quad, clip, area)) continue;
+             _span_quad_vertices_set(gc, room, variant, &quad, area);
+             room += size;
+          }
+     }
+}
+
+/* Queue the quads collected so far, clipped and cut out as the draw context
+ * asks, like a rectangle.  The cutouts can not be given to ector as clips: the
+ * packing of the spans needs those of a row from left to right. */
+static void
+_span_quads_push(Render_Engine_GL_Generic *re)
+{
+   Evas_Engine_GL_Context *gc = re->vg_pass.gc;
+   RGBA_Draw_Context *dc = re->vg_pass.dc;
+   Eina_Rectangle clip = re->vg_pass.target.area;
+   Eina_Rectangle surface = { 0, 0, gc->shared->w, gc->shared->h };
+   int use = dc->clip.use, cx = dc->clip.x, cy = dc->clip.y, cw = dc->clip.w, ch = dc->clip.h;
+   int op = dc->render_op;
+   Cutout_Rects *rects;
+   int i;
+
+   if (!re->vg_pass.quads.count) return;
+   if (!eina_rectangle_intersection(&clip, &surface)) return;
+   if (use)
+     {
+        Eina_Rectangle dc_clip = { cx, cy, cw, ch };
+
+        if (!eina_rectangle_intersection(&clip, &dc_clip)) return;
+     }
+
+   // The quads are always blended: a mask surface is drawn with a copying
+   // context.
+   gc->dc = dc;
+   dc->render_op = _EVAS_RENDER_BLEND;
+   if ((!dc->cutout.rects) ||
+       ((gc->shared->info.tune.cutout.max > 0) &&
+        (dc->cutout.active > gc->shared->info.tune.cutout.max)))
+     _span_quads_clipped_push(re, &clip);
+   else
+     {
+        evas_common_draw_context_clip_clip(dc, clip.x, clip.y, clip.w, clip.h);
+        rects = evas_common_draw_context_apply_cutouts(dc, NULL);
+        for (i = 0; i < rects->active; i++)
+          {
+             const Cutout_Rect *r = &rects->rects[i];
+             Eina_Rectangle visible = { r->x, r->y, r->w, r->h };
+
+             if ((r->w > 0) && (r->h > 0))
+               _span_quads_clipped_push(re, &visible);
+          }
+        evas_common_draw_context_apply_clear_cutouts(rects);
+        dc->clip.use = use;
+        dc->clip.x = cx;
+        dc->clip.y = cy;
+        dc->clip.w = cw;
+        dc->clip.h = ch;
+     }
+   dc->render_op = op;
+}
+
+static void
+_ector_area_clear(Render_Engine_GL_Generic *re, int color)
+{
+   Evas_Engine_GL_Context *gc = re->vg_pass.gc;
+   const Eina_Rectangle *area = &re->vg_pass.target.area;
+   RGBA_Draw_Context *dc = evas_common_draw_context_new();
+
+   evas_common_draw_context_set_render_op(dc, _EVAS_RENDER_COPY);
+   evas_common_draw_context_set_color(dc, color, color, color, color);
+   gc->dc = dc;
+   evas_gl_common_rect_draw(gc, area->x, area->y, area->w, area->h);
+   gc->dc = re->vg_pass.dc;
+   evas_common_draw_context_free(dc);
+}
+
+/* Queue what was collected of the tree, emptying its surface first if that is
+ * asked for and not done yet. */
+static void
+_ector_pass_draw(Render_Engine_GL_Generic *re)
+{
+   if (re->vg_pass.target.clear && (!re->vg_pass.cleared))
+     {
+        _ector_area_clear(re, re->vg_pass.full ? 255 : 0);
+        re->vg_pass.cleared = EINA_TRUE;
+     }
+   _span_quads_push(re);
+   re->vg_pass.quads.count = 0;
+}
+
+// Shrinks a quad to the pixels of the spans it reads, EINA_FALSE when none is
+// left. The split textures of a shape share these bounds.
+static Eina_Bool
+_span_quad_bound(Span_Pipe_Params *quad,
+                 const Span_Collector *fill, const Span_Collector *stroke)
+{
+   int left = INT_MAX, right = 0, top = INT_MAX, bottom = 0;
+
+   if (quad->fill.tex)
+     {
+        left = fill->left;
+        right = fill->right;
+        top = fill->top;
+        bottom = fill->bottom;
+     }
+   if (quad->stroke.tex)
+     {
+        left = MIN(left, stroke->left);
+        right = MAX(right, stroke->right);
+        top = MIN(top, stroke->top);
+        bottom = MAX(bottom, stroke->bottom);
+     }
+   left = MAX(left, 0);
+   top = MAX(top, 0);
+   right = MIN(right, quad->w);
+   bottom = MIN(bottom, quad->h);
+   if ((left >= right) || (top >= bottom)) return EINA_FALSE;
+
+   quad->x = left;
+   quad->y = top;
+   quad->w = right - left;
+   quad->h = bottom - top;
+   return EINA_TRUE;
 }
 
 static void
@@ -3270,7 +3557,8 @@ eng_ector_end(void *engine,
      }
 
    Ector_Software_Surface_Data *espd = efl_data_scope_get(ector, ECTOR_SOFTWARE_SURFACE_CLASS);
-   Evas_GL_Image *glim = surface;
+   Render_Engine_GL_Generic *re = engine;
+   Evas_Engine_GL_Context *gc = re->vg_pass.gc;
 
    // _span_collector_alloc updates espd-> arrays directly (it receives
    // espd as its data pointer).  No sync-back from Span_Data needed -
@@ -3286,18 +3574,14 @@ eng_ector_end(void *engine,
    // and the one left on the surface is that of the first mask of the stack.
    // A stack starting with a subtraction or an intersection starts from a
    // full mask.
-   Eina_Bool full = espd && (!espd->gl_comp_surface) &&
+   re->vg_pass.full = espd && (!espd->gl_comp_surface) &&
       ((espd->gl_comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_SUBSTRACT) ||
        (espd->gl_comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT));
 
-   if (glim)
+   if (gc)
      {
-        int w, h;
-        Evas_Engine_GL_Context *gc;
+        int w = re->vg_pass.target.area.w, h = re->vg_pass.target.area.h;
         int ci;
-
-        eng_image_size_get(engine, glim, &w, &h);
-        gc = gl_generic_context_find(engine, EINA_TRUE);
 
         if (!evas_gl_span_shader_init()) goto span_done;
 
@@ -3318,15 +3602,12 @@ eng_ector_end(void *engine,
              for (ci = 0; ci < fill_count; ci++)
                if (((Span_Collector *)fill_arr[ci])->comp_method ==
                    EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
-                 full = EINA_FALSE;
+                 re->vg_pass.full = EINA_FALSE;
              for (ci = 0; ci < stroke_count; ci++)
                if (((Span_Collector *)stroke_arr[ci])->comp_method ==
                    EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT)
-                 full = EINA_FALSE;
-             evas_gl_span_pass_draw(gc, glim, NULL, NULL, 0, EINA_TRUE, full,
-                                    glim->tex ? glim->tex->x : 0,
-                                    glim->tex ? glim->tex->y : 0,
-                                    w, h);
+                 re->vg_pass.full = EINA_FALSE;
+             _ector_pass_draw(re);
              goto span_done;
           }
 
@@ -3334,49 +3615,13 @@ eng_ector_end(void *engine,
           gc->shared->span_page = evas_gl_span_page_new();
         if (!gc->shared->span_page) goto span_done;
 
-        // Collect this pass's quads and draw them in one go below,
-        // without switching the pipe's target surface.  Switching it
-        // flushes, and the pipe is holding the composite quads of
-        // every vector object drawn so far this frame; leaving them
-        // queued lets them batch.
-        Span_Pipe_Params *_pass_q = NULL;
-        GLfloat          *_pass_ndc = NULL;
-        int               _pass_n = 0, _pass_alloc = 0;
-        // Whether the surface was already emptied for this object: the quads
-        // are drawn in several goes when the page has no room for them all.
-        Eina_Bool         cleared = EINA_FALSE;
+        // The rows which a queued draw reads have to stay in the atlas.
+        if (!gc->state.span_queued)
+          evas_gl_span_grad_atlas_frame_begin(re->grad_atlas);
 
-        // Bump gradient atlas LRU frame counter for this render pass.
-        evas_gl_span_grad_atlas_frame_begin(((Render_Engine_GL_Generic *)engine)->grad_atlas);
-
-        // Atlas offset: when VG surfaces share an FBO via the texture
-        // atlas pool, each surface occupies a sub-rectangle at (ox, oy).
-        // Dedicated FBOs have ox=oy=0 (no offset).
-        int ox = glim->tex ? glim->tex->x : 0;
-        int oy = glim->tex ? glim->tex->y : 0;
         int rx = 0, ry = 0;
 
         ector_surface_reference_point_get(ector, &rx, &ry);
-
-        // Clear FBO sub-region to transparent via glClear + scissor.
-        //
-        // On tile-based GPUs (Broadcom V3D / ARM Mali) glClear is
-        // a tile-buffer flag - no main-memory traffic - whereas the
-        // previous SHD_RECT + immediate flush forced a tile store
-        // and reload before the span draws.  The clear happens
-        // outside the pipe system, so no pipe-reorder races; we
-        // still flush any pending pipe content first to be safe.
-        //
-        // glScissor uses the same (ox, oy, w, h) as glViewport:
-        // _evas_gl_common_viewport_set already sets the viewport to
-        // (tex->x, tex->y, w, h) for atlas sub-rects, so scissor
-        // coords are in framebuffer space, matching GL bottom-left.
-        //
-        // The Evas GL state cache is invalidated on textures and
-        // render op below so subsequent draws restore them as needed.
-
-        // The clear happens inside evas_gl_span_pass_draw, with the
-        // target bound.
 
         // Draw loop.
         //
@@ -3416,6 +3661,7 @@ eng_ector_end(void *engine,
                  ((!sc_fill) ||
                   ((!sc_fill->mask_surface) &&
                    (!((Span_Collector *)stroke_arr[si])->mask_surface) &&
+                   (sc_fill->mul_col == ((Span_Collector *)stroke_arr[si])->mul_col) &&
                    (((sc_fill->texture_count == 1) &&
                      (sc_fill->comp_method <= EFL_GFX_VG_COMPOSITE_METHOD_MASK_ADD)) ||
                     ((sc_fill->comp_method == EFL_GFX_VG_COMPOSITE_METHOD_MASK_INTERSECT) &&
@@ -3440,9 +3686,9 @@ eng_ector_end(void *engine,
                {
                   if (sc_fill || (!sc_stroke->own_fill))
                     {
-                       _pass_n = 0;
-                       cleared = EINA_FALSE;
-                       full = EINA_FALSE;
+                       re->vg_pass.quads.count = 0;
+                       re->vg_pass.cleared = EINA_FALSE;
+                       re->vg_pass.full = EINA_FALSE;
                     }
                   continue;
                }
@@ -3476,8 +3722,6 @@ eng_ector_end(void *engine,
              float stroke_gd = 0.0f, stroke_ge = 0.0f, stroke_gf = 0.0f;
              float stroke_gra = 0.0f, stroke_grdx = 0.0f, stroke_grdy = 0.0f;
 
-             Render_Engine_GL_Generic *re =
-                (Render_Engine_GL_Generic *)engine;
              Span_Grad_Atlas *atlas = re->grad_atlas;
 
              // A fill and a stroke may each have a ramp of their own.
@@ -3507,10 +3751,7 @@ eng_ector_end(void *engine,
                                            sc_fill, sc_stroke))
                {
                   // The quads so far read the rows which are about to go.
-                  evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
-                                         !cleared, full, ox, oy, w, h);
-                  _pass_n = 0;
-                  cleared = EINA_TRUE;
+                  _ector_pass_draw(re);
                   if (!evas_gl_span_page_restart(gc, gc->shared->span_page, h))
                     break;
                   if (!evas_gl_span_page_upload(gc, gc->shared->span_page,
@@ -3561,7 +3802,7 @@ eng_ector_end(void *engine,
                   _spp.y          = 0;
                   _spp.w          = w;
                   _spp.h          = h;
-                  _spp.mul_col    = 0xFFFFFFFF;
+                  _spp.mul_col    = sc_quad->mul_col;
 
                   _spp.grad_atlas_tex = (atlas && atlas->tex) ? atlas->tex : 0;
 
@@ -3613,13 +3854,19 @@ eng_ector_end(void *engine,
                           (Evas_GL_Image *)sc_quad->mask_surface;
                        if (mask_im->tex && mask_im->tex->pt)
                          {
-                            _spp.mask_tex     = mask_im->tex->pt->texture;
+                            _spp.mask         = mask_im->tex;
                             _spp.mask_w       = (float)mask_im->tex->pt->w;
                             _spp.mask_h       = (float)mask_im->tex->pt->h;
                             _spp.mask_off_x   = (float)(mask_im->tex->x + rx);
                             _spp.mask_off_y   = (float)(mask_im->tex->y + ry);
                          }
                     }
+
+                  // Only what the spans cover has to be drawn, unless the
+                  // quad is an intersection, which clears what is around.
+                  if ((!intersect) &&
+                      (!_span_quad_bound(&_spp, sc_fill, sc_stroke)))
+                    continue;
 
                   // An intersection also clears what is outside of its
                   // spans: of a split shape, each quad only the columns its
@@ -3632,67 +3879,19 @@ eng_ector_end(void *engine,
                        _spp.w = MIN(st->x_max + 1, w) - _spp.x;
                     }
 
-                  // Pre-convert the canvas-space quad to NDC.
-                  //
-                  // NDC must be divided by the TARGET SURFACE
-                  // dimensions, not gc->w/gc->h.  When VG content
-                  // is drawn into an FBO (the common case - VG
-                  // renders to an atlas-pool sub-rect via glim),
-                  // gc->w/h still hold the main window dimensions
-                  // because _evas_gl_common_viewport_set never
-                  // updates them for FBO targets.  Using the
-                  // window dims here would compress all geometry
-                  // into a corner of the actual sub-rect.
-                  //
-                  // The target is glim, this pass's own FBO
-                  // image.  It cannot be read back off the pipe:
-                  // the pipe is still aimed at the canvas,
-                  // because this pass deliberately does not
-                  // switch it.
-                  GLfloat _ndc[8];
-                  float _gw = (float)(glim->w ? glim->w : 1);
-                  float _gh = (float)(glim->h ? glim->h : 1);
-                  float _x0 = (float)_spp.x;
-                  float _y0 = (float)_spp.y;
-                  float _x1 = _x0 + (float)_spp.w;
-                  float _y1 = _y0 + (float)_spp.h;
-                  // TL
-                  _ndc[0] = (_x0 / _gw * 2.0f) - 1.0f;
-                  _ndc[1] = (_y0 / _gh * 2.0f) - 1.0f;
-                  // TR
-                  _ndc[2] = (_x1 / _gw * 2.0f) - 1.0f;
-                  _ndc[3] = (_y0 / _gh * 2.0f) - 1.0f;
-                  // BR
-                  _ndc[4] = (_x1 / _gw * 2.0f) - 1.0f;
-                  _ndc[5] = (_y1 / _gh * 2.0f) - 1.0f;
-                  // BL
-                  _ndc[6] = (_x0 / _gw * 2.0f) - 1.0f;
-                  _ndc[7] = (_y1 / _gh * 2.0f) - 1.0f;
-                  if (_pass_n == _pass_alloc)
-                    {
-                       int na = _pass_alloc ? (_pass_alloc * 2) : 8;
-                       Span_Pipe_Params *nq =
-                          realloc(_pass_q, (size_t)na * sizeof(*nq));
-                       GLfloat *nn =
-                          realloc(_pass_ndc, (size_t)na * 8 * sizeof(*nn));
-                       if (nq) _pass_q = nq;
-                       if (nn) _pass_ndc = nn;
-                       if ((!nq) || (!nn)) continue;
-                       _pass_alloc = na;
-                    }
-                  _pass_q[_pass_n] = _spp;
-                  memcpy(_pass_ndc + (_pass_n * 8), _ndc, sizeof(_ndc));
-                  _pass_n++;
+                  _span_quads_add(&re->vg_pass.quads, &_spp);
                }
           } // draw loop
 
-        // Even with no quad left, the surface is cleared.
-        evas_gl_span_pass_draw(gc, glim, _pass_q, _pass_ndc, _pass_n,
-                               !cleared, full, ox, oy, w, h);
-        free(_pass_q);
-        free(_pass_ndc);
+        // Even with no quad left, a surface is cleared.
+        _ector_pass_draw(re);
      }
 span_done:
+   // A surface off screen is read by draws which may be queued in another
+   // context: draw it now.
+   if (gc && (!re->vg_pass.target.output)) evas_gl_common_context_flush(gc);
+   re->vg_pass.gc = NULL;
+   re->vg_pass.dc = NULL;
 
    // Do NOT reset ector surface dimensions to 0 here - the pixel
    // buffer is managed by the high-water mark path in eng_ector_begin

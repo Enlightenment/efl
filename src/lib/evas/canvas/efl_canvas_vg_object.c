@@ -1089,7 +1089,8 @@ _cache_vg_entry_render(Evas_Object_Protected_Data *obj,
         Evas_Ector_Target target = {
            .area = { x + offset.x, y + offset.y, w, h },
            .x = x + offset.x,
-           .y = y + offset.y
+           .y = y + offset.y,
+           .output = output
         };
 
         _vg_tree_render(obj, pd, engine, output, context, surface, root,
@@ -1174,7 +1175,8 @@ _user_vg_entry_render(Evas_Object_Protected_Data *obj,
            .area = { x + render_rect.x, y + render_rect.y,
                      render_rect.w, render_rect.h },
            .x = x,
-           .y = y
+           .y = y,
+           .output = output
         };
 
         if (pd->changed)

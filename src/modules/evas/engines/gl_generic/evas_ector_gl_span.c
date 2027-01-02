@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <limits.h>
 
 // Include the full private header first so its guard (ECTOR_SOFTWARE_PRIVATE_H_)
 // is set before evas_ector_gl_span.h is processed.  This prevents the forward
@@ -265,6 +266,9 @@ evas_gl_span_collector_clear(Span_Collector *sc)
    sc->type          = SPAN_TYPE_SOLID;
    sc->gradient_data = NULL;
    sc->color         = 0;
+   sc->mul_col       = 0xffffffff;
+   sc->left = sc->top = INT_MAX;
+   sc->right = sc->bottom = 0;
    sc->mask_surface  = NULL;
    sc->comp_method   = 0;
 
@@ -695,11 +699,10 @@ evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data)
 
    if (!sc) return;
 
-   // sd->color and sd->mul_col are constant across all spans in one
-   // callback invocation - compute the composited base color once.
-   // DRAW_MUL4_SYM is defined either via draw.h (engine build) or via
-   // evas_ector_gl_span.h (SPAN_COLLECTOR_TEST_BUILD).
-   sc->color = DRAW_MUL4_SYM(sd->color, sd->mul_col);
+   // Constant across all spans of one callback invocation.  The shader
+   // multiplies: a gradient has no colour here to do it on.
+   sc->color = sd->color;
+   sc->mul_col = sd->mul_col;
 
    while (count > 0)
      {
@@ -827,6 +830,11 @@ evas_gl_span_collect_solid(int count, const SW_FT_Span *spans, void *user_data)
 
         sc->flush_prev_y  = y;
         sc->flush_prev_ti = ti;
+
+        if (sx < sc->left) sc->left = sx;
+        if (sx + spans->len > sc->right) sc->right = sx + spans->len;
+        if (y < sc->top) sc->top = y;
+        if (y >= sc->bottom) sc->bottom = y + 1;
 
         spans++;
         count--;

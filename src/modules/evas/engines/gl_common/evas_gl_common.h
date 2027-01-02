@@ -290,7 +290,8 @@ enum _Shader_Type {
    SHD_FILTER_BLUR_Y,
    SHD_FILTER_GRAYSCALE,
    SHD_FILTER_INVERSE_COLOR,
-   SHD_FILTER_BUMP
+   SHD_FILTER_BUMP,
+   SHD_SPAN
 };
 
 #define ARRAY_BUFFER_USE 500
@@ -312,7 +313,7 @@ typedef struct _Span_Channel_Params {
    unsigned char grad_spread;        // 0=PAD, 1=REFLECT, 2=REPEAT
 } Span_Channel_Params;
 
-// Full parameter set for one span quad; see evas_gl_span_pass_draw().
+// Full parameter set for one span quad; see evas_gl_common_context_span_push().
 typedef struct _Span_Pipe_Params {
    int      pool_w, pool_h;       // pool texture dimensions
    int      x, y, w, h;          // draw rect in canvas space
@@ -320,7 +321,7 @@ typedef struct _Span_Pipe_Params {
    // Gradient ramp atlas (0 = atlas unavailable, gradient shapes are skipped)
    GLuint   grad_atlas_tex;       // GL texture name of the shared gradient ramp atlas
    // Composite mask parameters (0/NULL = no mask); comp_method is at the end
-   GLuint   mask_tex;             // GL texture name of mask FBO (0 = no mask)
+   Evas_GL_Texture *mask;         // of the mask FBO (NULL = no mask)
    float    mask_w, mask_h;       // mask texture dimensions
    float    mask_off_x, mask_off_y; // atlas offset of mask texture
    Span_Channel_Params fill;
@@ -356,6 +357,8 @@ struct _Evas_Engine_GL_Context
          Eina_Bool       anti_alias : 2;
          Eina_Bool       has_filter_data : 1;
       } current;
+      unsigned char     span_combine; // of the queued span quads
+      Eina_Bool         span_queued : 1;
    } state;
 
    struct {
@@ -408,6 +411,10 @@ struct _Evas_Engine_GL_Context
          GLuint         buffer;
          int            buffer_alloc;
          int            buffer_use;
+         void          *span; // vertices of a SHD_SPAN pipe
+         size_t         span_size, span_alloc;
+         GLuint         span_ramps;
+         unsigned short span_page_w, span_page_h;
          Eina_Bool      line        : 1;
          Eina_Bool      use_vertex  : 1; // true for all non-span pipes
          Eina_Bool      use_color   : 1;
@@ -673,13 +680,19 @@ void              evas_gl_common_context_rectangle_push(Evas_Engine_GL_Context *
                                                         int r, int g, int b, int a,
                                                         Evas_GL_Texture *mtex, int mx, int my, int mw, int mh,
                                                         Eina_Bool mask_smooth, Eina_Bool mask_color);
-// Fill the six interleaved vertices of one span quad.  Exported so that the
-// VG pass can build a batch without going through a pipe entry: it renders
-// into its own FBO, so putting it in the pipe forced a target switch - and
-// with it a flush - around every vector object.
+// Fill the six interleaved vertices of one span quad.
 void evas_gl_common_span_fill_vertices(void *out_buf, Span_Variant variant,
                                        const Span_Pipe_Params *p,
                                        const GLfloat ndc_quad[8]);
+/* Room for size bytes of span vertices of quads which all lie inside x, y, w, h,
+ * or NULL.  The vertex array of the pipe only holds that rectangle, for what is
+ * pushed later to know what it is over. */
+void *evas_gl_common_context_span_push(Evas_Engine_GL_Context *gc, Evas_GL_Program *prog,
+                                       Evas_GL_Texture *page, Evas_GL_Texture *mask,
+                                       GLuint ramps, unsigned char combine, size_t size,
+                                       int x, int y, int w, int h);
+/* Draws the span vertices of the pipe pn, in gl_generic. */
+void evas_gl_span_pipe_draw(Evas_Engine_GL_Context *gc, int pn);
 void              evas_gl_common_context_image_push(Evas_Engine_GL_Context *gc,
                                                     Evas_GL_Texture *tex,
                                                     double sx, double sy, double sw, double sh,

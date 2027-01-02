@@ -399,18 +399,7 @@ done:
 static const char _glsl_precision[] =
    "precision mediump float;\n";
 
-// Which span-data bindings the variant declares uniforms for.  The
-// shader source is assembled from a binding-specific uniforms block so
-// that the GLSL compiler never sees a sampler the variant does not use,
-// removing the need for the "* 0.0" sampler-keep workaround.
-typedef enum {
-   SPAN_BIND_FILL_AND_STROKE = 0,  // fill texture + stroke texture
-   SPAN_BIND_FILL_ONLY       = 1,  // fill texture only
-   SPAN_BIND_STROKE_ONLY     = 2,  // stroke texture only
-   SPAN_BIND_COUNT
-} Span_Bind_Set;
-
-// Always present, regardless of bindings.
+// Always present.
 // #define MAX_SPANS must match SPAN_COLLECTOR_DEFAULT_MAX_SPANS (64).
 // Per-shape data (mul_col, offsets, max_spans) are now varyings;
 // only the shared pool reciprocals and atlas sampler remain as uniforms.
@@ -421,32 +410,11 @@ static const char _glsl_uniforms_shared[] =
    "uniform sampler2D u_grad_ramp_atlas;\n"
    "#define MAX_SPANS 64\n";
 
-// Fill-and-stroke binding set: both span samplers.
-//
-// Per-shape data (offsets, x_min, has_fill/has_stroke) moved to varyings.
-// Samplers still declared as uniforms; the has_fill/has_stroke values are
-// decoded from v_has_flags in main() - no per-binding defines needed.
-static const char _glsl_uniforms_bind_fs[] =
+// The fill and the stroke read their rows in the same page; the flags of a
+// vertex tell which of the two its shape has.
+static const char _glsl_uniforms_spans[] =
    "uniform sampler2D u_fill_spans;\n"
    "uniform sampler2D u_stroke_spans;\n";
-
-// Fill-only binding set: fill sampler only.
-//
-// u_stroke_spans is also declared so that identifiers in dead branches
-// resolve on strict GLSL ES 2.0 front-ends (V3D 4.2).  The has_s integer
-// (decoded from v_has_flags) will be 0 for fill-only shapes, making the
-// stroke branch statically dead after constant folding.
-static const char _glsl_uniforms_bind_f[] =
-   "uniform sampler2D u_fill_spans;\n"
-   "uniform sampler2D u_stroke_spans;\n";
-
-// Stroke-only binding set: stroke sampler only.
-//
-// u_fill_spans is also declared for dead-branch resolution (see fill-only
-// comment above).  has_f decoded from v_has_flags will be 0.
-static const char _glsl_uniforms_bind_s[] =
-   "uniform sampler2D u_stroke_spans;\n"
-   "uniform sampler2D u_fill_spans;\n";
 
 // Composite mask uniforms (present only in *_mask variants).
 // Only the sampler remains; size, offset, op, inv moved to varyings.
@@ -677,29 +645,13 @@ static const char _glsl_mask_epilogue[] =
    "   else\n"
    "      result *= abs(result.a - mask_a);\n";
 
-// ------------------------------------------------------------------
-// Per-binding-set uniform block selectors
-// ------------------------------------------------------------------
-
-static const char *
-_uniforms_bind_for(Span_Bind_Set bind)
-{
-   switch (bind)
-     {
-      case SPAN_BIND_FILL_AND_STROKE: return _glsl_uniforms_bind_fs;
-      case SPAN_BIND_FILL_ONLY:       return _glsl_uniforms_bind_f;
-      case SPAN_BIND_STROKE_ONLY:     return _glsl_uniforms_bind_s;
-      default:                        return _glsl_uniforms_bind_fs;
-     }
-}
-
-// Build fragment-shader source parts for the (kind, bind, mask) combination.
-// kind: 0=solid, 1=gradient; bind: Span_Bind_Set; mask: 0 or 1.
+// Build fragment-shader source parts for the (kind, mask) combination.
+// kind: 0=solid, 1=gradient; mask: 0 or 1.
 //
 // Returns a heap-allocated array of static string pointers; caller
 // must free() the array (not the strings).
 static const char **
-_span_shader_parts_build(int kind, Span_Bind_Set bind, int mask, int *out_count)
+_span_shader_parts_build(int kind, int mask, int *out_count)
 {
    const char *parts[20];
    const char **out;
@@ -709,8 +661,7 @@ _span_shader_parts_build(int kind, Span_Bind_Set bind, int mask, int *out_count)
    parts[n++] = _glsl_precision;
    // Shared uniforms: pool reciprocals + atlas sampler.
    parts[n++] = _glsl_uniforms_shared;
-   // Binding-set: span samplers + u_has_fill/u_has_stroke defines.
-   parts[n++] = _uniforms_bind_for(bind);
+   parts[n++] = _glsl_uniforms_spans;
    // Mask sampler uniform (only in mask variants).
    if (mask) parts[n++] = _glsl_uniforms_mask;
    // Varyings: varying declarations read by this FS.
@@ -779,7 +730,7 @@ _span_vs_parts_build(int kind, int mask, int *out_count)
 // Fixed vertex attribute locations
 // ------------------------------------------------------------------
 
-// Bound with glBindAttribLocation before every link so that all twelve
+// Bound with glBindAttribLocation before every link so that all the
 // programs agree.  Solid and gradient variants reuse 5 and 6 because no
 // variant declares both sets.  The widest variant (gradient + mask) uses
 // 13, and GLES2 only guarantees 8 (as it does varying vectors, of which the
@@ -822,18 +773,13 @@ typedef struct
    Eina_Bool    samplers_bound : 1;
 } Span_Shader;
 
-// [kind][bind][mask] - kind 0=solid 1=gradient, bind in Span_Bind_Set, mask 0/1.
-// 12 variants total: eliminates unused sampler declarations per binding set.
-static Span_Shader _span_shaders[2][SPAN_BIND_COUNT][2];
-
-static Span_Shader *
-_span_shader_pick(int kind, Span_Bind_Set bind, int mask)
-{
-   return &_span_shaders[kind][(int)bind][mask ? 1 : 0];
-}
+static Span_Shader _span_shaders[SPAN_VARIANT_COUNT];
+// What the pipes know of the shaders.  Their vertices are in normalized
+// coordinates already, there is no uniform to reset.
+static Evas_GL_Program _span_programs[SPAN_VARIANT_COUNT];
 
 // Shader init memo.  A failed compile must never be retried: without this
-// the whole 12-program build is re-attempted on every eng_ector_end, which
+// the whole build is re-attempted on every eng_ector_end, which
 // on a device that cannot compile them costs a full compile plus an
 // unbounded ERR log flood every frame.
 typedef enum {
@@ -1118,11 +1064,7 @@ evas_gl_span_debug_readback(const char *label, GLuint tex_id, int px_x, int px_y
 Eina_Bool
 evas_gl_span_shader_init(void)
 {
-   static const char *kind_name[2] = { "solid", "gradient" };
-   static const char *bind_name[SPAN_BIND_COUNT] = {
-      "fill+stroke", "fill-only", "stroke-only"
-   };
-   int kind, b, mask;
+   int v;
 
    if (_span_shader_state == SPAN_SHADER_OK)     return EINA_TRUE;
    if (_span_shader_state == SPAN_SHADER_FAILED) return EINA_FALSE;
@@ -1133,53 +1075,47 @@ evas_gl_span_shader_init(void)
         return EINA_FALSE;
      }
 
-   for (kind = 0; kind < 2; kind++)
+   for (v = 0; v < SPAN_VARIANT_COUNT; v++)
      {
-        for (b = 0; b < (int)SPAN_BIND_COUNT; b++)
-          {
-             for (mask = 0; mask < 2; mask++)
-               {
-                  Span_Shader *ss = &_span_shaders[kind][b][mask];
-                  const char **fs_parts, **vs_parts;
-                  int fn, vn;
+        int kind = ((v == SPAN_VARIANT_GRADIENT) || (v == SPAN_VARIANT_GRADIENT_MASK));
+        int mask = ((v == SPAN_VARIANT_SOLID_MASK) || (v == SPAN_VARIANT_GRADIENT_MASK));
+        Span_Shader *ss = &_span_shaders[v];
+        const char **fs_parts, **vs_parts;
+        Eina_Bool linked;
+        int fn, vn;
 
-                  fs_parts = _span_shader_parts_build(kind, (Span_Bind_Set)b, mask, &fn);
-                  vs_parts = _span_vs_parts_build(kind, mask, &vn);
-                  if ((!fs_parts) || (!vs_parts))
-                    {
-                       free(fs_parts);
-                       free(vs_parts);
-                       ERR("span shader parts alloc failed (%s %s %s)",
-                           kind_name[kind], bind_name[b], mask ? "mask" : "no-mask");
-                       _span_shader_state = SPAN_SHADER_FAILED;
-                       return EINA_FALSE;
-                    }
-                  if (!_link_program(ss, vs_parts, vn, fs_parts, fn))
-                    {
-                       free(fs_parts);
-                       free(vs_parts);
-                       ERR("span shader link failed (%s %s %s)",
-                           kind_name[kind], bind_name[b], mask ? "mask" : "no-mask");
-                       _span_shader_state = SPAN_SHADER_FAILED;
-                       return EINA_FALSE;
-                    }
-                  free(fs_parts);
-                  free(vs_parts);
-               }
+        fs_parts = _span_shader_parts_build(kind, mask, &fn);
+        vs_parts = _span_vs_parts_build(kind, mask, &vn);
+        linked = fs_parts && vs_parts &&
+           _link_program(ss, vs_parts, vn, fs_parts, fn);
+        free(fs_parts);
+        free(vs_parts);
+        if (!linked)
+          {
+             ERR("span shader link failed (%s %s)",
+                 kind ? "gradient" : "solid", mask ? "mask" : "no-mask");
+             _span_shader_state = SPAN_SHADER_FAILED;
+             return EINA_FALSE;
           }
+        _span_programs[v].prog = ss->program;
+        _span_programs[v].reset = EINA_FALSE;
      }
 
    // Create 1x1 white texture - kept as a potential no-mask fallback.
    if (!_white_mask_tex)
      {
         uint8_t white[4] = { 255, 255, 255, 255 };
+        GLint bound = 0;
+
+        // Images may be queued, to be drawn with the texture bound now.
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
         glGenTextures(1, &_white_mask_tex);
         glBindTexture(GL_TEXTURE_2D, _white_mask_tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0,
                      GL_RGBA, GL_UNSIGNED_BYTE, white);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_2D, bound);
      }
 
    _span_shader_state = SPAN_SHADER_OK;
@@ -1196,27 +1132,22 @@ evas_gl_span_path_usable(void)
 void
 evas_gl_span_shader_shutdown(void)
 {
-   int kind, b, mask;
+   int v;
 
    _span_shader_state = SPAN_SHADER_UNTRIED;
    _span_tier_resolved = -1;
    _span_fs_highp = -1;
 
-   for (kind = 0; kind < 2; kind++)
+   for (v = 0; v < SPAN_VARIANT_COUNT; v++)
      {
-        for (b = 0; b < (int)SPAN_BIND_COUNT; b++)
+        Span_Shader *ss = &_span_shaders[v];
+
+        if (ss->program)
           {
-             for (mask = 0; mask < 2; mask++)
-               {
-                  Span_Shader *ss = &_span_shaders[kind][b][mask];
-                  if (ss->program)
-                    {
-                       glDeleteProgram(ss->program);
-                       ss->program = 0;
-                    }
-                  ss->samplers_bound = EINA_FALSE;
-               }
+             glDeleteProgram(ss->program);
+             ss->program = 0;
           }
+        ss->samplers_bound = EINA_FALSE;
      }
 
    if (_white_mask_tex)
@@ -1432,30 +1363,7 @@ evas_gl_span_page_restart(void *gc_ptr, Span_Page *page, int rows)
 // Span drawing
 // ------------------------------------------------------------------
 
-// Which program a quad needs.  A plain colour rides in the gradient variant,
-// so only a genuine gradient on either side selects it.
-static Span_Variant
-_span_variant_of(const Span_Pipe_Params *p)
-{
-   int grad = ((p->fill.tex   && (p->fill.type   >= SPAN_FILL_TYPE_GRADIENT_MIN)) ||
-               (p->stroke.tex && (p->stroke.type >= SPAN_FILL_TYPE_GRADIENT_MIN)));
-
-   if (grad) return (p->mask_tex != 0) ? SPAN_VARIANT_GRADIENT_MASK
-                                       : SPAN_VARIANT_GRADIENT;
-   return (p->mask_tex != 0) ? SPAN_VARIANT_SOLID_MASK : SPAN_VARIANT_SOLID;
-}
-
-/* How a quad combines with what is under it.  The method of a masked quad is
- * applied by its shader instead. */
-static inline Efl_Gfx_Vg_Composite_Method
-_span_combine_of(const Span_Pipe_Params *q)
-{
-   return q->mask_tex ? EFL_GFX_VG_COMPOSITE_METHOD_NONE : q->comp_method;
-}
-
-// Issue one batch of span quads.  Shared by the pipe path and by the direct
-// VG pass, which cannot use a pipe entry because it renders into its own
-// framebuffer.
+// Issue one batch of span quads.
 static void
 _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
                  const void *vdata, size_t vbytes, int nverts,
@@ -1467,26 +1375,9 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
    Span_Attr_Desc desc[16];
    int            nattrs;
 
-   // Determine kind (0=solid, 1=gradient) and bind set from variant + textures.
-   int kind     = ((variant == SPAN_VARIANT_GRADIENT) ||
-                   (variant == SPAN_VARIANT_GRADIENT_MASK)) ? 1 : 0;
-   int has_mask = ((variant == SPAN_VARIANT_SOLID_MASK) ||
-                   (variant == SPAN_VARIANT_GRADIENT_MASK)) ? 1 : 0;
-   Span_Bind_Set bind;
-   if (fill_tex && stroke_tex) bind = SPAN_BIND_FILL_AND_STROKE;
-   else if (fill_tex)          bind = SPAN_BIND_FILL_ONLY;
-   else                        bind = SPAN_BIND_STROKE_ONLY;
-
-   Span_Shader *ss = _span_shader_pick(kind, bind, has_mask);
+   Span_Shader *ss = &_span_shaders[variant];
 
    if ((!vdata) || (nverts == 0)) return;
-
-   // Ensure all 12 shader programs are compiled.  Checking the specific
-   // variant matters: evas_gl_span_shader_init() aborts at the first failing
-   // variant, so [0][0][0] linking says nothing about the one we are about
-   // to bind, and glUseProgram(0) yields GL_INVALID_OPERATION.
-   if (!evas_gl_span_shader_init()) return;
-   if (!ss->program) return;
 
    glUseProgram(ss->program);
 
@@ -1551,8 +1442,6 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         break;
      }
-   glDisable(GL_SCISSOR_TEST);
-
    glDrawArrays(GL_TRIANGLES, 0, nverts);
    // The other pipes expect this one to be left.
    if (combine) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -1569,129 +1458,25 @@ _span_draw_batch(Evas_Engine_GL_Context *gc, Span_Variant variant,
    gc->state.current.cur_texu   = 0;
    gc->state.current.render_op  = -1;
    gc->state.current.blend      = -1;
-   gc->state.current.clip       = 0;
-   gc->state.current.cx         = 0;
-   gc->state.current.cy         = 0;
-   gc->state.current.cw         = 0;
-   gc->state.current.ch         = 0;
 }
 
-// ------------------------------------------------------------------
-// Direct VG pass
-// ------------------------------------------------------------------
-
-// Vertex scratch for the direct pass, grown on demand.
-static void  *_span_pass_buf = NULL;
-static size_t _span_pass_sz  = 0;
-
-static void *
-_span_pass_buf_get(size_t need)
+Evas_GL_Program *
+evas_gl_span_program_get(Span_Variant variant)
 {
-   if (need > _span_pass_sz)
-     {
-        void *p = realloc(_span_pass_buf, need);
-        if (!p) return NULL;
-        _span_pass_buf = p;
-        _span_pass_sz  = need;
-     }
-   return _span_pass_buf;
-}
-
-// Restore the framebuffer and viewport the Evas pipe expects, given whatever
-// surface it is currently targeting.
-static void
-_span_pass_restore(Evas_Engine_GL_Context *gc)
-{
-   Evas_GL_Image *s = gc->pipe[0].shader.surface;
-
-   if ((!s) || (s == gc->def_surface))
-     {
-        glsym_glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        if ((gc->rot == 0) || (gc->rot == 180))
-          glViewport(0, 0, gc->w, gc->h);
-        else
-          glViewport(0, 0, gc->h, gc->w);
-     }
-   else
-     {
-        glsym_glBindFramebuffer(GL_FRAMEBUFFER, s->tex->pt->fb);
-        glViewport(s->tex->x, s->tex->y, s->w, s->h);
-     }
+   return &_span_programs[variant];
 }
 
 void
-evas_gl_span_pass_draw(Evas_Engine_GL_Context *gc, Evas_GL_Image *target,
-                       const Span_Pipe_Params *quads, const GLfloat *ndc, int n,
-                       Eina_Bool clear, Eina_Bool full,
-                       int clear_x, int clear_y, int clear_w, int clear_h)
+evas_gl_span_pipe_draw(Evas_Engine_GL_Context *gc, int pn)
 {
-   int run_start;
+   Span_Variant variant = gc->pipe[pn].shader.prog - _span_programs;
+   GLuint page = gc->pipe[pn].shader.cur_tex;
 
-   if ((!gc) || (!target) || (!target->tex) || (!target->tex->pt)) return;
-   if (!evas_gl_span_shader_init()) return;
-
-   // Bind directly rather than through evas_gl_common_context_target_surface_set:
-   // that flushes the pipe, and the pipe is holding the composite draws of
-   // every vector object rendered so far this frame.  Leaving them queued is
-   // the point - they can then batch into one draw instead of one each.
-   glsym_glBindFramebuffer(GL_FRAMEBUFFER, target->tex->pt->fb);
-   glViewport(target->tex->x, target->tex->y, target->w, target->h);
-
-   if (clear)
-     {
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(clear_x, clear_y, clear_w, clear_h);
-        if (full) glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-        else glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-     }
-   glDisable(GL_SCISSOR_TEST);
-   gc->state.current.clip = 0;
-   gc->state.current.cx = 0;
-   gc->state.current.cy = 0;
-   gc->state.current.cw = 0;
-   gc->state.current.ch = 0;
-
-   // Walk the quads in runs that share a program and its bindings, so a pass
-   // of many shapes costs one draw per distinct binding rather than one per
-   // shape.
-   run_start = 0;
-   while (run_start < n)
-     {
-        Span_Variant variant = _span_variant_of(&quads[run_start]);
-        size_t vsize, need;
-        void *buf;
-        int end = run_start + 1, k;
-
-        while ((end < n) &&
-               (_span_variant_of(&quads[end]) == variant) &&
-               (quads[end].fill.tex        == quads[run_start].fill.tex) &&
-               (quads[end].stroke.tex      == quads[run_start].stroke.tex) &&
-               (quads[end].grad_atlas_tex  == quads[run_start].grad_atlas_tex) &&
-               (quads[end].mask_tex        == quads[run_start].mask_tex) &&
-               (_span_combine_of(&quads[end]) == _span_combine_of(&quads[run_start])))
-          end++;
-
-        vsize = span_vertex_size(variant);
-        need  = vsize * 6 * (size_t)(end - run_start);
-        buf   = _span_pass_buf_get(need);
-        if (!buf) break;
-
-        for (k = run_start; k < end; k++)
-          {
-             evas_gl_common_span_fill_vertices((char *)buf +
-                                               (vsize * 6 * (size_t)(k - run_start)),
-                                               variant, &quads[k], ndc + (k * 8));
-          }
-
-        _span_draw_batch(gc, variant, buf, need, 6 * (end - run_start),
-                         quads[run_start].fill.tex, quads[run_start].stroke.tex,
-                         quads[run_start].grad_atlas_tex, quads[run_start].mask_tex,
-                         _span_combine_of(&quads[run_start]),
-                         1.0f / (float)quads[run_start].pool_w,
-                         1.0f / (float)quads[run_start].pool_h);
-        run_start = end;
-     }
-
-   _span_pass_restore(gc);
+   _span_draw_batch(gc, variant,
+                    gc->pipe[pn].array.span, gc->pipe[pn].array.span_size,
+                    gc->pipe[pn].array.span_size / span_vertex_size(variant),
+                    page, page, gc->pipe[pn].array.span_ramps,
+                    gc->pipe[pn].shader.cur_texm, gc->state.span_combine,
+                    1.0f / (float)gc->pipe[pn].array.span_page_w,
+                    1.0f / (float)gc->pipe[pn].array.span_page_h);
 }
